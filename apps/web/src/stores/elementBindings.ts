@@ -1,5 +1,6 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { anchorPoint, anchorSide, facingSides, sideMidpoint } from '@mavisdraw/math';
+import { cylinderPaths, queuePaths } from '@mavisdraw/export/library';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -85,17 +86,42 @@ export function boundTextBox(
     };
   }
   // The rectangle that fits inside the shape, less a padding: a label in an
-  // ellipse or a diamond keeps clear of its curve or corners
+  // ellipse or a diamond keeps clear of its curve or corners, one in a
+  // database or a queue clear of its lid and ends
   const k = labelBoxScale(container.type);
   const pad = labelPadding(container.type);
-  const w = container.width * k;
-  const h = container.height * k;
+  const caps = labelInsets(container.type, container.width, container.height);
+  const w = container.width * k - caps.left - caps.right;
+  const h = container.height * k - caps.top - caps.bottom;
   return {
-    x: container.x + (container.width - w) / 2 + pad,
-    y: container.y + (container.height - h) / 2 + pad,
+    x: container.x + (container.width * (1 - k)) / 2 + caps.left + pad,
+    y: container.y + (container.height * (1 - k)) / 2 + caps.top + pad,
     width: Math.max(20, w - pad * 2),
     height: Math.max(20, h - pad * 2),
   };
+}
+
+/**
+ * What a shape's curved ends take from its label area: a cylinder's lid (the
+ * top ellipse, drawn whole) and the curve of its base; a queue's rounded left
+ * end and the rim of its right one.
+ */
+export function labelInsets(
+  type: string,
+  width: number,
+  height: number,
+): { top: number; right: number; bottom: number; left: number } {
+  const w = Math.abs(width);
+  const h = Math.abs(height);
+  if (type === 'cylinder') {
+    const { ry } = cylinderPaths(w, h);
+    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
+  }
+  if (type === 'queue') {
+    const { rx } = queuePaths(w, h);
+    return { top: 0, right: rx * 2, bottom: 0, left: rx };
+  }
+  return { top: 0, right: 0, bottom: 0, left: 0 };
 }
 
 /** The share of a shape's box (each way) its label can use. */
@@ -114,7 +140,10 @@ const labelPadding = (type: MavisElement['type']) =>
  * than letting them spill out (Excalidraw, tldraw).
  */
 export function containerHeightForLabel(container: MavisElement, labelHeight: number): number {
-  const needed = (labelHeight + labelPadding(container.type) * 2) / labelBoxScale(container.type);
+  const inside = (labelHeight + labelPadding(container.type) * 2) / labelBoxScale(container.type);
+  // A taller cylinder has a deeper lid (up to a limit): size for the one it will have
+  const caps = labelInsets(container.type, container.width, Math.max(container.height, inside * 2));
+  const needed = inside + caps.top + caps.bottom;
   return Math.max(container.height, Math.ceil(needed));
 }
 

@@ -42,4 +42,18 @@ describe('a label’s box inside its shape', () => {
     // (60 + 2 × 5 padding) / half the diamond
     expect(containerHeightForLabel(shape('diamond'), 60)).toBe(140);
   });
+
+  it('a database’s keeps clear of its lid and base, a queue’s of its ends', () => {
+    // 200 × 100 cylinder: lid and base curves 12 deep (the lid is drawn whole, 24)
+    expect(boundTextBox(shape('cylinder'))).toEqual({ x: 10, y: 34, width: 180, height: 44 });
+    // 200 × 100 queue: ends 18 wide (the right one's rim takes as much again)
+    expect(boundTextBox(shape('queue'))).toEqual({ x: 28, y: 10, width: 126, height: 80 });
+  });
+
+  it('a database grows to fit a label below its lid', () => {
+    // 150 tall + 2 × 10 padding + a lid (36) and base (18) at their deepest
+    const height = containerHeightForLabel(shape('cylinder'), 150);
+    expect(height).toBe(224);
+    expect(boundTextBox(shape('cylinder', 200, height)).height).toBe(150);
+  });
 });

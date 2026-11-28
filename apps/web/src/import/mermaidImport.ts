@@ -13,6 +13,7 @@ import { registerNewDiagram } from '../services/diagramSync';
 import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
+import { labelInsets } from '../stores/elementBindings';
 
 /**
  * Turn a Mermaid flowchart into MavisDraw content inside the active diagram.
@@ -47,17 +48,36 @@ interface LevelEdge {
 const PORTAL_SIZE = { width: 220, height: 130 };
 const LABEL_FONT = 20;
 
-function nodeSize(node: MermaidNode): { width: number; height: number } {
+/** The element a node becomes: its own shape, or the one `nodeExtras` gives it. */
+function elementTypeOf(node: { shape?: MermaidShape }, extras?: { type?: string }): string {
+  return (
+    extras?.type ??
+    (node.shape === 'circle'
+      ? 'ellipse'
+      : node.shape === 'diamond'
+        ? 'diamond'
+        : node.shape === 'cylinder'
+          ? 'cylinder'
+          : 'rectangle')
+  );
+}
+
+function nodeSize(node: MermaidNode, type: string): { width: number; height: number } {
   const text = measureText(node.label, LABEL_FONT, 'hand-drawn', 1.25);
   let width = Math.min(300, Math.max(140, text.width + 48));
   let height = Math.max(70, text.height + 36);
-  if (node.shape === 'diamond') {
+  if (type === 'diamond') {
     width *= 1.45;
     height *= 1.45;
-  } else if (node.shape === 'circle') {
+  } else if (type === 'ellipse') {
     const d = Math.max(width, height);
     width = d;
     height = d;
+  } else {
+    // Room for a database's lid and base, or a queue's ends, besides the label
+    const caps = labelInsets(type, width * 1.2, height * 1.5);
+    width += caps.left + caps.right;
+    height += caps.top + caps.bottom;
   }
   return { width: Math.round(width), height: Math.round(height) };
 }
@@ -107,7 +127,10 @@ export interface MermaidImportOptions {
 }
 
 /** The things on each level of a Mermaid map, and the links between them. */
-function collectLevels(graph: MermaidGraph): {
+function collectLevels(
+  graph: MermaidGraph,
+  options: MermaidImportOptions = {},
+): {
   entitiesByLevel: Map<Level, Entity[]>;
   edgesByLevel: Map<Level, Map<string, LevelEdge>>;
 } {
@@ -126,7 +149,7 @@ function collectLevels(graph: MermaidGraph): {
       label: node.label,
       kind: 'node',
       shape: node.shape,
-      ...nodeSize(node),
+      ...nodeSize(node, elementTypeOf(node, options.nodeExtras?.(node.id))),
     });
   }
 
@@ -223,15 +246,12 @@ async function buildLevel(
     }
 
     const extras = options.nodeExtras?.(entity.key);
-    const type =
-      extras?.type ??
-      (entity.shape === 'circle'
-        ? 'ellipse'
-        : entity.shape === 'diamond'
-          ? 'diamond'
-          : entity.shape === 'cylinder'
-            ? 'cylinder'
-            : 'rectangle');
+    const type = elementTypeOf(entity, extras) as
+      | 'rectangle'
+      | 'ellipse'
+      | 'diamond'
+      | 'cylinder'
+      | 'queue';
     const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
     if (extras?.icon) shape.icon = extras.icon;
     if (type === 'rectangle') {
@@ -287,7 +307,7 @@ export async function importMermaidGraph(
   const diagramStore = useDiagramStore.getState();
   const store = useElementsStore.getState();
   const rootDiagramId = diagramStore.activeDiagramId;
-  const { entitiesByLevel, edgesByLevel } = collectLevels(graph);
+  const { entitiesByLevel, edgesByLevel } = collectLevels(graph, options);
 
   // ── Diagrams: one child per subgraph, parents first ───────────────
   const diagramFor = new Map<Level, string>([[null, rootDiagramId]]);

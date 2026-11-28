@@ -210,6 +210,37 @@ describe('Mermaid import', () => {
     expect(rootArrows).toHaveLength(2); // + User → Web
   });
 
+  it('gives a database or a queue room for its label inside its lid and ends', async () => {
+    const graph = parseMermaidFlowchart(`flowchart LR
+      svc[Orders] --> db[orders PostgreSQL database]
+      svc --> topic[order-placed Kafka topic]
+      svc --> box[order-placed Kafka topic]`);
+    await importMermaidGraph(graph, { x: 0, y: 0 }, {
+      nodeExtras: (id) =>
+        id === 'db' ? { type: 'cylinder' } : id === 'topic' ? { type: 'queue' } : undefined,
+    });
+    const shapes = all().filter((e) => e.diagramId === ROOT && e.type !== 'text');
+    const label = (shape: MavisElement) =>
+      all().find(
+        (e) => e.type === 'text' && (e as TextElement).containerId === shape.id,
+      ) as TextElement;
+    const db = shapes.find((e) => e.type === 'cylinder')!;
+    const queue = shapes.find((e) => e.type === 'queue')!;
+    const plain = shapes.find((e) => e.type === 'rectangle' && label(e).text.includes('Kafka'))!;
+    // Bigger than the same label in a box, by the ends
+    expect(queue.width).toBeGreaterThan(plain.width);
+    expect(db.height).toBeGreaterThan(70);
+    // The labels sit inside, clear of the lid and the ends
+    const inside = (text: TextElement, top: number, left: number, right: number) => {
+      const shape = all().find((e) => e.id === text.containerId)!;
+      expect(text.y).toBeGreaterThanOrEqual(shape.y + top);
+      expect(text.x).toBeGreaterThanOrEqual(shape.x + left);
+      expect(text.x + text.width).toBeLessThanOrEqual(shape.x + shape.width - right);
+    };
+    inside(label(db), 20, 0, 0);
+    inside(label(queue), 0, 15, 30);
+  });
+
   it('is a single undo step', async () => {
     await importMermaidGraph(parseMermaidFlowchart(SOURCE), { x: 0, y: 0 });
     expect(all().length).toBeGreaterThan(5);
