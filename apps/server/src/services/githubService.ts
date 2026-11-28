@@ -345,8 +345,13 @@ export function repoPathForUrl(path: string): string {
   return segments.map(encodeURIComponent).join('/');
 }
 
-const repoUrl = (owner: string, repo: string) =>
-  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+/** A repository's API path; "." or ".." as a name would be resolved away by the URL parser. */
+function repoUrl(owner: string, repo: string): string {
+  if ([owner, repo].some((n) => n === '' || n === '.' || n === '..')) {
+    throw new GitHubError(`Not a repository: ${owner}/${repo}`, 400);
+  }
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
 
 export async function getRepoTree(
   accessToken: string,

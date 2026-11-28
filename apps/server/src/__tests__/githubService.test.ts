@@ -103,6 +103,15 @@ describe('githubService', () => {
           /Not a path inside the repository/,
         );
       }
+      for (const [owner, repo] of [
+        ['acme', '..'],
+        ['..', 'shop'],
+        ['acme', '.'],
+      ]) {
+        await expect(getFileContent('t', owner, repo, 'README.md')).rejects.toThrow(
+          /Not a repository/,
+        );
+      }
       expect(fetchSpy).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
     });

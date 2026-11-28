@@ -145,6 +145,12 @@ export default function InvestigationPanel({
             />
             Also look in {owner}’s other repositories
           </label>
+          {crossRepo && (
+            <p className="w-full text-xs text-gray-500">
+              It reads them with your GitHub access. What it finds, with short quotes from the code,
+              is visible to everyone who can open this map.
+            </p>
+          )}
         </div>
       )}
 

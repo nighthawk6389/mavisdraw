@@ -13,6 +13,7 @@ import {
   latestInvestigation,
   prepareInvestigation,
   runInvestigation,
+  rulesPullRequestText,
   setFindingStatus,
   type InvestigationEvent,
 } from '../services/investigation.js';
@@ -190,11 +191,9 @@ export async function investigationRoutes(app: FastifyInstance): Promise<void> {
       );
       const token = link ? await getTokenForHost(userId, link.host) : null;
       if (!token) {
-        return reply
-          .code(400)
-          .send({
-            error: `Connect your GitHub account to open a pull request on ${row.repository}`,
-          });
+        return reply.code(400).send({
+          error: `Connect your GitHub account to open a pull request on ${row.repository}`,
+        });
       }
       try {
         const info = await getRepoInfo(token.accessToken, owner, repo, token.enterpriseUrl);
@@ -217,7 +216,7 @@ export async function investigationRoutes(app: FastifyInstance): Promise<void> {
         } catch (err) {
           return reply.code(409).send({ error: err instanceof Error ? err.message : String(err) });
         }
-        const names = Array.from(rules.values()).map((r) => r.name);
+        const text = rulesPullRequestText(Array.from(rules.values()));
         const pr = await openFilePullRequest(
           token.accessToken,
           owner,
@@ -230,25 +229,9 @@ export async function investigationRoutes(app: FastifyInstance): Promise<void> {
             path: RULES_FILE,
             content,
             sha: existing?.sha ?? null,
-            message: `Teach MavisDraw to recognise ${names.join(', ')}`,
-            title: `Teach MavisDraw to recognise ${names.join(', ')}`,
-            body: [
-              `An architecture investigation in MavisDraw found what these are; with these rules, maps and pull request checks recognise them without one.`,
-              '',
-              ...Array.from(rules.values()).map(
-                (r) =>
-                  `- **${r.name}** (${r.kind}): ${[
-                    ...(r.packages ?? []),
-                    ...(r.images ?? []),
-                    ...(r.env ?? []),
-                    ...(r.schemes ?? []).map((s) => `${s}://`),
-                  ]
-                    .map((p) => `\`${p.replace(/`/g, '')}\``)
-                    .join(', ')}`,
-              ),
-              '',
-              'See docs/topology.md in MavisDraw for the format.',
-            ].join('\n'),
+            message: text.title,
+            title: text.title,
+            body: text.body,
           },
           token.enterpriseUrl,
         );

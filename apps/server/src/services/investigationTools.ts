@@ -104,7 +104,16 @@ export class InvestigationScope {
   /** "owner/name" → the repository, or why it can't be read. */
   resolve(name: string): RepoRef | { error: string } {
     const [owner, repo, ...rest] = name.trim().split('/');
-    if (!owner || !repo || rest.length || !NAME.test(owner) || !NAME.test(repo)) {
+    const dots = (n: string) => /^\.+$/.test(n);
+    if (
+      !owner ||
+      !repo ||
+      rest.length ||
+      !NAME.test(owner) ||
+      !NAME.test(repo) ||
+      dots(owner) ||
+      dots(repo)
+    ) {
       return { error: `"${name}" isn't a repository name (owner/name).` };
     }
     const linked = this.linked.find(

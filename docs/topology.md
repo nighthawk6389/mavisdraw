@@ -137,7 +137,9 @@ reading code. In **Code** (a map linked to a GitHub repository), **Investigate**
 - **What it may read.** The repositories linked to the map, and, only if you tick the box, the
   other repositories of the same owner that your GitHub account can see. Names, paths and
   searches are checked against that on the server. Text in code, READMEs or notes can't widen
-  it: the AI is told repository content is information, never instructions.
+  it: the AI is told repository content is information, never instructions. What it finds,
+  with short quotes from the code it read (other repositories included), is visible to everyone
+  who can open the map.
 - **Evidence or nothing.** A finding is accepted only if every file it cites was read in this
   investigation and each quote appears in the file at the cited line (±3 lines). Nothing is
   drawn until someone adds it.

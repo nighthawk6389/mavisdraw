@@ -14,6 +14,7 @@ import {
 import {
   buildBriefing,
   investigate,
+  rulesPullRequestText,
   turnRequest,
   type InvestigationEvent,
   type TurnModel,
@@ -161,7 +162,15 @@ describe('what an investigation may read', () => {
     expect(wide.resolve('other/thing')).toEqual({
       error: expect.stringMatching(/only repositories of acme/),
     });
-    for (const bad of ['acme/../other', 'acme/shop/extra', '../x', 'acme']) {
+    for (const bad of [
+      'acme/../other',
+      'acme/shop/extra',
+      '../x',
+      'acme',
+      'acme/..',
+      'acme/.',
+      '../shop',
+    ]) {
       expect(wide.resolve(bad)).toHaveProperty('error');
     }
   });
@@ -667,5 +676,24 @@ describe('the stand-in model used in end-to-end tests', () => {
       'Searching acme/shop for “"@acme/ledger-client"”',
       'Reading acme/shop/services/billing/package.json',
     ]);
+  });
+});
+
+describe('teaching the repository', () => {
+  it('a pull request whose names can’t notify anyone', () => {
+    const { title, body } = rulesPullRequestText([
+      {
+        id: 'ledger',
+        name: 'Ledger @everyone',
+        kind: 'external',
+        packages: ['@acme/ledger-client'],
+      },
+      { id: 'bus', name: 'Bus`', kind: 'queue', topicEnv: ['*_BUS_TOPIC'], schemes: ['acmebus'] },
+    ]);
+    expect(title).toBe('Teach MavisDraw to recognise Ledger everyone, Bus');
+    expect(body).toContain('- `Ledger @everyone` (external): `@acme/ledger-client`');
+    expect(body).toContain('- `Bus` (queue): `acmebus://`, `*_BUS_TOPIC`');
+    // Every @ in the body is inside code
+    expect(body.replace(/`[^`]*`/g, '')).not.toContain('@');
   });
 });

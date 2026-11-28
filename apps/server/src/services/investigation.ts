@@ -16,6 +16,7 @@ import {
   isRelevantPath,
   type RepoLead,
   type RepoModel,
+  type TechnologyRule,
 } from '@mavisdraw/compat/repo';
 import { db } from '../db/client.js';
 import { projects, repoInvestigations } from '../db/schema.js';
@@ -521,6 +522,35 @@ export async function runInvestigation(
     emit({ type: 'finished', status: 'failed', summary: null, error: message });
   }
   return id;
+}
+
+/**
+ * The pull request that teaches a repository what an investigation learned.
+ * Names and patterns are the AI's words, so they go in as code: an "@name"
+ * among them can't notify anyone.
+ */
+export function rulesPullRequestText(rules: TechnologyRule[]): { title: string; body: string } {
+  const code = (s: string) => `\`${s.replace(/`/g, '').replace(/\s+/g, ' ')}\``;
+  const names = rules.map((r) => r.name.replace(/[@`\n\r]/g, '').trim()).join(', ');
+  return {
+    title: `Teach MavisDraw to recognise ${names}`.slice(0, 200),
+    body: [
+      'An architecture investigation in MavisDraw found what these are; with these rules, maps and pull request checks recognise them without one.',
+      '',
+      ...rules.map((r) => {
+        const patterns = [
+          ...(r.packages ?? []),
+          ...(r.images ?? []),
+          ...(r.env ?? []),
+          ...(r.schemes ?? []).map((s) => `${s}://`),
+          ...(r.topicEnv ?? []),
+        ];
+        return `- ${code(r.name)} (${r.kind}): ${patterns.map(code).join(', ')}`;
+      }),
+      '',
+      'See docs/topology.md in MavisDraw for the format.',
+    ].join('\n'),
+  };
 }
 
 // ── Reading them back ─────────────────────────────────────────────────
