@@ -326,6 +326,24 @@ export async function getRepoBranches(
   );
 }
 
+/**
+ * A file path inside a repository as it goes into a GitHub API URL: each
+ * segment encoded, and `.` or `..` refused. Paths can come from an AI
+ * assistant reading the repository; unencoded, `../../../repos/other/x` would
+ * be resolved by the URL parser into a call about some other repository with
+ * the person's token.
+ */
+export function repoPathForUrl(path: string): string {
+  const segments = path.split('/').filter((s) => s !== '');
+  if (segments.some((s) => s === '.' || s === '..')) {
+    throw new GitHubError(`Not a path inside the repository: ${path}`, 400);
+  }
+  return segments.map(encodeURIComponent).join('/');
+}
+
+const repoUrl = (owner: string, repo: string) =>
+  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+
 export async function getRepoTree(
   accessToken: string,
   owner: string,
@@ -335,9 +353,8 @@ export async function getRepoTree(
   enterpriseUrl?: string | null,
 ): Promise<TreeEntry[]> {
   // Use contents API for path-based browsing (simpler, supports nested paths)
-  const apiPath = path
-    ? `/repos/${owner}/${repo}/contents/${path}?ref=${ref}`
-    : `/repos/${owner}/${repo}/contents?ref=${ref}`;
+  const inside = repoPathForUrl(path);
+  const apiPath = `${repoUrl(owner, repo)}/contents${inside ? `/${inside}` : ''}?ref=${encodeURIComponent(ref)}`;
 
   const result = await githubFetch<
     Array<{ name: string; path: string; type: string; sha: string; size?: number }>
@@ -364,7 +381,11 @@ export async function getFileContent(
     content: string;
     encoding: string;
     size: number;
-  }>(`/repos/${owner}/${repo}/contents/${path}?ref=${ref}`, accessToken, enterpriseUrl);
+  }>(
+    `${repoUrl(owner, repo)}/contents/${repoPathForUrl(path)}?ref=${encodeURIComponent(ref)}`,
+    accessToken,
+    enterpriseUrl,
+  );
 
   if (result.encoding === 'base64') {
     return {

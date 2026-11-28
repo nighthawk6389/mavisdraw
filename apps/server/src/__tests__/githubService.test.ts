@@ -14,6 +14,8 @@ const {
   createOAuthState,
   verifyOAuthState,
   GitHubError,
+  getFileContent,
+  getRepoTree,
 } = await import('../services/githubService.js');
 
 const REDIRECT = 'http://localhost:3000/oauth/github/callback.html';
@@ -82,6 +84,36 @@ describe('githubService', () => {
       expect(() => verifyOAuthState(state, 'user-2', 2_000)).toThrow('another account');
       expect(() => verifyOAuthState(state, 'user-1', 1_000 + 11 * 60 * 1000)).toThrow('too long');
       expect(() => verifyOAuthState('garbage', 'user-1')).toThrow('Invalid OAuth state');
+    });
+  });
+
+  describe('repository paths', () => {
+    const answer = (body: unknown) =>
+      vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }));
+
+    it('can’t climb out of the repository into other API calls', async () => {
+      const fetchSpy = answer({ content: '', encoding: 'utf-8', size: 0 });
+      for (const path of ['../../../../repos/acme/secret/contents/x', 'src/./a', 'a/../../b']) {
+        await expect(getFileContent('t', 'acme', 'shop', path)).rejects.toThrow(
+          /Not a path inside the repository/,
+        );
+        await expect(getRepoTree('t', 'acme', 'shop', 'main', path)).rejects.toThrow(
+          /Not a path inside the repository/,
+        );
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it('encodes each segment, the ref and the names', async () => {
+      const fetchSpy = answer({ content: '', encoding: 'utf-8', size: 0 });
+      await getFileContent('t', 'acme', 'shop', 'docs/a b/%2e%2e/c?x=1#y', 'feat/x&y');
+      const url = new URL(String(fetchSpy.mock.calls[0][0]));
+      expect(url.pathname).toBe('/repos/acme/shop/contents/docs/a%20b/%252e%252e/c%3Fx%3D1%23y');
+      expect(url.searchParams.get('ref')).toBe('feat/x&y');
+      fetchSpy.mockRestore();
     });
   });
 
