@@ -6,7 +6,7 @@
  * format. Rules are declarations with `*` wildcards, never code or regular
  * expressions: pull request checks read them from untrusted branches.
  */
-import { parse } from 'yaml';
+import { Document, isMap, isSeq, parse, parseDocument, type YAMLSeq } from 'yaml';
 import type { ResourceKind } from './analyze.js';
 
 export interface TechnologyRule {
@@ -48,6 +48,11 @@ export interface TopologyRules {
   components: ComponentRule[];
   /** Paths (with `*`) to leave out of the map. */
   ignore: string[];
+  /**
+   * Libraries that are the company's own ("@acme/*", "com.acme.*"): one
+   * that no rule recognises is a lead for an investigation, not noise.
+   */
+  internal?: string[];
 }
 
 /** Where a repository keeps its own rules. */
@@ -446,7 +451,53 @@ export function parseRules(text: string): { rules: TopologyRules; problems: stri
   }
 
   rules.ignore = strings(root.ignore) ?? [];
+  rules.internal = strings(root.internal) ?? [];
   return { rules, problems };
+}
+
+/** A technology rule's id from its name ("Acme Bus" → "acme-bus"). */
+export const ruleId = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'technology';
+
+const FILE_HEADER = `# How MavisDraw recognises technology this repository uses beyond its built-in
+# rules (databases, caches, brokers, services). See docs/topology.md.
+`;
+
+/**
+ * A repository's rules file with these technologies added (one with the
+ * same id is replaced), keeping everything else in it, comments included.
+ */
+export function addTechnologiesToYaml(existing: string | null, add: TechnologyRule[]): string {
+  const doc = existing?.trim()
+    ? parseDocument(existing, { prettyErrors: false })
+    : new Document({});
+  if (doc.errors.length)
+    throw new Error(`${RULES_FILE} isn't valid YAML: ${doc.errors[0].message}`);
+  if (!isMap(doc.contents)) {
+    if (doc.contents !== null && doc.contents !== undefined && existing?.trim()) {
+      throw new Error(`${RULES_FILE} isn't a map of settings`);
+    }
+    doc.contents = doc.createNode({}) as typeof doc.contents;
+  }
+  const found = doc.get('technologies');
+  const seq = isSeq(found) ? found : (doc.createNode([]) as YAMLSeq);
+  if (!isSeq(found)) doc.set('technologies', seq);
+  for (const t of add) {
+    const clean: Record<string, unknown> = { id: t.id, name: t.name, kind: t.kind };
+    for (const key of ['packages', 'images', 'env', 'schemes', 'topicEnv'] as const) {
+      if (t[key]?.length) clean[key] = t[key];
+    }
+    const node = doc.createNode(clean);
+    const at = seq.items.findIndex((item) => isMap(item) && item.get('id') === t.id);
+    if (at >= 0) seq.items[at] = node;
+    else seq.items.push(node);
+  }
+  const text = doc.toString({ lineWidth: 0 });
+  return existing?.trim() ? text : `${FILE_HEADER}${text}`;
 }
 
 /** The built-in rules with a repository's on top (same id: the repository's wins). */
@@ -457,10 +508,15 @@ export function mergeRules(base: TopologyRules, extra: TopologyRules): TopologyR
     technologies: Array.from(byId.values()),
     components: [...base.components, ...extra.components],
     ignore: [...base.ignore, ...extra.ignore],
+    internal: [...(base.internal ?? []), ...(extra.internal ?? [])],
   };
 }
 
 // ── Lookups ───────────────────────────────────────────────────────────
+
+/** Is this library one of the company's own, by the repository's `internal` patterns? */
+export const isInternalPackage = (rules: TopologyRules, name: string) =>
+  matchesAny(rules.internal, name);
 
 export const technologyForPackage = (rules: TopologyRules, name: string) =>
   rules.technologies.find((t) => matchesAny(t.packages, name)) ?? null;

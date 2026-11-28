@@ -169,6 +169,19 @@ function csprojDeps(text: string): string[] {
   return out;
 }
 
+/**
+ * A Maven project's own groupId (its parent's when it inherits one), so
+ * libraries from the same group can be told apart from everyone else's.
+ */
+export function groupIn(text: string): string | undefined {
+  const parent = /<parent>([\s\S]{0,4000}?)<\/parent>/.exec(text);
+  const own = text
+    .replace(/<parent>[\s\S]{0,4000}?<\/parent>/, '')
+    .split(/<(?:dependencies|dependencyManagement|build|profiles)>/)[0];
+  const group = /<groupId>\s*([\w.-]+)\s*<\/groupId>/;
+  return group.exec(own)?.[1] ?? (parent ? group.exec(parent[1])?.[1] : undefined);
+}
+
 /** A component's name from its build file, when it has one. */
 export function nameIn(base: string, text: string): string | undefined {
   if (base === 'pom.xml') {

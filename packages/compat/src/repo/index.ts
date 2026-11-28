@@ -1,4 +1,11 @@
-export { analyzeRepo, isManifest, isRelevantPath, parseCompose, rulesProblems } from './analyze.js';
+export {
+  analyzeRepo,
+  analyzeRepoWithLeads,
+  isManifest,
+  isRelevantPath,
+  parseCompose,
+  rulesProblems,
+} from './analyze.js';
 export type {
   RepoSnapshot,
   RepoModel,
@@ -8,6 +15,7 @@ export type {
   ResourceKind,
   LinkHow,
   RepoLink,
+  RepoLead,
 } from './analyze.js';
 export {
   BUILTIN_RULES,
@@ -15,6 +23,8 @@ export {
   parseRules,
   mergeRules,
   matchWildcard,
+  addTechnologiesToYaml,
+  ruleId,
 } from './rules.js';
 export type { TechnologyRule, ComponentRule, TopologyRules } from './rules.js';
 export {

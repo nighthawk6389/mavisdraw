@@ -23,6 +23,18 @@ export {
   resourceKey,
   resourceLabel,
   linkDrawing,
+  addTechnologiesToYaml,
+  ruleId,
+  RULES_FILE,
   SHARED_GROUP,
 } from './repo';
-export type { RepoSnapshot, RepoModel, RepoComponent, RepoResource, RepoGraph, DriftChange } from './repo';
+export type {
+  RepoSnapshot,
+  RepoModel,
+  RepoComponent,
+  RepoResource,
+  RepoGraph,
+  DriftChange,
+  LinkHow,
+  TechnologyRule,
+} from './repo';

@@ -15,6 +15,7 @@
 import {
   BUILTIN_RULES,
   isIgnored,
+  isInternalPackage,
   isRulesFile,
   mergeRules,
   parseRules,
@@ -26,7 +27,7 @@ import {
   type TechnologyRule,
   type TopologyRules,
 } from './rules.js';
-import { dependenciesIn, isDependencyFile, nameIn } from './ecosystems.js';
+import { dependenciesIn, groupIn, isDependencyFile, nameIn } from './ecosystems.js';
 import {
   composeWorkloads,
   databaseIn,
@@ -45,6 +46,28 @@ export interface RepoSnapshot {
   files: string[];
   /** Contents of a file, when available (only manifests are needed). */
   read: (path: string) => string | undefined;
+  /** Who owns it (the GitHub organization or user), when known: their libraries are in-house. */
+  owner?: string;
+}
+
+/**
+ * Something the analyzer saw but couldn't explain, where an investigation
+ * starts: an in-house library no rule knows, an image nothing says what it
+ * is, a setting pointing at a host that's none of ours, a service with no
+ * connections at all.
+ */
+export interface RepoLead {
+  kind: 'library' | 'image' | 'address' | 'unconnected';
+  /** The component it's about (its id), if any. */
+  component: string | null;
+  /** The library, the image, the setting's name, or the component's name. */
+  subject: string;
+  /** Where it was seen: a file, or "file: SETTING". */
+  where: string;
+  /** For an address: the host it points at (never the whole value). */
+  host?: string;
+  /** For an address: the image that host runs, when a compose or Kubernetes service says. */
+  image?: string;
 }
 
 export type ComponentKind = 'app' | 'library';
@@ -309,8 +332,24 @@ export function rulesProblems(snapshot: RepoSnapshot): string[] {
   );
 }
 
+/** Leads of one investigation at most (the first of each kind come first). */
+const MAX_LEADS = 60;
+const LEAD_ORDER: RepoLead['kind'][] = ['library', 'address', 'image', 'unconnected'];
+
+/** Hosts that are never another service: this machine, an IP address. */
+const isLocalOrIp = (host: string) =>
+  host === 'localhost' || host === '0.0.0.0' || /^[\d.]+$/.test(host) || host.includes(':');
+
 /** Build the architecture model of a repository. */
 export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
+  return analyzeRepoWithLeads(snapshot).model;
+}
+
+/** The model, and what the analyzer couldn't explain (for an investigation). */
+export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
+  model: RepoModel;
+  leads: RepoLead[];
+} {
   // ── The repository's own topology rules on top of the built-in ones
   const rulesPath = snapshot.files.find(isRulesFile);
   const repoRules = rulesPath ? parseRules(readManifest(snapshot, rulesPath) ?? '').rules : null;
@@ -392,6 +431,61 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
     if (c.cargoName) byPackageName.set(c.cargoName, c.path);
   }
 
+  // ── Leads: what the analyzer sees but can't explain
+  const leads = new Map<string, RepoLead>();
+  const lead = (l: RepoLead) => {
+    const key = `${l.kind}|${l.component}|${l.subject}`;
+    if (!leads.has(key)) leads.set(key, l);
+  };
+  // Whose libraries are in-house: the owner's, and those sharing a scope,
+  // module path or Maven group with the repository's own
+  const owner = snapshot.owner?.toLowerCase();
+  const ownScopes = new Set<string>();
+  const ownModulePrefixes = new Set<string>();
+  const ownGroups = new Set<string>();
+  for (const c of found.values()) {
+    const scope = /^(@[^/]+)\//.exec(c.pkg?.name ?? '')?.[1];
+    if (scope) ownScopes.add(scope.toLowerCase());
+    if (c.goModule)
+      ownModulePrefixes.add(c.goModule.split('/').slice(0, 2).join('/').toLowerCase());
+    for (const file of c.buildFiles) {
+      if (!file.endsWith('pom.xml')) continue;
+      const group = groupIn(readManifest(snapshot, file) ?? '');
+      if (group) ownGroups.add(group.split('.').slice(0, 2).join('.').toLowerCase());
+    }
+  }
+  const inHouse = (dep: string): boolean => {
+    const d = dep.toLowerCase();
+    if (isInternalPackage(rules, dep)) return true;
+    const scope = /^(@[^/]+)\//.exec(d)?.[1];
+    if (scope) return ownScopes.has(scope) || (!!owner && scope === `@${owner}`);
+    if (d.includes(':')) {
+      // Maven "group:artifact"
+      const group = d.split(':')[0];
+      return (
+        Array.from(ownGroups).some((g) => group === g || group.startsWith(`${g}.`)) ||
+        (!!owner && group.split('.').includes(owner))
+      );
+    }
+    if (d.includes('/')) {
+      // A Go module path
+      const prefix = d.split('/').slice(0, 2).join('/');
+      return ownModulePrefixes.has(prefix) || (!!owner && d.split('/')[1] === owner);
+    }
+    return (
+      !!owner &&
+      (d.startsWith(`${owner}-`) || d.startsWith(`${owner}_`) || d.startsWith(`${owner}.`))
+    );
+  };
+  /** An image from a private registry, or the owner's own on a public one. */
+  const privateImage = (image: string) => {
+    const first = image.split('/')[0].toLowerCase();
+    return (
+      (image.includes('/') && (first.includes('.') || first.includes(':'))) ||
+      (!!owner && first === owner)
+    );
+  };
+
   // ── Links: what each component uses, how, and the evidence
   const resources = new Map<string, RepoResource>();
   const links = new Map<string, Map<string, RepoLink>>(); // component → `${how} ${to}` → link
@@ -448,6 +542,8 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
         }
         const t = technologyForPackage(rules, dep);
         if (t) link(c.path, technology(t), DEFAULT_HOW[t.kind], `${file}: ${dep}`);
+        else if (inHouse(dep))
+          lead({ kind: 'library', component: c.path, subject: dep, where: file });
       }
     }
     // Go: internal modules this one requires
@@ -514,6 +610,8 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
   };
   const hostToComponent = new Map<string, string>();
   const hostToTech = new Map<string, TechnologyRule>();
+  /** Hosts running an image nothing explains. */
+  const hostImage = new Map<string, string>();
   const workloadOwner = new Map<Workload, RepoComponent>();
   for (const w of workloads) {
     const tech = w.image ? technologyForImage(rules, w.image) : null;
@@ -524,6 +622,7 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
       continue;
     }
     let comp = componentOf(w);
+    const unexplained = !comp && !!w.image && !w.build && privateImage(w.image);
     // A Kubernetes workload with no source here (an infra repository): a service of its own
     if (!comp && !w.build && isKubernetes(w.file)) {
       comp = {
@@ -538,6 +637,11 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
       };
       components.push(comp);
       deps.set(comp.id, new Set());
+    }
+    // Something runs here that no rule and no source in this repository explains
+    if (unexplained) {
+      lead({ kind: 'image', component: comp?.id ?? null, subject: w.image!, where: w.file });
+      for (const h of hosts) hostImage.set(h, w.image!);
     }
     if (!comp) continue;
     comp.kind = 'app';
@@ -574,6 +678,20 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
       const db = tech.kind === 'datastore' ? databaseIn(value) : null;
       if (db) link(comp.id, channel(tech, db, 'database'), 'reads-writes', evidence);
       else link(comp.id, technology(tech), DEFAULT_HOW[tech.kind], evidence);
+    } else {
+      // A host that's none of ours and no known technology: what is it?
+      for (const h of hosts) {
+        if (hostToComponent.has(h) || isLocalOrIp(h)) continue;
+        const image = hostImage.get(h);
+        lead({
+          kind: 'address',
+          component: comp.id,
+          subject: name,
+          where,
+          host: h,
+          ...(image ? { image } : {}),
+        });
+      }
     }
     // A topic or queue it publishes to or consumes
     const value1 = value.trim();
@@ -644,7 +762,14 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
   components.sort((a, b) =>
     a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === 'app' ? -1 : 1,
   );
-  return {
+  // A service connected to nothing at all: its code knows what it talks to
+  const dependedOn = new Set(components.flatMap((c) => c.dependsOn));
+  for (const c of components) {
+    if (c.kind === 'app' && !c.links?.length && !c.dependsOn.length && !dependedOn.has(c.id)) {
+      lead({ kind: 'unconnected', component: c.id, subject: c.name, where: c.path });
+    }
+  }
+  const model: RepoModel = {
     name: snapshot.name,
     components,
     // Running infrastructure nobody uses still shows (a database in compose), unless
@@ -656,6 +781,12 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
           (!r.on && !Array.from(resources.values()).some((o) => o.on === r.id && used.has(o.id))),
       )
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+  };
+  return {
+    model,
+    leads: Array.from(leads.values())
+      .sort((a, b) => LEAD_ORDER.indexOf(a.kind) - LEAD_ORDER.indexOf(b.kind))
+      .slice(0, MAX_LEADS),
   };
 }
 
