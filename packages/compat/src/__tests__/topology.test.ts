@@ -336,6 +336,10 @@ describe('what the analyzer reads', () => {
     }
   });
 
+  // Pull request checks parse files from untrusted branches: this catches parsing
+  // that grows faster than the input (an alias bomb, a backtracking regex on a long
+  // line), which would take seconds to minutes here. It runs in ~110 ms on a
+  // developer machine; the limit leaves room for a busy CI runner.
   it('stays fast on hostile input', () => {
     const t0 = performance.now();
     analyzeRepo(
@@ -346,6 +350,6 @@ describe('what the analyzer reads', () => {
         'docker-compose.yml': `services:\n  api:\n    environment:\n${'      K: v\n'.repeat(5000)}`,
       }),
     );
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 });
