@@ -339,9 +339,7 @@ const RESOURCE_SHAPES = new Set(['rectangle', 'cylinder', 'queue']);
 function resourceNode(diagramId: string, r: RepoResource): MavisElement | undefined {
   return live().find(
     (e) =>
-      e.diagramId === diagramId &&
-      RESOURCE_SHAPES.has(e.type) &&
-      (labelOf(e) === resourceLabel(r) || labelOf(e) === r.name),
+      e.diagramId === diagramId && RESOURCE_SHAPES.has(e.type) && labelOf(e) === resourceLabel(r),
   );
 }
 
