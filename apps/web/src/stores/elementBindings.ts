@@ -1,5 +1,5 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
-import { facingSides, sideMidpoint } from '@mavisdraw/math';
+import { anchorPoint, anchorSide, facingSides, sideMidpoint } from '@mavisdraw/math';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -182,6 +182,23 @@ export function getBindingEdgePoint(
 }
 
 /**
+ * A fixed attachment point on a shape (0–1 across its box), `gap` outside
+ * the side it's on, turned with the shape.
+ */
+export function anchoredPoint(element: MavisElement, anchor: [number, number], gap: number): Point {
+  const [x, y] = anchorPoint(element, anchor, gap);
+  if (!element.angle) return { x, y };
+  const cx = element.x + element.width / 2;
+  const cy = element.y + element.height / 2;
+  const cos = Math.cos(element.angle);
+  const sin = Math.sin(element.angle);
+  return {
+    x: cx + (x - cx) * cos - (y - cy) * sin,
+    y: cy + (x - cx) * sin + (y - cy) * cos,
+  };
+}
+
+/**
  * After a container moved or resized, re-fit its label and re-glue every
  * arrow bound to it. Safe to call for any element id; no-ops otherwise.
  */
@@ -239,13 +256,27 @@ function glueEndpoints(
   const points = arrow.points.map((p) => [...p] as [number, number]);
   let glued = false;
   let moved = false;
-  const place = (index: number, otherIndex: number, target: MavisElement, gap: number) => {
-    const other = points[otherIndex];
-    const edge = getBindingEdgePoint(target, arrow.x + other[0], arrow.y + other[1], gap);
-    const value: [number, number] = [edge.x - arrow.x, edge.y - arrow.y];
+  const setPoint = (index: number, x: number, y: number) => {
+    const value: [number, number] = [x - arrow.x, y - arrow.y];
     if (value[0] !== points[index][0] || value[1] !== points[index][1]) moved = true;
     points[index] = value;
     glued = true;
+  };
+  const place = (
+    index: number,
+    otherIndex: number,
+    target: MavisElement,
+    binding: NonNullable<LinearElement['startBinding']>,
+  ) => {
+    // Attached at a fixed point (a connection dot): it stays there
+    if (binding.anchor) {
+      const at = anchoredPoint(target, binding.anchor, binding.gap);
+      setPoint(index, at.x, at.y);
+      return;
+    }
+    const other = points[otherIndex];
+    const edge = getBindingEdgePoint(target, arrow.x + other[0], arrow.y + other[1], binding.gap);
+    setPoint(index, edge.x, edge.y);
   };
   const last = points.length - 1;
   const start = arrow.startBinding ? targetFor(arrow.startBinding.elementId) : null;
@@ -270,21 +301,28 @@ function glueEndpoints(
       height: 0,
     });
     const [fromSide, toSide] = facingSides(startShape ?? looseEnd(0), endShape ?? looseEnd(last));
-    const put = (index: number, value: [number, number]) => {
-      const local: [number, number] = [value[0] - arrow.x, value[1] - arrow.y];
-      if (local[0] !== points[index][0] || local[1] !== points[index][1]) moved = true;
-      points[index] = local;
-      glued = true;
-    };
+    // An end attached at a connection dot keeps it; the other faces it
+    const endAt = (
+      shape: MavisElement,
+      binding: NonNullable<LinearElement['startBinding']>,
+      facing: ReturnType<typeof anchorSide>,
+    ) =>
+      binding.anchor
+        ? anchorPoint(shape, binding.anchor, binding.gap)
+        : sideMidpoint(shape, facing, binding.gap);
     if (startShape && arrow.startBinding) {
-      put(0, sideMidpoint(startShape, fromSide, arrow.startBinding.gap));
+      const [x, y] = endAt(startShape, arrow.startBinding, fromSide);
+      setPoint(0, x, y);
     }
-    if (endShape && arrow.endBinding) put(last, sideMidpoint(endShape, toSide, arrow.endBinding.gap));
+    if (endShape && arrow.endBinding) {
+      const [x, y] = endAt(endShape, arrow.endBinding, toSide);
+      setPoint(last, x, y);
+    }
   } else {
     // Each end aims at its neighbouring point: a bent connector keeps the
     // side it leaves from (for a straight one that's the other end)
-    if (start && arrow.startBinding) place(0, 1, start, arrow.startBinding.gap);
-    if (end && arrow.endBinding) place(last, last - 1, end, arrow.endBinding.gap);
+    if (start && arrow.startBinding) place(0, 1, start, arrow.startBinding);
+    if (end && arrow.endBinding) place(last, last - 1, end, arrow.endBinding);
   }
   if (glued && (always || moved)) {
     const updated = bump(arrow, { points });

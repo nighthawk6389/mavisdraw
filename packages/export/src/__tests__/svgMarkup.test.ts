@@ -200,3 +200,35 @@ describe('untrusted diagram data', () => {
     );
   });
 });
+
+describe('elbow connectors in exports and embeds', () => {
+  it('are drawn along their route around the shapes, as in the editor, not as a diagonal', () => {
+    const a = el({ id: 'A', type: 'rectangle', x: 0, y: 0, width: 100, height: 60 });
+    const b = el({ id: 'B', type: 'rectangle', x: 300, y: 200, width: 100, height: 60 });
+    const elbow = el({
+      ...arrow,
+      id: 'e',
+      x: 100,
+      y: 30,
+      points: [
+        [0, 0],
+        [200, 200],
+      ],
+      startBinding: { elementId: 'A', gap: 0 },
+      endBinding: { elementId: 'B', gap: 0 },
+      routingMode: 'elbow',
+    });
+    const svg = renderSvgMarkup([a, b, elbow]);
+    const path = /<path d="M 0 0 L ([^"]+)" fill="none"/.exec(svg);
+    expect(path).not.toBeNull();
+    // Several orthogonal legs, ending where it was bound
+    const points = `0 0 L ${path![1]}`.split(' L ').map((p) => p.split(' ').map(Number));
+    expect(points.length).toBeGreaterThan(2);
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1];
+      const [x2, y2] = points[i];
+      expect(x1 === x2 || y1 === y2).toBe(true);
+    }
+    expect(points[points.length - 1]).toEqual([200, 200]);
+  });
+});

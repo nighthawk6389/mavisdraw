@@ -515,10 +515,11 @@ describe('connectors attach where people expect', () => {
   });
 
   it('attaches just outside a shape at the same distance on screen at any zoom', () => {
-    const h = harness([rect('b', 400, 100, 160, 80)], { tool: 'arrow' });
+    const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
     h.callbacks.getViewport().setViewport({ scrollX: 0, scrollY: 0, zoom: 0.25 });
-    // 12 screen px left of b's left edge (48 canvas units): still attaches
-    h.drag([0, 35], [400 * 0.25 - 12, 35]);
+    // 12 screen px left of b's left edge (48 canvas units), away from its
+    // connection dot (that would fix the side): still attaches
+    h.drag([0, 28], [400 * 0.25 - 12, 28]);
     expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 48);
   });
 
@@ -705,5 +706,33 @@ describe('drawing a connector point by point', () => {
     h.drag([100, 100], [300, 180]);
     expect(connectors(h)).toHaveLength(1);
     expect(h.mgr.isGestureActive()).toBe(false);
+  });
+});
+
+describe('connection dots fix the side', () => {
+  it('dragged from one shape’s right dot onto another’s top dot: both ends keep those sides', () => {
+    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 300, 100, 60)]);
+    // Hover by A's right side: its dots show (they sit 14 px outside the outline)
+    h.mgr.onPointerMove(205, 130);
+    h.mgr.onPointerDown(214, 130, { button: 0, shiftKey: false });
+    for (const [x, y] of [
+      [260, 200],
+      [400, 280],
+      [450, 286],
+    ]) {
+      h.mgr.onPointerMove(x, y);
+    }
+    // Over B's top dot, it's lit
+    expect(h.mgr.getHoveredAnchor()).toBe('top');
+    h.mgr.onPointerUp(450, 286);
+    const arrowId = h.all().find((e) => e.type === 'arrow')!.id;
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(arrowId, 'start', 'a', 0, [1, 0.5]);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(arrowId, 'end', 'b', 0, [0.5, 0]);
+  });
+
+  it('dropped inside a shape (not on a dot): the end slides to face the other end', () => {
+    const h = harness([rect('b', 400, 100, 160, 80)], { tool: 'arrow' });
+    h.drag([100, 140], [480, 140]);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
   });
 });

@@ -7,6 +7,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
+import { routeElbow } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
 import { cylinderPaths, iconById, iconPlacement, queuePaths } from './library.js';
 
@@ -124,6 +125,32 @@ interface Ctx {
   sketchy: boolean;
   gen: ReturnType<typeof rough.generator> | null;
   portalHooks: boolean;
+  /** Every element by id: elbow connectors route around the shapes they join. */
+  byId: Map<string, MavisElement>;
+}
+
+/**
+ * The points a connector is drawn through (element-local): an auto-routed
+ * elbow connector's route around the shapes it joins, as the editor draws
+ * it; otherwise its own points.
+ */
+function routeOf(el: LinearElement, ctx: Ctx): [number, number][] {
+  const pts = el.points;
+  if (el.routingMode !== 'elbow' || pts.length < 2 || (el.elbowManualRoute && pts.length > 2)) {
+    return pts;
+  }
+  const shapeFor = (binding: LinearElement['startBinding']) => {
+    const shape = binding ? ctx.byId.get(binding.elementId) : undefined;
+    return shape && !shape.isDeleted ? shape : null;
+  };
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  return routeElbow(
+    [el.x + first[0], el.y + first[1]],
+    [el.x + last[0], el.y + last[1]],
+    shapeFor(el.startBinding),
+    shapeFor(el.endBinding),
+  ).map(([x, y]) => [x - el.x, y - el.y] as [number, number]);
 }
 
 function strokeOf(el: MavisElement, ctx: Ctx) {
@@ -265,7 +292,7 @@ function icon(el: MavisElement, ctx: Ctx): string {
 }
 
 function linear(el: LinearElement, ctx: Ctx): string {
-  const pts = el.points.map(([x, y]) => [num(x), num(y)] as [number, number]);
+  const pts = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   if (pts.length < 2) return '';
   let body: string;
   if (el.routingMode === 'curved' && pts.length === 2) {
@@ -498,6 +525,7 @@ export function renderSvgMarkup(
     sketchy,
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
+    byId: new Map(live.map((el) => [el.id, el])),
   };
 
   const bounds = computeElementsBounds(live);
@@ -509,7 +537,7 @@ export function renderSvgMarkup(
   const width = options.maxWidth && w > options.maxWidth ? options.maxWidth : w;
   const height = num((h * width) / w);
 
-  const byId = new Map(live.map((el) => [el.id, el]));
+  const byId = ctx.byId;
   const body = stacked(live)
     .map((el) => {
       const container =

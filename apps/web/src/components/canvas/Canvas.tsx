@@ -1031,8 +1031,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           }
         },
         pushHistory,
-        bindArrow: (arrowId, endpoint, targetId, gap) => {
-          useElementsStore.getState().bindArrow(arrowId, endpoint, targetId, gap);
+        bindArrow: (arrowId, endpoint, targetId, gap, anchor) => {
+          useElementsStore.getState().bindArrow(arrowId, endpoint, targetId, gap, anchor);
         },
         unbindArrow: (arrowId, endpoint, record) => {
           useElementsStore.getState().unbindArrow(arrowId, endpoint, record);

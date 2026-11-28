@@ -24,6 +24,7 @@ import {
   selectionFrame,
   frameContainsPoint,
   unionVisualBounds,
+  type AnchorPosition,
   type ResizeHandle,
   type SelectionFrame,
 } from './HitTesting';
@@ -142,6 +143,8 @@ export interface InteractionCallbacks {
     endpoint: 'start' | 'end',
     targetId: string,
     gap: number,
+    /** A fixed point on the shape (0–1 across its box) the end stays at. */
+    anchor?: [number, number],
   ) => void;
   /** `record: false`: part of the gesture's undo step, not one of its own. */
   unbindArrow: (arrowId: string, endpoint: 'start' | 'end', record?: boolean) => void;
@@ -195,6 +198,14 @@ const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navi
 const LABELLED_TYPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
 /** How far outside a shape's outline a connector end still attaches (screen px). */
 const BINDING_PX = 16;
+
+/** The fixed attachment point (0–1 across a shape's box) of each connection dot. */
+const ANCHOR_AT: Record<AnchorPosition, [number, number]> = {
+  top: [0.5, 0],
+  right: [1, 0.5],
+  bottom: [0.5, 1],
+  left: [0, 0.5],
+};
 /** Connection dots: where they answer a press, and how near a shape shows them (screen px). */
 const ANCHOR_HIT_PX = 10;
 const ANCHOR_PROXIMITY_PX = 30;
@@ -319,6 +330,8 @@ export class InteractionManager {
   private anchorTarget: MavisElement | null = null;
   private hoveredAnchor: string | null = null;
   private anchorSourceElement: MavisElement | null = null;
+  /** The connection dot a connector is being dragged out of. */
+  private anchorSourceSide: AnchorPosition | null = null;
   private snapTarget: { element: MavisElement; anchor: string } | null = null;
 
   // Rebinding state (Phase 4)
@@ -741,6 +754,7 @@ export class InteractionManager {
           if (anchor) {
             this.mode = 'creating-from-anchor';
             this.anchorSourceElement = sourceElement;
+            this.anchorSourceSide = anchorHit;
             this.startCanvasPoint = { x: anchor.x, y: anchor.y };
             this.creatingSeed = Math.floor(Math.random() * 2 ** 31);
             this.creatingId = '';
@@ -984,12 +998,7 @@ export class InteractionManager {
         if (this.creatingElement && 'points' in this.creatingElement) {
           const linear = this.creatingElement as LinearElement;
           const end = linear.points[linear.points.length - 1];
-          const target = this.bindingTargetAt(
-            linear.x + end[0],
-            linear.y + end[1],
-            new Set([linear.id]),
-          );
-          this.snapTarget = target ? { element: target.element, anchor: '' } : null;
+          this.showBindingTarget(linear.x + end[0], linear.y + end[1], new Set([linear.id]));
         }
         break;
       }
@@ -1119,8 +1128,7 @@ export class InteractionManager {
         // Show which shape the end will attach to (never the one it starts from)
         const excludeIds = new Set(this.anchorSourceElement ? [this.anchorSourceElement.id] : []);
         if (this.creatingElement) excludeIds.add(this.creatingElement.id);
-        const target = this.bindingTargetAt(canvasPoint.x, canvasPoint.y, excludeIds);
-        this.snapTarget = target ? { element: target.element, anchor: '' } : null;
+        this.showBindingTarget(canvasPoint.x, canvasPoint.y, excludeIds);
         break;
       }
 
@@ -1143,13 +1151,7 @@ export class InteractionManager {
         newPoints[endIndex] = [at.x - arrow.x, at.y - arrow.y];
 
         this.callbacks.updateElementSilent(arrow.id, { points: newPoints } as Partial<LinearElement>);
-        if (nearbyShape) {
-          this.snapTarget = { element: nearbyShape, anchor: '' };
-          this.anchorTarget = nearbyShape;
-        } else {
-          this.snapTarget = null;
-          this.anchorTarget = null;
-        }
+        this.showBindingTarget(at.x, at.y, new Set([arrow.id]));
 
         this.callbacks.invalidateStatic();
         break;
@@ -1377,28 +1379,20 @@ export class InteractionManager {
 
           this.callbacks.addElement(this.creatingElement);
 
-          // Bind start to anchor source element
+          // It starts at the dot it was dragged out of, and stays on that side
           if (this.anchorSourceElement) {
-            this.callbacks.bindArrow(
-              this.creatingElement.id,
-              'start',
-              this.anchorSourceElement.id,
-              0,
-            );
+            this.bind(this.creatingElement.id, 'start', {
+              element: this.anchorSourceElement,
+              gap: 0,
+              anchor: this.anchorSourceSide ? ANCHOR_AT[this.anchorSourceSide] : undefined,
+            });
           }
 
           // Bind end if snapped to a target (not back onto the shape it came from)
           if (this.anchorSourceElement) excludeIds.add(this.anchorSourceElement.id);
           const endPt = linear.points[linear.points.length - 1];
           const endTarget = this.bindingTargetAt(linear.x + endPt[0], linear.y + endPt[1], excludeIds);
-          if (endTarget) {
-            this.callbacks.bindArrow(
-              this.creatingElement.id,
-              'end',
-              endTarget.element.id,
-              endTarget.gap,
-            );
-          }
+          if (endTarget) this.bind(this.creatingElement.id, 'end', endTarget);
 
           this.callbacks.select(this.creatingElement.id);
           if (!this.callbacks.isToolLocked()) {
@@ -1422,8 +1416,10 @@ export class InteractionManager {
         }
         this.creatingElement = null;
         this.anchorSourceElement = null;
+        this.anchorSourceSide = null;
         this.snapTarget = null;
         this.anchorTarget = null;
+        this.hoveredAnchor = null;
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1441,20 +1437,14 @@ export class InteractionManager {
             arrow.y + arrow.points[idx][1],
             new Set([arrow.id]),
           );
-          if (newTarget) {
-            this.callbacks.bindArrow(
-              arrow.id,
-              this.rebindingEnd,
-              newTarget.element.id,
-              newTarget.gap,
-            );
-          }
+          if (newTarget) this.bind(arrow.id, this.rebindingEnd, newTarget);
         }
         this.rebindingEnd = null;
         this.rebindingArrowId = '';
         this.rebindingOriginalPoints = [];
         this.snapTarget = null;
         this.anchorTarget = null;
+        this.hoveredAnchor = null;
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1900,6 +1890,19 @@ export class InteractionManager {
   }
 
   /** Select a newly created element, hand portals their child diagram, leave the tool. */
+  /** Attach a connector's end to a shape (at a fixed point when it was dropped on a dot). */
+  private bind(
+    arrowId: string,
+    endpoint: 'start' | 'end',
+    target: { element: MavisElement; gap: number; anchor?: [number, number] },
+  ): void {
+    if (target.anchor) {
+      this.callbacks.bindArrow(arrowId, endpoint, target.element.id, target.gap, target.anchor);
+    } else {
+      this.callbacks.bindArrow(arrowId, endpoint, target.element.id, target.gap);
+    }
+  }
+
   /** Add a new connector, attaching each end to the shape it's over (or just outside). */
   private addConnector(linear: LinearElement): void {
     const excludeIds = new Set([linear.id]);
@@ -1913,12 +1916,10 @@ export class InteractionManager {
     );
     this.snapTarget = null;
     this.callbacks.addElement(linear);
-    if (endTarget) {
-      this.callbacks.bindArrow(linear.id, 'end', endTarget.element.id, endTarget.gap);
-    }
-    if (startTarget) {
-      this.callbacks.bindArrow(linear.id, 'start', startTarget.element.id, startTarget.gap);
-    }
+    this.anchorTarget = null;
+    this.hoveredAnchor = null;
+    if (endTarget) this.bind(linear.id, 'end', endTarget);
+    if (startTarget) this.bind(linear.id, 'start', startTarget);
     this.finishCreation(linear);
   }
 
@@ -1962,8 +1963,7 @@ export class InteractionManager {
     points[points.length - 1] = this.polylinePoint(canvasPoint);
     this.creatingElement = { ...linear, points } as MavisElement;
     const [ex, ey] = points[points.length - 1];
-    const target = this.bindingTargetAt(linear.x + ex, linear.y + ey, new Set([linear.id]));
-    this.snapTarget = target ? { element: target.element, anchor: '' } : null;
+    this.showBindingTarget(linear.x + ex, linear.y + ey, new Set([linear.id]));
   }
 
   /** A click while drawing point by point: a new point, or (on the last one) the end. */
@@ -1993,6 +1993,8 @@ export class InteractionManager {
     this.mode = 'idle';
     this.creatingElement = null;
     this.snapTarget = null;
+    this.anchorTarget = null;
+    this.hoveredAnchor = null;
     this.polylineFinishedAt = performance.now();
     if (!linear) return true;
     // Without the point that was following the pointer
@@ -2171,9 +2173,35 @@ export class InteractionManager {
     x: number,
     y: number,
     exclude: Set<string>,
-  ): { element: MavisElement; gap: number } | null {
+  ): { element: MavisElement; gap: number; anchor?: [number, number] } | null {
     const zoom = Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
-    return findBindingTarget(x, y, this.callbacks.getElements(), exclude, BINDING_PX / zoom);
+    const elements = this.callbacks.getElements();
+    // On one of a shape's connection dots: attached at that side, and kept
+    // there as the shape moves (draw.io, Lucid)
+    const near = findNearbyShapeForAnchors(x, y, elements, exclude, this.anchorProximity());
+    const dot = near
+      ? hitTestAnchorPoint({ x, y }, near, this.anchorHitRadius(), this.anchorDotOffset())
+      : null;
+    if (near && dot) return { element: near, gap: 0, anchor: ANCHOR_AT[dot] };
+    return findBindingTarget(x, y, elements, exclude, BINDING_PX / zoom);
+  }
+
+  /**
+   * While a connector's end is dragged: the shape it would attach to lights
+   * up and shows its connection dots, the one under the pointer lit
+   * (dropping there fixes the side).
+   */
+  private showBindingTarget(x: number, y: number, exclude: Set<string>): void {
+    const target = this.bindingTargetAt(x, y, exclude);
+    this.snapTarget = target ? { element: target.element, anchor: '' } : null;
+    const elements = this.callbacks.getElements();
+    const near =
+      target?.element ??
+      findNearbyShapeForAnchors(x, y, elements, exclude, this.anchorProximity());
+    this.anchorTarget = near ?? null;
+    this.hoveredAnchor = near
+      ? (hitTestAnchorPoint({ x, y }, near, this.anchorHitRadius(), this.anchorDotOffset()) ?? null)
+      : null;
   }
 
   /** Connection dots are drawn the same size at any zoom: so is where they answer. */

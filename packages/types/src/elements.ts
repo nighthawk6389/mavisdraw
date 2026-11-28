@@ -117,11 +117,25 @@ export interface QueueElement extends BaseElement {
   type: 'queue';
 }
 
+/** Where a connector's end is attached. */
+export interface ConnectorBinding {
+  elementId: string;
+  /** How far outside the shape's outline the end sits. */
+  gap: number;
+  /**
+   * A fixed point on the shape, kept as it moves or resizes: 0–1 across its
+   * box, so [1, 0.5] is the middle of its right side. Set when a connector
+   * starts from, or is dropped on, a connection dot. Absent, the end slides
+   * around the outline to face where the connector goes.
+   */
+  anchor?: [number, number];
+}
+
 export interface LinearElement extends BaseElement {
   type: 'line' | 'arrow' | 'freedraw';
   points: [number, number][];
-  startBinding: { elementId: string; gap: number } | null;
-  endBinding: { elementId: string; gap: number } | null;
+  startBinding: ConnectorBinding | null;
+  endBinding: ConnectorBinding | null;
   routingMode: RoutingMode;
   startArrowhead: Arrowhead;
   endArrowhead: Arrowhead;

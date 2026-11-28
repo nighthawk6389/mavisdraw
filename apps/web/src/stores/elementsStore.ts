@@ -257,6 +257,8 @@ interface ElementsState {
     endpoint: 'start' | 'end',
     targetId: string,
     gap: number,
+    /** A fixed point on the shape (0–1 across its box) the end stays at. */
+    anchor?: [number, number],
   ) => void;
 
   /**
@@ -830,7 +832,13 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   // ── Arrow Binding ──────────────────────────────────────────
 
-  bindArrow: (arrowId: string, endpoint: 'start' | 'end', targetId: string, gap: number) => {
+  bindArrow: (
+    arrowId: string,
+    endpoint: 'start' | 'end',
+    targetId: string,
+    gap: number,
+    anchor?: [number, number],
+  ) => {
     const state = get();
     const arrow = state.elements.get(arrowId);
     const target = state.elements.get(targetId);
@@ -844,10 +852,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       const currentArrow = next.get(arrowId) as LinearElement | undefined;
       if (!currentArrow) return prev;
 
+      const binding = anchor ? { elementId: targetId, gap, anchor } : { elementId: targetId, gap };
       const bindingUpdate =
-        endpoint === 'start'
-          ? { startBinding: { elementId: targetId, gap } }
-          : { endBinding: { elementId: targetId, gap } };
+        endpoint === 'start' ? { startBinding: binding } : { endBinding: binding };
 
       next.set(arrowId, {
         ...currentArrow,

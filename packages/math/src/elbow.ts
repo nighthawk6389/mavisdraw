@@ -66,6 +66,31 @@ export function facingSides(a: ElbowBox, b: ElbowBox): [ConnectionSide, Connecti
   return bcy >= acy ? ['bottom', 'top'] : ['top', 'bottom'];
 }
 
+/** The side a fixed attachment point (0–1 across a box) is on: the nearest edge. */
+export function anchorSide(anchor: [number, number]): ConnectionSide {
+  return getConnectionSide(anchor[0], anchor[1], 0, 0, 1, 1);
+}
+
+/** A fixed attachment point (0–1 across the box), `gap` outside the side it's on. */
+export function anchorPoint(box: ElbowBox, anchor: [number, number], gap = 0): [number, number] {
+  let x = box.x + anchor[0] * box.width;
+  let y = box.y + anchor[1] * box.height;
+  switch (anchorSide(anchor)) {
+    case 'top':
+      y -= gap;
+      break;
+    case 'bottom':
+      y += gap;
+      break;
+    case 'left':
+      x -= gap;
+      break;
+    default:
+      x += gap;
+  }
+  return [x, y];
+}
+
 /** The middle of a box's side, `gap` outside it. */
 export function sideMidpoint(box: ElbowBox, side: ConnectionSide, gap = 0): [number, number] {
   switch (side) {
@@ -140,6 +165,176 @@ export function calculateElbowRoute(
     const midY = start[1] + dy / 2;
     return [start, [start[0], midY], [end[0], midY], end];
   }
+}
+
+// ── Routing around shapes ─────────────────────────────────────────
+
+/** Each bend costs as much as this much extra length: routes with fewer bends win. */
+const BEND_COST = 60;
+
+const DIRS: [number, number][] = [
+  [1, 0], // right
+  [0, 1], // down
+  [-1, 0], // left
+  [0, -1], // up
+];
+const DIR_OF_SIDE: Record<ConnectionSide, number> = { right: 0, bottom: 1, left: 2, top: 3 };
+
+/**
+ * An elbow route from `start` to `end` (absolute coordinates) that goes
+ * around the shapes it connects instead of through them, as Excalidraw's
+ * and draw.io's do. Each end leaves or arrives through the side it's on
+ * (`startBox`/`endBox`: the shapes it's attached to, if any). The route
+ * runs on a sparse grid of lines along the shapes' padded edges and between
+ * them, and takes the fewest bends, then the shortest length. Without
+ * shapes, or when they overlap too closely to pass between, it's the plain
+ * route (`calculateElbowRoute`).
+ */
+export function routeElbow(
+  start: [number, number],
+  end: [number, number],
+  startBox?: ElbowBox | null,
+  endBox?: ElbowBox | null,
+): [number, number][] {
+  const startDir = startBox
+    ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height)
+    : null;
+  const endDir = endBox
+    ? getConnectionSide(end[0], end[1], endBox.x, endBox.y, endBox.width, endBox.height)
+    : null;
+  const boxes = [startBox, endBox].filter((b): b is ElbowBox => !!b);
+  if (boxes.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, boxes);
+    if (around) return around;
+  }
+  return calculateElbowRoute(start, end, startDir, endDir);
+}
+
+function routeAroundBoxes(
+  start: [number, number],
+  startDir: ConnectionSide | null,
+  end: [number, number],
+  endDir: ConnectionSide | null,
+  boxes: ElbowBox[],
+): [number, number][] | null {
+  // The ends step out MARGIN from their sides; the shapes, padded by a
+  // little less, are what the route can't cross
+  const pad = MARGIN - 1;
+  const walls = boxes.map((b) => ({
+    x0: b.x - pad,
+    y0: b.y - pad,
+    x1: b.x + b.width + pad,
+    y1: b.y + b.height + pad,
+  }));
+  const from = startDir ? departPoint(start, startDir) : start;
+  const to = endDir ? departPoint(end, endDir) : end;
+  const inside = (x: number, y: number) =>
+    walls.some((w) => x > w.x0 && x < w.x1 && y > w.y0 && y < w.y1);
+  if (inside(from[0], from[1]) || inside(to[0], to[1])) return null;
+  const crosses = (x1: number, y1: number, x2: number, y2: number) =>
+    walls.some((w) =>
+      y1 === y2
+        ? y1 > w.y0 && y1 < w.y1 && Math.max(x1, x2) > w.x0 && Math.min(x1, x2) < w.x1
+        : x1 > w.x0 && x1 < w.x1 && Math.max(y1, y2) > w.y0 && Math.min(y1, y2) < w.y1,
+    );
+
+  // Lines the route may run along: through the end points, along each
+  // shape's padded edges, and halfway between things
+  const xs = new Set<number>([from[0], to[0], (from[0] + to[0]) / 2]);
+  const ys = new Set<number>([from[1], to[1], (from[1] + to[1]) / 2]);
+  for (const b of boxes) {
+    xs.add(b.x - MARGIN);
+    xs.add(b.x + b.width + MARGIN);
+    ys.add(b.y - MARGIN);
+    ys.add(b.y + b.height + MARGIN);
+  }
+  if (boxes.length === 2) {
+    const [a, b] = boxes;
+    const [left, right] = a.x <= b.x ? [a, b] : [b, a];
+    if (right.x > left.x + left.width) xs.add((left.x + left.width + right.x) / 2);
+    const [upper, lower] = a.y <= b.y ? [a, b] : [b, a];
+    if (lower.y > upper.y + upper.height) ys.add((upper.y + upper.height + lower.y) / 2);
+  }
+  const X = Array.from(xs).sort((p, q) => p - q);
+  const Y = Array.from(ys).sort((p, q) => p - q);
+  const fi = X.indexOf(from[0]);
+  const fj = Y.indexOf(from[1]);
+  const ti = X.indexOf(to[0]);
+  const tj = Y.indexOf(to[1]);
+
+  // A* over (grid point, direction of travel); cost = length + bends
+  const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
+  const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
+  const key = (i: number, j: number, d: number) => (i * Y.length + j) * 5 + (d + 1);
+  const best = new Map<number, number>();
+  const cameFrom = new Map<number, number>();
+  const heuristic = (i: number, j: number) => Math.abs(X[i] - to[0]) + Math.abs(Y[j] - to[1]);
+  type Node = { i: number; j: number; d: number; g: number; f: number };
+  const open: Node[] = [{ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) }];
+  best.set(key(fi, fj, firstDir), 0);
+  let goal: Node | null = null;
+  while (open.length > 0) {
+    let at = 0;
+    for (let n = 1; n < open.length; n++) if (open[n].f < open[at].f) at = n;
+    const node = open.splice(at, 1)[0];
+    if (node.g > (best.get(key(node.i, node.j, node.d)) ?? Infinity)) continue;
+    if (node.i === ti && node.j === tj) {
+      // Arriving: one more bend unless already heading into the end's side
+      const total = node.g + (lastDir >= 0 && node.d !== lastDir ? BEND_COST : 0);
+      if (!goal || total < goal.g) goal = { ...node, g: total };
+      continue;
+    }
+    if (goal && node.f >= goal.g) break;
+    for (let d = 0; d < 4; d++) {
+      // Never straight back the way it came
+      if (node.d >= 0 && d === (node.d + 2) % 4) continue;
+      const i = node.i + DIRS[d][0];
+      const j = node.j + DIRS[d][1];
+      if (i < 0 || j < 0 || i >= X.length || j >= Y.length) continue;
+      if (inside(X[i], Y[j]) || crosses(X[node.i], Y[node.j], X[i], Y[j])) continue;
+      const g =
+        node.g +
+        Math.abs(X[i] - X[node.i]) +
+        Math.abs(Y[j] - Y[node.j]) +
+        (node.d >= 0 && d !== node.d ? BEND_COST : 0);
+      const k = key(i, j, d);
+      if (g >= (best.get(k) ?? Infinity)) continue;
+      best.set(k, g);
+      cameFrom.set(k, key(node.i, node.j, node.d));
+      open.push({ i, j, d, g, f: g + heuristic(i, j) });
+    }
+  }
+  if (!goal) return null;
+
+  // Walk back, then drop the points a straight run passes through
+  const path: [number, number][] = [];
+  let k: number | undefined = key(goal.i, goal.j, goal.d);
+  while (k !== undefined) {
+    const cell = Math.floor(k / 5);
+    path.unshift([X[Math.floor(cell / Y.length)], Y[cell % Y.length]]);
+    k = cameFrom.get(k);
+  }
+  return simplifyRoute([start, ...path, end]);
+}
+
+/** Without repeated points or points in the middle of a straight run. */
+function simplifyRoute(points: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    const before = out[out.length - 2];
+    if (
+      before &&
+      last &&
+      ((before[0] === last[0] && last[0] === p[0]) || (before[1] === last[1] && last[1] === p[1]))
+    ) {
+      out[out.length - 1] = p;
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
 }
 
 // ── Internal helpers ──────────────────────────────────────────────

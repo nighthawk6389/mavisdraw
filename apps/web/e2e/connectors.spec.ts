@@ -128,4 +128,38 @@ test.describe('Connectors', () => {
     expect(line.points).toHaveLength(2);
     expect(line.width).toBeCloseTo(200);
   });
+
+  test('a connector dragged from a connection dot keeps that side as the shapes move', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A: right middle at (220, 130)
+    await page.keyboard.press('r');
+    await drag(page, [400, 300], [520, 360]); // B: top middle at (460, 300)
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    // Hover by A's right side, press its dot (just outside), drag onto B's top dot
+    await page.mouse.move(b.x + 224, b.y + 130);
+    await page.mouse.move(b.x + 234, b.y + 130, { steps: 2 });
+    await page.mouse.down();
+    await page.mouse.move(b.x + 350, b.y + 220, { steps: 6 });
+    await page.mouse.move(b.x + 460, b.y + 286, { steps: 6 });
+    await page.mouse.up();
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')! as El & {
+      startBinding: { anchor?: [number, number] } | null;
+      endBinding: { anchor?: [number, number] } | null;
+    };
+    expect(arrow.startBinding?.anchor).toEqual([1, 0.5]);
+    expect(arrow.endBinding?.anchor).toEqual([0.5, 0]);
+
+    // Move A below and to the right of B: the connector still leaves A's right side
+    await page.keyboard.press('Escape');
+    await drag(page, [160, 110], [660, 510]);
+    const all = await elements(page);
+    const boxA = all.find((e) => e.type === 'rectangle' && e.x > 500)!;
+    const moved = all.find((e) => e.type === 'arrow')!;
+    const start = moved.points![0];
+    expect(moved.x + start[0]).toBeCloseTo(boxA.x + boxA.width);
+    expect(moved.y + start[1]).toBeCloseTo(boxA.y + boxA.height / 2);
+  });
 });

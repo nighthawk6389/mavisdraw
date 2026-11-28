@@ -1,5 +1,10 @@
 import type { MavisElement, Point, Bounds, LinearElement } from '@mavisdraw/types';
-import { getCubicControlPoints, cubicPoint, calculateElbowRoute, getConnectionSide, getSegmentOrientation } from '@mavisdraw/math';
+import {
+  getCubicControlPoints,
+  cubicPoint,
+  getSegmentOrientation,
+  routeElbow,
+} from '@mavisdraw/math';
 
 const HANDLE_SIZE = 8;
 /** How close to a line or an outline still counts as on it, in screen pixels. */
@@ -223,39 +228,12 @@ function hitTestElbowLine(
   tolerance: number,
   elementsMap?: Map<string, MavisElement>,
 ): boolean {
-  const start: [number, number] = [
-    linear.x + linear.points[0][0],
-    linear.y + linear.points[0][1],
-  ];
-  const end: [number, number] = [
-    linear.x + linear.points[linear.points.length - 1][0],
-    linear.y + linear.points[linear.points.length - 1][1],
-  ];
-
-  let startDir = null as ReturnType<typeof getConnectionSide> | null;
-  let endDir = null as ReturnType<typeof getConnectionSide> | null;
-
-  if (elementsMap && linear.startBinding) {
-    const bound = elementsMap.get(linear.startBinding.elementId);
-    if (bound) {
-      startDir = getConnectionSide(start[0], start[1], bound.x, bound.y, bound.width, bound.height);
-    }
-  }
-
-  if (elementsMap && linear.endBinding) {
-    const bound = elementsMap.get(linear.endBinding.elementId);
-    if (bound) {
-      endDir = getConnectionSide(end[0], end[1], bound.x, bound.y, bound.width, bound.height);
-    }
-  }
-
-  const elbowPoints = calculateElbowRoute(start, end, startDir, endDir);
-
-  for (let i = 0; i < elbowPoints.length - 1; i++) {
-    const a = { x: elbowPoints[i][0], y: elbowPoints[i][1] };
-    const b = { x: elbowPoints[i + 1][0], y: elbowPoints[i + 1][1] };
-    const dist = distanceToSegment(canvasPoint, a, b);
-    if (dist <= tolerance) return true;
+  // The same route the canvas draws
+  const route = computeElbowPoints(linear, elementsMap);
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = { x: linear.x + route[i][0], y: linear.y + route[i][1] };
+    const b = { x: linear.x + route[i + 1][0], y: linear.y + route[i + 1][1] };
+    if (distanceToSegment(canvasPoint, a, b) <= tolerance) return true;
   }
   return false;
 }
@@ -270,7 +248,7 @@ export interface ElbowSegmentHit {
 /**
  * Compute elbow routing points for a linear element in element-local coordinates.
  * If elbowManualRoute is true and points.length > 2, returns stored points.
- * Otherwise computes via calculateElbowRoute with binding-aware directions.
+ * Otherwise routes around the shapes it joins (`routeElbow`).
  */
 /** Routes by connector, kept while it and the shapes it joins are unchanged. */
 const elbowRoutes = new WeakMap<
@@ -301,28 +279,15 @@ export function computeElbowPoints(
   const cached = elbowRoutes.get(element);
   if (cached && cached.start === startShape && cached.end === endShape) return cached.points;
 
-  const startDir = startShape
-    ? getConnectionSide(
-        element.x + start[0],
-        element.y + start[1],
-        startShape.x,
-        startShape.y,
-        startShape.width,
-        startShape.height,
-      )
-    : null;
-  const endDir = endShape
-    ? getConnectionSide(
-        element.x + end[0],
-        element.y + end[1],
-        endShape.x,
-        endShape.y,
-        endShape.width,
-        endShape.height,
-      )
-    : null;
-
-  const points = calculateElbowRoute(start, end, startDir, endDir);
+  // Around the shapes it joins, leaving and arriving through their sides
+  const boxOf = (shape: MavisElement | undefined) =>
+    shape && !shape.isDeleted ? (shape.angle ? getVisualBounds(shape) : shape) : null;
+  const points = routeElbow(
+    [element.x + start[0], element.y + start[1]],
+    [element.x + end[0], element.y + end[1]],
+    boxOf(startShape),
+    boxOf(endShape),
+  ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
   elbowRoutes.set(element, { start: startShape, end: endShape, points });
   return points;
 }

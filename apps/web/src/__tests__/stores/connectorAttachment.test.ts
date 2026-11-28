@@ -124,3 +124,57 @@ describe('connector ends stay on the outline', () => {
     expect(ends(arrow.id)).toEqual({ start: [-300, 310], end: [0, 330] });
   });
 });
+
+describe('a connector attached at a connection dot keeps that side', () => {
+  it('a straight connector stays on the right side however the shape moves', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 0);
+    const arrow = addArrow([
+      [100, 30],
+      [400, 30],
+    ]);
+    store().bindArrow(arrow.id, 'start', a.id, 0, [1, 0.5]);
+    store().bindArrow(arrow.id, 'end', b.id, 0);
+    // A goes far below and right of B: without the anchor its end would
+    // slide round to face B; it stays at A's right middle instead
+    store().updateElement(a.id, { x: 700, y: 500 });
+    expect(ends(arrow.id).start).toEqual([800, 530]);
+    // ...and follows a resize
+    store().updateElement(a.id, { width: 200, height: 100 });
+    expect(ends(arrow.id).start).toEqual([900, 550]);
+  });
+
+  it('an auto-routed elbow connector leaves from its fixed side, the other end faces it', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 300);
+    const arrow = addArrow([
+      [50, 60],
+      [450, 300],
+    ]);
+    store().updateElement(arrow.id, { routingMode: 'elbow' } as Partial<MavisElement>);
+    store().bindArrow(arrow.id, 'start', a.id, 0, [0.5, 1]); // bottom dot
+    store().bindArrow(arrow.id, 'end', b.id, 0);
+    store().updateElement(b.id, { x: 600, y: 0 }); // B now to the right, level with A
+    expect(ends(arrow.id).start).toEqual([50, 60]); // still the bottom middle
+  });
+
+  it('the side goes with the binding: copied with it, dropped when unbound', () => {
+    const a = addRect(0, 0);
+    const arrow = addArrow([
+      [100, 30],
+      [300, 30],
+    ]);
+    store().bindArrow(arrow.id, 'start', a.id, 0, [1, 0.5]);
+    expect((get(arrow.id) as LinearElement).startBinding).toEqual({
+      elementId: a.id,
+      gap: 0,
+      anchor: [1, 0.5],
+    });
+    const copies = store().duplicateElements([a.id, arrow.id]);
+    const copiedArrow = copies.find((c) => c.type === 'arrow') as LinearElement;
+    const copiedBox = copies.find((c) => c.type === 'rectangle')!;
+    expect(copiedArrow.startBinding).toEqual({ elementId: copiedBox.id, gap: 0, anchor: [1, 0.5] });
+    store().unbindArrow(arrow.id, 'start');
+    expect((get(arrow.id) as LinearElement).startBinding).toBeNull();
+  });
+});
