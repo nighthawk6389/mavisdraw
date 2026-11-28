@@ -80,7 +80,7 @@ export async function insertTemplate(
   ]);
   const result = await importMermaidGraph(parseMermaidFlowchart(template.mermaid), at);
   // A fresh map is for looking at: nothing selected (and no style panel
-  // squeezing the canvas after it's been framed)
+  // over it). Selected, it's framed beside the panel
   if (options.select === false) useSelectionStore.getState().clearSelection();
   getCanvasController()?.invalidate();
   // Let the canvas and the panels settle before framing the map

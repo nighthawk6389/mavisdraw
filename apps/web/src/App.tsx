@@ -159,6 +159,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const canEditProject = usePermissionStore((s) => s.canEdit);
   const showStylePanel = useUIStore((s) => s.showStylePanel);
   const showLibrary = useUIStore((s) => s.showLibrary);
+  const showMinimap = useUIStore((s) => s.showMinimap);
   const role = usePermissionStore((s) => s.role);
   const showVersionHistory = useUIStore((s) => s.showVersionHistory);
   // Presenting (or following someone who is): the map, and nothing else
@@ -397,34 +398,44 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
             </div>
           )}
 
-          {/* Portal properties panel overlay */}
-          {showPortalProperties && (
-            <div className="absolute top-2 right-2 z-30">
-              <PortalProperties />
+          {/* What's selected, floating over the canvas's right side (above
+              the overview map and zoom controls): selecting never resizes
+              the canvas or moves the view */}
+          {!inPresentation && (
+            <div
+              data-testid="inspector"
+              className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2"
+              style={{ bottom: showMinimap ? 200 : 56 }}
+            >
+              {showPortalProperties && (
+                <div className="pointer-events-auto">
+                  <PortalProperties />
+                </div>
+              )}
+              {/* The component the selected shape shows: atop the style
+                  panel, or on its own when there's none (viewers) */}
+              {settledSingleId && !(canEditProject && showStylePanel) && (
+                <Suspense fallback={null}>
+                  <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
+                </Suspense>
+              )}
+              {canEditProject && (
+                <StylePanel
+                  header={
+                    settledSingleId ? (
+                      <Suspense fallback={null}>
+                        <ComponentPanel elementId={settledSingleId} canEdit embedded />
+                      </Suspense>
+                    ) : null
+                  }
+                />
+              )}
             </div>
           )}
         </div>
 
         {!inPresentation && (
           <>
-            {/* The component the selected shape shows: atop the style column,
-                or its own column when there's no style panel (viewers) */}
-            {settledSingleId && !(canEditProject && showStylePanel) && (
-              <Suspense fallback={null}>
-                <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
-              </Suspense>
-            )}
-            {canEditProject && (
-              <StylePanel
-                header={
-                  settledSingleId ? (
-                    <Suspense fallback={null}>
-                      <ComponentPanel elementId={settledSingleId} canEdit embedded />
-                    </Suspense>
-                  ) : null
-                }
-              />
-            )}
             {canEditProject && <LayerPanel />}
             {showVersionHistory && (
               <Suspense fallback={null}>

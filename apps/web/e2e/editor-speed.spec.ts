@@ -57,7 +57,7 @@ test.describe('Editor speed', () => {
     // It took seconds before (one store update per shape)
     expect(nudge).toBeLessThan(400);
 
-    const swatch = page.getByRole('button', { name: /Stroke colour #e03131/i }).first();
+    const swatch = page.getByRole('button', { name: 'Stroke colour: Red' }).first();
     await expect(swatch).toBeVisible();
     const restyle = await swatch.evaluate((button) => {
       const t0 = performance.now();

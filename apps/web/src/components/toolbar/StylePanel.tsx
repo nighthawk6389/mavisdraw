@@ -2,6 +2,9 @@ import React, { useCallback, useMemo } from 'react';
 import { useElementsStore, type AlignmentType, type DistributeDirection } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useUIStore } from '../../stores/uiStore';
+import { useToolStore, type Tool } from '../../stores/toolStore';
+import { useStylePrefs } from '../../stores/stylePrefsStore';
+import * as actions from '../../editor/actions';
 import { ICONS } from '@mavisdraw/export/library';
 import { LibraryIcon } from '../library/LibraryIcon';
 import type {
@@ -15,12 +18,65 @@ import type {
   RoutingMode,
   Arrowhead,
   VerticalAlign,
+  ElementType,
 } from '@mavisdraw/types';
 
-const PRESET_COLORS = [
-  '#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00',
-  '#7048e8', '#0c8599', '#e64980', '#868e96', '#ffffff',
+type Swatch = { value: string; name: string };
+
+const STROKE_COLORS: Swatch[] = [
+  { value: '#1e1e1e', name: 'Black' },
+  { value: '#e03131', name: 'Red' },
+  { value: '#2f9e44', name: 'Green' },
+  { value: '#1971c2', name: 'Blue' },
+  { value: '#f08c00', name: 'Orange' },
+  { value: '#7048e8', name: 'Violet' },
+  { value: '#0c8599', name: 'Teal' },
+  { value: '#e64980', name: 'Pink' },
+  { value: '#868e96', name: 'Grey' },
+  { value: '#ffffff', name: 'White' },
 ];
+
+/** Fills are lighter tints, so outlines and labels stay readable (Excalidraw). */
+const BACKGROUND_COLORS: Swatch[] = [
+  { value: '#ffc9c9', name: 'Light red' },
+  { value: '#b2f2bb', name: 'Light green' },
+  { value: '#a5d8ff', name: 'Light blue' },
+  { value: '#ffec99', name: 'Light yellow' },
+  { value: '#ffd8a8', name: 'Light orange' },
+  { value: '#d0bfff', name: 'Light violet' },
+  { value: '#99e9f2', name: 'Light teal' },
+  { value: '#fcc2d7', name: 'Light pink' },
+  { value: '#e9ecef', name: 'Light grey' },
+  { value: '#ffffff', name: 'White' },
+];
+
+/** The fill a shape gets when a fill style is picked while it has no colour. */
+const DEFAULT_FILL = '#a5d8ff';
+
+/** Shapes that can be filled (not connectors, text or images). */
+const FILLABLE = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'portal',
+]);
+
+/** What each drawing tool makes: with one active and nothing selected, the panel sets its style. */
+const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
+  rectangle: 'rectangle',
+  ellipse: 'ellipse',
+  diamond: 'diamond',
+  cylinder: 'cylinder',
+  queue: 'queue',
+  line: 'line',
+  arrow: 'arrow',
+  freedraw: 'freedraw',
+  text: 'text',
+  portal: 'portal',
+};
 
 const FILL_STYLES: { value: FillStyle; label: string }[] = [
   { value: 'none', label: 'None' },
@@ -39,6 +95,7 @@ const STROKE_WIDTHS: { value: number; label: string }[] = [
   { value: 1, label: 'Thin' },
   { value: 2, label: 'Normal' },
   { value: 4, label: 'Bold' },
+  { value: 6, label: 'Extra bold' },
 ];
 
 const FONT_FAMILIES: { value: FontFamily; label: string }[] = [
@@ -156,6 +213,9 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
   const styleKey = useElementsStore((s) => selectionStyleKey(s.elements, selectedIds));
   const alignElements = useElementsStore((s) => s.alignElements);
   const distributeElements = useElementsStore((s) => s.distributeElements);
+  const activeTool = useToolStore((s) => s.activeTool);
+  const renderMode = useUIStore((s) => s.renderMode);
+  const prefs = useStylePrefs((s) => s.prefs);
 
   // Get selected elements (read again whenever what the panel shows changes)
   const selectedElements = useMemo(() => {
@@ -171,39 +231,95 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     // eslint-disable-next-line react-hooks/exhaustive-deps -- styleKey: what the panel shows changed
   }, [selectedIds, styleKey]);
 
+  // Nothing selected and a drawing tool in hand: the panel sets the style
+  // the next shape gets (a preview of it, from the remembered style)
+  const drawingType = selectedElements.length === 0 ? DRAWING_TYPES[activeTool] : undefined;
+  const preview = useMemo(
+    () =>
+      drawingType
+        ? useElementsStore.getState().createElement(drawingType, 'preview', 0, 0, 100, 60)
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefs/renderMode: the preview's style
+    [drawingType, prefs, renderMode],
+  );
+  /** What the panel shows and changes: the selection, or the next shape. */
+  const targets = useMemo(
+    () => (preview ? [preview] : selectedElements),
+    [preview, selectedElements],
+  );
+
   // Get common property values from selection
   const getCommonValue = useCallback(
     <K extends keyof MavisElement>(key: K): MavisElement[K] | null => {
-      if (selectedElements.length === 0) return null;
-      const first = selectedElements[0][key];
-      const allSame = selectedElements.every((el) => el[key] === first);
+      if (targets.length === 0) return null;
+      const first = targets[0][key];
+      const allSame = targets.every((el) => el[key] === first);
       return allSame ? first : null;
     },
-    [selectedElements],
+    [targets],
   );
 
   // One undo step per change; continuous edits (sliders, colour drags)
   // with the same key merge into a single step.
   const selectionKey = useMemo(() => Array.from(selectedIds).sort().join(','), [selectedIds]);
 
-  // Per-element updates fired by one control interaction share an undo step
-  const updateElement = useCallback(
-    (id: string, updates: Partial<MavisElement>) => {
+
+  /**
+   * Apply a change, element by element (`changesFor`), in one store update
+   * and one undo step. It's remembered for new shapes too; with nothing
+   * selected (a drawing tool in hand) it only sets the next shape's style.
+   */
+  const applyEach = useCallback(
+    (
+      elements: MavisElement[],
+      changesFor: (el: MavisElement) => Partial<MavisElement>,
+      remembered: Record<string, unknown>,
+      coalesce?: string,
+    ) => {
+      useStylePrefs.getState().remember(remembered);
+      if (preview) return;
       const store = useElementsStore.getState();
-      store.pushHistory(`panel:${selectionKey}`);
-      store.updateElementSilent(id, updates);
+      store.pushHistory(coalesce ? `${coalesce}:${selectionKey}` : `panel:${selectionKey}`);
+      store.updateElementsSilent(elements.map((el) => ({ id: el.id, changes: changesFor(el) })));
     },
-    [selectionKey],
+    [preview, selectionKey],
   );
 
   const applyToAll = useCallback(
-    (updates: Partial<MavisElement>, coalesce?: string) => {
-      const store = useElementsStore.getState();
-      store.pushHistory(coalesce ? `${coalesce}:${selectionKey}` : undefined);
-      // One store update for the whole selection (it used to be one per shape)
-      store.updateElementsSilent(selectedElements.map((el) => ({ id: el.id, changes: updates })));
-    },
-    [selectedElements, selectionKey],
+    (updates: Partial<MavisElement>, coalesce?: string) =>
+      applyEach(targets, () => updates, updates as Record<string, unknown>, coalesce),
+    [applyEach, targets],
+  );
+
+  // A colour shows at once: picking one fills shapes that had no fill
+  const setBackground = useCallback(
+    (color: string) =>
+      applyEach(
+        targets,
+        (el) =>
+          color !== 'transparent' && el.fillStyle === 'none'
+            ? { backgroundColor: color, fillStyle: 'solid' }
+            : { backgroundColor: color },
+        color === 'transparent'
+          ? { backgroundColor: color }
+          : { backgroundColor: color, fillStyle: 'solid' },
+        'backgroundColor',
+      ),
+    [applyEach, targets],
+  );
+
+  // ...and a fill style on a shape with no colour gives it one
+  const setFill = useCallback(
+    (fill: FillStyle) =>
+      applyEach(
+        targets,
+        (el) =>
+          fill !== 'none' && el.backgroundColor === 'transparent'
+            ? { fillStyle: fill, backgroundColor: DEFAULT_FILL }
+            : { fillStyle: fill },
+        { fillStyle: fill },
+      ),
+    [applyEach, targets],
   );
 
   // Text styling applies to selected text and to labels inside selected shapes
@@ -211,7 +327,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     const elements = useElementsStore.getState().elements;
     const result: TextElement[] = [];
     const seen = new Set<string>();
-    for (const el of selectedElements) {
+    for (const el of targets) {
       const candidates: (MavisElement | undefined)[] =
         el.type === 'text'
           ? [el]
@@ -225,42 +341,42 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- styleKey covers the labels too
-  }, [selectedElements, styleKey]);
+  }, [targets, styleKey]);
 
   const applyToText = useCallback(
-    (updates: Partial<TextElement>, coalesce?: string) => {
-      const store = useElementsStore.getState();
-      store.pushHistory(coalesce ? `${coalesce}:${selectionKey}` : undefined);
-      store.updateElementsSilent(
-        textTargets.map((el) => ({ id: el.id, changes: updates as Partial<MavisElement> })),
-      );
-    },
-    [textTargets, selectionKey],
+    (updates: Partial<TextElement>, coalesce?: string) =>
+      applyEach(
+        textTargets,
+        () => updates as Partial<MavisElement>,
+        updates as Record<string, unknown>,
+        coalesce,
+      ),
+    [applyEach, textTargets],
   );
 
   // Connector-only settings (routing, arrowheads) for the selected lines and arrows
   const applyToLinear = useCallback(
-    (updates: Partial<LinearElement>) => {
-      const store = useElementsStore.getState();
-      store.pushHistory(`panel:${selectionKey}`);
-      store.updateElementsSilent(
-        selectedElements
-          .filter((el) => el.type === 'arrow' || el.type === 'line')
-          .map((el) => ({ id: el.id, changes: updates as Partial<MavisElement> })),
-      );
-    },
-    [selectedElements, selectionKey],
+    (updates: Partial<LinearElement>) =>
+      applyEach(
+        targets.filter((el) => el.type === 'arrow' || el.type === 'line'),
+        () => updates as Partial<MavisElement>,
+        {},
+      ),
+    [applyEach, targets],
   );
 
   const hasTextSelected = textTargets.length > 0;
-  const hasShapeSelected = selectedElements.some((el) => ICON_SHAPES.has(el.type));
-  const hasLinearSelected = selectedElements.some(
-    (el) => el.type === 'arrow' || el.type === 'line',
-  );
+  const hasShapeSelected = targets.some((el) => ICON_SHAPES.has(el.type));
+  const hasLinearSelected = targets.some((el) => el.type === 'arrow' || el.type === 'line');
+  // Only the controls that apply: fill for shapes, outline width and style
+  // for what has an outline, roughness when hand-drawn
+  const canFill = targets.some((el) => FILLABLE.has(el.type));
+  const hasOutline = targets.some((el) => el.type !== 'text' && el.type !== 'image');
+  const onlyText = targets.every((el) => el.type === 'text');
+  const showRoughness = renderMode === 'sketchy' && hasOutline;
 
-  if (!showStylePanel || selectedElements.length === 0 || settledSelectedIds.size === 0) {
-    return null;
-  }
+  if (!showStylePanel) return null;
+  if (!preview && (selectedElements.length === 0 || settledSelectedIds.size === 0)) return null;
 
   const strokeColor = getCommonValue('strokeColor') ?? '#1e1e1e';
   const backgroundColor = getCommonValue('backgroundColor') ?? 'transparent';
@@ -272,25 +388,72 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
   const icon = getCommonValue('icon') ?? '';
 
   return (
-    <aside data-testid="style-panel" aria-label="Style" className="w-56 bg-white border-l border-gray-200 overflow-y-auto p-3 flex flex-col gap-3 z-10">
+    <aside
+      data-testid="style-panel"
+      aria-label="Style"
+      className="pointer-events-auto min-h-0 w-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 flex flex-col gap-3 shadow-md"
+    >
       {header}
       <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Style</h3>
+      {preview && (
+        <p data-testid="next-shape-style" className="-mt-2 text-xs text-gray-500">
+          For the next {preview.type === 'freedraw' ? 'drawing' : preview.type} you draw
+        </p>
+      )}
+
+      {/* Line up / space out: first when several things are selected */}
+      {selectedElements.length >= 2 && (
+        <Section label="Arrange">
+          <div className="grid grid-cols-3 gap-1">
+            {actions.ALIGN_SHORTCUTS.map((a) => (
+              <AlignButton
+                key={a.alignment}
+                label={`${a.label} (${a.keys})`}
+                icon={ALIGN_ICONS[a.alignment]}
+                onClick={() => alignElements(Array.from(selectedIds), a.alignment)}
+              />
+            ))}
+          </div>
+          {selectedElements.length >= 3 && (
+            <div className="flex gap-1 mt-1">
+              <button
+                className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
+                title="Equal gaps across (Shift+Alt+H)"
+                onClick={() => distributeElements(Array.from(selectedIds), 'horizontal')}
+              >
+                Space across
+              </button>
+              <button
+                className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
+                title="Equal gaps down (Shift+Alt+V)"
+                onClick={() => distributeElements(Array.from(selectedIds), 'vertical')}
+              >
+                Space down
+              </button>
+            </div>
+          )}
+        </Section>
+      )}
 
       {/* Stroke Color */}
-      <Section label="Stroke">
+      <Section label={onlyText ? 'Text colour' : 'Stroke'}>
         <ColorPicker
-          label="Stroke colour"
+          label={onlyText ? 'Text colour' : 'Stroke colour'}
+          colors={STROKE_COLORS}
           value={strokeColor}
           onChange={(color) => applyToAll({ strokeColor: color }, 'strokeColor')}
         />
       </Section>
 
+      {canFill && (
+        <>
       {/* Background Color */}
       <Section label="Background">
         <ColorPicker
           label="Background colour"
+          colors={BACKGROUND_COLORS}
           value={backgroundColor}
-          onChange={(color) => applyToAll({ backgroundColor: color }, 'backgroundColor')}
+          onChange={setBackground}
         />
       </Section>
 
@@ -305,7 +468,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                   ? 'border-blue-500 bg-blue-50 text-blue-700'
                   : 'border-gray-200 text-gray-600 hover:bg-gray-50'
               }`}
-              onClick={() => applyToAll({ fillStyle: fs.value })}
+              onClick={() => setFill(fs.value)}
               aria-pressed={fillStyle === fs.value}
             >
               {fs.label}
@@ -313,7 +476,11 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           ))}
         </div>
       </Section>
+        </>
+      )}
 
+      {hasOutline && (
+        <>
       {/* Stroke Width */}
       <Section label="Stroke Width">
         <div className="flex flex-wrap gap-1">
@@ -331,23 +498,6 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
               {sw.label}
             </button>
           ))}
-        </div>
-        <div className="flex items-center gap-1 mt-1">
-          <button
-            className="w-7 h-7 text-sm rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
-            onClick={() => applyToAll({ strokeWidth: Math.max(1, (strokeWidth as number) - 1) })}
-            aria-label="Thinner"
-          >
-            &minus;
-          </button>
-          <span className="text-xs text-gray-600 w-6 text-center">{strokeWidth}</span>
-          <button
-            className="w-7 h-7 text-sm rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
-            onClick={() => applyToAll({ strokeWidth: Math.min(20, (strokeWidth as number) + 1) })}
-            aria-label="Thicker"
-          >
-            +
-          </button>
         </div>
       </Section>
 
@@ -370,6 +520,8 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           ))}
         </div>
       </Section>
+        </>
+      )}
 
       {/* Opacity */}
       <Section label={`Opacity: ${opacity}%`}>
@@ -384,7 +536,8 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
         />
       </Section>
 
-      {/* Roughness */}
+      {/* Roughness (only drawn by hand) */}
+      {showRoughness && (
       <Section label={`Roughness: ${roughness}`}>
         <input
           type="range"
@@ -397,6 +550,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
         />
       </Section>
+      )}
 
       {/* Icon (shapes only): a datastore's, a service's, a cloud product's */}
       {hasShapeSelected && (
@@ -584,86 +738,6 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
         </>
       )}
 
-      {/* Alignment Tools */}
-      {selectedElements.length >= 2 && (
-        <>
-          <div className="w-full h-px bg-gray-200" />
-          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            Align
-          </h3>
-
-          <div className="grid grid-cols-3 gap-1">
-            <AlignButton
-              label="Left"
-              icon={'\u25C0'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'left')
-              }
-            />
-            <AlignButton
-              label="Center H"
-              icon={'\u2502'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'center-horizontal')
-              }
-            />
-            <AlignButton
-              label="Right"
-              icon={'\u25B6'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'right')
-              }
-            />
-            <AlignButton
-              label="Top"
-              icon={'\u25B2'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'top')
-              }
-            />
-            <AlignButton
-              label="Center V"
-              icon={'\u2500'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'center-vertical')
-              }
-            />
-            <AlignButton
-              label="Bottom"
-              icon={'\u25BC'}
-              onClick={() =>
-                alignElements(Array.from(selectedIds), 'bottom')
-              }
-            />
-          </div>
-
-          {selectedElements.length >= 3 && (
-            <>
-              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mt-1">
-                Distribute
-              </h3>
-              <div className="flex gap-1">
-                <button
-                  className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
-                  onClick={() =>
-                    distributeElements(Array.from(selectedIds), 'horizontal')
-                  }
-                >
-                  Horizontal
-                </button>
-                <button
-                  className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
-                  onClick={() =>
-                    distributeElements(Array.from(selectedIds), 'vertical')
-                  }
-                >
-                  Vertical
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      )}
     </aside>
   );
 }
@@ -687,17 +761,19 @@ function Section({
 
 function ColorPicker({
   label,
+  colors,
   value,
   onChange,
 }: {
   label: string;
+  colors: Swatch[];
   value: string;
   onChange: (color: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap gap-1">
-        {PRESET_COLORS.map((color) => (
+        {colors.map(({ value: color, name }) => (
           <button
             key={color}
             className={`mavis-color w-5 h-5 rounded border ${
@@ -705,8 +781,8 @@ function ColorPicker({
             }`}
             style={{ backgroundColor: color }}
             onClick={() => onChange(color)}
-            title={color}
-            aria-label={`${label} ${color}`}
+            title={name}
+            aria-label={`${label}: ${name}`}
             aria-pressed={value === color}
           />
         ))}
@@ -749,6 +825,15 @@ function ColorPicker({
   );
 }
 
+const ALIGN_ICONS: Record<string, string> = {
+  left: '\u258F',
+  'center-horizontal': '\u2502',
+  right: '\u2595',
+  top: '\u2594',
+  'center-vertical': '\u2500',
+  bottom: '\u2581',
+};
+
 function AlignButton({
   label,
   icon,
@@ -763,6 +848,7 @@ function AlignButton({
       className="px-1 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center justify-center"
       onClick={onClick}
       title={label}
+      aria-label={label}
     >
       {icon}
     </button>

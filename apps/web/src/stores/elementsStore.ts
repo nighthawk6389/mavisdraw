@@ -39,6 +39,14 @@ import {
   recordChange,
 } from './history';
 import { useSelectionStore } from './selectionStore';
+import { useStylePrefs } from './stylePrefsStore';
+import { useUIStore } from './uiStore';
+import {
+  alignOffsets,
+  arrangeUnits,
+  distributeOffsets,
+  type ArrangeUnit,
+} from '../editor/arrange';
 
 export { getBindingEdgePoint } from './elementBindings';
 export type { HistoryEntry } from './history';
@@ -84,40 +92,6 @@ function getElementBounds(el: MavisElement): { minX: number; minY: number; maxX:
   return { minX: el.x, minY: el.y, maxX: el.x + el.width, maxY: el.y + el.height };
 }
 
-function getElWidth(el: MavisElement): number {
-  const b = getElementBounds(el);
-  return b.maxX - b.minX;
-}
-
-function getElHeight(el: MavisElement): number {
-  const b = getElementBounds(el);
-  return b.maxY - b.minY;
-}
-
-/** Shift an element so its visual minX becomes newMinX. */
-function setMinX(el: MavisElement, next: Map<string, MavisElement>, newMinX: number) {
-  const b = getElementBounds(el);
-  const dx = newMinX - b.minX;
-  const current = next.get(el.id)!;
-  next.set(el.id, {
-    ...current,
-    x: current.x + dx,
-    version: current.version + 1,
-    updatedAt: Date.now(),
-  } as MavisElement);
-}
-
-function setMinY(el: MavisElement, next: Map<string, MavisElement>, newMinY: number) {
-  const b = getElementBounds(el);
-  const dy = newMinY - b.minY;
-  const current = next.get(el.id)!;
-  next.set(el.id, {
-    ...current,
-    y: current.y + dy,
-    version: current.version + 1,
-    updatedAt: Date.now(),
-  } as MavisElement);
-}
 
 /**
  * Stacking value for new elements: increases monotonically and is unique per
@@ -147,6 +121,40 @@ const DEFAULT_STYLE = {
   boundElements: [] as { id: string; type: string }[],
   version: 1,
 };
+
+/**
+ * The remembered style for a new element of this type: connectors take no
+ * fill, text no outline width; text's font follows the render mode unless
+ * one was chosen (clean diagrams got the hand-drawn font).
+ */
+function preferredStyle(type: ElementType): Partial<MavisElement> & {
+  fontFamily?: TextElement['fontFamily'];
+  fontSize?: number;
+} {
+  const prefs = useStylePrefs.getState().prefs;
+  const linear = type === 'arrow' || type === 'line' || type === 'freedraw';
+  const style: Record<string, unknown> = {};
+  if (prefs.strokeColor) style.strokeColor = prefs.strokeColor;
+  if (prefs.opacity !== undefined) style.opacity = prefs.opacity;
+  if (prefs.roughness !== undefined) style.roughness = prefs.roughness;
+  if (type !== 'text') {
+    if (prefs.strokeWidth !== undefined) style.strokeWidth = prefs.strokeWidth;
+    if (prefs.strokeStyle) style.strokeStyle = prefs.strokeStyle;
+  }
+  if (!linear && type !== 'text' && type !== 'image') {
+    if (prefs.backgroundColor) style.backgroundColor = prefs.backgroundColor;
+    if (prefs.fillStyle) style.fillStyle = prefs.fillStyle;
+  }
+  return style as Partial<MavisElement>;
+}
+
+/** The font new text gets: the chosen one, else the render mode's. */
+export function preferredFont(): TextElement['fontFamily'] {
+  return (
+    useStylePrefs.getState().prefs.fontFamily ??
+    (useUIStore.getState().renderMode === 'sketchy' ? 'hand-drawn' : 'sans-serif')
+  );
+}
 
 function newSeed(): number {
   return Math.floor(Math.random() * 2 ** 31);
@@ -395,6 +403,41 @@ function restoreSelection(ids: string[] | undefined): void {
     return !!el && !el.isDeleted;
   });
   useSelectionStore.getState().selectMultiple(live);
+}
+
+/**
+ * Move whole units (a group, or a shape) by their offsets in one update and
+ * one undo step; labels and connectors follow their shapes.
+ */
+function moveUnits(
+  get: () => ElementsState,
+  set: (fn: (prev: ElementsState) => Partial<ElementsState>) => void,
+  units: ArrangeUnit[],
+  offsets: { dx: number; dy: number }[],
+): void {
+  if (offsets.every((o) => Math.abs(o.dx) < 0.01 && Math.abs(o.dy) < 0.01)) return;
+  get().pushHistory();
+  set((prev) => {
+    const next = new Map(prev.elements);
+    const now = Date.now();
+    units.forEach((unit, i) => {
+      const { dx, dy } = offsets[i];
+      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+      for (const id of unit.ids) {
+        const el = next.get(id);
+        if (!el) continue;
+        next.set(id, {
+          ...el,
+          x: el.x + dx,
+          y: el.y + dy,
+          version: el.version + 1,
+          updatedAt: now,
+        } as MavisElement);
+      }
+    });
+    for (const unit of units) for (const id of unit.ids) syncBoundElements(next, id);
+    return { elements: next };
+  });
 }
 
 export const useElementsStore = create<ElementsState>((set, get) => ({
@@ -685,6 +728,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       width,
       height,
       ...DEFAULT_STYLE,
+      ...preferredStyle(type),
       seed: newSeed(),
       layerId: activeLayerId(),
       zIndex: nextZIndex(),
@@ -757,8 +801,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           ...base,
           type: 'text',
           text: '',
-          fontSize: 20,
-          fontFamily: 'hand-drawn',
+          fontSize: useStylePrefs.getState().prefs.fontSize ?? 20,
+          fontFamily: preferredFont(),
           textAlign: 'left',
           verticalAlign: 'top',
           containerId: null,
@@ -930,8 +974,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       diagramId: container.diagramId,
       ...boundTextBox(container),
       text,
-      fontSize: connector ? 16 : 20,
-      fontFamily: 'hand-drawn',
+      fontSize: connector ? 16 : (useStylePrefs.getState().prefs.fontSize ?? 20),
+      fontFamily: preferredFont(),
       textAlign: 'center',
       verticalAlign: 'middle',
       containerId,
@@ -1202,103 +1246,15 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
   // ── Alignment ──────────────────────────────────────────────
 
   alignElements: (ids: string[], alignment: AlignmentType) => {
-    const state = get();
-    if (ids.length < 2) return;
-
-    const elems = ids
-      .map((id) => state.elements.get(id))
-      .filter((el): el is MavisElement => el !== undefined && !el.isDeleted && !el.isLocked);
-
-    if (elems.length < 2) return;
-
-    const bounds = elems.map((e) => ({ el: e, b: getElementBounds(e) }));
-
-    state.pushHistory();
-    set((prev) => {
-      const next = new Map(prev.elements);
-
-      switch (alignment) {
-        case 'left': {
-          const ref = Math.min(...bounds.map((e) => e.b.minX));
-          for (const { el } of bounds) setMinX(el, next, ref);
-          break;
-        }
-        case 'center-horizontal': {
-          const ref = (Math.min(...bounds.map((e) => e.b.minX)) + Math.max(...bounds.map((e) => e.b.maxX))) / 2;
-          for (const { el } of bounds) setMinX(el, next, ref - getElWidth(el) / 2);
-          break;
-        }
-        case 'right': {
-          const ref = Math.max(...bounds.map((e) => e.b.maxX));
-          for (const { el } of bounds) setMinX(el, next, ref - getElWidth(el));
-          break;
-        }
-        case 'top': {
-          const ref = Math.min(...bounds.map((e) => e.b.minY));
-          for (const { el } of bounds) setMinY(el, next, ref);
-          break;
-        }
-        case 'center-vertical': {
-          const ref = (Math.min(...bounds.map((e) => e.b.minY)) + Math.max(...bounds.map((e) => e.b.maxY))) / 2;
-          for (const { el } of bounds) setMinY(el, next, ref - getElHeight(el) / 2);
-          break;
-        }
-        case 'bottom': {
-          const ref = Math.max(...bounds.map((e) => e.b.maxY));
-          for (const { el } of bounds) setMinY(el, next, ref - getElHeight(el));
-          break;
-        }
-      }
-
-      for (const { el } of bounds) syncBoundElements(next, el.id);
-      return { elements: next };
-    });
+    const units = arrangeUnits(get().elements, ids);
+    if (units.length < 2) return;
+    moveUnits(get, set, units, alignOffsets(units, alignment));
   },
 
   distributeElements: (ids: string[], direction: DistributeDirection) => {
-    const state = get();
-    if (ids.length < 3) return;
-
-    const elems = ids
-      .map((id) => state.elements.get(id))
-      .filter((el): el is MavisElement => el !== undefined && !el.isDeleted && !el.isLocked);
-
-    if (elems.length < 3) return;
-
-    state.pushHistory();
-    set((prev) => {
-      const next = new Map(prev.elements);
-      const withBounds = elems.map((e) => ({ el: e, b: getElementBounds(e) }));
-
-      if (direction === 'horizontal') {
-        const sorted = withBounds.sort((a, b) => a.b.minX - b.b.minX);
-        const firstX = sorted[0].b.minX;
-        const lastX = sorted[sorted.length - 1].b.maxX;
-        const totalWidth = sorted.reduce((sum, s) => sum + (s.b.maxX - s.b.minX), 0);
-        const gap = (lastX - firstX - totalWidth) / (sorted.length - 1);
-
-        let currentX = sorted[0].b.maxX + gap;
-        for (let i = 1; i < sorted.length - 1; i++) {
-          setMinX(sorted[i].el, next, currentX);
-          currentX += sorted[i].b.maxX - sorted[i].b.minX + gap;
-        }
-      } else {
-        const sorted = withBounds.sort((a, b) => a.b.minY - b.b.minY);
-        const firstY = sorted[0].b.minY;
-        const lastY = sorted[sorted.length - 1].b.maxY;
-        const totalHeight = sorted.reduce((sum, s) => sum + (s.b.maxY - s.b.minY), 0);
-        const gap = (lastY - firstY - totalHeight) / (sorted.length - 1);
-
-        let currentY = sorted[0].b.maxY + gap;
-        for (let i = 1; i < sorted.length - 1; i++) {
-          setMinY(sorted[i].el, next, currentY);
-          currentY += sorted[i].b.maxY - sorted[i].b.minY + gap;
-        }
-      }
-
-      for (const { el } of withBounds) syncBoundElements(next, el.id);
-      return { elements: next };
-    });
+    const units = arrangeUnits(get().elements, ids);
+    if (units.length < 3) return;
+    moveUnits(get, set, units, distributeOffsets(units, direction));
   },
 
   // ── Stacking & locking ─────────────────────────────────────

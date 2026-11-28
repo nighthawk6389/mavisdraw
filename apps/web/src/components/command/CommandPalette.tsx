@@ -179,6 +179,27 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: 'M',
         run: () => useUIStore.getState().toggleMinimap(),
       },
+      ...actions.ALIGN_SHORTCUTS.map((a) => ({
+        id: `cmd-align-${a.alignment}`,
+        kind: 'command' as const,
+        title: `${a.label} (selection)`,
+        hint: a.keys,
+        run: () => actions.align(a.alignment),
+      })),
+      {
+        id: 'cmd-distribute-h',
+        kind: 'command',
+        title: 'Distribute horizontally (equal gaps)',
+        hint: 'Shift+Alt+H',
+        run: () => actions.distribute('horizontal'),
+      },
+      {
+        id: 'cmd-distribute-v',
+        kind: 'command',
+        title: 'Distribute vertically (equal gaps)',
+        hint: 'Shift+Alt+V',
+        run: () => actions.distribute('vertical'),
+      },
       {
         id: 'cmd-mouse-wheel',
         kind: 'command',

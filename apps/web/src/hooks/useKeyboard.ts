@@ -234,6 +234,22 @@ export function useKeyboard(
         }
       }
 
+      // Alt+A/H/D/W/V/S line the selection up, Shift+Alt+H/V spaces it
+      // evenly (Figma's keys, by position so any keyboard layout works)
+      if (!mod && event.altKey && selectedIds.size >= 2) {
+        if (event.shiftKey && (code === 'KeyH' || code === 'KeyV')) {
+          event.preventDefault();
+          actions.distribute(code === 'KeyH' ? 'horizontal' : 'vertical');
+          return;
+        }
+        const shortcut = !event.shiftKey && actions.ALIGN_SHORTCUTS.find((a) => a.code === code);
+        if (shortcut) {
+          event.preventDefault();
+          actions.align(shortcut.alignment);
+          return;
+        }
+      }
+
       // Alt+Arrow: duplicate the selection next to itself in that direction (Miro)
       if (!mod && event.altKey && NUDGE_KEYS[key] && selectedIds.size > 0) {
         event.preventDefault();

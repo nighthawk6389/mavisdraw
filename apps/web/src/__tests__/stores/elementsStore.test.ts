@@ -82,7 +82,8 @@ describe('elementsStore', () => {
       if (el.type === 'text') {
         expect(el.text).toBe('');
         expect(el.fontSize).toBe(20);
-        expect(el.fontFamily).toBe('hand-drawn');
+        // The font follows the render mode (clean by default) unless one was chosen
+        expect(el.fontFamily).toBe('sans-serif');
       }
     });
 

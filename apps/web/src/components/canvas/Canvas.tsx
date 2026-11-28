@@ -813,7 +813,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       renderer.invalidateStatic();
     };
     const fitBounds = (els: MavisElement[]) => {
-      const { width: w, height: h } = containerSize();
+      const { width, height: h } = containerSize();
+      // With something selected, the style panel floats over the right side:
+      // frame the content beside it, not under it
+      const w = Math.max(width / 2, width - inspectorInset());
       if (els.length === 0) {
         renderer.getViewport().reset();
       } else {
@@ -1115,8 +1118,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const { width, height } = entry.contentRect;
         const renderer = rendererRef.current;
         renderer?.resize(width, height);
-        // The inspector column opening beside the canvas mustn't cover the
-        // shape that was just selected: scroll it back into view (never in
+        // A column opening beside the canvas (layers, comments, history)
+        // mustn't cover what's selected: scroll it back into view (never in
         // the middle of a drag, which moves the view itself)
         if (renderer && width < lastWidth && !interactionRef.current?.isGestureActive()) {
           const selected = Array.from(useSelectionStore.getState().selectedIds)
@@ -1718,6 +1721,18 @@ const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navi
 
 /** The same element, faded: about to be erased. One copy per version of it. */
 const fadedCopies = new WeakMap<MavisElement, MavisElement>();
+/** The floating style panel's width plus its margins. */
+const INSPECTOR_INSET = 224 + 24;
+
+/** How much of the canvas's right side the style panel covers (it shows for a selection). */
+function inspectorInset(): number {
+  const panelShows =
+    usePermissionStore.getState().canEdit &&
+    useUIStore.getState().showStylePanel &&
+    useSelectionStore.getState().selectedIds.size > 0;
+  return panelShows ? INSPECTOR_INSET : 0;
+}
+
 function fadedForEraser(el: MavisElement): MavisElement {
   let faded = fadedCopies.get(el);
   if (!faded) {

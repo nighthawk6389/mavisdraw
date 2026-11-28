@@ -1,7 +1,9 @@
 import type { MavisElement, Point } from '@mavisdraw/types';
 import {
   useElementsStore,
+  type AlignmentType,
   type ClipboardEnvelope,
+  type DistributeDirection,
   type ZOrderAction,
 } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -176,6 +178,43 @@ export function selectAll(): void {
   }
   useSelectionStore.getState().selectAll(ids);
 }
+
+/** Line the selection up (whole groups move as one; connectors follow). */
+export function align(alignment: AlignmentType): void {
+  const ids = selectedIds();
+  if (ids.length >= 2) useElementsStore.getState().alignElements(ids, alignment);
+}
+
+/** Equal gaps between the selected shapes (three or more). */
+export function distribute(direction: DistributeDirection): void {
+  const ids = selectedIds();
+  if (ids.length >= 3) useElementsStore.getState().distributeElements(ids, direction);
+}
+
+/** Figma's shortcuts (Alt+letter, by key position, so any layout works). */
+export const ALIGN_SHORTCUTS: {
+  code: string;
+  alignment: AlignmentType;
+  label: string;
+  keys: string;
+}[] = [
+  { code: 'KeyA', alignment: 'left', label: 'Align left', keys: 'Alt+A' },
+  {
+    code: 'KeyH',
+    alignment: 'center-horizontal',
+    label: 'Align centres (horizontally)',
+    keys: 'Alt+H',
+  },
+  { code: 'KeyD', alignment: 'right', label: 'Align right', keys: 'Alt+D' },
+  { code: 'KeyW', alignment: 'top', label: 'Align top', keys: 'Alt+W' },
+  {
+    code: 'KeyV',
+    alignment: 'center-vertical',
+    label: 'Align middles (vertically)',
+    keys: 'Alt+V',
+  },
+  { code: 'KeyS', alignment: 'bottom', label: 'Align bottom', keys: 'Alt+S' },
+];
 
 export function reorder(action: ZOrderAction): void {
   useElementsStore.getState().reorderElements(selectedIds(), action);

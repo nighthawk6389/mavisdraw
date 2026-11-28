@@ -89,7 +89,7 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
       className={
         embedded
           ? 'border-b border-gray-200 pb-3 text-sm'
-          : 'w-56 shrink-0 overflow-y-auto border-l border-gray-200 bg-white p-3 text-sm'
+          : 'pointer-events-auto min-h-0 w-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-md'
       }
       data-testid="component-panel"
       aria-label="Component"

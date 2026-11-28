@@ -1,5 +1,5 @@
 /**
- * When the canvas gets narrower (the inspector column opens beside it), how
+ * When the canvas gets narrower (a column opens beside it), how
  * far to scroll so the selection, visible before, isn't left under the
  * column. Positive moves the view's content left. 0 when nothing needs to
  * change, or when the selection was already off-screen or can't fit anyway.

@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 
 /**
- * Selecting a shape opens the inspector (style, and the component it shows)
- * beside the canvas, which narrows it: the shape must stay in view.
+ * Selecting a shape shows the inspector (style, and the component it shows)
+ * floating over the canvas: the canvas keeps its size and the view stays put.
  */
 
 type Hooks = {
@@ -17,28 +17,54 @@ const hooks = (page: Page) =>
     return { els: h.getActiveElements(), selected: h.getSelectedIds(), vp: h.getViewport() };
   });
 
-test('a shape selected near the right edge stays visible when the inspector opens', async ({
+test('selecting a shape on the right neither resizes the canvas nor moves the view', async ({
   page,
 }) => {
   await mockAuthAndOpenEditor(page);
   const canvas = page.locator('canvas').last();
   const before = (await canvas.boundingBox())!;
 
-  // Draw a box right against the canvas's right edge (it's selected after)
+  // Picking a tool shows the style for the next shape: the canvas doesn't change
   await page.keyboard.press('r');
-  await page.mouse.move(before.x + before.width - 150, before.y + 200);
+  await expect(page.getByTestId('next-shape-style')).toBeVisible();
+  expect((await canvas.boundingBox())!.width).toBe(before.width);
+
+  // Draw a box just left of the panel (it's selected after)
+  const viewBefore = (await hooks(page)).vp;
+  await page.mouse.move(before.x + before.width - 400, before.y + 200);
   await page.mouse.down();
-  await page.mouse.move(before.x + before.width - 30, before.y + 260, { steps: 6 });
+  await page.mouse.move(before.x + before.width - 280, before.y + 260, { steps: 6 });
   await page.mouse.up();
   await expect(page.getByTestId('style-panel')).toBeVisible();
+  await expect(page.getByTestId('next-shape-style')).toBeHidden();
 
-  const after = (await canvas.boundingBox())!;
-  expect(after.width).toBeLessThan(before.width); // the inspector took room
-  const { els, selected, vp } = await hooks(page);
+  expect((await canvas.boundingBox())!.width).toBe(before.width);
+  const { selected, vp } = await hooks(page);
   expect(selected).toHaveLength(1);
-  const box = els.find((e) => e.id === selected[0])!;
-  const right = (box.x + box.width) * vp.zoom + vp.scrollX;
-  const left = box.x * vp.zoom + vp.scrollX;
-  expect(right).toBeLessThanOrEqual(after.width);
-  expect(left).toBeGreaterThanOrEqual(0);
+  expect(vp).toEqual(viewBefore);
+
+  // Deselecting doesn't move it either
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('style-panel')).toBeHidden();
+  expect((await hooks(page)).vp).toEqual(viewBefore);
+});
+
+test('zoom to fit frames a selection beside the style panel, not under it', async ({ page }) => {
+  await mockAuthAndOpenEditor(page);
+  const canvas = page.locator('canvas').last();
+  const b = (await canvas.boundingBox())!;
+  for (const x of [100, 400, 700]) {
+    await page.keyboard.press('r');
+    await page.mouse.move(b.x + x, b.y + 150);
+    await page.mouse.down();
+    await page.mouse.move(b.x + x + 160, b.y + 230, { steps: 4 });
+    await page.mouse.up();
+  }
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Shift+1');
+  await expect(page.getByTestId('style-panel')).toBeVisible();
+  const panel = (await page.getByTestId('style-panel').boundingBox())!;
+  const { els, vp } = await hooks(page);
+  const right = Math.max(...els.map((e) => (e.x + e.width) * vp.zoom + vp.scrollX));
+  expect(b.x + right).toBeLessThan(panel.x);
 });
