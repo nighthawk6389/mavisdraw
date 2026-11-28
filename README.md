@@ -242,10 +242,14 @@ same catalog. Icons are from [Lucide](https://lucide.dev) (ISC); there are no ve
 computer — into a nested architecture map: a level per service and package, linked to its folder,
 its main folders inside, and what each one talks to — the databases it reads and writes, the
 Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
-it calls. It reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle, Cargo,
-.NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config — never source
-code or a real `.env`. In-house technology is taught in `.mavisdraw/topology.yml`; see
-[docs/topology.md](docs/topology.md). Later, **Check against the code** lists what changed since —
+it calls. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle,
+Cargo, .NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config —
+never source code or a real `.env`. In-house technology is taught in `.mavisdraw/topology.yml`; see
+[docs/topology.md](docs/topology.md). For what no rule knows — another team's service behind an
+in-house library, a topic named only in code — **Investigate** has AI read the code (and, if you
+allow it, the organization's other repositories) and report each finding with the lines it came
+from, to add to the map or dismiss; what it learns can go back to the repository as rules in a
+pull request. Later, **Check against the code** lists what changed since —
 new or removed packages, a service that starts consuming a topic, a new database — each with a
 one-click fix, then **Mark map as up to date**.
 

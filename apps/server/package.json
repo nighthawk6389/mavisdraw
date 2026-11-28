@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.58",
+    "@anthropic-ai/sdk": "1.8.0",
     "@fastify/cookie": "^11.0.0",
     "@fastify/cors": "^10.0.0",
     "@fastify/websocket": "^11.0.0",
@@ -39,6 +40,7 @@
     "nanoid": "^5.1.0",
     "nodemailer": "^6.10.1",
     "postgres": "^3.4.0",
+    "yaml": "^2.9.1",
     "yjs": "^13.6.0",
     "zod": "^3.24.0"
   },

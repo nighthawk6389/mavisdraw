@@ -1,0 +1,5 @@
+{
+  "name": "@acme/orders",
+  "scripts": { "start": "node dist/index.js" },
+  "dependencies": { "pg": "^8.0.0" }
+}

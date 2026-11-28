@@ -16,7 +16,12 @@ import {
 } from '@mavisdraw/compat';
 import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import { catalogFor, type LibraryShape } from '@mavisdraw/export/library';
-import { apiGetRepoSnapshot, apiSetProjectRepo, type RepoSourceData } from '../services/api';
+import {
+  apiGetRepoSnapshot,
+  apiSetProjectRepo,
+  type InvestigationFinding,
+  type RepoSourceData,
+} from '../services/api';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useCommentsStore } from '../stores/commentsStore';
@@ -246,6 +251,55 @@ export function focusElement(el: MavisElement): void {
   void showLevel(el.diagramId).then(() =>
     getCanvasController()?.centerOn?.({ x: el.x + el.width / 2, y: el.y + el.height / 2 }),
   );
+}
+
+/** What an investigation found it talks to, as the map's resources are ("order-placed (Kafka topic)"). */
+export function findingResource(f: InvestigationFinding): RepoResource {
+  const kind = f.target.kind === 'service' ? 'external' : f.target.kind;
+  const specific = f.target.technology && f.target.detail;
+  return {
+    id: specific
+      ? `${f.target.technology!.toLowerCase()}/${f.target.name}`
+      : `found/${f.target.name.toLowerCase()}`,
+    name: f.target.name,
+    kind,
+    ...(specific ? { technology: f.target.technology, detail: f.target.detail } : {}),
+  };
+}
+
+/**
+ * Draw what an investigation found, the way a drift fix would: the thing it
+ * talks to (unless the map has it) and an arrow saying how. Returns a
+ * message when it can't.
+ */
+export async function applyFinding(f: InvestigationFinding): Promise<string | null> {
+  const { source } = useRepoStore.getState();
+  const comp: RepoComponent = source?.model.components.find((c) => c.id === f.from) ?? {
+    id: f.from,
+    name: f.fromName,
+    path: f.from,
+    kind: 'app',
+    description: null,
+    modules: [],
+    dependsOn: [],
+    uses: [],
+  };
+  // A call to another component of this repository: an arrow between their portals
+  if (f.target.component) {
+    const from = portalForPath(comp.path);
+    const to = portalForPath(f.target.component);
+    if (!from || !to) return `Add ${!from ? comp.name : f.target.name} to the map first`;
+    if (from.diagramId !== to.diagramId)
+      return `${comp.name} and ${f.target.name} are on different levels`;
+    if (!arrowBetween(from.id, to.id)) connect(from, to, 'calls');
+    return null;
+  }
+  const resource = findingResource(f);
+  return applyDrift({
+    kind: 'resource-added',
+    from: { ...comp, links: [{ to: resource.id, how: f.relation, evidence: [] }] },
+    resource,
+  });
 }
 
 /**

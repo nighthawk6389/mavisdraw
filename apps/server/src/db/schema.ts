@@ -645,3 +645,35 @@ export const userIdentities = pgTable(
     index('user_identities_user_idx').on(table.userId),
   ],
 );
+
+// ── Architecture investigations ─────────────────────────────
+// An AI investigator reading a mapped repository's code (and, if asked, its
+// organization's other repositories) for what the analyzer couldn't
+// explain. Its findings wait here for someone to add to the map or dismiss.
+
+export const repoInvestigations = pgTable(
+  'repo_investigations',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** Who ran it (their GitHub access was used). */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** The mapped repository, "owner/name". */
+    repository: varchar('repository', { length: 201 }).notNull(),
+    /** Whether it could look in the organization's other repositories. */
+    crossRepo: boolean('cross_repo').notNull().default(false),
+    /** running | done | stopped | failed */
+    status: varchar('status', { length: 20 }).notNull().default('running'),
+    /** Findings, each with evidence and a status (new | accepted | dismissed). */
+    findings: jsonb('findings').notNull().default([]),
+    summary: text('summary'),
+    error: text('error'),
+    /** Reads, searches, model turns and tokens it used. */
+    usage: jsonb('usage').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [index('repo_investigations_project_idx').on(table.projectId, table.createdAt)],
+);

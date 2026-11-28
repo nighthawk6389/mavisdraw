@@ -24,6 +24,7 @@ import {
 } from '../../services/github';
 import { toast } from '../../stores/toastStore';
 import PullRequestChecks from './PullRequestChecks';
+import InvestigationPanel from './InvestigationPanel';
 import { useModalDialog } from '../ui/useModalDialog';
 
 const timeAgo = (iso: string) => {
@@ -308,6 +309,13 @@ export default function RepoMapDialog() {
 
             {source.kind === 'github' && source.owner && source.repo && (
               <PullRequestChecks repo={`${source.owner}/${source.repo}`} active={!!source.host} />
+            )}
+            {source.kind === 'github' && source.owner && source.repo && (
+              <InvestigationPanel
+                owner={source.owner}
+                repo={source.repo}
+                host={source.host ?? 'https://github.com'}
+              />
             )}
 
             {drift && drift.length > 0 && (

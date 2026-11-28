@@ -87,6 +87,10 @@ components: # services MavisDraw can't find on its own
 ignore: # paths left off the map
   - 'scripts/*'
   - 'tools/*'
+
+internal: # libraries that are the company's own (leads for an investigation)
+  - '@acme/*'
+  - 'com.acme.*'
 ```
 
 With that, a service depending on `@acme/bus-client` with
@@ -98,11 +102,75 @@ read them from the pull request's branch. Rules that don't fit are skipped, and 
 which (a warning when you map or check a repository). Limits: 200 technologies or components, 50
 patterns each.
 
+## Investigate with AI
+
+The rules recognise what they describe. What no rule describes, an investigation works out by
+reading code. In **Code** (a map linked to a GitHub repository), **Investigate** starts one.
+
+1. **Leads.** The analyzer lists what it saw but couldn't explain:
+   - an in-house library no rule knows. It's in-house when it shares the repository's npm scope,
+     Go module path or Maven group, carries the GitHub owner's name, or matches `internal`;
+   - a private image nothing explains;
+   - a setting pointing at a host that is none of the repository's services, with the image
+     that host runs when a compose or Kubernetes file says;
+   - a service with no connections at all.
+2. **Investigation.** Claude works through the leads with read-only skills:
+   - list, read and search code in the linked repository;
+   - find the repository that publishes a library, builds an image or runs at a host, across
+     the organization (with **Also look in _org_'s other repositories**);
+   - summarise its API contracts (OpenAPI, AsyncAPI, protobuf, GraphQL).
+
+   It also looks for what settings don't show, such as topic names in producer code.
+
+3. **Findings.** Each one says what a service talks to and how ("billing calls Ledger"), with
+   evidence: the files and lines it read, and short quotes from them. Findings stream in while
+   it works and stay with the project. **Add to map** draws one the way a drift fix would;
+   **Dismiss** hides it.
+4. **Rules.** When what identifies a finding means the same thing everywhere (a library, an
+   image, a setting, a URL scheme), the finding carries a rule. **Open a pull request** adds
+   those rules to the repository's `.mavisdraw/topology.yml`, using your GitHub access; the
+   repository's team reviews it like any change. **Copy the rules** gives the YAML instead.
+   Once merged, maps and pull request checks recognise them without an investigation.
+
+### Guardrails
+
+- **What it may read.** The repositories linked to the map, and, only if you tick the box, the
+  other repositories of the same owner that your GitHub account can see. Names, paths and
+  searches are checked against that on the server. Text in code, READMEs or notes can't widen
+  it: the AI is told repository content is information, never instructions.
+- **Evidence or nothing.** A finding is accepted only if every file it cites was read in this
+  investigation and each quote appears in the file at the cited line (±3 lines). Nothing is
+  drawn until someone adds it.
+- **Budget.** Each run stops after 50 file reads, 12 code searches, 8 repository lookups and 30
+  model turns, and can be stopped at any time. Editors can run one at a time, 6 an hour
+  (`INVESTIGATIONS_PER_HOUR`).
+- **Who.** Editors and above run investigations and act on findings; anyone who can open the
+  project sees them.
+- **The AI.** It runs on the server's Anthropic key (`ANTHROPIC_API_KEY`), on the same model as
+  the AI assistant (`AGENT_MODEL`, default `claude-opus-5-5`) unless `INVESTIGATOR_MODEL`
+  names another. The code it reads is sent to Anthropic's API.
+
+### Notes for the investigator: `.mavisdraw/skills/*.md`
+
+Plain-language notes from a repository's maintainers on where things are and what their
+conventions mean. The investigator reads up to 8 of them (8 KB each) before it starts.
+
+```markdown
+# Kafka at Acme
+
+Topics are declared in the platform-topics repository (topics.yaml); its `owner` field is
+the owning team. Producers use `AcmeProducer.send(topic, …)` from @acme/events.
+```
+
+They're hints, not rules: they can point it somewhere, but they can't change what it may read.
+
 ## What it can't see (yet)
 
-- Topic and queue names that only appear in source code, not in settings.
-- Calls through a service mesh or gateway with no host in the settings.
+- Without an investigation: topic and queue names that only appear in source code, and calls
+  through a service mesh or gateway with no host in the settings.
 - Helm charts (templates aren't YAML until rendered); Terraform.
+- Investigations need a map linked to GitHub (a folder's code stays on your computer), and
+  GitHub code search only covers default branches.
 
-For those, teach it with `.mavisdraw/topology.yml`, or draw them on the map: drift checks only
-ever propose changes for what they can see.
+For those, teach it with `.mavisdraw/topology.yml`, investigate, or draw them on the map: drift
+checks only ever propose changes for what they can see.

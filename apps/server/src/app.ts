@@ -15,6 +15,7 @@ import { diagramRoutes } from './routes/diagrams.js';
 import { sharingRoutes } from './routes/sharing.js';
 import { githubRoutes } from './routes/github.js';
 import { agentRoutes } from './routes/agent.js';
+import { investigationRoutes } from './routes/investigations.js';
 import { commentRoutes } from './routes/comments.js';
 import { tourRoutes } from './routes/tours.js';
 import { workspaceRoutes } from './routes/workspaces.js';
@@ -203,6 +204,7 @@ export async function buildApp() {
   await app.register(sharingRoutes);
   await app.register(githubRoutes);
   await app.register(agentRoutes);
+  await app.register(investigationRoutes);
   await app.register(commentRoutes);
   await app.register(tourRoutes);
   await app.register(workspaceRoutes);

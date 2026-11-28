@@ -5,7 +5,10 @@
 // tokens, and requires those tokens on every repository call, like GitHub.
 //
 // Tests set a repository up with POST /__test/repo and read the PR comments
-// back with GET /__test/comments.
+// back with GET /__test/comments. For architecture investigations it also
+// searches code (default branches), lists an organization's repositories,
+// and takes the branch, commit and pull request that teach a repository new
+// rules (read back with GET /__test/pulls).
 
 import http from 'node:http';
 import { createHash, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
@@ -22,6 +25,7 @@ const tokens = new Set();
 const userTokens = new Set();
 let nextCommentId = 1;
 
+const blobSha = (text) => createHash('sha1').update(text).digest('hex');
 const b64url = (s) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
 // ── A stand-in OpenID Connect provider (single sign-on), under /oidc ──
@@ -184,9 +188,32 @@ const server = http.createServer(async (req, res) => {
 
     // ── Test controls ─────────────────────────────────────────
     if (path === '/__test/repo' && req.method === 'POST') {
-      const { repo, trees, contents, pulls, push = true } = await readBody(req);
-      repos.set(repo.toLowerCase(), { trees, contents, pulls, push, comments: {}, checkRuns: [] });
+      const {
+        repo,
+        trees,
+        contents,
+        pulls = {},
+        push = true,
+        defaultBranch = 'main',
+        description = null,
+      } = await readBody(req);
+      repos.set(repo.toLowerCase(), {
+        name: repo,
+        trees,
+        contents,
+        pulls,
+        push,
+        defaultBranch,
+        description,
+        comments: {},
+        checkRuns: [],
+        opened: [],
+      });
       return send(res, 200, { ok: true });
+    }
+    if (path === '/__test/pulls' && req.method === 'GET') {
+      const r = repos.get(url.searchParams.get('repo').toLowerCase());
+      return send(res, 200, { pulls: r?.opened ?? [] });
     }
     if (path === '/__test/comments' && req.method === 'GET') {
       const r = repos.get(url.searchParams.get('repo').toLowerCase());
@@ -219,9 +246,45 @@ const server = http.createServer(async (req, res) => {
         ? send(res, 200, {
             full_name: `${r[1]}/${r[2]}`,
             private: true,
+            default_branch: known.defaultBranch,
+            html_url: `http://localhost:${port}/${known.name}`,
             permissions: { admin: false, push: known.push, pull: true },
           })
         : send(res, 404, { message: 'Not Found' });
+    }
+    // Code search over default branches, within the repo:/org: the query names
+    if (path === '/search/code' && userTokens.has(bearer)) {
+      const q = url.searchParams.get('q') ?? '';
+      const term = /"([^"]+)"/.exec(q)?.[1] ?? q.split(/\s+/)[0];
+      const filename = /filename:(\S+)/.exec(q)?.[1];
+      const inRepos = [...q.matchAll(/repo:(\S+)/g)].map((x) => x[1].toLowerCase());
+      const inOrgs = [...q.matchAll(/org:(\S+)/g)].map((x) => x[1].toLowerCase());
+      const items = [];
+      for (const [key, known] of repos) {
+        if (!inRepos.includes(key) && !inOrgs.includes(key.split('/')[0])) continue;
+        const files = known.contents[known.defaultBranch] ?? known.contents.HEAD ?? {};
+        for (const [p, text] of Object.entries(files)) {
+          if ((filename && !p.endsWith(filename)) || !text.includes(term)) continue;
+          const line = text.split('\n').find((l) => l.includes(term)) ?? '';
+          items.push({
+            path: p,
+            repository: { full_name: known.name },
+            text_matches: [{ fragment: line }],
+          });
+        }
+      }
+      return send(res, 200, { total_count: items.length, items });
+    }
+    // An organization's (or a person's) repositories
+    r = path.match(/^\/(orgs|users)\/([^/]+)\/repos$/);
+    if (r && userTokens.has(bearer)) {
+      const owner = decodeURIComponent(r[2]).toLowerCase();
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const list = [...repos.values()]
+        .filter((x) => x.name.split('/')[0].toLowerCase() === owner)
+        .map((x) => ({ name: x.name.split('/')[1], description: x.description }));
+      if (list.length === 0) return send(res, 404, { message: 'Not Found' });
+      return send(res, 200, page === 1 ? list : []);
     }
 
     // ── The GitHub App authenticating ─────────────────────────
@@ -259,11 +322,48 @@ const server = http.createServer(async (req, res) => {
         tree: paths.map((p) => ({ path: p, type: 'blob' })),
       });
     }
+    if ((m = rest.match(/^contents\/(.+)$/)) && req.method === 'PUT') {
+      // A commit of one file to a branch (opening a pull request)
+      const file = decodeURIComponent(m[1]);
+      const { content, branch, sha } = await readBody(req);
+      const existing = repo.contents[repo.defaultBranch]?.[file];
+      if (existing !== undefined && sha !== blobSha(existing)) {
+        return send(res, 409, { message: 'sha does not match' });
+      }
+      repo.contents[branch] = { ...(repo.contents[branch] ?? {}) };
+      repo.contents[branch][file] = Buffer.from(content, 'base64').toString('utf8');
+      return send(res, 201, { content: { path: file } });
+    }
     if ((m = rest.match(/^contents\/(.+)$/))) {
       const file = decodeURIComponent(m[1]);
       const text = repo.contents[url.searchParams.get('ref')]?.[file];
       if (text === undefined) return send(res, 404, { message: 'Not Found' });
-      return send(res, 200, { encoding: 'base64', content: Buffer.from(text).toString('base64') });
+      return send(res, 200, {
+        encoding: 'base64',
+        content: Buffer.from(text).toString('base64'),
+        sha: blobSha(text),
+      });
+    }
+    if ((m = rest.match(/^git\/ref\/heads\/(.+)$/))) {
+      const branch = decodeURIComponent(m[1]);
+      if (!repo.contents[branch]) return send(res, 404, { message: 'Not Found' });
+      return send(res, 200, { object: { sha: `commit-${branch}` } });
+    }
+    if (rest === 'git/refs' && req.method === 'POST') {
+      const { ref, sha } = await readBody(req);
+      const branch = ref.replace(/^refs\/heads\//, '');
+      const from = sha.replace(/^commit-/, '');
+      repo.contents[branch] = { ...(repo.contents[from] ?? {}) };
+      return send(res, 201, { ref, object: { sha } });
+    }
+    if (rest === 'pulls' && req.method === 'POST') {
+      const pr = await readBody(req);
+      const number = 100 + repo.opened.length;
+      repo.opened.push({ ...pr, number, files: repo.contents[pr.head] ?? {} });
+      return send(res, 201, {
+        number,
+        html_url: `http://localhost:${port}/${repo.name}/pull/${number}`,
+      });
     }
     if ((m = rest.match(/^issues\/(\d+)\/comments$/))) {
       const list = (repo.comments[m[1]] ??= []);

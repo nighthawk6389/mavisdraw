@@ -228,14 +228,18 @@ async function githubFetch<T>(
   path: string,
   accessToken: string,
   enterpriseUrl?: string | null,
+  init: { method?: string; body?: unknown; accept?: string } = {},
 ): Promise<T> {
   const baseUrl = resolveGitHubHost(enterpriseUrl).apiUrl;
   const response = await fetch(`${baseUrl}${path}`, {
+    method: init.method ?? 'GET',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/vnd.github+json',
+      Accept: init.accept ?? 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
+      ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
 
   if (!response.ok) throw githubErrorFor(response.status, response.headers);
@@ -396,6 +400,196 @@ export async function getFileContent(
   }
 
   return result;
+}
+
+// ── Reading across repositories (the architecture investigation) ──────
+
+/** Every file path in a repository at a ref (one call; GitHub stops at ~100k entries). */
+export async function getFileList(
+  accessToken: string,
+  owner: string,
+  repo: string,
+  ref = 'HEAD',
+  enterpriseUrl?: string | null,
+): Promise<{ files: string[]; truncated: boolean }> {
+  const tree = await githubFetch<{
+    tree: Array<{ path: string; type: string }>;
+    truncated: boolean;
+  }>(
+    `${repoUrl(owner, repo)}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+    accessToken,
+    enterpriseUrl,
+  );
+  return {
+    files: tree.tree.filter((e) => e.type === 'blob').map((e) => e.path),
+    truncated: tree.truncated,
+  };
+}
+
+export interface CodeSearchHit {
+  repository: string;
+  path: string;
+  /** Matching snippets GitHub returns (a few lines each). */
+  fragments: string[];
+}
+
+/**
+ * GitHub code search (default branches only). `query` must already carry
+ * its scope (repo:/org:/user: qualifiers): callers decide where to look.
+ */
+export async function searchCode(
+  accessToken: string,
+  query: string,
+  enterpriseUrl?: string | null,
+  perPage = 20,
+): Promise<CodeSearchHit[]> {
+  const result = await githubFetch<{
+    items: Array<{
+      path: string;
+      repository: { full_name: string };
+      text_matches?: Array<{ fragment?: string }>;
+    }>;
+  }>(
+    `/search/code?q=${encodeURIComponent(query)}&per_page=${perPage}`,
+    accessToken,
+    enterpriseUrl,
+    { accept: 'application/vnd.github.text-match+json' },
+  );
+  return result.items.map((i) => ({
+    repository: i.repository.full_name,
+    path: i.path,
+    fragments: (i.text_matches ?? []).map((t) => t.fragment ?? '').filter(Boolean),
+  }));
+}
+
+/** An organization's (or a user's) repositories, as far as the token can see. */
+export async function listOwnerRepos(
+  accessToken: string,
+  owner: string,
+  enterpriseUrl?: string | null,
+  pages = 3,
+): Promise<Array<{ name: string; description: string | null }>> {
+  const out: Array<{ name: string; description: string | null }> = [];
+  let base = `/orgs/${encodeURIComponent(owner)}/repos`;
+  for (let page = 1; page <= pages; page++) {
+    let batch: Array<{ name: string; description: string | null }>;
+    try {
+      batch = await githubFetch(`${base}?per_page=100&page=${page}`, accessToken, enterpriseUrl);
+    } catch (err) {
+      // Not an organization: a person's account
+      if (
+        page === 1 &&
+        err instanceof GitHubError &&
+        err.statusCode === 404 &&
+        base.startsWith('/orgs')
+      ) {
+        base = `/users/${encodeURIComponent(owner)}/repos`;
+        page = 0;
+        continue;
+      }
+      throw err;
+    }
+    out.push(...batch.map((r) => ({ name: r.name, description: r.description ?? null })));
+    if (batch.length < 100) break;
+  }
+  return out;
+}
+
+/** A repository's default branch and what the token may do there. */
+export async function getRepoInfo(
+  accessToken: string,
+  owner: string,
+  repo: string,
+  enterpriseUrl?: string | null,
+): Promise<{ defaultBranch: string; push: boolean; htmlUrl: string | null }> {
+  const r = await githubFetch<{
+    default_branch: string;
+    html_url?: string;
+    permissions?: { push?: boolean };
+  }>(repoUrl(owner, repo), accessToken, enterpriseUrl);
+  return {
+    defaultBranch: r.default_branch,
+    push: !!r.permissions?.push,
+    htmlUrl: r.html_url ?? null,
+  };
+}
+
+/** A file's text and blob sha on a branch, or null when it isn't there. */
+export async function getFileWithSha(
+  accessToken: string,
+  owner: string,
+  repo: string,
+  path: string,
+  ref: string,
+  enterpriseUrl?: string | null,
+): Promise<{ content: string; sha: string } | null> {
+  try {
+    const r = await githubFetch<{ content: string; encoding: string; sha: string }>(
+      `${repoUrl(owner, repo)}/contents/${repoPathForUrl(path)}?ref=${encodeURIComponent(ref)}`,
+      accessToken,
+      enterpriseUrl,
+    );
+    return {
+      content:
+        r.encoding === 'base64' ? Buffer.from(r.content, 'base64').toString('utf-8') : r.content,
+      sha: r.sha,
+    };
+  } catch (err) {
+    if (err instanceof GitHubError && err.statusCode === 404) return null;
+    throw err;
+  }
+}
+
+/**
+ * Commit one file to a new branch off `base` and open a pull request for
+ * it, with the person's own token. Returns the pull request's page.
+ */
+export async function openFilePullRequest(
+  accessToken: string,
+  owner: string,
+  repo: string,
+  change: {
+    base: string;
+    branch: string;
+    path: string;
+    content: string;
+    /** The file's current blob sha on `base` (null: a new file). */
+    sha: string | null;
+    message: string;
+    title: string;
+    body: string;
+  },
+  enterpriseUrl?: string | null,
+): Promise<{ url: string; number: number }> {
+  const at = repoUrl(owner, repo);
+  const head = await githubFetch<{ object: { sha: string } }>(
+    `${at}/git/ref/heads/${repoPathForUrl(change.base)}`,
+    accessToken,
+    enterpriseUrl,
+  );
+  await githubFetch(`${at}/git/refs`, accessToken, enterpriseUrl, {
+    method: 'POST',
+    body: { ref: `refs/heads/${change.branch}`, sha: head.object.sha },
+  });
+  await githubFetch(`${at}/contents/${repoPathForUrl(change.path)}`, accessToken, enterpriseUrl, {
+    method: 'PUT',
+    body: {
+      message: change.message,
+      content: Buffer.from(change.content, 'utf-8').toString('base64'),
+      branch: change.branch,
+      ...(change.sha ? { sha: change.sha } : {}),
+    },
+  });
+  const pr = await githubFetch<{ html_url: string; number: number }>(
+    `${at}/pulls`,
+    accessToken,
+    enterpriseUrl,
+    {
+      method: 'POST',
+      body: { title: change.title, head: change.branch, base: change.base, body: change.body },
+    },
+  );
+  return { url: pr.html_url, number: pr.number };
 }
 
 /** Most manifest and configuration files fetched for one snapshot (each is an API call). */

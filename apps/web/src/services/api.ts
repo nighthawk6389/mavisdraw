@@ -804,6 +804,134 @@ export function apiGetRepoSnapshot(
   return apiFetch(`/api/github/repos/${owner}/${repo}/snapshot?${q}`);
 }
 
+// ── Architecture investigations (AI reading the code) ──────────────────
+
+export type FindingRelation =
+  | 'calls'
+  | 'reads-writes'
+  | 'caches'
+  | 'publishes'
+  | 'consumes'
+  | 'uses';
+
+/** A fact the investigator established, with evidence (see the server's investigationTools.ts). */
+export interface InvestigationFinding {
+  from: string;
+  fromName: string;
+  relation: FindingRelation;
+  target: {
+    name: string;
+    kind: 'service' | 'datastore' | 'cache' | 'queue' | 'external';
+    technology?: string;
+    detail?: 'database' | 'topic' | 'queue';
+    repository?: string;
+    component?: string;
+  };
+  summary: string;
+  evidence: Array<{ repository: string; path: string; line?: number; quote?: string }>;
+  confidence: 'high' | 'medium' | 'low';
+  rule?: import('@mavisdraw/compat').TechnologyRule;
+  status: 'new' | 'accepted' | 'dismissed';
+}
+
+export interface InvestigationData {
+  id: string;
+  repository: string;
+  crossRepo: boolean;
+  status: 'running' | 'done' | 'stopped' | 'failed';
+  findings: InvestigationFinding[];
+  summary: string | null;
+  error: string | null;
+  usage: { turns?: number; reads?: number; searches?: number };
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export type InvestigationEvent =
+  | { type: 'started'; id: string; reach: string; leads: number }
+  | { type: 'progress'; text: string }
+  | { type: 'finding'; index: number; finding: InvestigationFinding }
+  | {
+      type: 'finished';
+      status: 'done' | 'stopped' | 'failed';
+      summary: string | null;
+      error?: string;
+    };
+
+/**
+ * Run an investigation; its progress and findings arrive through `onEvent`
+ * as they happen (the response is newline-delimited JSON). Aborting the
+ * signal stops it on the server too.
+ */
+export async function apiRunInvestigation(
+  projectId: string,
+  crossRepo: boolean,
+  onEvent: (e: InvestigationEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = await getFreshAccessToken();
+  const response = await fetch(`${API_BASE}/api/projects/${projectId}/investigations`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    credentials: 'include',
+    body: JSON.stringify({ crossRepo }),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => ({ error: 'Request failed' }));
+    throw new ApiError(body.error ?? 'Request failed', response.status);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffered += value;
+    let newline: number;
+    while ((newline = buffered.indexOf('\n')) >= 0) {
+      const line = buffered.slice(0, newline).trim();
+      buffered = buffered.slice(newline + 1);
+      if (line) onEvent(JSON.parse(line) as InvestigationEvent);
+    }
+  }
+}
+
+export function apiLatestInvestigation(
+  projectId: string,
+): Promise<{ investigation: InvestigationData | null }> {
+  return apiFetch(`/api/projects/${projectId}/investigations/latest`);
+}
+
+export function apiSetFindingStatus(
+  projectId: string,
+  investigationId: string,
+  index: number,
+  status: InvestigationFinding['status'],
+): Promise<{ finding: InvestigationFinding }> {
+  return apiFetch(
+    `/api/projects/${projectId}/investigations/${investigationId}/findings/${index}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+/** Open a pull request adding these findings' rules to the repository's .mavisdraw/topology.yml. */
+export function apiOpenRulesPullRequest(
+  projectId: string,
+  investigationId: string,
+  findings: number[],
+): Promise<{ url: string; number: number }> {
+  return apiFetch(`/api/projects/${projectId}/investigations/${investigationId}/rules-pr`, {
+    method: 'POST',
+    body: JSON.stringify({ findings }),
+  });
+}
+
 // ── Coding agents (MCP): access tokens and proposed map updates ──
 
 /** Where coding agents connect (Streamable HTTP MCP endpoint). */
