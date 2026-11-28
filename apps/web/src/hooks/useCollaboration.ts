@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useMemo } from 'react';
-import { useCollaborationStore } from '../stores/collaborationStore';
+import { followedViewportKey, useCollaborationStore } from '../stores/collaborationStore';
 import { useAuthStore } from '../stores/authStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import type { Viewport } from '@mavisdraw/types';
@@ -9,8 +9,10 @@ export function useCollaboration(diagramId: string | null) {
   const user = useAuthStore((s) => s.user);
   const connectionStatus = useCollaborationStore((s) => s.connectionStatus);
   const currentDiagramId = useCollaborationStore((s) => s.currentDiagramId);
-  const followingUserId = useCollaborationStore((s) => s.followingUserId);
-  const connectedUsers = useCollaborationStore((s) => s.connectedUsers);
+  // A string: this re-renders the canvas only when the followed view moves
+  const followedKey = useCollaborationStore((s) =>
+    followedViewportKey(s.connectedUsers, s.followingUserId),
+  );
   const selectedIds = useSelectionStore((s) => s.selectedIds);
 
   // Connect when diagram changes (handles both initial connect and room switching)
@@ -37,11 +39,10 @@ export function useCollaboration(diagramId: string | null) {
   }, [selectedIds, connectionStatus]);
 
   // Derive followed user's viewport during render (not in an effect)
-  const followedViewport = useMemo((): Viewport | null => {
-    if (!followingUserId) return null;
-    const followed = connectedUsers.find((u) => u.id === followingUserId);
-    return followed?.viewport ?? null;
-  }, [followingUserId, connectedUsers]);
+  const followedViewport = useMemo(
+    (): Viewport | null => (followedKey ? (JSON.parse(followedKey) as Viewport) : null),
+    [followedKey],
+  );
 
   const handleMouseMove = useCallback((x: number, y: number) => {
     useCollaborationStore.getState().updateCursor(x, y);

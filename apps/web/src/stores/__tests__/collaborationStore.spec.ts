@@ -60,6 +60,7 @@ import {
   isLiveSynced,
   colorFor,
   presenceClients,
+  WRITE_INTERVAL_MS,
 } from '../collaborationStore';
 import { useElementsStore } from '../elementsStore';
 
@@ -503,15 +504,47 @@ describe('collaborationStore', () => {
       expect(doc.getMap('elements').has('early')).toBe(true);
     });
 
-    it('an element removed locally becomes a tombstone in the doc', () => {
+    it('an element removed locally becomes a tombstone in the doc', async () => {
       useCollaborationStore.getState().connect('diagram-1', 'user-1', 'Alice');
       mock().triggerSync();
       const doc = useCollaborationStore.getState().doc!;
       useElementsStore.getState().addElement(rect('gone', { version: 3 }));
       useElementsStore.getState().discardElements(['gone']);
+      // Right after the add: it goes out with the next write
+      await new Promise((r) => setTimeout(r, WRITE_INTERVAL_MS + 10));
       const entry = doc.getMap('elements').get('gone') as { get: (k: string) => unknown };
       expect(entry.get('isDeleted')).toBe(true);
       expect(entry.get('version')).toBe(4);
+    });
+
+    it('a lone change goes out at once; a burst (a drag) a few times, ending on the latest state', async () => {
+      useCollaborationStore.getState().connect('diagram-1', 'user-1', 'Alice');
+      mock().triggerSync();
+      const doc = useCollaborationStore.getState().doc!;
+      let transactions = 0;
+      doc.on('afterTransaction', () => transactions++);
+      useElementsStore.getState().addElement(rect('box'));
+      expect(doc.getMap('elements').has('box')).toBe(true);
+      expect(transactions).toBe(1);
+
+      const x = () =>
+        (doc.getMap('elements').get('box') as { get: (k: string) => unknown }).get('x');
+      for (let i = 1; i <= 20; i++) useElementsStore.getState().updateElement('box', { x: i * 5 });
+      expect(transactions).toBe(1);
+      await new Promise((r) => setTimeout(r, WRITE_INTERVAL_MS + 10));
+      expect(transactions).toBe(2);
+      expect(x()).toBe(100);
+    });
+
+    it('leaving the room sends what is still waiting', () => {
+      useCollaborationStore.getState().connect('diagram-1', 'user-1', 'Alice');
+      mock().triggerSync();
+      const doc = useCollaborationStore.getState().doc!;
+      useElementsStore.getState().addElement(rect('box'));
+      useElementsStore.getState().updateElement('box', { x: 42 });
+      useCollaborationStore.getState().disconnect();
+      const box = doc.getMap('elements').get('box') as { get: (k: string) => unknown };
+      expect(box.get('x')).toBe(42);
     });
 
     it('gives each person a stable colour', () => {

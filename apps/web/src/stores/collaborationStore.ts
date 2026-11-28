@@ -144,6 +144,27 @@ export interface CollaborationUser {
   diagramId: string | null;
 }
 
+/** How often, at most, a burst of local changes (a drag) is sent to the room. */
+export const WRITE_INTERVAL_MS = 33;
+
+/**
+ * What the canvas shows of other people besides their cursors (what each
+ * has selected, who is in which diagram), as a string: the canvas
+ * re-renders when that changes, not on every pointer move of theirs.
+ */
+export function othersOnCanvasKey(users: CollaborationUser[]): string {
+  return JSON.stringify(
+    users.map((u) => [u.id, u.name, u.color, u.selectedElementIds, u.diagramId]),
+  );
+}
+
+/** The viewport of the person being followed, as a string (stable while it doesn't move). */
+export function followedViewportKey(users: CollaborationUser[], userId: string | null): string {
+  if (!userId) return '';
+  const viewport = users.find((u) => u.id === userId)?.viewport;
+  return viewport ? JSON.stringify(viewport) : '';
+}
+
 interface CollaborationState {
   connectionStatus: ConnectionStatus;
   provider: HocuspocusProvider | null;
@@ -479,34 +500,56 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       if (event.keysChanged.has('diagrams')) void refreshDiagramTitles();
     });
 
-    // Store → Y.js: write only the elements (and properties) that changed
-    const unsubscribe = useElementsStore.subscribe((newState, prevState) => {
-      if (applyingRemote || !initialSyncDone || newState.elements === prevState.elements) return;
+    // Store → Y.js: write only the elements (and properties) that changed.
+    // A lone change goes out at once; a burst (a drag: a change every frame)
+    // at most every WRITE_INTERVAL_MS, with the latest state of everything
+    // it touched (fewer transactions to send, apply and persist)
+    const pending = new Map<string, MavisElement | undefined>(); // id → as it was before
+    let lastWrite = 0;
+    let writeTimer: ReturnType<typeof setTimeout> | null = null;
+    const writePending = () => {
+      if (writeTimer) clearTimeout(writeTimer);
+      writeTimer = null;
+      lastWrite = Date.now();
+      if (pending.size === 0) return;
+      const elements = useElementsStore.getState().elements;
       const currentDiagramId = get().currentDiagramId;
       const yElements = doc.getMap('elements');
-      const prevElements = prevState.elements;
-      // Worked out once per update for every subscriber (history.ts)
-      const ids = diffElementMaps(prevElements, newState.elements);
-      if (ids.length === 0) return;
       doc.transact(() => {
-        for (const id of ids) {
-          const el = newState.elements.get(id);
+        for (const [id, before] of pending) {
+          const el = elements.get(id);
           if (el) {
             if (el.diagramId === currentDiagramId) writeElement(yElements, el);
             continue;
           }
           // An element that vanished locally becomes a tombstone, never a
           // missing key: otherwise a teammate's stale copy brings it back
-          const gone = prevElements.get(id)!;
-          if (gone.diagramId !== currentDiagramId) continue;
+          if (!before || before.diagramId !== currentDiagramId) continue;
           const entry = yElements.get(id);
           if (!(entry instanceof Y.Map) || entry.get('isDeleted') === true) continue;
           entry.set('isDeleted', true);
-          entry.set('version', Math.max(Number(entry.get('version') ?? 0), gone.version) + 1);
+          entry.set('version', Math.max(Number(entry.get('version') ?? 0), before.version) + 1);
           entry.set('updatedAt', Date.now());
         }
       });
+      pending.clear();
+    };
+    const stopWatching = useElementsStore.subscribe((newState, prevState) => {
+      if (applyingRemote || !initialSyncDone || newState.elements === prevState.elements) return;
+      // Worked out once per update for every subscriber (history.ts)
+      const ids = diffElementMaps(prevState.elements, newState.elements);
+      if (ids.length === 0) return;
+      for (const id of ids) if (!pending.has(id)) pending.set(id, prevState.elements.get(id));
+      if (writeTimer) return;
+      const wait = WRITE_INTERVAL_MS - (Date.now() - lastWrite);
+      if (wait <= 0) writePending();
+      else writeTimer = setTimeout(writePending, wait);
     });
+    // Leaving the room: what's still waiting goes out first
+    const unsubscribe = () => {
+      writePending();
+      stopWatching();
+    };
 
     set({
       provider,

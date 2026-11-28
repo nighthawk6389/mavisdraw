@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback, useState, lazy, Suspense } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo, useState, lazy, Suspense } from 'react';
 import { CanvasRenderer } from './CanvasRenderer';
 import type { RenderState, RemoteSelectionInfo } from './CanvasRenderer';
 import { InteractionManager } from './InteractionManager';
@@ -11,7 +11,7 @@ import { shiftToKeepInView } from './keepInView';
 import { useUIStore } from '../../stores/uiStore';
 import { useLayerStore } from '../../stores/layerStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { useCollaborationStore } from '../../stores/collaborationStore';
+import { othersOnCanvasKey, useCollaborationStore } from '../../stores/collaborationStore';
 import { useCollaboration } from '../../hooks/useCollaboration';
 import CursorOverlay from '../collaboration/CursorOverlay';
 import CommentLayer from '../comments/CommentLayer';
@@ -144,7 +144,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     useCollaboration(activeDiagramId);
   const handleViewportChangeRef = useRef(handleViewportChange);
   handleViewportChangeRef.current = handleViewportChange;
-  const connectedUsers = useCollaborationStore((s) => s.connectedUsers);
+  // Not the users themselves: they change on every pointer move of theirs
+  const othersKey = useCollaborationStore((s) => othersOnCanvasKey(s.connectedUsers));
   const saveViewport = useDiagramStore((s) => s.saveViewport);
   const getViewport = useDiagramStore((s) => s.getViewport);
   const createDiagram = useDiagramStore((s) => s.createDiagram);
@@ -164,26 +165,24 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     gridSize,
   });
 
-  // Build remote selection info for soft-lock borders
-  const remoteSelections: RemoteSelectionInfo[] = connectedUsers
-    .filter((u) => u.selectedElementIds.length > 0)
-    .map((u) => ({
-      userId: u.id,
-      userName: u.name,
-      color: u.color,
-      elementIds: u.selectedElementIds,
-    }));
-
-  // Build portal active user counts
-  const portalActiveUsers = new Map<string, number>();
-  for (const user of connectedUsers) {
-    if (user.diagramId) {
-      portalActiveUsers.set(
-        user.diagramId,
-        (portalActiveUsers.get(user.diagramId) ?? 0) + 1,
-      );
+  // Others' selections (soft-lock borders) and who is in which portal:
+  // rebuilt only when they change, so the overlay isn't redrawn for nothing
+  const { remoteSelections, portalActiveUsers } = useMemo(() => {
+    const others = JSON.parse(othersKey) as [
+      string,
+      string,
+      string,
+      string[],
+      string | null,
+    ][];
+    const selections: RemoteSelectionInfo[] = [];
+    const inPortals = new Map<string, number>();
+    for (const [userId, userName, color, elementIds, diagramId] of others) {
+      if (elementIds.length > 0) selections.push({ userId, userName, color, elementIds });
+      if (diagramId) inPortals.set(diagramId, (inPortals.get(diagramId) ?? 0) + 1);
     }
-  }
+    return { remoteSelections: selections, portalActiveUsers: inPortals };
+  }, [othersKey]);
 
   // Update state ref on each render (cheap)
   const interactionMgr = interactionRef.current;

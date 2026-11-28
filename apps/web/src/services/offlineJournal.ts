@@ -249,6 +249,10 @@ const MAX_BACKUP_CHARS = 1_500_000;
 const BACKUP_INTERVAL_MS = 100;
 let lastBackup = 0;
 let backupTimer: ReturnType<typeof setTimeout> | null = null;
+/** A burst's backup waiting for the main thread to be idle (requestIdleCallback id). */
+let backupIdle: number | null = null;
+/** Mid-drag the main thread is busy: a burst's backup waits for idle, at most this long. */
+const BACKUP_IDLE_TIMEOUT_MS = 400;
 
 /** For the UI: how many edits are only on this device right now. */
 export const useJournalStore = create<{ pending: number }>(() => ({ pending: 0 }));
@@ -274,23 +278,32 @@ function publish(): void {
 /**
  * Keep the synchronous backup current: the first change is written at once
  * (a crash right after an edit can't lose it), bursts (drags) at most every
- * 100 ms with the latest state.
+ * 100 ms with the latest state, when the main thread is idle (so a drag
+ * doesn't stall stringifying the journal), and at the gesture's end.
  */
 function backupSoon(): void {
   const key = journalKey;
   if (!key) return;
   const wait = BACKUP_INTERVAL_MS - (Date.now() - lastBackup);
-  if (wait <= 0 && !backupTimer) {
+  if (wait <= 0 && !backupTimer && backupIdle === null) {
     lastBackup = Date.now();
     writeBackup(key);
     return;
   }
-  if (backupTimer) return;
+  if (backupTimer || backupIdle !== null) return;
   backupTimer = setTimeout(
     () => {
       backupTimer = null;
-      lastBackup = Date.now();
-      if (journalKey === key) writeBackup(key);
+      const write = () => {
+        backupIdle = null;
+        lastBackup = Date.now();
+        if (journalKey === key) writeBackup(key);
+      };
+      if (typeof requestIdleCallback === 'function') {
+        backupIdle = requestIdleCallback(write, { timeout: BACKUP_IDLE_TIMEOUT_MS });
+      } else {
+        write();
+      }
     },
     Math.max(0, wait),
   );
@@ -298,9 +311,11 @@ function backupSoon(): void {
 
 /** A gesture ended (drag released, key up): its final state is backed up now. */
 function flushBackup(): void {
-  if (!backupTimer || !journalKey) return;
-  clearTimeout(backupTimer);
+  if ((!backupTimer && backupIdle === null) || !journalKey) return;
+  if (backupTimer) clearTimeout(backupTimer);
+  if (backupIdle !== null) cancelIdleCallback(backupIdle);
   backupTimer = null;
+  backupIdle = null;
   lastBackup = Date.now();
   writeBackup(journalKey);
 }

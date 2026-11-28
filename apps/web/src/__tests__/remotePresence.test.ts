@@ -1,0 +1,60 @@
+import { describe, it, expect } from 'vitest';
+import { cursorOnScreen } from '../components/collaboration/CursorOverlay';
+import {
+  followedViewportKey,
+  othersOnCanvasKey,
+  type CollaborationUser,
+} from '../stores/collaborationStore';
+
+describe('remote cursors', () => {
+  const cursor = { x: 100, y: 50, prevX: 0, prevY: 0, timestamp: 1000 };
+
+  it('go through this viewer’s zoom and scroll (they are sent in canvas coordinates)', () => {
+    const at = cursorOnScreen(cursor, { zoom: 2, scrollX: -30, scrollY: 40 }, 5000);
+    expect(at).toEqual({ x: 170, y: 140, moving: false });
+  });
+
+  it('glide to a new position for a moment, then rest', () => {
+    const view = { zoom: 1, scrollX: 0, scrollY: 0 };
+    const start = cursorOnScreen(cursor, view, 1000);
+    expect(start).toMatchObject({ x: 0, y: 0, moving: true });
+    const mid = cursorOnScreen(cursor, view, 1050);
+    expect(mid.x).toBeGreaterThan(50);
+    expect(mid.x).toBeLessThan(100);
+    expect(mid.moving).toBe(true);
+    expect(cursorOnScreen(cursor, view, 1100)).toEqual({ x: 100, y: 50, moving: false });
+  });
+});
+
+describe('what the canvas re-renders for', () => {
+  const user = (over: Partial<CollaborationUser> = {}): CollaborationUser => ({
+    id: 'u1',
+    name: 'Ana',
+    color: '#e03131',
+    cursor: { x: 1, y: 2 },
+    selectedElementIds: [],
+    viewport: { zoom: 1, scrollX: 0, scrollY: 0 },
+    diagramId: 'd1',
+    ...over,
+  });
+
+  it('not someone’s pointer or view moving; their selection or level changing', () => {
+    const before = othersOnCanvasKey([user()]);
+    expect(
+      othersOnCanvasKey([
+        user({ cursor: { x: 500, y: 9 }, viewport: { zoom: 2, scrollX: 4, scrollY: 1 } }),
+      ]),
+    ).toBe(before);
+    expect(othersOnCanvasKey([user({ selectedElementIds: ['box'] })])).not.toBe(before);
+    expect(othersOnCanvasKey([user({ diagramId: 'd2' })])).not.toBe(before);
+  });
+
+  it('following someone: only their view, not their pointer', () => {
+    const before = followedViewportKey([user()], 'u1');
+    expect(followedViewportKey([user({ cursor: { x: 9, y: 9 } })], 'u1')).toBe(before);
+    expect(
+      followedViewportKey([user({ viewport: { zoom: 2, scrollX: 0, scrollY: 0 } })], 'u1'),
+    ).not.toBe(before);
+    expect(followedViewportKey([user()], null)).toBe('');
+  });
+});
