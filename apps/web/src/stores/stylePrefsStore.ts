@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FillStyle, FontFamily, StrokeStyle } from '@mavisdraw/types';
+import type { ElementType, FillStyle, FontFamily, StrokeStyle } from '@mavisdraw/types';
 
 /**
  * The style new shapes get: the last one chosen (Excalidraw, tldraw), not
@@ -45,6 +45,31 @@ export function pick(changes: Record<string, unknown>): StylePrefs {
   const prefs: Record<string, unknown> = {};
   for (const key of KEYS) if (changes[key] !== undefined) prefs[key] = changes[key];
   return prefs as StylePrefs;
+}
+
+/**
+ * The part of a style that applies to a kind of element: connectors and
+ * drawings take no fill, text no outline width or dash (its colour is its
+ * stroke colour), and only text takes a font.
+ */
+export function styleFor(type: ElementType, style: StylePrefs): StylePrefs {
+  const linear = type === 'arrow' || type === 'line' || type === 'freedraw';
+  const out: StylePrefs = {};
+  if (style.strokeColor) out.strokeColor = style.strokeColor;
+  if (style.opacity !== undefined) out.opacity = style.opacity;
+  if (style.roughness !== undefined) out.roughness = style.roughness;
+  if (type === 'text') {
+    if (style.fontFamily) out.fontFamily = style.fontFamily;
+    if (style.fontSize !== undefined) out.fontSize = style.fontSize;
+    return out;
+  }
+  if (style.strokeWidth !== undefined) out.strokeWidth = style.strokeWidth;
+  if (style.strokeStyle) out.strokeStyle = style.strokeStyle;
+  if (!linear && type !== 'image') {
+    if (style.backgroundColor) out.backgroundColor = style.backgroundColor;
+    if (style.fillStyle) out.fillStyle = style.fillStyle;
+  }
+  return out;
 }
 
 interface StylePrefsState {

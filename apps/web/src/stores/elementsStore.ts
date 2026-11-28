@@ -39,7 +39,7 @@ import {
   recordChange,
 } from './history';
 import { useSelectionStore } from './selectionStore';
-import { useStylePrefs } from './stylePrefsStore';
+import { styleFor, useStylePrefs } from './stylePrefsStore';
 import { useUIStore } from './uiStore';
 import {
   alignOffsets,
@@ -131,20 +131,11 @@ function preferredStyle(type: ElementType): Partial<MavisElement> & {
   fontFamily?: TextElement['fontFamily'];
   fontSize?: number;
 } {
-  const prefs = useStylePrefs.getState().prefs;
-  const linear = type === 'arrow' || type === 'line' || type === 'freedraw';
-  const style: Record<string, unknown> = {};
-  if (prefs.strokeColor) style.strokeColor = prefs.strokeColor;
-  if (prefs.opacity !== undefined) style.opacity = prefs.opacity;
-  if (prefs.roughness !== undefined) style.roughness = prefs.roughness;
-  if (type !== 'text') {
-    if (prefs.strokeWidth !== undefined) style.strokeWidth = prefs.strokeWidth;
-    if (prefs.strokeStyle) style.strokeStyle = prefs.strokeStyle;
-  }
-  if (!linear && type !== 'text' && type !== 'image') {
-    if (prefs.backgroundColor) style.backgroundColor = prefs.backgroundColor;
-    if (prefs.fillStyle) style.fillStyle = prefs.fillStyle;
-  }
+  // The font is chosen separately (preferredFont): it follows the render mode
+  const { fontFamily: _font, fontSize: _size, ...style } = styleFor(
+    type,
+    useStylePrefs.getState().prefs,
+  );
   return style as Partial<MavisElement>;
 }
 

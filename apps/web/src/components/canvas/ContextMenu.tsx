@@ -101,6 +101,20 @@ function buildItems(
         hint: shortcut('Shift+Alt+C'),
         run: () => void actions.copySelectionAsPng(),
       },
+      {
+        kind: 'item',
+        id: 'copy-style',
+        label: 'Copy style',
+        hint: shortcut('Mod+Alt+C'),
+        run: () => void actions.copyStyle(),
+      },
+      {
+        kind: 'item',
+        id: 'paste-style',
+        label: 'Paste style',
+        hint: shortcut('Mod+Alt+V'),
+        run: actions.pasteStyle,
+      },
     );
     sep('s-order');
     items.push(
@@ -171,6 +185,22 @@ function buildItems(
     }
 
     sep('s-structure');
+    items.push(
+      {
+        kind: 'item',
+        id: 'flip-h',
+        label: 'Flip horizontally',
+        hint: shortcut('Shift+H'),
+        run: () => actions.flip('horizontal'),
+      },
+      {
+        kind: 'item',
+        id: 'flip-v',
+        label: 'Flip vertically',
+        hint: shortcut('Shift+V'),
+        run: () => actions.flip('vertical'),
+      },
+    );
     if (selected.length >= 2) {
       items.push({
         kind: 'item',
@@ -216,6 +246,13 @@ function buildItems(
         label: 'Paste',
         hint: shortcut('Mod+V'),
         run: () => void actions.paste(canvasPoint),
+      },
+      {
+        kind: 'item',
+        id: 'paste-in-place',
+        label: 'Paste in place',
+        hint: shortcut('Mod+Shift+V'),
+        run: () => void actions.pasteInPlace(),
       },
       { kind: 'item', id: 'select-all', label: 'Select all', hint: shortcut('Mod+A'), run: actions.selectAll },
     );
@@ -314,7 +351,8 @@ export default function ContextMenu({
     });
   }, [state.x, state.y, items.length]);
 
-  // Focus the first item for keyboard users; close on outside click / Escape
+  // Focus the first item, for keyboard users (highlighted only when the menu
+  // was opened from the keyboard: focus-visible); close on outside click / Escape
   useEffect(() => {
     menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus();
     const onPointerDown = (e: PointerEvent) => {
@@ -374,7 +412,7 @@ export default function ContextMenu({
             type="button"
             role={item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={item.checked}
-            className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none hover:bg-blue-50 focus:bg-blue-50 ${
+            className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none hover:bg-blue-50 focus-visible:bg-blue-50 ${
               item.danger ? 'text-red-600' : 'text-gray-800'
             }`}
             onClick={() => {

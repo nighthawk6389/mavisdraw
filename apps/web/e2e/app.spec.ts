@@ -7,9 +7,9 @@ async function focusPage(page: Page) {
   await page.locator('canvas').last().click({ position: { x: 10, y: 10 }, force: true });
 }
 
-/** Get a toolbar button by its title prefix (e.g., "Rectangle", "Hand") */
+/** Get a toolbar button by its label prefix (e.g., "Rectangle", "Hand") */
 function toolButton(page: Page, label: string) {
-  return page.getByTestId('toolbar').locator(`button[title^="${label}"]`);
+  return page.getByTestId('toolbar').locator(`button[aria-label^="${label}"]`);
 }
 
 test.describe('MavisDraw Application', () => {
@@ -46,8 +46,8 @@ test.describe('Toolbar', () => {
     const toolbar = page.getByTestId('toolbar');
     const buttons = toolbar.locator('button');
     const count = await buttons.count();
-    // 9 tool buttons + render mode toggle + grid toggle = 11
-    expect(count).toBeGreaterThanOrEqual(11);
+    // 14 tools, the shape library, the diagram tree and the View menu
+    expect(count).toBe(17);
   });
 
   test('clicking a tool button activates it', async ({ page }) => {
@@ -68,29 +68,23 @@ test.describe('Toolbar', () => {
     await expect(rectButton).not.toHaveClass(/bg-blue-100/);
   });
 
-  test('toggling render mode changes button appearance', async ({ page }) => {
-    const toolbar = page.getByTestId('toolbar');
-    const renderButton = toolbar.locator('button').filter({ hasText: /✍|♢/ });
-    await expect(renderButton).toBeVisible();
+  test('the View menu switches the hand-drawn look and the grid', async ({ page }) => {
+    const viewButton = page.getByTestId('view-menu-button');
+    await viewButton.click();
+    await expect(viewButton).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('menu', { name: 'View options' });
+    const sketchy = menu.getByRole('menuitemcheckbox', { name: 'Hand-drawn style' });
+    const grid = menu.getByRole('menuitemcheckbox', { name: 'Grid', exact: true });
 
-    // Default is clean mode; click to toggle to sketchy
-    await renderButton.click();
-    // After toggling to sketchy, click again to go back to clean
-    await renderButton.click();
-    await expect(renderButton).toBeVisible();
-  });
-
-  test('toggling grid changes button appearance', async ({ page }) => {
-    const toolbar = page.getByTestId('toolbar');
-    const gridButton = toolbar.locator('button').filter({ hasText: '#' });
-    await expect(gridButton).toBeVisible();
-
-    // Initially grid is on
-    await expect(gridButton).toHaveClass(/text-gray-700/);
-
-    // Click to toggle grid off
-    await gridButton.click();
-    await expect(gridButton).toHaveClass(/text-gray-400/);
+    // Default is clean mode with the grid on
+    await expect(sketchy).toHaveAttribute('aria-checked', 'false');
+    await expect(grid).toHaveAttribute('aria-checked', 'true');
+    await sketchy.click();
+    await expect(sketchy).toHaveAttribute('aria-checked', 'true');
+    await grid.click();
+    await expect(grid).toHaveAttribute('aria-checked', 'false');
+    await sketchy.click();
+    await expect(sketchy).toHaveAttribute('aria-checked', 'false');
   });
 });
 

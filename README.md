@@ -186,16 +186,25 @@ See `.github/workflows/ci.yml` for the full configuration.
 
 | Key | Action |
 |-----|--------|
+| `?` | Every shortcut on one page |
 | `V` / `H` | Select / Hand (pan) tool |
-| `R` `E` `D` `L` `A` `P` `T` `O` | Rectangle, Ellipse, Diamond, Line, Arrow, Pen, Text, Portal |
+| `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Portal, Comment |
+| `Q` | Keep the tool after drawing |
 | `Space` (hold) | Temporary pan |
 | Mouse wheel / pinch | Zoom (trackpad two-finger scroll pans) |
-| Right-drag / right-click | Pan / context menu |
+| Right-drag / right-click | Pan / context menu (`Shift+F10` or the Menu key from the keyboard) |
 | `Shift+1` / `Shift+2` | Zoom to fit / zoom to selection |
 | `Mod+=` `Mod+-` `Mod+0` | Zoom in / out / reset to 100% |
 | Arrow keys (`Shift` = 10px) | Nudge selection |
 | `Mod+Z` / `Mod+Shift+Z` | Undo / redo (one step per gesture; never undoes collaborators) |
 | `Mod+C` `Mod+X` `Mod+V` `Mod+D` | Copy, cut, paste at cursor (works across tabs), duplicate |
+| `Mod+Shift+V` | Paste in place (where the copied shapes were) |
+| `Mod+Alt+C` / `Mod+Alt+V` | Copy one shape's style / paste it onto the selection |
+| `Alt+Arrow` | Duplicate beside the selection, in that direction |
+| `Alt+A` `Alt+H` `Alt+D` | Align left / centres / right (whole groups move as one) |
+| `Alt+W` `Alt+V` `Alt+S` | Align top / middles / bottom |
+| `Shift+Alt+H` / `Shift+Alt+V` | Equal gaps across / down |
+| `Shift+H` / `Shift+V` | Flip horizontally / vertically |
 | `Shift+Alt+C` | Copy selection as PNG |
 | `Mod+]` / `Mod+[` | Bring forward / send backward (`Shift` = to front / back) |
 | `Mod+G` / `Mod+Shift+G` | Group / ungroup |
@@ -205,6 +214,8 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
 | `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label |
 | `Ctrl/Cmd+↑`, or `Alt+↑` with nothing selected | Zoom back out to the parent diagram |
+| `Alt+1` | Diagram tree (it opens by itself for projects with several diagrams) |
+| `M` / `Shift+Alt+D` | Overview map / dark mode (both also in the toolbar's View menu) |
 | Double-click a connector | Add or edit its label ("REST", "publishes"...) |
 | `Shift+Alt+T` | Tidy up: auto-layout the diagram (or the selection) along its connections |
 

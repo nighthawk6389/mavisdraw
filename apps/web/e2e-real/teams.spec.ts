@@ -118,10 +118,10 @@ test.describe('Teams', () => {
     await expect(b.getByTestId('view-only-badge')).toBeVisible();
     // Only navigation tools
     const toolbar = b.getByTestId('toolbar');
-    await expect(toolbar.locator('button[title^="Select"]')).toBeVisible();
-    await expect(toolbar.locator('button[title^="Hand"]')).toBeVisible();
+    await expect(toolbar.locator('button[aria-label^="Select"]')).toBeVisible();
+    await expect(toolbar.locator('button[aria-label^="Hand"]')).toBeVisible();
     for (const tool of ['Rectangle', 'Ellipse', 'Arrow', 'Text', 'Portal']) {
-      await expect(toolbar.locator(`button[title^="${tool}"]`)).toHaveCount(0);
+      await expect(toolbar.locator(`button[aria-label^="${tool}"]`)).toHaveCount(0);
     }
     await expect(b.getByRole('button', { name: 'Share' })).toHaveCount(0);
 
@@ -171,7 +171,7 @@ test.describe('Teams', () => {
 
     // Alice keeps editing (focus is still in the label field, so she picks
     // the tool from the toolbar); Bob restores the version; Alice's canvas follows
-    await a.getByTestId('toolbar').locator('button[title^="Ellipse"]').click();
+    await a.getByTestId('toolbar').locator('button[aria-label^="Ellipse"]').click();
     await dragOnCanvas(a, { x: 400, y: 150 }, { x: 520, y: 250 });
     await expect.poll(() => types(b)).toEqual(['ellipse', 'rectangle']);
     b.once('dialog', (d) => d.accept());

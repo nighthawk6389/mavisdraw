@@ -16,10 +16,13 @@ const ProposalsPanel = lazy(() => import('./components/agent/ProposalsPanel'));
 const AgentAccessDialog = lazy(() => import('./components/agent/AgentAccessDialog'));
 const TemplateDialog = lazy(() => import('./components/templates/TemplateDialog'));
 import Toolbar from './components/toolbar/Toolbar';
+import PaletteLoading from './components/command/PaletteLoading';
+import ShortcutsDialog from './components/command/ShortcutsDialog';
 import StylePanel from './components/toolbar/StylePanel';
 import LayerPanel from './components/toolbar/LayerPanel';
 import Breadcrumb from './components/navigation/Breadcrumb';
 import DiagramTreeSidebar from './components/navigation/DiagramTreeSidebar';
+import MoreMenu from './components/navigation/MoreMenu';
 import PortalProperties from './components/elements/PortalProperties';
 import ImportHandler from './components/export/ImportHandler';
 import CommentsPanel from './components/comments/CommentsPanel';
@@ -130,14 +133,22 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
   return <span className={`text-xs ${color} px-2`}>{label}</span>;
 }
 
+const closeCommandPalette = () => useUIStore.getState().setShowCommandPalette(false);
+
 function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const interactionManagerRef = useRef<{ setSpacePressed: (p: boolean) => void } | null>(null);
   useKeyboard(interactionManagerRef);
   useClipboard();
   useEffect(() => installDiagramAsCodePaste(), []);
-  // Warm the ⌘K palette so the first keystrokes after opening it aren't lost
+  // Warm the ⌘K palette once the editor is idle (until then, what's typed
+  // into it waits in its loading search box)
   useEffect(() => {
-    const id = setTimeout(() => void import('./components/command/CommandPalette'), 1500);
+    const load = () => void import('./components/command/CommandPalette');
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(load, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(load, 300);
     return () => clearTimeout(id);
   }, []);
   useAutoSnapshot();
@@ -151,6 +162,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const showExportDialog = useUIStore((s) => s.showExportDialog);
   const showCommandPalette = useUIStore((s) => s.showCommandPalette);
   const showMermaidDialog = useUIStore((s) => s.showMermaidDialog);
+  const showShortcuts = useUIStore((s) => s.showShortcuts);
   const [showShareDialog, setShowShareDialog] = useState(false);
 
   const diagrams = useDiagramStore((s) => s.diagrams);
@@ -169,6 +181,16 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const repoDialogOpen = useRepoStore((s) => s.dialogOpen);
   const repoDrift = useRepoStore((s) => (s.drift ? s.drift.length - s.applied.size : 0));
   const canShare = role === 'owner' || role === 'admin';
+
+  // A project with several diagrams opens with its diagram tree; one with a
+  // single diagram gives the room to the canvas (until someone chooses)
+  const diagramCount = diagrams.size;
+  const treeDecidedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!projectId || treeDecidedFor.current === projectId) return;
+    treeDecidedFor.current = projectId;
+    useUIStore.getState().openDiagramTreeFor(diagramCount);
+  }, [projectId, diagramCount]);
 
   // A project just created from a template (or to map a repository): do it now
   useEffect(() => {
@@ -237,10 +259,10 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       <div
         className={`flex items-center justify-between border-b border-gray-200 bg-white ${inPresentation ? 'hidden' : ''}`}
       >
-        <div className="flex items-center">
+        <div className="flex min-w-0 items-center">
           <button
             onClick={onBackToDashboard}
-            className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 border-r border-gray-200"
+            className="shrink-0 whitespace-nowrap px-3 py-2 text-sm text-gray-500 hover:text-gray-700 border-r border-gray-200"
             title="Back to dashboard"
           >
             &larr; Projects
@@ -248,7 +270,8 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           <Breadcrumb />
           <SaveIndicator status={saveStatus} />
         </div>
-        <div className="flex items-center gap-3 pr-3">
+        {/* Narrower than 1280px: the less-used buttons go under "More" */}
+        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap pl-3 pr-3">
           {!canEditProject && (
             <span
               className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
@@ -273,7 +296,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           {canEditProject && (
             <button
               onClick={openImportDialog}
-              className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
+              className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
               title="Import file"
             >
               Import
@@ -281,14 +304,14 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           )}
           <button
             onClick={() => useUIStore.getState().toggleExportDialog()}
-            className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
+            className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
             title="Export diagram"
           >
             Export
           </button>
           <button
             onClick={() => useUIStore.getState().toggleVersionHistory()}
-            className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
+            className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
             title="Version history"
           >
             History
@@ -312,6 +335,8 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
               <button
                 onClick={() => useRepoStore.getState().setDialogOpen(true)}
                 className={`text-xs px-2 py-1 border rounded ${
+                  repoDrift ? '' : 'hidden xl:inline-block'
+                } ${
                   repoDrift
                     ? 'border-amber-300 bg-amber-50 text-amber-800'
                     : 'border-gray-300 text-gray-500 hover:text-gray-700'
@@ -322,7 +347,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
               </button>
               <button
                 onClick={() => useUIStore.getState().toggleGitHubDialog()}
-                className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
+                className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
                 title="GitHub connections"
               >
                 GitHub
@@ -348,13 +373,55 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           {canEditProject && (
             <button
               onClick={manualSave}
-              className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
+              className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
             >
               Save
             </button>
           )}
+          <MoreMenu
+            className="xl:hidden"
+            items={[
+              ...(canEditProject
+                ? [
+                    {
+                      id: 'import',
+                      label: 'Import…',
+                      hint: shortcut('Mod+O'),
+                      run: openImportDialog,
+                    },
+                  ]
+                : []),
+              {
+                id: 'export',
+                label: 'Export…',
+                hint: shortcut('Mod+Shift+E'),
+                run: () => useUIStore.getState().toggleExportDialog(),
+              },
+              {
+                id: 'history',
+                label: 'Version history',
+                hint: shortcut('Mod+S'),
+                run: () => useUIStore.getState().toggleVersionHistory(),
+              },
+              ...(canEditProject
+                ? [
+                    {
+                      id: 'code',
+                      label: 'Code: map a repository',
+                      run: () => useRepoStore.getState().setDialogOpen(true),
+                    },
+                    {
+                      id: 'github',
+                      label: 'GitHub connections',
+                      run: () => useUIStore.getState().toggleGitHubDialog(),
+                    },
+                    { id: 'save', label: 'Save', run: manualSave },
+                  ]
+                : []),
+            ]}
+          />
           <NotificationBell />
-          <span className="text-xs text-gray-500">{user?.name}</span>
+          <span className="hidden xl:inline text-xs text-gray-500">{user?.name}</span>
           <button
             onClick={() => void signOut()}
             className="text-xs text-gray-400 hover:text-gray-600"
@@ -470,9 +537,12 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       )}
       <Toaster />
       {showCommandPalette && (
-        <Suspense fallback={null}>
-          <CommandPalette onClose={() => useUIStore.getState().setShowCommandPalette(false)} />
+        <Suspense fallback={<PaletteLoading onClose={closeCommandPalette} />}>
+          <CommandPalette onClose={closeCommandPalette} />
         </Suspense>
+      )}
+      {showShortcuts && (
+        <ShortcutsDialog onClose={() => useUIStore.getState().setShowShortcuts(false)} />
       )}
       {showMermaidDialog && (
         <Suspense fallback={null}>

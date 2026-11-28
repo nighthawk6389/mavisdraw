@@ -1,4 +1,4 @@
-import type { MavisElement, Point } from '@mavisdraw/types';
+import type { MavisElement, Point, TextElement } from '@mavisdraw/types';
 import {
   useElementsStore,
   type AlignmentType,
@@ -12,6 +12,8 @@ import { useUIStore } from '../stores/uiStore';
 import { useLayerStore } from '../stores/layerStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
+import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
+import { flipChanges, type FlipAxis } from './flip';
 
 /**
  * Editor commands shared by keyboard shortcuts, the context menu and (later)
@@ -90,6 +92,14 @@ export function pasteInternal(at: Point | undefined = pasteAnchor()): MavisEleme
   return pasted;
 }
 
+/** Ctrl/Cmd+Shift+V: paste exactly where the copied shapes were (Figma). */
+export function pasteInPlace(): MavisElement[] {
+  const diagramId = useDiagramStore.getState().activeDiagramId;
+  const pasted = useElementsStore.getState().pasteElements(diagramId, undefined, { x: 0, y: 0 });
+  if (pasted.length > 0) useSelectionStore.getState().selectMultiple(topLevelIds(pasted));
+  return pasted;
+}
+
 /** Paste from the system clipboard when allowed, falling back to the in-app clipboard. */
 export async function paste(at: Point | undefined = pasteAnchor()): Promise<void> {
   try {
@@ -149,6 +159,74 @@ export function duplicateBeside(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): vo
   };
   const created = useElementsStore.getState().duplicateElements(ids, offset);
   if (created.length > 0) useSelectionStore.getState().selectMultiple(topLevelIds(created));
+  getCanvasController()?.invalidate();
+}
+
+/** Shift+H / Shift+V: mirror the selection (one undo step; connectors stay attached). */
+export function flip(axis: FlipAxis): void {
+  const updates = flipChanges(selectedElements(), axis);
+  if (updates.length === 0) return;
+  const store = useElementsStore.getState();
+  store.pushHistory();
+  store.updateElementsSilent(updates);
+  getCanvasController()?.invalidate();
+}
+
+/** The style Ctrl/Cmd+Alt+C copied (this tab). */
+let copiedStyle: StylePrefs | null = null;
+
+function labelOf(el: MavisElement): TextElement | undefined {
+  const elements = useElementsStore.getState().elements;
+  for (const b of el.boundElements) {
+    const text = b.type === 'text' ? elements.get(b.id) : undefined;
+    if (text && !text.isDeleted) return text as TextElement;
+  }
+  return undefined;
+}
+
+/**
+ * Ctrl/Cmd+Alt+C (Excalidraw, Figma): remember the first selected thing's
+ * look, its label's font included. False when nothing is selected.
+ */
+export function copyStyle(): boolean {
+  const source = selectedElements().find((el) => !(el.type === 'text' && el.containerId));
+  if (!source) return false;
+  const style = pick(source as unknown as Record<string, unknown>);
+  const label = labelOf(source);
+  if (label) {
+    style.fontFamily = label.fontFamily;
+    style.fontSize = label.fontSize;
+  }
+  copiedStyle = style;
+  return true;
+}
+
+/**
+ * Ctrl/Cmd+Alt+V: give the selection the copied look, as far as it applies
+ * (no fill on connectors; the font goes to text and to shapes' labels).
+ * One undo step.
+ */
+export function pasteStyle(): void {
+  const style = copiedStyle;
+  if (!style) return;
+  const font: StylePrefs = { fontFamily: style.fontFamily, fontSize: style.fontSize };
+  const updates: { id: string; changes: Partial<MavisElement> }[] = [];
+  const done = new Set<string>();
+  const add = (el: MavisElement, changes: StylePrefs) => {
+    if (done.has(el.id) || el.isLocked || Object.keys(changes).length === 0) return;
+    done.add(el.id);
+    updates.push({ id: el.id, changes: changes as Partial<MavisElement> });
+  };
+  for (const el of selectedElements()) {
+    const isLabel = el.type === 'text' && !!el.containerId;
+    add(el, isLabel ? pick(font as Record<string, unknown>) : styleFor(el.type, style));
+    const label = labelOf(el);
+    if (label) add(label, pick(font as Record<string, unknown>));
+  }
+  if (updates.length === 0) return;
+  const store = useElementsStore.getState();
+  store.pushHistory();
+  store.updateElementsSilent(updates);
   getCanvasController()?.invalidate();
 }
 

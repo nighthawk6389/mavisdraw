@@ -121,7 +121,7 @@ test.describe('Living architecture map', () => {
   test('a Mermaid import is one undo step', async ({ page }) => {
     await pasteText(page, MERMAID);
     await expect.poll(async () => (await h.els(page)).length).toBeGreaterThan(5);
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByTestId('toast').getByRole('button', { name: 'Undo' }).click();
     await expect.poll(async () => (await h.els(page)).length).toBe(0);
   });
 

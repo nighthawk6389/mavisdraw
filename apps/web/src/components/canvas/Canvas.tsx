@@ -37,6 +37,8 @@ import { elementWorldBounds } from './CanvasRenderer';
 import { ViewportManager } from './ViewportManager';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
+import { shortcutsStandAside } from '../../hooks/useKeyboard';
+import UndoRedoControls from './UndoRedoControls';
 import Minimap from './Minimap';
 import type { MavisElement, TextElement, PortalElement, RenderMode, Point } from '@mavisdraw/types';
 import { useThemeStore } from '../../stores/themeStore';
@@ -1426,6 +1428,58 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   useEffect(() => stopEdgeScroll, [stopEdgeScroll]);
 
+  // Shift+F10 or the Menu key: the context menu from the keyboard, on the
+  // selection (or the middle of the canvas)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      if (shortcutsStandAside(e)) return;
+      const renderer = rendererRef.current;
+      const container = containerRef.current;
+      if (!renderer || !container) return;
+      e.preventDefault();
+      const elements = useElementsStore.getState().elements;
+      const selected = Array.from(useSelectionStore.getState().selectedIds)
+        .map((id) => elements.get(id))
+        .filter((el): el is MavisElement => !!el && !el.isDeleted);
+      const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
+      const viewport = renderer.getViewport();
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      let { x, y } = { x: w / 2, y: h / 2 };
+      if (bounds) {
+        const centre = viewport.canvasToScreen(
+          bounds.x + bounds.width / 2,
+          bounds.y + bounds.height / 2,
+        );
+        x = Math.min(Math.max(centre.x, 16), w - 16);
+        y = Math.min(Math.max(centre.y, 16), h - 16);
+      }
+      setContextMenu({
+        x,
+        y,
+        canvasPoint: viewport.screenToCanvas(x, y),
+        onElement: selected.length > 0,
+      });
+    };
+    // The Menu key also sends the browser's own context menu event (not a
+    // right-click: button 0); the canvas's menu is already open
+    const onNativeMenu = (e: MouseEvent) => {
+      // (A Mac Ctrl+click is a mouse button 0 too: leave it alone)
+      if (e.button !== 0 || e.ctrlKey) return;
+      const target = e.target as HTMLElement | null;
+      const field = 'input, textarea, select, [contenteditable="true"], [aria-modal="true"]';
+      if (target?.closest(field)) return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('contextmenu', onNativeMenu);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('contextmenu', onNativeMenu);
+    };
+  }, []);
+
   const handleContextMenu = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     // Our own menu opens on right-button release (so right-drag can pan)
     e.preventDefault();
@@ -1691,6 +1745,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       <CursorOverlay />
       <Minimap />
       <ZoomControls />
+      <UndoRedoControls />
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />
       )}

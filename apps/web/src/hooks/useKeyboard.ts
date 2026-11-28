@@ -126,12 +126,28 @@ export function useKeyboard(
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (shortcutsStandAside(event)) return;
+      // The palette (still loading) or the shortcut sheet is open: keys are theirs
+      const ui = useUIStore.getState();
+      if (ui.showCommandPalette || ui.showShortcuts) return;
 
       const key = event.key.toLowerCase();
       const code = event.code;
       const mod = event.ctrlKey || event.metaKey;
       const selectedIds = useSelectionStore.getState().selectedIds;
       const editable = canEdit();
+
+      // ?: every shortcut on one page
+      if (event.key === '?' && !mod && !event.altKey) {
+        event.preventDefault();
+        ui.setShowShortcuts(true);
+        return;
+      }
+      // Alt+1: the diagram tree (Figma's key for its layers list)
+      if (event.altKey && !mod && !event.shiftKey && code === 'Digit1') {
+        event.preventDefault();
+        ui.toggleDiagramTree();
+        return;
+      }
 
       // Viewers: navigation, selection, search, copy/export only
       if (!editable) {
@@ -151,7 +167,7 @@ export function useKeyboard(
         const allowed =
           (mod && ['a', 'k', '=', '+', '-', '0'].includes(key)) ||
           (event.shiftKey && !mod && (code === 'Digit1' || code === 'Digit2')) ||
-          (event.shiftKey && event.altKey && (code === 'KeyC' || code === 'KeyD' || code === 'KeyT')) ||
+          (event.shiftKey && event.altKey && (code === 'KeyC' || code === 'KeyD')) ||
           (mod && event.shiftKey && key === 'e') ||
           key === 'escape' ||
           (!mod && !event.altKey && ['v', 'h', 'c', 'm', ' '].includes(key));
@@ -248,6 +264,27 @@ export function useKeyboard(
           actions.align(shortcut.alignment);
           return;
         }
+      }
+
+      // Shift+H / Shift+V: flip the selection (Excalidraw)
+      if (
+        event.shiftKey &&
+        !mod &&
+        !event.altKey &&
+        (code === 'KeyH' || code === 'KeyV') &&
+        selectedIds.size > 0
+      ) {
+        event.preventDefault();
+        actions.flip(code === 'KeyH' ? 'horizontal' : 'vertical');
+        return;
+      }
+
+      // Ctrl/Cmd+Alt+C / V: copy one shape's look, paste it onto others
+      if (mod && event.altKey && !event.shiftKey && (code === 'KeyC' || code === 'KeyV')) {
+        event.preventDefault();
+        if (code === 'KeyC') actions.copyStyle();
+        else actions.pasteStyle();
+        return;
       }
 
       // Alt+Arrow: duplicate the selection next to itself in that direction (Miro)
@@ -369,12 +406,6 @@ export function useKeyboard(
       }
 
       // ── Panels & files ─────────────────────────────────────
-      // Shift+Alt+T: Ctrl/Cmd+Shift+T is the browsers' "reopen tab", never seen here
-      if (!mod && event.shiftKey && event.altKey && code === 'KeyT') {
-        event.preventDefault();
-        useUIStore.getState().toggleDiagramTree();
-        return;
-      }
       if (mod && key === 's' && !event.shiftKey) {
         event.preventDefault();
         useUIStore.getState().toggleVersionHistory();

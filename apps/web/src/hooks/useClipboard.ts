@@ -5,6 +5,7 @@ import {
   deleteSelection,
   parseClipboardEnvelope,
   pasteInternal,
+  pasteInPlace,
 } from '../editor/actions';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -74,6 +75,9 @@ function cancelFallback(): void {
   pendingFallback = null;
 }
 
+/** Until when a paste event is Ctrl/Cmd+Shift+V's: paste in place, not at the pointer. */
+let inPlaceUntil = 0;
+
 /** Wire the system clipboard to the canvas (mount once in the editor). */
 export function useClipboard(enabled = true): void {
   useEffect(() => {
@@ -114,22 +118,38 @@ export function useClipboard(enabled = true): void {
 
       const text = data?.getData('text/plain') ?? '';
       const envelope = parseClipboardEnvelope(text);
+      const inPlace = performance.now() < inPlaceUntil;
+      inPlaceUntil = 0;
       if (envelope) {
         useElementsStore.getState().setClipboardFromEnvelope(envelope);
-        pasteInternal();
+        if (inPlace) pasteInPlace();
+        else pasteInternal();
         return;
       }
       if (text.trim()) {
         pasteText(text);
         return;
       }
-      pasteInternal();
+      if (inPlace) pasteInPlace();
+      else pasteInternal();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
+      // Ctrl/Cmd+Shift+V: paste in place (Figma); the paste event that
+      // follows carries the clipboard, else the in-app one is used
+      if (e.shiftKey) {
+        if (key === 'v' && canEdit()) {
+          inPlaceUntil = performance.now() + 1000;
+          scheduleFallback(() => {
+            inPlaceUntil = 0;
+            pasteInPlace();
+          });
+        }
+        return;
+      }
       if (key === 'c') {
         // Keep the in-app clipboard current even if no copy event follows
         copySelection();

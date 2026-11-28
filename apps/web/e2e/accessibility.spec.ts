@@ -42,7 +42,7 @@ test.describe('Accessibility', () => {
       'true',
     );
     await page.keyboard.press('End');
-    expect(await focusedLabel(page)).toContain('Switch to');
+    expect(await focusedLabel(page)).toBe('View options');
     await page.keyboard.press('Home');
     expect(await focusedLabel(page)).toContain('Select');
   });
@@ -97,6 +97,7 @@ test.describe('Accessibility', () => {
       'aria-pressed',
       'false',
     );
+    await page.keyboard.press('Alt+1');
     await expect(page.getByRole('complementary', { name: 'Diagrams' })).toBeVisible();
   });
 });

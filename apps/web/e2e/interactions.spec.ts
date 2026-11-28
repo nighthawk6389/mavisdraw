@@ -109,7 +109,10 @@ test.describe('Drawing shapes', () => {
     const [rect] = await hooks.elements(page);
     expect(rect).toMatchObject({ type: 'rectangle', x: 320, y: 260, width: 160, height: 80 });
     expect(await hooks.selected(page)).toEqual([rect.id]);
-    await expect(page.locator('button[title^="Select"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Select"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('Q keeps the tool for several shapes', async ({ page }) => {
@@ -118,9 +121,15 @@ test.describe('Drawing shapes', () => {
     await click(page, 200, 200);
     await click(page, 500, 200);
     await expect.poll(async () => (await hooks.elements(page)).length).toBe(2);
-    await expect(page.locator('button[title^="Ellipse"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Ellipse"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await page.keyboard.press('Escape');
-    await expect(page.locator('button[title^="Select"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Select"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('Shift draws a square; Alt draws out from the centre', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PROVIDERS,
   searchCatalog,
@@ -35,8 +35,33 @@ export default function LibraryPanel() {
     return tab === 'all' ? found : found.filter((e) => e.provider === tab);
   }, [query, tab]);
 
+  // A popover: Escape or a click anywhere else closes it (it stays open
+  // while you insert one shape after another)
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (panelRef.current?.contains(target)) return;
+      // Its own toolbar button toggles it
+      if (target?.closest('[data-testid="library-button"]')) return;
+      setShowLibrary(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.stopPropagation();
+      setShowLibrary(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [setShowLibrary]);
+
   return (
     <section
+      ref={panelRef}
       data-testid="library-panel"
       aria-label="Shape library"
       className="flex max-h-[70vh] w-72 flex-col rounded-lg border border-gray-200 bg-white shadow-lg"
@@ -48,7 +73,6 @@ export default function LibraryPanel() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setShowLibrary(false);
             if (e.key === 'Enter' && entries[0]) insertFromLibrary(entries[0]);
           }}
           placeholder="Search: Postgres, S3, Kafka, Pod…"

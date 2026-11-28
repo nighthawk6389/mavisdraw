@@ -13,7 +13,7 @@ const background = (page: Page, testId: string) =>
   page.getByTestId(testId).evaluate((el) => getComputedStyle(el).backgroundColor);
 
 test.describe('Dark mode', () => {
-  test('follows the system, and the toolbar switch is remembered', async ({ page }) => {
+  test('follows the system, and the switch in the View menu is remembered', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await mockAuthAndOpenEditor(page);
     expect(await isDark(page)).toBe(true);
@@ -25,8 +25,10 @@ test.describe('Dark mode', () => {
       .evaluate((el) => getComputedStyle(el).filter);
     expect(filter).toContain('invert');
 
-    // Picked light: stays light after a reload, whatever the system says
+    // Picked light (in the View menu): stays light after a reload, whatever the system says
+    await page.getByTestId('view-menu-button').click();
     await page.getByTestId('theme-toggle').click();
+    await page.keyboard.press('Escape');
     expect(await isDark(page)).toBe(false);
     expect(await background(page, 'toolbar')).toBe('rgb(255, 255, 255)');
     await page.reload();

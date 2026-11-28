@@ -111,6 +111,7 @@
 .dark .focus\:text-gray-400:focus { color: #7c7c86; }
 .dark .group:hover .group-hover\:text-gray-400 { color: #7c7c86; }
 .dark .text-gray-300 { color: #5c5c66; }
+.dark .disabled\:text-gray-300:disabled { color: #5c5c66; }
 .dark .hover\:text-gray-300:hover { color: #5c5c66; }
 .dark .focus\:text-gray-300:focus { color: #5c5c66; }
 .dark .group:hover .group-hover\:text-gray-300 { color: #5c5c66; }
@@ -139,6 +140,7 @@
 .dark .bg-blue-50 { background-color: rgb(59 130 246 / 0.14); }
 .dark .hover\:bg-blue-50:hover { background-color: rgb(59 130 246 / 0.14); }
 .dark .focus\:bg-blue-50:focus { background-color: rgb(59 130 246 / 0.14); }
+.dark .focus-visible\:bg-blue-50:focus-visible { background-color: rgb(59 130 246 / 0.14); }
 .dark .group:hover .group-hover\:bg-blue-50 { background-color: rgb(59 130 246 / 0.14); }
 .dark .bg-blue-100 { background-color: rgb(59 130 246 / 0.24); }
 .dark .hover\:bg-blue-100:hover { background-color: rgb(59 130 246 / 0.24); }

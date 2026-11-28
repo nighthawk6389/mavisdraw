@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 
 function toolButton(page: Page, titlePrefix: string) {
-  return page.getByTestId('toolbar').locator(`button[title^="${titlePrefix}"]`);
+  return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
 }
 
 async function getCanvasBox(page: Page) {
@@ -35,7 +35,9 @@ async function ensureStylePanelOpen(page: Page) {
   // Contextual panels appear once the selection settles (~250ms)
   await panel.waitFor({ state: 'visible', timeout: 1500 }).catch(() => undefined);
   if (!(await panel.isVisible().catch(() => false))) {
-    await page.locator('button[title^="Style panel"]').click();
+    await page.getByTestId('view-menu-button').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Style panel' }).click();
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
   }
   return panel;

@@ -318,7 +318,9 @@ test.describe('Rendering performance', () => {
   test('sketchy mode reuses cached hand-drawn shapes while panning', async ({ page }) => {
     const h = hooks(page);
     await h.seed(2000);
-    await page.getByTestId('toolbar').locator('button[title^="Mode:"]').click();
+    await page.getByTestId('view-menu-button').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Hand-drawn style' }).click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await expect.poll(() => h.drawn()).toBeGreaterThan(1500);
     // First pan pays for generating the rough shapes; measure steady state

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 
 function toolButton(page: Page, titlePrefix: string) {
-  return page.getByTestId('toolbar').locator(`button[title^="${titlePrefix}"]`);
+  return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
 }
 
 function getCanvasBox(page: Page) {

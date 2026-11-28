@@ -13,6 +13,7 @@ import * as actions from '../../editor/actions';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
 import { useModalDialog } from '../ui/useModalDialog';
+import { takePaletteDraft } from './PaletteLoading';
 
 interface Result {
   id: string;
@@ -58,6 +59,29 @@ function score(text: string, query: string): number {
   return 1;
 }
 
+/** Commands that change the diagram: not offered to viewers. */
+const EDITING_COMMANDS = new Set([
+  'cmd-tidy',
+  'cmd-mermaid',
+  'cmd-repo',
+  'cmd-template',
+  'cmd-distribute-h',
+  'cmd-distribute-v',
+  'cmd-flip-h',
+  'cmd-flip-v',
+  'cmd-group',
+  'cmd-ungroup',
+  'cmd-lock',
+  'cmd-duplicate',
+  'cmd-delete',
+  'cmd-front',
+  'cmd-back',
+  'cmd-paste-style',
+  'cmd-paste-in-place',
+  'cmd-undo',
+  'cmd-redo',
+]);
+
 async function goToDiagram(diagramId: string): Promise<void> {
   useSelectionStore.getState().clearSelection();
   useDiagramStore.getState().navigateToDiagram(diagramId);
@@ -81,7 +105,8 @@ async function goToElement(el: MavisElement): Promise<void> {
 }
 
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
-  const [query, setQuery] = useState('');
+  // What was typed while the palette was loading
+  const [query, setQuery] = useState(takePaletteDraft);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -92,7 +117,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
   // Search the whole hierarchy: load diagrams that haven't been opened yet
   useEffect(() => {
-    inputRef.current?.focus();
+    const input = inputRef.current;
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
     for (const id of useDiagramStore.getState().diagrams.keys()) {
       loadDiagramElements(id).catch(() => undefined);
     }
@@ -201,6 +228,126 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => actions.distribute('vertical'),
       },
       {
+        id: 'cmd-flip-h',
+        kind: 'command',
+        title: 'Flip horizontally (selection)',
+        hint: shortcut('Shift+H'),
+        run: () => actions.flip('horizontal'),
+      },
+      {
+        id: 'cmd-flip-v',
+        kind: 'command',
+        title: 'Flip vertically (selection)',
+        hint: shortcut('Shift+V'),
+        run: () => actions.flip('vertical'),
+      },
+      {
+        id: 'cmd-group',
+        kind: 'command',
+        title: 'Group (selection)',
+        hint: shortcut('Mod+G'),
+        run: actions.group,
+      },
+      {
+        id: 'cmd-ungroup',
+        kind: 'command',
+        title: 'Ungroup (selection)',
+        hint: shortcut('Mod+Shift+G'),
+        run: actions.ungroup,
+      },
+      {
+        id: 'cmd-lock',
+        kind: 'command',
+        title: 'Lock or unlock (selection)',
+        hint: shortcut('Mod+Shift+L'),
+        run: actions.toggleLock,
+      },
+      {
+        id: 'cmd-duplicate',
+        kind: 'command',
+        title: 'Duplicate (selection)',
+        hint: shortcut('Mod+D'),
+        run: actions.duplicate,
+      },
+      {
+        id: 'cmd-delete',
+        kind: 'command',
+        title: 'Delete (selection)',
+        hint: 'Delete',
+        run: actions.deleteSelection,
+      },
+      {
+        id: 'cmd-front',
+        kind: 'command',
+        title: 'Bring to front (selection)',
+        hint: shortcut('Mod+Shift+]'),
+        run: () => actions.reorder('front'),
+      },
+      {
+        id: 'cmd-back',
+        kind: 'command',
+        title: 'Send to back (selection)',
+        hint: shortcut('Mod+Shift+['),
+        run: () => actions.reorder('back'),
+      },
+      {
+        id: 'cmd-copy-style',
+        kind: 'command',
+        title: 'Copy style',
+        hint: shortcut('Mod+Alt+C'),
+        run: () => void actions.copyStyle(),
+      },
+      {
+        id: 'cmd-paste-style',
+        kind: 'command',
+        title: 'Paste style (onto the selection)',
+        hint: shortcut('Mod+Alt+V'),
+        run: actions.pasteStyle,
+      },
+      {
+        id: 'cmd-paste-in-place',
+        kind: 'command',
+        title: 'Paste in place',
+        hint: shortcut('Mod+Shift+V'),
+        run: () => void actions.pasteInPlace(),
+      },
+      {
+        id: 'cmd-select-all',
+        kind: 'command',
+        title: 'Select all',
+        hint: shortcut('Mod+A'),
+        run: actions.selectAll,
+      },
+      {
+        id: 'cmd-undo',
+        kind: 'command',
+        title: 'Undo',
+        hint: shortcut('Mod+Z'),
+        run: () => useElementsStore.getState().undo(),
+      },
+      {
+        id: 'cmd-redo',
+        kind: 'command',
+        title: 'Redo',
+        hint: shortcut('Mod+Shift+Z'),
+        run: () => useElementsStore.getState().redo(),
+      },
+      {
+        id: 'cmd-tree',
+        kind: 'command',
+        title: 'Toggle diagram tree',
+        hint: shortcut('Alt+1'),
+        run: () => useUIStore.getState().toggleDiagramTree(),
+      },
+      {
+        id: 'cmd-shortcuts',
+        kind: 'command',
+        title: 'Keyboard shortcuts',
+        subtitle: 'Every shortcut on one page',
+        hint: '?',
+        run: () => useUIStore.getState().setShowShortcuts(true),
+      },
+      {
         id: 'cmd-mouse-wheel',
         kind: 'command',
         title:
@@ -287,8 +434,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
     const editable = usePermissionStore.getState().canEdit;
     for (const c of commands) {
-      if (!editable && (c.id === 'cmd-tidy' || c.id === 'cmd-mermaid' || c.id === 'cmd-repo'))
-        continue;
+      if (!editable && (EDITING_COMMANDS.has(c.id) || c.id.startsWith('cmd-align-'))) continue;
       const s = score(c.title, q);
       if (s > 0) out.push({ ...c, score: q ? s - 0.25 : 0 });
     }

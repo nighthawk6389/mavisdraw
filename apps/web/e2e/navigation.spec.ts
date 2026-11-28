@@ -4,7 +4,7 @@ import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 // ─── Helpers ───────────────────────────────────────────────────
 
 function toolbarButton(page: Page, titlePrefix: string) {
-  return page.getByTestId('toolbar').locator(`button[title^="${titlePrefix}"]`);
+  return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
 }
 
 async function drawRectangle(page: Page) {
@@ -53,12 +53,11 @@ test.describe('Runtime Error Detection', () => {
     await toolbarButton(page, 'Diagram tree').click();
     await page.waitForTimeout(300);
 
-    // Toggle style panel
-    await toolbarButton(page, 'Style panel').click();
+    // Toggle the style and layer panels (in the View menu)
+    await page.getByTestId('view-menu-button').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Style panel' }).click();
     await page.waitForTimeout(300);
-
-    // Toggle layer panel
-    await toolbarButton(page, 'Layer panel').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Layer panel' }).click();
     await page.waitForTimeout(300);
 
     expect(errors, 'Expected no console errors after toggling panels').toEqual([]);
@@ -70,17 +69,19 @@ test.describe('Runtime Error Detection', () => {
 test.describe('Diagram Tree Sidebar', () => {
   test.beforeEach(async ({ page }) => {
     await mockAuthAndOpenEditor(page);
+    // A project with one diagram opens without it: the room goes to the canvas
+    await expect(page.getByTestId('diagram-tree-sidebar')).toHaveCount(0);
+    await toolbarButton(page, 'Diagram tree').click();
   });
 
-  test('sidebar is visible by default', async ({ page }) => {
-    const sidebar = page.getByTestId('diagram-tree-sidebar');
-    await expect(sidebar).toBeVisible();
-  });
-
-  test('clicking diagram tree button hides the sidebar', async ({ page }) => {
+  test('the diagram tree button and Alt+1 show and hide the sidebar', async ({ page }) => {
     const sidebar = page.getByTestId('diagram-tree-sidebar');
     await expect(sidebar).toBeVisible();
     await toolbarButton(page, 'Diagram tree').click();
+    await expect(sidebar).not.toBeVisible();
+    await page.keyboard.press('Alt+1');
+    await expect(sidebar).toBeVisible();
+    await page.keyboard.press('Alt+1');
     await expect(sidebar).not.toBeVisible();
   });
 
@@ -110,7 +111,6 @@ test.describe('Diagram Tree Sidebar', () => {
   });
 
   test('toggling sidebar off and on preserves root node', async ({ page }) => {
-    // Sidebar is open by default — verify root node
     await expect(page.getByTestId('tree-node-root-diagram')).toBeVisible();
 
     // Close
@@ -165,8 +165,12 @@ test.describe('Portal and Drill-down', () => {
     await page.mouse.move(box.x + 350, box.y + 300, { steps: 5 });
     await page.mouse.up();
 
-    // Sidebar is open by default — verify child diagram appeared
+    // The new child diagram is in the tree (opening it doesn't move the canvas
+    // while drawing: it stays as it was until opened)
     const sidebar = page.getByTestId('diagram-tree-sidebar');
+    await expect(sidebar).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Alt+1');
     await expect(sidebar).toBeVisible();
 
     // Root should now have a child (the expand arrow indicates children)

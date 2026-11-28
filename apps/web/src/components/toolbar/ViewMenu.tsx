@@ -1,0 +1,193 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import ToolButton, { type ToolTip } from './ToolButton';
+import { useUIStore } from '../../stores/uiStore';
+import { useThemeStore } from '../../stores/themeStore';
+import { shortcut } from '../../utils/platform';
+import { SlidersIcon } from './icons';
+
+interface Toggle {
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  toggle: () => void;
+  testId?: string;
+}
+
+/**
+ * The toolbar's view switches in one menu (panels, grid and snapping, the
+ * hand-drawn look, dark mode), so the toolbar fits short screens. It stays
+ * open while you flip several; Escape or a click elsewhere closes it.
+ */
+export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => void }) {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const [top, setTop] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLElement | null>(null);
+  const open = anchor !== null;
+
+  const ui = {
+    showStylePanel: useUIStore((s) => s.showStylePanel),
+    showLayerPanel: useUIStore((s) => s.showLayerPanel),
+    showMinimap: useUIStore((s) => s.showMinimap),
+    showGrid: useUIStore((s) => s.showGrid),
+    snapToGrid: useUIStore((s) => s.snapToGrid),
+    snapToObjects: useUIStore((s) => s.snapToObjects),
+    renderMode: useUIStore((s) => s.renderMode),
+  };
+  const theme = useThemeStore((s) => s.theme);
+
+  const toggles: Toggle[] = [
+    {
+      id: 'style',
+      label: 'Style panel',
+      checked: ui.showStylePanel,
+      toggle: () => useUIStore.getState().toggleStylePanel(),
+    },
+    {
+      id: 'layers',
+      label: 'Layer panel',
+      checked: ui.showLayerPanel,
+      toggle: () => useUIStore.getState().toggleLayerPanel(),
+    },
+    {
+      id: 'minimap',
+      label: 'Overview map',
+      hint: 'M',
+      checked: ui.showMinimap,
+      toggle: () => useUIStore.getState().toggleMinimap(),
+    },
+    {
+      id: 'grid',
+      label: 'Grid',
+      checked: ui.showGrid,
+      toggle: () => useUIStore.getState().toggleGrid(),
+    },
+    {
+      id: 'snap-grid',
+      label: 'Snap to grid',
+      checked: ui.snapToGrid,
+      toggle: () => useUIStore.getState().toggleSnapToGrid(),
+    },
+    {
+      id: 'snap-objects',
+      label: 'Snap to shapes',
+      checked: ui.snapToObjects,
+      toggle: () => useUIStore.getState().toggleSnapToObjects(),
+    },
+    {
+      id: 'sketchy',
+      label: 'Hand-drawn style',
+      checked: ui.renderMode === 'sketchy',
+      toggle: () => {
+        const state = useUIStore.getState();
+        state.setRenderMode(state.renderMode === 'sketchy' ? 'clean' : 'sketchy');
+      },
+    },
+    {
+      id: 'dark',
+      label: 'Dark mode',
+      hint: shortcut('Shift+Alt+D'),
+      checked: theme === 'dark',
+      toggle: () => useThemeStore.getState().toggle(),
+      testId: 'theme-toggle',
+    },
+  ];
+
+  // Beside the button, its bottom level with the button's, kept on screen
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!anchor || !menu) return;
+    const height = menu.offsetHeight;
+    setTop(Math.max(8, Math.min(anchor.bottom - height, window.innerHeight - height - 8)));
+  }, [anchor]);
+
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')?.focus();
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      setAnchor(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setAnchor(null);
+      buttonRef.current?.focus();
+    };
+    const onBlur = () => setAnchor(null);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [open]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]') ?? [],
+    );
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? items.length - 1
+          : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  };
+
+  return (
+    <>
+      <ToolButton
+        testId="view-menu-button"
+        icon={<SlidersIcon />}
+        label="View options"
+        isActive={open}
+        popup
+        onClick={(e) => {
+          buttonRef.current = e.currentTarget;
+          setAnchor(open ? null : e.currentTarget.getBoundingClientRect());
+        }}
+        onTip={onTip}
+      />
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="View options"
+          data-testid="view-menu"
+          onKeyDown={onMenuKeyDown}
+          className="fixed z-50 min-w-[220px] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl"
+          style={{ left: anchor.right + 8, top }}
+        >
+          {toggles.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={t.checked}
+              data-testid={t.testId}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-gray-800 outline-none hover:bg-blue-50 focus-visible:bg-blue-50"
+              onClick={t.toggle}
+            >
+              <span className="w-4 text-blue-600" aria-hidden="true">
+                {t.checked ? '✓' : ''}
+              </span>
+              <span className="flex-1">{t.label}</span>
+              {t.hint && <span className="text-xs text-gray-400">{t.hint}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

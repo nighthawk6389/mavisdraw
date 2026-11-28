@@ -122,7 +122,10 @@ test.describe('Phase 1 editing', () => {
     await expect
       .poll(async () => (await hooks.elements(page)).find((e) => e.type === 'text')?.text)
       .toBe('Auth API');
-    await expect(page.locator('button[title^="Select"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Select"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('a letter typed while the new editor is briefly unfocused still lands in it', async ({
@@ -142,7 +145,10 @@ test.describe('Phase 1 editing', () => {
     await expect
       .poll(async () => (await hooks.elements(page)).find((e) => e.type === 'text')?.text)
       .toBe('Auth API');
-    await expect(page.locator('button[title^="Select"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Select"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('Enter on something without a label doesn’t swallow the next keys', async ({ page }) => {
@@ -155,7 +161,10 @@ test.describe('Phase 1 editing', () => {
     await page.keyboard.press('Enter');
     // Straight after, a tool shortcut still works
     await page.keyboard.press('e');
-    await expect(page.locator('button[title^="Ellipse"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('button[aria-label^="Ellipse"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('a drag is a single undo step', async ({ page }) => {

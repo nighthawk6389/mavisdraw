@@ -71,7 +71,9 @@ test.describe('Access changes apply to open tabs', () => {
 
     await expect(b.getByTestId('view-only-badge')).toBeVisible({ timeout: 10_000 });
     // Drawing tools are gone; even a forced write is refused by the server
-    await expect(b.getByTestId('toolbar').locator('button[title^="Rectangle"]')).toHaveCount(0);
+    await expect(b.getByTestId('toolbar').locator('button[aria-label^="Rectangle"]')).toHaveCount(
+      0,
+    );
     await b.evaluate(async () => {
       const m = await import('/src/stores/collaborationStore.ts');
       const Y = await import('/node_modules/.vite/deps/yjs.js');
