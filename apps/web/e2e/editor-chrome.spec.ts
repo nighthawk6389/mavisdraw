@@ -209,6 +209,22 @@ test.describe('Commands and shortcuts', () => {
     );
   });
 
+  test('Enter pressed while the palette is still loading runs what was typed', async ({ page }) => {
+    await page.route('**/src/components/command/CommandPalette.tsx*', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await page.reload();
+    await page.waitForSelector('canvas', { state: 'visible' });
+    await page.keyboard.press(`${mod}+k`);
+    await page.keyboard.type('keyboard shortcuts', { delay: 20 });
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible({
+      timeout: 5000,
+    });
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+  });
+
   test('Shift+H flips an arrow; Ctrl/Cmd+Shift+V pastes in place', async ({ page }) => {
     await page.keyboard.press('a');
     const b = await canvasBox(page);

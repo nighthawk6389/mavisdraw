@@ -104,7 +104,11 @@ export default function CommentLayer() {
   return (
     <div
       ref={wrapperRef}
-      className={`pointer-events-none absolute inset-0 z-20 overflow-hidden ${presenting ? 'hidden' : ''}`}
+      // An open thread or draft sits above the floating style panel (it would
+      // cover the thread's buttons); pins alone stay under it
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${
+        activeThreadId || draft ? 'z-40' : 'z-20'
+      } ${presenting ? 'hidden' : ''}`}
     >
       {visible.map((thread) => {
         const p = toScreen(anchorAt(thread, positions));

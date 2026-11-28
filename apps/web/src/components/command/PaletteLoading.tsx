@@ -2,12 +2,21 @@ import React from 'react';
 
 /** What was typed into the palette before its code arrived (it loads on first use). */
 let draft = '';
+/** Enter was pressed meanwhile: the palette runs its first match once it's here. */
+let enterPressed = false;
 
-/** The text typed while the palette was loading, once (the palette starts with it). */
-export function takePaletteDraft(): string {
-  const text = draft;
+/**
+ * What was typed (and whether Enter was pressed) while the palette loaded.
+ * Read during render, so it only looks: React may render and throw away a
+ * render more than once. The palette clears it once it's on screen.
+ */
+export function peekPaletteDraft(): { text: string; enter: boolean } {
+  return { text: draft, enter: enterPressed };
+}
+
+export function clearPaletteDraft(): void {
   draft = '';
-  return text;
+  enterPressed = false;
 }
 
 /**
@@ -27,10 +36,13 @@ export default function PaletteLoading({ onClose }: { onClose: () => void }) {
           defaultValue={draft}
           onChange={(e) => {
             draft = e.target.value;
+            enterPressed = false;
           }}
           onKeyDown={(e) => {
+            if (e.key === 'Enter') enterPressed = true;
             if (e.key === 'Escape') {
               draft = '';
+              enterPressed = false;
               onClose();
             }
           }}

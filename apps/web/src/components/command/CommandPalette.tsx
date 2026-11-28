@@ -13,7 +13,7 @@ import * as actions from '../../editor/actions';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
 import { useModalDialog } from '../ui/useModalDialog';
-import { takePaletteDraft } from './PaletteLoading';
+import { clearPaletteDraft, peekPaletteDraft } from './PaletteLoading';
 
 interface Result {
   id: string;
@@ -106,7 +106,9 @@ async function goToElement(el: MavisElement): Promise<void> {
 
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
   // What was typed while the palette was loading
-  const [query, setQuery] = useState(takePaletteDraft);
+  const [typedWhileLoading] = useState(peekPaletteDraft);
+  const [query, setQuery] = useState(typedWhileLoading.text);
+  const ranPendingEnter = useRef(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -453,6 +455,15 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     onClose();
     void result.run();
   };
+
+  // On screen: what was typed while loading is ours now. If Enter was
+  // pressed meanwhile, run what it matched
+  useEffect(() => {
+    if (ranPendingEnter.current) return;
+    ranPendingEnter.current = true;
+    clearPaletteDraft();
+    if (typedWhileLoading.enter) choose(results[0]);
+  });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
