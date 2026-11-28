@@ -239,11 +239,15 @@ same catalog. Icons are from [Lucide](https://lucide.dev) (ISC); there are no ve
 ### Map ⇄ code
 
 **Code** (or ⌘K → *Map a repository…*) turns a repository — a GitHub repo, or a folder on your
-computer — into a nested architecture map: a level per app and package, linked to its folder, its
-main folders inside, and the datastores and services it uses (from `package.json`, workspaces,
-`docker-compose`, `go.mod`, `Cargo.toml`, `pyproject.toml`). Only file names and manifests are read.
-Later, **Check against the code** lists what changed since — new or removed packages, new
-dependencies, new services — each with a one-click fix, then **Mark map as up to date**.
+computer — into a nested architecture map: a level per service and package, linked to its folder,
+its main folders inside, and what each one talks to — the databases it reads and writes, the
+Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
+it calls. It reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle, Cargo,
+.NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config — never source
+code or a real `.env`. In-house technology is taught in `.mavisdraw/topology.yml`; see
+[docs/topology.md](docs/topology.md). Later, **Check against the code** lists what changed since —
+new or removed packages, a service that starts consuming a topic, a new database — each with a
+one-click fix, then **Mark map as up to date**.
 
 ### Pull request checks
 

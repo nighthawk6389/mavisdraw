@@ -190,7 +190,7 @@ test('a pull request is checked against the map, commented on, and its update ap
   expect(comment.body).toContain(
     'New package in the code: billing (packages/billing) — _not on the map yet_',
   );
-  expect(comment.body).toContain('api now uses Anthropic API — _not on the map yet_');
+  expect(comment.body).toContain('api now calls Anthropic API — _not on the map yet_');
   expect(comment.body).toContain(
     'api-client is gone from the code (packages/api-client) — _still on the map_',
   );

@@ -117,7 +117,7 @@ describe('drift', () => {
       'New package in the code: billing (packages/billing)',
       'api-client is gone from the code (packages/api-client)',
       'api now depends on billing',
-      'api now uses Anthropic API',
+      'api now calls Anthropic API',
     ]);
     expect(diffModels(before, before)).toEqual([]);
   });

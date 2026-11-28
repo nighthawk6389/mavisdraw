@@ -4,7 +4,10 @@ import {
   diffModels,
   isManifest,
   isRelevantPath,
+  linkDrawing,
+  resourceLabel,
   type DriftChange,
+  type RepoResource,
 } from '@mavisdraw/compat/repo';
 import type { MavisDrawScene, ProjectModel } from '@mavisdraw/types';
 import { componentForPath, indexComponents, type ComponentInfo } from '@mavisdraw/llm';
@@ -55,7 +58,7 @@ export function affectsStructure(changes: PrFileChange[]): boolean {
 export function manifestsToRead(
   baseFiles: string[],
   changes: PrFileChange[],
-  limit = 80,
+  limit = 150,
 ): { base: string[]; changed: string[] } {
   const isAnalyzed = (f: string) => isManifest(f) && isRelevantPath(f);
   const changed = changes
@@ -186,11 +189,14 @@ export function impactOnProject(input: {
     adding.add(key(name));
     request.add.push(codePath !== undefined ? { name, kind, codePath } : { name, kind });
   };
-  const connect = (from: string, to: string) => {
+  const connect = (from: string, to: string, label?: string) => {
     if (!request.connect.some((c) => key(c.from) === key(from) && key(c.to) === key(to))) {
-      request.connect.push({ from, to });
+      request.connect.push(label ? { from, to, label } : { from, to });
     }
   };
+  // Drawn as "order-placed (Kafka topic)", "orders (PostgreSQL database)", "Redis"
+  const resourceOnMap = (r: RepoResource) => byLabel.get(key(resourceLabel(r)));
+  const linked = (a: ComponentInfo, b: ComponentInfo) => connected(a, b) || connected(b, a);
 
   const changes = input.drift.map((d) => {
     const text = describeDrift(d);
@@ -220,12 +226,13 @@ export function impactOnProject(input: {
       }
       case 'resource-added': {
         const from = find(d.from);
-        const resource = byLabel.get(key(d.resource.name));
-        const onMap = !!from && !!resource && connected(from, resource);
+        const resource = resourceOnMap(d.resource);
+        const onMap = !!from && !!resource && linked(from, resource);
         if (!onMap && onLevel(from)) {
+          const name = resourceLabel(d.resource);
           if (!resource) {
             add(
-              d.resource.name,
+              name,
               d.resource.kind === 'external'
                 ? 'component'
                 : d.resource.kind === 'queue'
@@ -233,9 +240,16 @@ export function impactOnProject(input: {
                   : 'datastore',
             );
           }
-          if (!resource || onLevel(resource))
-            connect(from!.label, resource?.label ?? d.resource.name);
-          else if (recordable(resource)) connect(from!.label, componentOf.get(resource.elementId)!);
+          // "publishes", "reads/writes"...; a consumer's arrow comes from the topic
+          const how = linkDrawing(d.from, d.resource);
+          const target =
+            !resource || onLevel(resource)
+              ? (resource?.label ?? name)
+              : recordable(resource)
+                ? componentOf.get(resource.elementId)!
+                : null;
+          if (target && how.fromResource) connect(target, from!.label, how.label);
+          else if (target) connect(from!.label, target, how.label);
         }
         return { text, removal, onMap };
       }
@@ -246,8 +260,8 @@ export function impactOnProject(input: {
       }
       case 'resource-removed': {
         const from = find(d.from);
-        const resource = byLabel.get(key(d.resource.name));
-        return { text, removal, onMap: !(from && resource && connected(from, resource)) };
+        const resource = resourceOnMap(d.resource);
+        return { text, removal, onMap: !(from && resource && linked(from, resource)) };
       }
     }
   });

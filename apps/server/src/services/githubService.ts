@@ -377,8 +377,8 @@ export async function getFileContent(
   return result;
 }
 
-/** Most manifest files fetched for one snapshot (each is an API call). */
-const SNAPSHOT_MAX_MANIFESTS = 80;
+/** Most manifest and configuration files fetched for one snapshot (each is an API call). */
+const SNAPSHOT_MAX_MANIFESTS = 200;
 const SNAPSHOT_MAX_FILES = 50_000;
 
 export interface RepoSnapshotData {

@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { describeDrift, type DriftChange } from '@mavisdraw/compat';
+import {
+  describeDrift,
+  rulesProblems,
+  type DriftChange,
+  type RepoSnapshot,
+} from '@mavisdraw/compat';
 import {
   applyDrift,
   checkDrift,
@@ -28,6 +33,14 @@ const timeAgo = (iso: string) => {
   const h = Math.round(min / 60);
   return h < 24 ? `${h} h ago` : new Date(iso).toLocaleDateString();
 };
+
+/** Tell whoever wrote the repository's topology rules about ones that were skipped. */
+function warnAboutRules(snapshot: RepoSnapshot) {
+  const problems = rulesProblems(snapshot);
+  if (problems.length === 0) return;
+  const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : '';
+  toast(`${problems[0]}${more}`, 'error');
+}
 
 /** A folder picker (webkitdirectory isn't in React's input typings). */
 function FolderInput({ onPick, label }: { onPick: (files: FileList) => void; label: string }) {
@@ -104,9 +117,10 @@ export default function RepoMapDialog() {
       const snapshot = await snapshotFromFolder(files);
       const r = await generateMapFromRepo(snapshot, { kind: 'folder', label: snapshot.name });
       toast(
-        `Mapped ${snapshot.name}: ${r.components} components, ${r.resources} services and datastores, ${r.diagrams} levels`,
+        `Mapped ${snapshot.name}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels`,
         'success',
       );
+      warnAboutRules(snapshot);
       setOpen(false);
     });
 
@@ -130,16 +144,19 @@ export default function RepoMapDialog() {
         connectionId: conn.id,
       });
       toast(
-        `Mapped ${repo.full_name}: ${r.components} components, ${r.diagrams} levels${truncated ? ' (large repo: partly analysed)' : ''}`,
+        `Mapped ${repo.full_name}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${truncated ? ' (large repo: partly analysed)' : ''}`,
         'success',
       );
+      warnAboutRules(snapshot);
       setOpen(false);
     });
 
   const checkFolder = (files: FileList) =>
     run(async () => {
-      const changes = checkDrift(await snapshotFromFolder(files));
+      const snapshot = await snapshotFromFolder(files);
+      const changes = checkDrift(snapshot);
       if (changes.length === 0) toast('The map matches the code.', 'success');
+      warnAboutRules(snapshot);
     });
 
   const checkGitHub = () =>
@@ -153,6 +170,7 @@ export default function RepoMapDialog() {
       );
       const changes = checkDrift(snapshot);
       if (changes.length === 0) toast('The map matches the code.', 'success');
+      warnAboutRules(snapshot);
     });
 
   const fix = (change: DriftChange, index: number) =>
@@ -208,8 +226,9 @@ export default function RepoMapDialog() {
           <div className="space-y-5 px-5 py-4 text-sm text-gray-700">
             <p>
               Turn a repository into a nested architecture map: one level per app and package
-              (linked to its code), their main folders inside, and the datastores and services they
-              use. Later, check the map against the code to see what changed.
+              (linked to its code), their main folders inside, and the databases, caches, topics,
+              queues and services they read, publish to, consume or call. Later, check the map
+              against the code to see what changed.
             </p>
             <div>
               <div className="mb-2 font-medium text-gray-900">From a folder on this computer</div>
@@ -218,8 +237,9 @@ export default function RepoMapDialog() {
                 onPick={(f) => void generateFromFolder(f)}
               />
               <p className="mt-1 text-xs text-gray-500">
-                Only file names and manifests (package.json, docker-compose…) are read, in your
-                browser.
+                Only file names, manifests and deployment config (package.json, go.mod,
+                docker-compose, Kubernetes, .env.example…) are read, in your browser. Passwords in
+                connection strings never reach the map.
               </p>
             </div>
             <div>

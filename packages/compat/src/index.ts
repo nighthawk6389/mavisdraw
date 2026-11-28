@@ -13,6 +13,7 @@ export type {
 } from './mermaid';
 export {
   analyzeRepo,
+  rulesProblems,
   isManifest,
   isRelevantPath,
   repoToGraph,
@@ -20,6 +21,8 @@ export {
   describeDrift,
   componentKey,
   resourceKey,
+  resourceLabel,
+  linkDrawing,
   SHARED_GROUP,
 } from './repo';
 export type { RepoSnapshot, RepoModel, RepoComponent, RepoResource, RepoGraph, DriftChange } from './repo';

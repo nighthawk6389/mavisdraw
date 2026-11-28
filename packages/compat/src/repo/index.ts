@@ -1,4 +1,4 @@
-export { analyzeRepo, isManifest, isRelevantPath, parseCompose } from './analyze.js';
+export { analyzeRepo, isManifest, isRelevantPath, parseCompose, rulesProblems } from './analyze.js';
 export type {
   RepoSnapshot,
   RepoModel,
@@ -6,6 +6,25 @@ export type {
   RepoResource,
   ComponentKind,
   ResourceKind,
+  LinkHow,
+  RepoLink,
 } from './analyze.js';
-export { repoToGraph, diffModels, describeDrift, componentKey, resourceKey, SHARED_GROUP } from './map.js';
+export {
+  BUILTIN_RULES,
+  RULES_FILE,
+  parseRules,
+  mergeRules,
+  matchWildcard,
+} from './rules.js';
+export type { TechnologyRule, ComponentRule, TopologyRules } from './rules.js';
+export {
+  repoToGraph,
+  diffModels,
+  describeDrift,
+  componentKey,
+  resourceKey,
+  resourceLabel,
+  linkDrawing,
+  SHARED_GROUP,
+} from './map.js';
 export type { RepoGraph, DriftChange } from './map.js';

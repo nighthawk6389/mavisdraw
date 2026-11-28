@@ -41,7 +41,7 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   await openCodeDialog(page);
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toContainText(
-    '5 components, 3 services and datastores',
+    '5 components, 3 databases, caches, queues and services',
   );
 
   const top = await getActiveElements(page);
@@ -68,7 +68,7 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   const arrowLabels = top
     .filter((e) => e.type === 'text' && top.find((a) => a.id === e.containerId)?.type === 'arrow')
     .map((e) => e.text);
-  expect(arrowLabels).toEqual(expect.arrayContaining(['reads/writes', 'calls', 'uses']));
+  expect(arrowLabels).toEqual(expect.arrayContaining(['reads/writes', 'caches', 'calls', 'uses']));
 
   // Each component is a level of its own: drill into the API
   const c = await screenCenterOf(page, api);
@@ -98,7 +98,7 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   await expect(items.nth(0)).toContainText('New package in the code: billing (packages/billing)');
   await expect(items.nth(1)).toContainText('api-client is gone from the code');
   await expect(items.nth(2)).toContainText('api now depends on billing');
-  await expect(items.nth(3)).toContainText('api now uses Anthropic API');
+  await expect(items.nth(3)).toContainText('api now calls Anthropic API');
   await expect(page.getByRole('button', { name: /^Code · 4 changes/ })).toBeVisible();
 
   // Fix each one from the list
@@ -149,4 +149,101 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   await expect(
     page.getByTestId('toast').filter({ hasText: 'The map matches the code' }),
   ).toBeVisible();
+});
+
+test('services are drawn with the databases, caches, topics and queues they use', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Platform');
+  const project = await apiCreateProject(context.request, user, 'Shop Services');
+  await openProject(page, 'Shop Services');
+
+  // Three services in Go, Java and Python, wired up in docker-compose
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v1'));
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped services-v1' })).toContainText(
+    '3 components, 6 databases, caches, queues and services',
+  );
+
+  const top = await getActiveElements(page);
+  expect(labels(top)).toEqual([
+    'Redis',
+    'Stripe',
+    'invoices (RabbitMQ queue)',
+    'order-placed (Kafka topic)',
+    'orders (PostgreSQL database)',
+    'payments (PostgreSQL database)',
+    '⧉ billing',
+    '⧉ orders',
+    '⧉ payments',
+  ]);
+  const shapeOf = (els: El[], label: string) => {
+    const text = els.find((e) => e.type === 'text' && e.text === label)!;
+    return els.find((e) => e.id === text.containerId)!;
+  };
+  // A Kafka topic looks like Kafka, a database like a database
+  expect(shapeOf(top, 'order-placed (Kafka topic)')).toMatchObject({
+    type: 'queue',
+    icon: 'radio',
+  });
+  expect(shapeOf(top, 'orders (PostgreSQL database)')).toMatchObject({
+    type: 'cylinder',
+    icon: 'database',
+  });
+  expect(shapeOf(top, 'Redis')).toMatchObject({ type: 'cylinder', icon: 'memory-stick' });
+
+  // Arrows say what each service does with what it uses; a consumer's comes from the topic
+  const portal = (els: El[], name: string) =>
+    els.find((e) => e.type === 'portal' && e.label === name)!;
+  const binds = (e: El, key: 'startBinding' | 'endBinding') =>
+    (e[key] as { elementId?: string } | null)?.elementId;
+  const arrowLabel = (els: El[], from: El, to: El) => {
+    const arrow = els.find(
+      (e) =>
+        e.type === 'arrow' &&
+        binds(e, 'startBinding') === from.id &&
+        binds(e, 'endBinding') === to.id,
+    );
+    return arrow ? els.find((e) => e.type === 'text' && e.containerId === arrow.id)?.text : null;
+  };
+  const topic = shapeOf(top, 'order-placed (Kafka topic)');
+  expect(arrowLabel(top, portal(top, 'orders'), topic)).toBe('publishes');
+  expect(arrowLabel(top, topic, portal(top, 'billing'))).toBe('consumed by');
+  expect(arrowLabel(top, portal(top, 'orders'), shapeOf(top, 'Redis'))).toBe('caches');
+  expect(arrowLabel(top, portal(top, 'orders'), portal(top, 'payments'))).toBe('calls');
+  expect(arrowLabel(top, portal(top, 'billing'), shapeOf(top, 'invoices (RabbitMQ queue)'))).toBe(
+    'publishes',
+  );
+
+  // The password in the connection string went nowhere
+  const saved = await context.request.get(`${API_URL}/api/projects/${project.id}`, {
+    headers: { Authorization: `Bearer ${user.accessToken}` },
+  });
+  expect(await saved.text()).not.toContain('s3cret');
+
+  // ── Later: payments consumes the topic too, billing uses an in-house ledger
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v2'));
+  const items = page.getByTestId('drift-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('billing now reads and writes Ledger');
+  await expect(items.nth(1)).toContainText('payments now consumes order-placed (Kafka topic)');
+  // The rules file taught it Ledger, and says what it skipped
+  await expect(
+    page.getByTestId('toast').filter({ hasText: '.mavisdraw/topology.yml: technologies[1]' }),
+  ).toBeVisible();
+
+  await items.nth(0).getByRole('button', { name: 'Connect' }).click();
+  await expect(items.nth(0)).toContainText('Done ✓');
+  await items.nth(1).getByRole('button', { name: 'Connect' }).click();
+  await expect(items.nth(1)).toContainText('Done ✓');
+
+  const now = await getActiveElements(page);
+  expect(labels(now)).toContain('Ledger');
+  expect(shapeOf(now, 'Ledger')).toMatchObject({ type: 'cylinder', icon: 'database' });
+  expect(arrowLabel(now, portal(now, 'billing'), shapeOf(now, 'Ledger'))).toBe('reads/writes');
+  expect(arrowLabel(now, shapeOf(now, 'order-placed (Kafka topic)'), portal(now, 'payments'))).toBe(
+    'consumed by',
+  );
 });

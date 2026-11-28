@@ -5,6 +5,8 @@ import {
   isRelevantPath,
   repoToGraph,
   resourceKey,
+  resourceLabel,
+  linkDrawing,
   SHARED_GROUP,
   type DriftChange,
   type RepoComponent,
@@ -311,40 +313,50 @@ export async function applyDrift(change: DriftChange): Promise<string | null> {
       if (!from) return `Add ${change.from.name} to the map first`;
       const resource =
         resourceNode(from.diagramId, change.resource) ?? addResourceNode(from, change.resource);
-      if (!arrowBetween(from.id, resource.id)) {
-        connect(from, resource, edgeLabel(change.resource), change.resource.kind === 'external');
+      // "publishes", "reads/writes"...; a consumer's arrow comes from the topic
+      const how = linkDrawing(change.from, change.resource);
+      if (!arrowBetween(from.id, resource.id) && !arrowBetween(resource.id, from.id)) {
+        if (how.fromResource) connect(resource, from, how.label, how.dotted);
+        else connect(from, resource, how.label, how.dotted);
       }
       return null;
     }
     case 'resource-removed': {
       const from = portalForPath(change.from.path);
       const resource = from ? resourceNode(from.diagramId, change.resource) : undefined;
-      const arrow = from && resource ? arrowBetween(from.id, resource.id) : undefined;
+      const arrow =
+        from && resource
+          ? (arrowBetween(from.id, resource.id) ?? arrowBetween(resource.id, from.id))
+          : undefined;
       if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
       return null;
     }
   }
 }
 
-const edgeLabel = (r: RepoResource) =>
-  r.kind === 'datastore' ? 'reads/writes' : r.kind === 'queue' ? 'publishes' : 'calls';
-
 const RESOURCE_SHAPES = new Set(['rectangle', 'cylinder', 'queue']);
 
 function resourceNode(diagramId: string, r: RepoResource): MavisElement | undefined {
   return live().find(
-    (e) => e.diagramId === diagramId && RESOURCE_SHAPES.has(e.type) && labelOf(e) === r.name,
+    (e) =>
+      e.diagramId === diagramId &&
+      RESOURCE_SHAPES.has(e.type) &&
+      (labelOf(e) === resourceLabel(r) || labelOf(e) === r.name),
   );
 }
 
-/** The shape and icon a resource is drawn with (the library's entry for it, or its kind's). */
-export function resourceLook(r: Pick<RepoResource, 'name' | 'kind'>): {
+/**
+ * The shape and icon a resource is drawn with: the library's entry for its
+ * technology (a Kafka topic looks like Kafka), or its kind's.
+ */
+export function resourceLook(r: Pick<RepoResource, 'name' | 'kind' | 'technology'>): {
   type: LibraryShape;
   icon?: string;
 } {
-  const entry = catalogFor(r.name);
+  const entry = catalogFor(r.technology ?? r.name);
   if (entry) return { type: entry.shape, icon: entry.icon };
   if (r.kind === 'datastore') return { type: 'cylinder', icon: 'database' };
+  if (r.kind === 'cache') return { type: 'cylinder', icon: 'zap' };
   if (r.kind === 'queue') return { type: 'queue', icon: 'list-ordered' };
   return { type: 'rectangle' };
 }
@@ -364,7 +376,7 @@ function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
   if (shape.type === 'rectangle') {
     (shape as { roundness?: number }).roundness = r.kind === 'external' ? 35 : 16;
   }
-  const text = makeLabel(near.diagramId, shape, r.name, 20);
+  const text = makeLabel(near.diagramId, shape, resourceLabel(r), 20);
   shape.boundElements = [{ id: text.id, type: 'text' }];
   commit([shape, text]);
   return useElementsStore.getState().elements.get(shape.id)!;

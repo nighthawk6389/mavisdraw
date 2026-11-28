@@ -1,0 +1,30 @@
+services:
+  orders:
+    build: ./services/orders
+    environment:
+      DATABASE_URL: postgres://app:s3cret@db:5432/orders
+      REDIS_URL: redis://cache:6379
+      KAFKA_BROKERS: kafka:9092
+      ORDER_EVENTS_PRODUCER_TOPIC: order-placed
+      PAYMENTS_URL: http://payments:8080
+  payments:
+    build: ./services/payments
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/payments
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ORDERS_CONSUMER_TOPIC=order-placed
+  billing:
+    build: ./services/billing
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ORDERS_CONSUMER_TOPIC: order-placed
+      RABBITMQ_URL: amqp://mq:5672
+      INVOICE_OUT_QUEUE: invoices
+  db:
+    image: postgres:16
+  cache:
+    image: redis:7
+  kafka:
+    image: bitnami/kafka:3.7
+  mq:
+    image: rabbitmq:3-management

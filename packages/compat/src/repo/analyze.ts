@@ -1,12 +1,42 @@
 /**
  * Repository → architecture model.
  *
- * Works from a file list plus the contents of a few manifests (package.json,
- * workspace files, docker-compose, go.mod, Cargo.toml, pyproject.toml), so it
- * can run on a GitHub tree or a local folder without reading source files.
- * It finds the deployable apps and shared libraries, the datastores and
- * external services they use, and how they depend on each other.
+ * Works from a file list plus the contents of manifests and configuration
+ * (build files in every common ecosystem, docker-compose, Kubernetes
+ * manifests, example .env files, Spring configuration, and the repo's own
+ * topology rules), so it can run on a GitHub tree or a local folder without
+ * reading source code. It finds the deployable services and shared
+ * libraries, and what each talks to: the databases it opens, the caches it
+ * uses, the topics and queues it publishes to or consumes, and the other
+ * services it calls. What counts as a database, cache or broker comes from
+ * topology rules (`rules.ts`): a built-in pack, plus the repository's own in
+ * `.mavisdraw/topology.yml` for in-house technology.
  */
+import {
+  BUILTIN_RULES,
+  isIgnored,
+  isRulesFile,
+  mergeRules,
+  parseRules,
+  technologyForEnv,
+  technologyForImage,
+  technologyForPackage,
+  technologyForScheme,
+  matchWildcard,
+  type TechnologyRule,
+  type TopologyRules,
+} from './rules.js';
+import { dependenciesIn, isDependencyFile, nameIn } from './ecosystems.js';
+import {
+  composeWorkloads,
+  databaseIn,
+  dotenvPairs,
+  hostsIn,
+  kubernetesWorkloads,
+  springPairs,
+  type EnvPairs,
+  type Workload,
+} from './wiring.js';
 
 export interface RepoSnapshot {
   /** Repository (or folder) name. */
@@ -18,7 +48,18 @@ export interface RepoSnapshot {
 }
 
 export type ComponentKind = 'app' | 'library';
-export type ResourceKind = 'datastore' | 'queue' | 'external';
+export type ResourceKind = 'datastore' | 'cache' | 'queue' | 'external';
+
+/** How a component uses what it's linked to. */
+export type LinkHow = 'reads-writes' | 'caches' | 'publishes' | 'consumes' | 'uses' | 'calls';
+
+export interface RepoLink {
+  /** A resource id, or (for `calls`) another component's id. */
+  to: string;
+  how: LinkHow;
+  /** Where it was found, by file and setting or library name (never a value). */
+  evidence: string[];
+}
 
 export interface RepoComponent {
   /** Stable id: the component's path ('.' for the repo root). */
@@ -29,16 +70,24 @@ export interface RepoComponent {
   description: string | null;
   /** Main folders inside it, with how many files each has (for its nested level). */
   modules: Array<{ name: string; files: number }>;
-  /** Other components it depends on (ids). */
+  /** Other components it depends on (ids): libraries it imports, services it calls. */
   dependsOn: string[];
   /** Resources it uses (ids). */
   uses: string[];
+  /** What it uses and how, with the evidence (absent in models made before links). */
+  links?: RepoLink[];
 }
 
 export interface RepoResource {
   id: string;
   name: string;
   kind: ResourceKind;
+  /** For a database, topic or queue: the technology it's on ("PostgreSQL"). */
+  technology?: string;
+  /** What it is on that technology. */
+  detail?: 'database' | 'topic' | 'queue';
+  /** The technology's own resource id ("postgres"). */
+  on?: string;
 }
 
 export interface RepoModel {
@@ -47,16 +96,35 @@ export interface RepoModel {
   resources: RepoResource[];
 }
 
-/** Manifest files the analyzer reads (callers fetch only these). */
+/** Example .env files (never `.env` itself: that's where secrets live). */
+const DOTENV_EXAMPLE = /^\.env\.(example|sample|template|dist|defaults)$/;
+/** Folders whose YAML files are Kubernetes manifests. */
+const KUBERNETES_DIR =
+  /(^|\/)(k8s|kubernetes|kube|deploy|deployment|deployments|manifests|kustomize|overlays|base)\//;
+const SPRING_CONFIG =
+  /(^|\/)(src\/main\/resources|config)\/application([-.][\w-]+)?\.(ya?ml|properties)$/;
+
+const isCompose = (path: string) =>
+  /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(path.split('/').pop() ?? '');
+const isKubernetes = (path: string) =>
+  KUBERNETES_DIR.test(path) &&
+  /\.ya?ml$/.test(path) &&
+  !isCompose(path) &&
+  !/(^|\/)charts?\//.test(path);
+const isSpringConfig = (path: string) => SPRING_CONFIG.test(path);
+
+/** Files the analyzer reads (callers fetch only these). */
 export function isManifest(path: string): boolean {
   const base = path.split('/').pop() ?? '';
   return (
     base === 'package.json' ||
     base === 'pnpm-workspace.yaml' ||
-    base === 'go.mod' ||
-    base === 'Cargo.toml' ||
-    base === 'pyproject.toml' ||
-    /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(base)
+    isDependencyFile(base) ||
+    isCompose(path) ||
+    DOTENV_EXAMPLE.test(base) ||
+    isKubernetes(path) ||
+    isSpringConfig(path) ||
+    isRulesFile(path)
   );
 }
 
@@ -71,66 +139,6 @@ export function isRelevantPath(path: string): boolean {
 
 const dirOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.');
 const baseName = (path: string) => (path === '.' ? '' : path.split('/').pop()!);
-
-// ── Known resources, by dependency name or container image ─────────────
-
-const RESOURCE_BY_DEP: Array<[RegExp, RepoResource]> = [
-  [
-    /^(pg|postgres|pg-promise|@neondatabase\/serverless|@vercel\/postgres)$/,
-    { id: 'postgres', name: 'PostgreSQL', kind: 'datastore' },
-  ],
-  [/^(mysql2?|@planetscale\/database)$/, { id: 'mysql', name: 'MySQL', kind: 'datastore' }],
-  [/^(mongodb|mongoose)$/, { id: 'mongodb', name: 'MongoDB', kind: 'datastore' }],
-  [/^(redis|ioredis|@upstash\/redis)$/, { id: 'redis', name: 'Redis', kind: 'datastore' }],
-  [/^(sqlite3|better-sqlite3)$/, { id: 'sqlite', name: 'SQLite', kind: 'datastore' }],
-  [/^@elastic\/elasticsearch$/, { id: 'elasticsearch', name: 'Elasticsearch', kind: 'datastore' }],
-  [/^(bullmq|bull)$/, { id: 'redis', name: 'Redis', kind: 'datastore' }],
-  [/^kafkajs$/, { id: 'kafka', name: 'Kafka', kind: 'queue' }],
-  [/^(amqplib|amqp-connection-manager)$/, { id: 'rabbitmq', name: 'RabbitMQ', kind: 'queue' }],
-  [/^@aws-sdk\/client-sqs$/, { id: 'sqs', name: 'Amazon SQS', kind: 'queue' }],
-  [/^@aws-sdk\/client-s3$/, { id: 's3', name: 'Amazon S3', kind: 'datastore' }],
-  [/^stripe$/, { id: 'stripe', name: 'Stripe', kind: 'external' }],
-  [
-    /^(@anthropic-ai\/sdk|@ai-sdk\/anthropic)$/,
-    { id: 'anthropic', name: 'Anthropic API', kind: 'external' },
-  ],
-  [/^(openai|@ai-sdk\/openai)$/, { id: 'openai', name: 'OpenAI API', kind: 'external' }],
-  [/^(@octokit\/.+|octokit)$/, { id: 'github', name: 'GitHub API', kind: 'external' }],
-  [/^@sendgrid\/mail$/, { id: 'sendgrid', name: 'SendGrid', kind: 'external' }],
-  [/^twilio$/, { id: 'twilio', name: 'Twilio', kind: 'external' }],
-  [/^@sentry\/.+$/, { id: 'sentry', name: 'Sentry', kind: 'external' }],
-  [/^@supabase\/supabase-js$/, { id: 'supabase', name: 'Supabase', kind: 'external' }],
-  [/^firebase(-admin)?$/, { id: 'firebase', name: 'Firebase', kind: 'external' }],
-];
-
-const RESOURCE_BY_IMAGE: Array<[RegExp, RepoResource]> = [
-  [
-    /^(postgres|postgis\/postgis|timescale)/,
-    { id: 'postgres', name: 'PostgreSQL', kind: 'datastore' },
-  ],
-  [/^(mysql|mariadb)/, { id: 'mysql', name: 'MySQL', kind: 'datastore' }],
-  [/^mongo/, { id: 'mongodb', name: 'MongoDB', kind: 'datastore' }],
-  [/^(redis|valkey)/, { id: 'redis', name: 'Redis', kind: 'datastore' }],
-  [/^(rabbitmq)/, { id: 'rabbitmq', name: 'RabbitMQ', kind: 'queue' }],
-  [/(kafka|redpanda)/, { id: 'kafka', name: 'Kafka', kind: 'queue' }],
-  [
-    /^(elasticsearch|docker\.elastic\.co|opensearch)/,
-    { id: 'elasticsearch', name: 'Elasticsearch', kind: 'datastore' },
-  ],
-  [/^(minio)/, { id: 's3', name: 'Object storage', kind: 'datastore' }],
-];
-
-function resourceForDep(dep: string): RepoResource | null {
-  for (const [re, res] of RESOURCE_BY_DEP) if (re.test(dep)) return res;
-  return null;
-}
-
-function resourceForImage(image: string): RepoResource | null {
-  const name = image.split('/').slice(-2).join('/').toLowerCase();
-  for (const [re, res] of RESOURCE_BY_IMAGE)
-    if (re.test(name) || re.test(image.toLowerCase())) return res;
-  return null;
-}
 
 // ── Manifest readers ───────────────────────────────────────────────────
 
@@ -154,16 +162,6 @@ function parseJson<T>(text: string | undefined): T | null {
   }
 }
 
-/** A YAML line without its trailing comment (`#` after whitespace), in linear time. */
-function stripComment(line: string): string {
-  for (let i = 1; i < line.length; i++) {
-    if (line[i] === '#' && (line[i - 1] === ' ' || line[i - 1] === '\t')) {
-      return line.slice(0, i).trimEnd();
-    }
-  }
-  return line.startsWith('#') ? '' : line;
-}
-
 /** `name = "…"` in Cargo.toml's [package] section, without a backtracking regex. */
 function cargoPackageName(text: string): string | undefined {
   let inPackage = false;
@@ -181,82 +179,16 @@ function cargoPackageName(text: string): string | undefined {
   return undefined;
 }
 
-/** Minimal docker-compose reader: services with their image, build context and depends_on. */
+/** A docker-compose file's services: image, build context and depends_on. */
 export function parseCompose(
   text: string,
 ): Array<{ name: string; image: string | null; build: string | null; dependsOn: string[] }> {
-  const lines = text.replace(/\t/g, '  ').split('\n');
-  const services: Array<{
-    name: string;
-    image: string | null;
-    build: string | null;
-    dependsOn: string[];
-  }> = [];
-  let inServices = false;
-  let servicesIndent = -1;
-  let current: (typeof services)[number] | null = null;
-  let serviceIndent = -1;
-  let inDepends = false;
-  let dependsIndent = -1;
-
-  for (const full of lines) {
-    if (full.length > MAX_LINE_CHARS) continue;
-    const line = stripComment(full);
-    if (!line.trim()) continue;
-    const indent = line.length - line.trimStart().length;
-    const trimmed = line.trim();
-
-    if (indent === 0) {
-      inServices = trimmed === 'services:';
-      current = null;
-      continue;
-    }
-    if (!inServices) continue;
-    if (servicesIndent < 0) servicesIndent = indent;
-
-    if (indent === servicesIndent && /^[\w.-]+:\s*$/.test(trimmed)) {
-      current = { name: trimmed.slice(0, -1), image: null, build: null, dependsOn: [] };
-      services.push(current);
-      serviceIndent = -1;
-      inDepends = false;
-      continue;
-    }
-    if (!current || indent <= servicesIndent) continue;
-    if (serviceIndent < 0) serviceIndent = indent;
-
-    if (inDepends && indent > dependsIndent) {
-      const item = trimmed.replace(/^-\s*/, '').replace(/:\s*$/, '').replace(/["']/g, '');
-      if (item && !item.includes(' ')) current.dependsOn.push(item);
-      continue;
-    }
-    inDepends = false;
-
-    if (indent === serviceIndent) {
-      const m = /^([\w-]+):\s*(.*)$/.exec(trimmed);
-      if (!m) continue;
-      const [, key, value] = m;
-      const v = value.replace(/["']/g, '').trim();
-      if (key === 'image') current.image = v || null;
-      if (key === 'build') current.build = v || '.';
-      if (key === 'depends_on') {
-        if (v.startsWith('[')) {
-          current.dependsOn.push(
-            ...v
-              .replace(/[[\]]/g, '')
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean),
-          );
-        } else {
-          inDepends = true;
-          dependsIndent = indent;
-        }
-      }
-    } else if (current.build === '.' && /^context:\s*/.test(trimmed)) {
-      current.build = trimmed.replace(/^context:\s*/, '').replace(/["']/g, '') || '.';
-    }
-  }
-  return services;
+  return composeWorkloads(text, '').map(({ name, image, build, dependsOn }) => ({
+    name,
+    image,
+    build,
+    dependsOn,
+  }));
 }
 
 /** Directories (relative to `root`) that hold source, with their file counts. */
@@ -310,45 +242,148 @@ function readManifest(snapshot: RepoSnapshot, path: string): string | undefined 
   return text !== undefined && text.length <= MAX_MANIFEST_CHARS ? text : undefined;
 }
 
+/** How a component uses a technology when nothing says more. */
+const DEFAULT_HOW: Record<ResourceKind, LinkHow> = {
+  datastore: 'reads-writes',
+  cache: 'caches',
+  queue: 'uses',
+  external: 'calls',
+};
+
+/** Brokers whose named channels are topics (the rest: queues). */
+const TOPIC_BROKERS = new Set(['kafka', 'sns', 'pulsar', 'nats']);
+
+const PUBLISHING = new Set([
+  'PUBLISH',
+  'PUBLISHER',
+  'PRODUCE',
+  'PRODUCER',
+  'OUT',
+  'OUTPUT',
+  'OUTBOUND',
+  'SEND',
+  'SENDER',
+  'EMIT',
+  'DEST',
+  'DESTINATION',
+  'SINK',
+]);
+const CONSUMING = new Set([
+  'CONSUME',
+  'CONSUMER',
+  'SUBSCRIBE',
+  'SUBSCRIBER',
+  'SUBSCRIPTION',
+  'LISTEN',
+  'LISTENER',
+  'IN',
+  'INPUT',
+  'INBOUND',
+  'SOURCE',
+  'RECEIVE',
+  'RECEIVER',
+  'WORKER',
+]);
+
+/** Publishing or consuming, from the setting's name (`ORDERS_PRODUCER_TOPIC`). */
+function directionOf(setting: string): LinkHow {
+  const words = setting.toUpperCase().split(/[^A-Z]+/);
+  if (words.some((w) => PUBLISHING.has(w))) return 'publishes';
+  if (words.some((w) => CONSUMING.has(w))) return 'consumes';
+  return 'uses';
+}
+
+/** A plausible topic or queue name (not a URL, a number or a sentence). */
+const isChannelName = (value: string) =>
+  /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes('://');
+
+/**
+ * What's wrong with a repository's `.mavisdraw/topology.yml` (rules it had
+ * to skip), so whoever wrote it finds out. Empty when it has none.
+ */
+export function rulesProblems(snapshot: RepoSnapshot): string[] {
+  const rulesPath = snapshot.files.find(isRulesFile);
+  if (!rulesPath) return [];
+  return parseRules(readManifest(snapshot, rulesPath) ?? '').problems.map((p) =>
+    p.startsWith(rulesPath) ? p : `${rulesPath}: ${p}`,
+  );
+}
+
 /** Build the architecture model of a repository. */
 export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
-  const files = snapshot.files.filter(isRelevantPath);
+  // ── The repository's own topology rules on top of the built-in ones
+  const rulesPath = snapshot.files.find(isRulesFile);
+  const repoRules = rulesPath ? parseRules(readManifest(snapshot, rulesPath) ?? '').rules : null;
+  const rules: TopologyRules = repoRules ? mergeRules(BUILTIN_RULES, repoRules) : BUILTIN_RULES;
+
+  const files = snapshot.files.filter((f) => isRelevantPath(f) && !isIgnored(rules, f));
   const fileSet = new Set(files);
 
-  // ── Components: every package manifest outside tests and build output
-  type Found = { path: string; pkg: PackageJson | null; goModule?: string; cargoName?: string };
+  // ── Components: every package/build manifest outside tests and build output
+  type Found = {
+    path: string;
+    pkg: PackageJson | null;
+    goModule?: string;
+    cargoName?: string;
+    buildName?: string;
+    declared?: { name?: string; kind?: ComponentKind };
+    /** Its build files (for its dependencies). */
+    buildFiles: string[];
+  };
   const found = new Map<string, Found>();
+  const entry = (dir: string): Found => {
+    let f = found.get(dir);
+    if (!f) {
+      f = { path: dir, pkg: null, buildFiles: [] };
+      found.set(dir, f);
+    }
+    return f;
+  };
   for (const f of files) {
     const base = f.split('/').pop()!;
     const dir = dirOf(f);
     if (TEST_DIR.test(dir === '.' ? '' : `${dir}/`)) continue;
     if (dir.split('/').length > 4) continue;
     if (base === 'package.json') {
-      found.set(dir, {
-        ...(found.get(dir) ?? { path: dir }),
-        pkg: parseJson<PackageJson>(readManifest(snapshot, f)),
-      });
+      const c = entry(dir);
+      c.pkg = parseJson<PackageJson>(readManifest(snapshot, f));
+      c.buildFiles.push(f);
     } else if (base === 'go.mod') {
-      const mod = /^module[ \t]+(\S+)/m.exec(readManifest(snapshot, f) ?? '')?.[1];
-      found.set(dir, { ...(found.get(dir) ?? { path: dir, pkg: null }), goModule: mod });
-    } else if (base === 'Cargo.toml') {
       const text = readManifest(snapshot, f) ?? '';
-      const name = cargoPackageName(text);
-      if (name)
-        found.set(dir, { ...(found.get(dir) ?? { path: dir, pkg: null }), cargoName: name });
+      const c = entry(dir);
+      c.goModule = /^module[ \t]+(\S+)/m.exec(text)?.[1];
+      c.buildFiles.push(f);
+    } else if (base === 'Cargo.toml') {
+      const name = cargoPackageName(readManifest(snapshot, f) ?? '');
+      if (name || found.has(dir)) {
+        const c = entry(dir);
+        c.cargoName = name;
+        c.buildFiles.push(f);
+      }
     } else if (base === 'pyproject.toml') {
       const name = /^[ \t]*name[ \t]*=[ \t]*"([^"\n]+)"/m.exec(
         readManifest(snapshot, f) ?? '',
       )?.[1];
-      if (name && !found.has(dir)) found.set(dir, { path: dir, pkg: { name } });
+      const c = entry(dir);
+      if (name && !c.pkg) c.pkg = { name };
+      c.buildFiles.push(f);
+    } else if (isDependencyFile(base)) {
+      // requirements.txt, pom.xml, build.gradle, *.csproj
+      const c = entry(dir);
+      c.buildName ??= nameIn(base, readManifest(snapshot, f) ?? '');
+      c.buildFiles.push(f);
     }
   }
+  // Components the repository declares (no manifest the analyzer reads)
+  for (const declared of rules.components) {
+    entry(declared.path).declared = { name: declared.name, kind: declared.kind };
+  }
 
-  // A workspace root (npm/yarn/pnpm workspaces) is a container, not a component
+  // A workspace root (npm/yarn/pnpm workspaces, a parent pom) is a container, not a component
   const root = found.get('.');
   const rootIsWorkspace =
     !!root?.pkg?.workspaces || fileSet.has('pnpm-workspace.yaml') || (found.size > 1 && !!root);
-  if (root && rootIsWorkspace && found.size > 1) found.delete('.');
+  if (root && rootIsWorkspace && found.size > 1 && !root.declared) found.delete('.');
 
   const byPackageName = new Map<string, string>();
   for (const c of found.values()) {
@@ -357,26 +392,62 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
     if (c.cargoName) byPackageName.set(c.cargoName, c.path);
   }
 
+  // ── Links: what each component uses, how, and the evidence
   const resources = new Map<string, RepoResource>();
+  const links = new Map<string, Map<string, RepoLink>>(); // component → `${how} ${to}` → link
+  const deps = new Map<string, Set<string>>();
+  const link = (from: string, to: string, how: LinkHow, evidence: string) => {
+    let mine = links.get(from);
+    if (!mine) links.set(from, (mine = new Map()));
+    const key = `${how} ${to}`;
+    const existing = mine.get(key);
+    if (existing) {
+      if (existing.evidence.length < 5 && !existing.evidence.includes(evidence)) {
+        existing.evidence.push(evidence);
+      }
+    } else {
+      mine.set(key, { to, how, evidence: [evidence] });
+    }
+  };
+  const technology = (t: TechnologyRule): string => {
+    if (!resources.has(t.id)) resources.set(t.id, { id: t.id, name: t.name, kind: t.kind });
+    return t.id;
+  };
+  const channel = (t: TechnologyRule, name: string, detail: 'database' | 'topic' | 'queue') => {
+    const id = `${t.id}/${name}`;
+    if (!resources.has(id)) {
+      resources.set(id, {
+        id,
+        name,
+        kind: detail === 'database' ? 'datastore' : 'queue',
+        technology: t.name,
+        detail,
+        on: t.id,
+      });
+    }
+    return id;
+  };
+
   const components: RepoComponent[] = [];
   for (const c of found.values()) {
-    const deps = new Set<string>();
-    const uses = new Set<string>();
+    const internal = new Set<string>();
+    deps.set(c.path, internal);
     const pkg = c.pkg;
-    const runtime = { ...pkg?.dependencies, ...pkg?.peerDependencies };
     const workspaceDev = Object.entries(pkg?.devDependencies ?? {})
       .filter(([, v]) => v.startsWith('workspace:'))
       .map(([k]) => k);
-    for (const dep of [...Object.keys(runtime), ...workspaceDev]) {
-      const internal = byPackageName.get(dep);
-      if (internal && internal !== c.path) {
-        deps.add(internal);
-        continue;
-      }
-      const res = resourceForDep(dep);
-      if (res) {
-        resources.set(res.id, res);
-        uses.add(res.id);
+    for (const file of c.buildFiles) {
+      const base = file.split('/').pop()!;
+      const names = dependenciesIn(base, readManifest(snapshot, file) ?? '');
+      if (base === 'package.json') names.push(...workspaceDev);
+      for (const dep of names) {
+        const internalPath = byPackageName.get(dep);
+        if (internalPath && internalPath !== c.path) {
+          internal.add(internalPath);
+          continue;
+        }
+        const t = technologyForPackage(rules, dep);
+        if (t) link(c.path, technology(t), DEFAULT_HOW[t.kind], `${file}: ${dep}`);
       }
     }
     // Go: internal modules this one requires
@@ -387,61 +458,187 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
           path !== c.path &&
           new RegExp(`\\b${mod.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)
         ) {
-          deps.add(path);
+          internal.add(path);
         }
       }
     }
     components.push({
       id: c.path,
-      name: displayName(
-        pkg?.name ?? c.cargoName ?? c.goModule?.split('/').pop(),
-        c.path,
-        snapshot.name,
-      ),
+      name:
+        c.declared?.name ??
+        displayName(
+          pkg?.name ?? c.cargoName ?? c.buildName ?? c.goModule?.split('/').pop(),
+          c.path,
+          snapshot.name,
+        ),
       path: c.path,
-      kind: kindOf(c.path, pkg, fileSet),
+      kind: c.declared?.kind ?? kindOf(c.path, pkg, fileSet),
       description: pkg?.description?.trim() || null,
       modules: modulesOf(files, c.path),
-      dependsOn: Array.from(deps).sort(),
-      uses: Array.from(uses).sort(),
+      dependsOn: [],
+      uses: [],
     });
   }
 
-  // ── docker-compose: infrastructure, and which app uses it
-  for (const f of files.filter((p) => /(^|\/)(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(p))) {
-    const services = parseCompose(readManifest(snapshot, f) ?? '');
-    const composeDir = dirOf(f);
-    const serviceToComponent = new Map<string, string>();
-    const serviceToResource = new Map<string, string>();
-    for (const s of services) {
-      const image = s.image ? resourceForImage(s.image) : null;
-      if (image) {
-        resources.set(image.id, image);
-        serviceToResource.set(s.name, image.id);
-      } else if (s.build) {
-        const ctx = normalizePath(composeDir, s.build);
-        const match =
-          components.find((c) => c.path === ctx) ??
-          components.find(
-            (c) => ctx !== '.' && (c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`)),
-          );
-        if (match) serviceToComponent.set(s.name, match.id);
+  // ── Running services: docker-compose and Kubernetes, and which component each is
+  const workloads: Workload[] = [];
+  for (const f of files) {
+    if (isCompose(f)) {
+      for (const w of composeWorkloads(readManifest(snapshot, f) ?? '', f)) {
+        workloads.push({ ...w, build: w.build ? normalizePath(dirOf(f), w.build) : null });
+      }
+    } else if (isKubernetes(f)) {
+      workloads.push(...kubernetesWorkloads(readManifest(snapshot, f) ?? '', f));
+    }
+  }
+  const componentOf = (w: Workload): RepoComponent | undefined => {
+    if (w.build) {
+      const ctx = w.build;
+      return (
+        components.find((c) => c.path === ctx) ??
+        components.find(
+          (c) => ctx !== '.' && (c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`)),
+        )
+      );
+    }
+    // By name: the workload, or its image's last segment ("acme/orders:1.2" → "orders")
+    const imageName = w.image
+      ?.replace(/[:@].*$/, '')
+      .split('/')
+      .pop()
+      ?.toLowerCase();
+    const names = [w.name.toLowerCase(), imageName].filter(Boolean);
+    return components.find(
+      (c) => names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase()),
+    );
+  };
+  const hostToComponent = new Map<string, string>();
+  const hostToTech = new Map<string, TechnologyRule>();
+  const workloadOwner = new Map<Workload, RepoComponent>();
+  for (const w of workloads) {
+    const tech = w.image ? technologyForImage(rules, w.image) : null;
+    const hosts = [w.name, ...w.aliases].map((h) => h.toLowerCase());
+    if (tech && !w.build) {
+      technology(tech);
+      for (const h of hosts) hostToTech.set(h, tech);
+      continue;
+    }
+    let comp = componentOf(w);
+    // A Kubernetes workload with no source here (an infra repository): a service of its own
+    if (!comp && !w.build && isKubernetes(w.file)) {
+      comp = {
+        id: `${w.file}#${w.name}`,
+        name: w.name,
+        path: w.file,
+        kind: 'app',
+        description: w.image ? `Runs ${w.image}` : null,
+        modules: [],
+        dependsOn: [],
+        uses: [],
+      };
+      components.push(comp);
+      deps.set(comp.id, new Set());
+    }
+    if (!comp) continue;
+    comp.kind = 'app';
+    workloadOwner.set(w, comp);
+    for (const h of hosts) hostToComponent.set(h, comp.id);
+  }
+
+  // ── Settings: what each component's configuration points at
+  const queueTechsOf = (compId: string) =>
+    rules.technologies.filter(
+      (t) =>
+        t.kind === 'queue' &&
+        Array.from(links.get(compId)?.values() ?? []).some(
+          (l) => l.to === t.id || resources.get(l.to)?.on === t.id,
+        ),
+    );
+  const applySetting = (comp: RepoComponent, name: string, value: string, where: string) => {
+    const evidence = `${where}: ${name}`;
+    const hosts = hostsIn(value);
+    // Another of our services: a call
+    for (const h of hosts) {
+      const target = hostToComponent.get(h);
+      if (target && target !== comp.id) {
+        link(comp.id, target, 'calls', evidence);
+        deps.get(comp.id)?.add(target);
       }
     }
-    for (const s of services) {
-      const comp = components.find((c) => c.id === serviceToComponent.get(s.name));
-      if (!comp) continue;
-      comp.kind = 'app';
-      for (const d of s.dependsOn) {
-        const res = serviceToResource.get(d);
-        if (res && !comp.uses.includes(res)) comp.uses.push(res);
-        const other = serviceToComponent.get(d);
-        if (other && other !== comp.id && !comp.dependsOn.includes(other))
-          comp.dependsOn.push(other);
-      }
-      comp.uses.sort();
-      comp.dependsOn.sort();
+    // A technology: by its URL scheme, the host running it, or the setting's name
+    const tech =
+      technologyForScheme(rules, value) ??
+      hosts.map((h) => hostToTech.get(h)).find((t): t is TechnologyRule => !!t) ??
+      technologyForEnv(rules, name);
+    if (tech) {
+      const db = tech.kind === 'datastore' ? databaseIn(value) : null;
+      if (db) link(comp.id, channel(tech, db, 'database'), 'reads-writes', evidence);
+      else link(comp.id, technology(tech), DEFAULT_HOW[tech.kind], evidence);
     }
+    // A topic or queue it publishes to or consumes
+    const value1 = value.trim();
+    if (!isChannelName(value1)) return;
+    const candidates = rules.technologies.filter(
+      (t) => t.kind === 'queue' && t.topicEnv?.some((p) => matchWildcard(p, name)),
+    );
+    if (candidates.length === 0) return;
+    const used = queueTechsOf(comp.id);
+    const broker =
+      candidates.find((t) => used.includes(t)) ?? (used.length === 0 ? candidates[0] : null);
+    if (!broker) return;
+    const detail = TOPIC_BROKERS.has(broker.id) ? 'topic' : 'queue';
+    link(comp.id, channel(broker, value1, detail), directionOf(name), evidence);
+  };
+  const applyAll = (comp: RepoComponent, pairs: EnvPairs, where: string) => {
+    for (const { name, value } of pairs) applySetting(comp, name, value, where);
+  };
+
+  for (const [w, comp] of workloadOwner) {
+    applyAll(comp, w.env, w.file);
+    // compose depends_on: a database or broker it needs, or another service
+    for (const d of w.dependsOn) {
+      const tech = hostToTech.get(d.toLowerCase());
+      if (tech)
+        link(comp.id, technology(tech), DEFAULT_HOW[tech.kind], `${w.file}: depends_on ${d}`);
+      const other = hostToComponent.get(d.toLowerCase());
+      if (other && other !== comp.id) deps.get(comp.id)?.add(other);
+    }
+  }
+  for (const f of files) {
+    const base = f.split('/').pop()!;
+    const settings = DOTENV_EXAMPLE.test(base)
+      ? dotenvPairs(readManifest(snapshot, f) ?? '')
+      : isSpringConfig(f)
+        ? springPairs(base, readManifest(snapshot, f) ?? '')
+        : null;
+    if (!settings) continue;
+    // The component whose folder holds the file (the deepest)
+    const owner = components
+      .filter((c) => !c.id.includes('#') && (c.path === '.' || f.startsWith(`${c.path}/`)))
+      .sort((x, y) => y.path.length - x.path.length)[0];
+    if (owner) applyAll(owner, settings, f);
+  }
+
+  // ── Finish: the most specific links only, sorted
+  const used = new Set<string>();
+  for (const comp of components) {
+    const mine = Array.from(links.get(comp.id)?.values() ?? []);
+    // A database, topic or queue named on a technology says more than the
+    // technology itself; a direction more than "uses"
+    const specificOn = new Set(mine.map((l) => resources.get(l.to)?.on).filter(Boolean));
+    const directed = new Set(mine.filter((l) => l.how !== 'uses').map((l) => l.to));
+    const kept = mine
+      .filter((l) => !specificOn.has(l.to))
+      .filter((l) => l.how !== 'uses' || !directed.has(l.to))
+      .sort((x, y) => x.to.localeCompare(y.to) || x.how.localeCompare(y.how));
+    comp.links = kept;
+    comp.uses = Array.from(
+      new Set(kept.filter((l) => resources.has(l.to)).map((l) => l.to)),
+    ).sort();
+    for (const u of comp.uses) used.add(u);
+    comp.dependsOn = Array.from(deps.get(comp.id) ?? [])
+      .filter((d) => d !== comp.id)
+      .sort();
   }
 
   components.sort((a, b) =>
@@ -450,7 +647,15 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
   return {
     name: snapshot.name,
     components,
-    resources: Array.from(resources.values()).sort((a, b) => a.name.localeCompare(b.name)),
+    // Running infrastructure nobody uses still shows (a database in compose), unless
+    // its databases or topics already stand for it
+    resources: Array.from(resources.values())
+      .filter(
+        (r) =>
+          used.has(r.id) ||
+          (!r.on && !Array.from(resources.values()).some((o) => o.on === r.id && used.has(o.id))),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
   };
 }
 

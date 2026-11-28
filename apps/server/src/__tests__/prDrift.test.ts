@@ -211,7 +211,7 @@ describe('what it means for the map', () => {
     expect(proposal?.built.connections).toEqual(
       expect.arrayContaining([
         { fromLabel: 'api', toLabel: 'billing' },
-        { fromLabel: 'api', toLabel: 'Anthropic API' },
+        { fromLabel: 'api', toLabel: 'Anthropic API', label: 'calls' },
       ]),
     );
   });
@@ -240,6 +240,7 @@ describe('what it means for the map', () => {
       toLabel: 'Anthropic API',
       fromComponentId: 'api',
       toComponentId: 'anthropic',
+      label: 'calls',
     });
 
     // Once the model knows it (recorded or drawn anywhere), it's on the map
@@ -256,6 +257,90 @@ describe('what it means for the map', () => {
       model: known,
     });
     expect(quiet.changes.find((c) => c.text.includes('Anthropic API'))?.onMap).toBe(true);
+  });
+
+  it('a service that starts consuming a topic: the arrow comes from the topic', () => {
+    const compose = (billingEnv: string) => `
+services:
+  orders:
+    build: ./services/orders
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      ORDERS_PRODUCER_TOPIC: order-placed
+  billing:
+    build: ./services/billing
+    environment:${billingEnv || ' {}'}
+  kafka:
+    image: bitnami/kafka:3.7
+`;
+    const before = new Map([
+      ['docker-compose.yml', compose('')],
+      ['services/orders/package.json', pkg({ name: 'orders', scripts: { start: 'node .' } })],
+      ['services/billing/package.json', pkg({ name: 'billing', scripts: { start: 'node .' } })],
+    ]);
+    const prChanges: PrFileChange[] = [{ filename: 'docker-compose.yml', status: 'modified' }];
+    const after = new Map([
+      [
+        'docker-compose.yml',
+        compose(`
+      KAFKA_BROKERS: kafka:9092
+      ORDERS_CONSUMER_TOPIC: order-placed
+      INVOICES_OUT_TOPIC: invoice-sent`),
+      ],
+    ]);
+    const topologyDrift = architectureDrift({
+      repoName: 'shop',
+      baseFiles: Array.from(before.keys()),
+      changes: prChanges,
+      base: before,
+      head: after,
+    });
+    const scene: MavisDrawScene = {
+      rootDiagramId: 'root',
+      diagrams: [
+        diagram('root', 'Shop'),
+        diagram('orders-d', 'orders', 'root'),
+        diagram('billing-d', 'billing', 'root'),
+      ],
+      elements: [
+        portal('orders', 'orders', 'orders-d', 'services/orders'),
+        portal('billing', 'billing', 'billing-d', 'services/billing'),
+        ...box('topic', 'order-placed (Kafka topic)'),
+        arrow('t1', 'orders', 'topic'),
+        // Something else that happens to share the new topic's name
+        ...box('page', 'invoice-sent'),
+      ] as MavisElement[],
+    };
+    const result = impactOnProject({
+      project: { id: 'p1', name: 'Shop Map' },
+      scene,
+      changes: prChanges,
+      drift: topologyDrift,
+      pr,
+    });
+    expect(result.changes.map((c) => c.text).sort()).toEqual([
+      'billing now consumes order-placed (Kafka topic)',
+      'billing now publishes to invoice-sent (Kafka topic)',
+    ]);
+    const built = result.proposal!.built;
+    // The topic on the map is reused; the new one is added as a queue
+    expect(built.changes.filter((c) => c.action === 'add')).toEqual([
+      expect.objectContaining({ elementType: 'queue', label: 'invoice-sent (Kafka topic)' }),
+    ]);
+    expect(built.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromLabel: 'order-placed (Kafka topic)',
+          toLabel: 'billing',
+          label: 'consumed by',
+        }),
+        expect.objectContaining({
+          fromLabel: 'billing',
+          toLabel: 'invoice-sent (Kafka topic)',
+          label: 'publishes',
+        }),
+      ]),
+    );
   });
 
   it('proposes nothing when the map is already up to date', () => {
@@ -290,7 +375,7 @@ describe('the comment', () => {
     expect(body).toContain('Touches **api**, **api-client**, **storefront**.');
     expect(body).toContain('| [api](https://app.example/p/p1/d/root) | Shop | 3 |');
     expect(body).toContain('| _not on the map_ | | 3 |');
-    expect(body).toContain('now uses Anthropic API — _not on the map yet_');
+    expect(body).toContain('now calls Anthropic API — _not on the map yet_');
     expect(body).toContain(
       'api-client is gone from the code (packages/api-client) — _still on the map_',
     );

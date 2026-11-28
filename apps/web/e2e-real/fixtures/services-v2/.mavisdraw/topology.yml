@@ -1,0 +1,7 @@
+# In-house technology MavisDraw doesn't know about
+technologies:
+  - id: ledger
+    name: Ledger
+    kind: datastore
+    packages: ["acme-ledger"]
+  - name: Missing its kind

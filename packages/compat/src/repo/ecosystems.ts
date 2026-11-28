@@ -1,0 +1,181 @@
+/**
+ * The libraries a component depends on, from whichever build files it has:
+ * package.json, requirements*.txt, pyproject.toml, go.mod, pom.xml,
+ * build.gradle(.kts), Cargo.toml, *.csproj. Names are as the topology rules
+ * write them: npm/PyPI/crate/NuGet names, Go module paths, Maven
+ * "group:artifact". Line-based and linear in the input (these files come
+ * from pull requests too).
+ */
+
+const MAX_LINE = 4000;
+
+/** Lines of a file, skipping absurdly long ones. */
+const linesOf = (text: string) => text.split('\n').filter((l) => l.length <= MAX_LINE);
+
+/** Build files that list a component's dependencies (besides package.json). */
+export function isDependencyFile(base: string): boolean {
+  return (
+    /^requirements([-_.][\w.-]+)?\.txt$/.test(base) ||
+    base === 'pyproject.toml' ||
+    base === 'go.mod' ||
+    base === 'pom.xml' ||
+    base === 'build.gradle' ||
+    base === 'build.gradle.kts' ||
+    base === 'Cargo.toml' ||
+    base.endsWith('.csproj')
+  );
+}
+
+/** Dependency names in one build file (by its file name). */
+export function dependenciesIn(base: string, text: string): string[] {
+  if (base === 'package.json') return packageJsonDeps(text);
+  if (/^requirements/.test(base)) return requirementsDeps(text);
+  if (base === 'pyproject.toml') return pyprojectDeps(text);
+  if (base === 'go.mod') return goModDeps(text);
+  if (base === 'pom.xml') return pomDeps(text);
+  if (base.startsWith('build.gradle')) return gradleDeps(text);
+  if (base === 'Cargo.toml') return cargoDeps(text);
+  if (base.endsWith('.csproj')) return csprojDeps(text);
+  return [];
+}
+
+function packageJsonDeps(text: string): string[] {
+  try {
+    const pkg = JSON.parse(text) as Record<string, Record<string, string> | undefined>;
+    return [
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.peerDependencies ?? {}),
+      ...Object.keys(pkg.optionalDependencies ?? {}),
+    ];
+  } catch {
+    return [];
+  }
+}
+
+/** "kafka-python==2.0", "psycopg[binary]>=3", "-r base.txt" (skipped). */
+function requirementsDeps(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of linesOf(text)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || line.startsWith('-')) continue;
+    const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(line);
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+
+/** PEP 621 `dependencies = [...]` and Poetry's `[tool.poetry.dependencies]`. */
+function pyprojectDeps(text: string): string[] {
+  const out: string[] = [];
+  let section = '';
+  let inList = false;
+  for (const raw of linesOf(text)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) {
+      section = line;
+      inList = false;
+      continue;
+    }
+    if (section === '[project]') {
+      if (/^dependencies\s*=\s*\[/.test(line)) inList = true;
+      if (inList) {
+        for (const q of line.matchAll(/["']([A-Za-z0-9][A-Za-z0-9._-]*)/g))
+          out.push(q[1].toLowerCase());
+        if (line.includes(']')) inList = false;
+      }
+    } else if (/^\[tool\.poetry(\.group\.[\w-]+)?\.dependencies\]$/.test(section)) {
+      const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)\s*=/.exec(line);
+      if (m && m[1] !== 'python') out.push(m[1].toLowerCase());
+    }
+  }
+  return out;
+}
+
+/** `require ( github.com/x/y v1 )` and single-line `require x v1`. */
+function goModDeps(text: string): string[] {
+  const out: string[] = [];
+  let inBlock = false;
+  for (const raw of linesOf(text)) {
+    const line = raw.trim();
+    if (/^require\s*\($/.test(line)) {
+      inBlock = true;
+      continue;
+    }
+    if (inBlock && line === ')') {
+      inBlock = false;
+      continue;
+    }
+    const m = inBlock ? /^([^\s/]+\/\S+)\s/.exec(line) : /^require\s+(\S+)\s/.exec(line);
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+
+/** `<dependency><groupId>g</groupId><artifactId>a</artifactId>` → "g:a". */
+function pomDeps(text: string): string[] {
+  const out: string[] = [];
+  const blocks = text.split('<dependency>').slice(1, 500);
+  for (const block of blocks) {
+    const end = block.indexOf('</dependency>');
+    const body = end >= 0 ? block.slice(0, end) : block.slice(0, 2000);
+    const g = /<groupId>\s*([\w.-]+)\s*<\/groupId>/.exec(body)?.[1];
+    const a = /<artifactId>\s*([\w.-]+)\s*<\/artifactId>/.exec(body)?.[1];
+    if (g && a) out.push(`${g}:${a}`.toLowerCase());
+  }
+  return out;
+}
+
+/** `implementation("g:a:v")`, `implementation 'g:a:v'`, `group: 'g', name: 'a'`. */
+function gradleDeps(text: string): string[] {
+  const out: string[] = [];
+  for (const line of linesOf(text)) {
+    for (const m of line.matchAll(/["']([\w.-]+):([\w.-]+)(:[^"']*)?["']/g)) {
+      out.push(`${m[1]}:${m[2]}`.toLowerCase());
+    }
+    const g = /group\s*[:=]\s*["']([\w.-]+)["']/.exec(line)?.[1];
+    const n = /name\s*[:=]\s*["']([\w.-]+)["']/.exec(line)?.[1];
+    if (g && n) out.push(`${g}:${n}`.toLowerCase());
+  }
+  return out;
+}
+
+/** Keys of `[dependencies]` (and `[dependencies.x]` tables). */
+function cargoDeps(text: string): string[] {
+  const out: string[] = [];
+  let inDeps = false;
+  for (const raw of linesOf(text)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) {
+      const table = /^\[(?:target\.[^\]]+\.)?dependencies(?:\.([\w-]+))?\]$/.exec(line);
+      inDeps = !!table && !table[1];
+      if (table?.[1]) out.push(table[1].toLowerCase());
+      continue;
+    }
+    if (!inDeps) continue;
+    const m = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+
+/** `<PackageReference Include="Confluent.Kafka" ...>`. */
+function csprojDeps(text: string): string[] {
+  const out: string[] = [];
+  for (const line of linesOf(text)) {
+    for (const m of line.matchAll(/<PackageReference\s+Include="([\w.-]+)"/g)) {
+      out.push(m[1].toLowerCase());
+    }
+  }
+  return out;
+}
+
+/** A component's name from its build file, when it has one. */
+export function nameIn(base: string, text: string): string | undefined {
+  if (base === 'pom.xml') {
+    // The project's own artifactId: the first one outside <parent>
+    const withoutParent = text.replace(/<parent>[\s\S]{0,4000}?<\/parent>/, '');
+    return /<artifactId>\s*([\w.-]+)\s*<\/artifactId>/.exec(withoutParent)?.[1];
+  }
+  if (base.endsWith('.csproj')) return base.replace(/\.csproj$/, '');
+  return undefined;
+}
