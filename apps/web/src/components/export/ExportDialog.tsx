@@ -333,6 +333,7 @@ export default function ExportDialog() {
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Scale</label>
                 <select
+                  aria-label="Scale"
                   value={scale}
                   onChange={(e) => setScale(Number(e.target.value))}
                   className="w-full border rounded px-2 py-1.5 text-sm bg-white"

@@ -212,7 +212,7 @@ test.describe('The model in the editor', () => {
     // system with Worker inside, and the one Redis is shared
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Export' }).click();
-    await page.locator('select').first().selectOption('structurizr');
+    await page.getByTestId('export-format').selectOption('structurizr');
     const downloadPromise = page.waitForEvent('download');
     await page
       .getByRole('button', { name: /^Export$/ })
