@@ -1,11 +1,9 @@
 import type {
   Diagram,
-  LinearElement,
   MavisElement,
   Point,
   PortalElement,
   RectangleElement,
-  TextElement,
 } from '@mavisdraw/types';
 import type { MermaidGraph, MermaidNode, MermaidShape } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
@@ -108,16 +106,11 @@ export interface MermaidImportOptions {
   ) => { type?: 'rectangle' | 'cylinder' | 'queue'; icon?: string } | undefined;
 }
 
-export async function importMermaidGraph(
-  graph: MermaidGraph,
-  at: Point,
-  options: MermaidImportOptions = {},
-): Promise<MermaidImportResult> {
-  const diagramStore = useDiagramStore.getState();
-  const store = useElementsStore.getState();
-  const rootDiagramId = diagramStore.activeDiagramId;
-
-  // ── Entities per level ─────────────────────────────────────────────
+/** The things on each level of a Mermaid map, and the links between them. */
+function collectLevels(graph: MermaidGraph): {
+  entitiesByLevel: Map<Level, Entity[]>;
+  edgesByLevel: Map<Level, Map<string, LevelEdge>>;
+} {
   const entitiesByLevel = new Map<Level, Entity[]>();
   const add = (level: Level, entity: Entity) => {
     const list = entitiesByLevel.get(level) ?? [];
@@ -128,10 +121,16 @@ export async function importMermaidGraph(
     add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...PORTAL_SIZE });
   }
   for (const node of graph.nodes.values()) {
-    add(node.subgraph, { key: node.id, label: node.label, kind: 'node', shape: node.shape, ...nodeSize(node) });
+    add(node.subgraph, {
+      key: node.id,
+      label: node.label,
+      kind: 'node',
+      shape: node.shape,
+      ...nodeSize(node),
+    });
   }
 
-  // ── Edges, lifted to the lowest common level and de-duplicated ─────
+  // Edges, lifted to the lowest common level and de-duplicated
   const edgesByLevel = new Map<Level, Map<string, LevelEdge>>();
   for (const edge of graph.edges) {
     const a = endpointPath(graph, edge.from);
@@ -160,6 +159,135 @@ export async function importMermaidGraph(
     }
     edgesByLevel.set(level, levelEdges);
   }
+  return { entitiesByLevel, edgesByLevel };
+}
+
+/**
+ * One level's shapes, labels and connectors, laid out (nothing is added to
+ * the store). `portalFor` gives a subgraph's portal its id and the diagram
+ * it opens; `at`, when given, centres the level on it.
+ */
+async function buildLevel(
+  graph: MermaidGraph,
+  level: Level,
+  entities: Entity[],
+  levelEdges: LevelEdge[],
+  diagramId: string,
+  portalFor: (subgraphId: string) => { id: string; targetDiagramId: string },
+  at: Point | null,
+  options: MermaidImportOptions,
+): Promise<{ created: MavisElement[]; elementFor: Map<string, MavisElement> }> {
+  const store = useElementsStore.getState();
+  const direction: LayoutDirection =
+    (level ? graph.subgraphs.get(level)?.direction : null) ?? graph.direction;
+  const positions = await computeLayout(
+    entities.map((e) => ({ id: e.key, width: e.width, height: e.height })),
+    levelEdges.map((e) => ({ from: e.from, to: e.to, labelled: e.labels.length > 0 })),
+    direction,
+  );
+
+  let offsetX = 0;
+  let offsetY = 0;
+  if (at) {
+    let maxX = 0;
+    let maxY = 0;
+    for (const e of entities) {
+      const p = positions.get(e.key)!;
+      maxX = Math.max(maxX, p.x + e.width);
+      maxY = Math.max(maxY, p.y + e.height);
+    }
+    offsetX = at.x - maxX / 2;
+    offsetY = at.y - maxY / 2;
+  }
+
+  const created: MavisElement[] = [];
+  const elementFor = new Map<string, MavisElement>();
+  for (const entity of entities) {
+    const p = positions.get(entity.key)!;
+    const x = Math.round(p.x + offsetX);
+    const y = Math.round(p.y + offsetY);
+
+    if (entity.kind === 'portal') {
+      const sgId = entity.key.slice(3);
+      const target = portalFor(sgId);
+      const portal: PortalElement = {
+        ...(store.createElement('portal', diagramId, x, y, entity.width, entity.height) as PortalElement),
+        ...options.portalExtras?.(sgId),
+        id: target.id,
+        label: entity.label,
+        targetDiagramId: target.targetDiagramId,
+      };
+      elementFor.set(entity.key, portal);
+      created.push(portal);
+      continue;
+    }
+
+    const extras = options.nodeExtras?.(entity.key);
+    const type =
+      extras?.type ??
+      (entity.shape === 'circle'
+        ? 'ellipse'
+        : entity.shape === 'diamond'
+          ? 'diamond'
+          : entity.shape === 'cylinder'
+            ? 'cylinder'
+            : 'rectangle');
+    const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
+    if (extras?.icon) shape.icon = extras.icon;
+    if (type === 'rectangle') {
+      const rounded = entity.shape === 'round' || entity.shape === 'stadium';
+      (shape as RectangleElement).roundness = rounded ? 16 : 0;
+    }
+    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT);
+    shape.boundElements = [{ id: label.id, type: 'text' }];
+    elementFor.set(entity.key, shape);
+    created.push(shape, label);
+  }
+
+  for (const edge of levelEdges) {
+    const from = elementFor.get(edge.from);
+    const to = elementFor.get(edge.to);
+    if (!from || !to) continue;
+    const arrow = connectElements(diagramId, from, to, edge);
+    created.push(arrow);
+    if (edge.labels.length > 0) {
+      const label = makeLabel(diagramId, arrow, edge.labels.join(', '), 16);
+      arrow.boundElements = [{ id: label.id, type: 'text' }];
+      created.push(label);
+    }
+  }
+  return { created, elementFor };
+}
+
+/**
+ * The top level of a Mermaid map, laid out as an import would lay it out,
+ * without adding anything anywhere: a template's thumbnail.
+ */
+export async function previewMermaidGraph(graph: MermaidGraph): Promise<MavisElement[]> {
+  const { entitiesByLevel, edgesByLevel } = collectLevels(graph);
+  const { created } = await buildLevel(
+    graph,
+    null,
+    entitiesByLevel.get(null) ?? [],
+    Array.from(edgesByLevel.get(null)?.values() ?? []),
+    'preview',
+    // Portals open nothing in a preview
+    (sgId) => ({ id: `preview-${sgId}`, targetDiagramId: '' }),
+    null,
+    {},
+  );
+  return created;
+}
+
+export async function importMermaidGraph(
+  graph: MermaidGraph,
+  at: Point,
+  options: MermaidImportOptions = {},
+): Promise<MermaidImportResult> {
+  const diagramStore = useDiagramStore.getState();
+  const store = useElementsStore.getState();
+  const rootDiagramId = diagramStore.activeDiagramId;
+  const { entitiesByLevel, edgesByLevel } = collectLevels(graph);
 
   // ── Diagrams: one child per subgraph, parents first ───────────────
   const diagramFor = new Map<Level, string>([[null, rootDiagramId]]);
@@ -175,92 +303,23 @@ export async function importMermaidGraph(
   }
 
   // ── Build elements level by level ─────────────────────────────────
+  // Root content lands centred on the cursor; nested levels start at the origin
   const created: MavisElement[] = [];
   const rootIds: string[] = [];
-
   for (const [level, entities] of entitiesByLevel) {
-    const diagramId = diagramFor.get(level)!;
-    const direction: LayoutDirection =
-      (level ? graph.subgraphs.get(level)?.direction : null) ?? graph.direction;
-    const levelEdges = Array.from(edgesByLevel.get(level)?.values() ?? []);
-    const positions = await computeLayout(
-      entities.map((e) => ({ id: e.key, width: e.width, height: e.height })),
-      levelEdges.map((e) => ({ from: e.from, to: e.to, labelled: e.labels.length > 0 })),
-      direction,
+    const built = await buildLevel(
+      graph,
+      level,
+      entities,
+      Array.from(edgesByLevel.get(level)?.values() ?? []),
+      diagramFor.get(level)!,
+      (sgId) => ({ id: portalIdFor.get(sgId)!, targetDiagramId: diagramFor.get(sgId)! }),
+      level === null ? at : null,
+      options,
     );
-
-    // Root content lands centred on the cursor; nested levels start at the origin
-    let offsetX = 0;
-    let offsetY = 0;
+    created.push(...built.created);
     if (level === null) {
-      let maxX = 0;
-      let maxY = 0;
-      for (const e of entities) {
-        const p = positions.get(e.key)!;
-        maxX = Math.max(maxX, p.x + e.width);
-        maxY = Math.max(maxY, p.y + e.height);
-      }
-      offsetX = at.x - maxX / 2;
-      offsetY = at.y - maxY / 2;
-    }
-
-    const elementFor = new Map<string, MavisElement>();
-    for (const entity of entities) {
-      const p = positions.get(entity.key)!;
-      const x = Math.round(p.x + offsetX);
-      const y = Math.round(p.y + offsetY);
-
-      if (entity.kind === 'portal') {
-        const sgId = entity.key.slice(3);
-        const portal: PortalElement = {
-          ...(store.createElement('portal', diagramId, x, y, entity.width, entity.height) as PortalElement),
-          ...options.portalExtras?.(sgId),
-          id: portalIdFor.get(sgId)!,
-          label: entity.label,
-          targetDiagramId: diagramFor.get(sgId)!,
-        };
-        elementFor.set(entity.key, portal);
-        created.push(portal);
-        continue;
-      }
-
-      const extras = options.nodeExtras?.(entity.key);
-      const type =
-        extras?.type ??
-        (entity.shape === 'circle'
-          ? 'ellipse'
-          : entity.shape === 'diamond'
-            ? 'diamond'
-            : entity.shape === 'cylinder'
-              ? 'cylinder'
-              : 'rectangle');
-      const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
-      if (extras?.icon) shape.icon = extras.icon;
-      if (type === 'rectangle') {
-        const rounded = entity.shape === 'round' || entity.shape === 'stadium';
-        (shape as RectangleElement).roundness = rounded ? 16 : 0;
-      }
-      const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT);
-      shape.boundElements = [{ id: label.id, type: 'text' }];
-      elementFor.set(entity.key, shape);
-      created.push(shape, label);
-    }
-
-    for (const edge of levelEdges) {
-      const from = elementFor.get(edge.from);
-      const to = elementFor.get(edge.to);
-      if (!from || !to) continue;
-      const arrow = connectElements(diagramId, from, to, edge);
-      created.push(arrow);
-      if (edge.labels.length > 0) {
-        const label = makeLabel(diagramId, arrow, edge.labels.join(', '), 16);
-        arrow.boundElements = [{ id: label.id, type: 'text' }];
-        created.push(label);
-      }
-    }
-
-    if (level === null) {
-      for (const el of elementFor.values()) rootIds.push(el.id);
+      for (const el of built.elementFor.values()) rootIds.push(el.id);
     }
   }
 
@@ -278,4 +337,3 @@ export async function importMermaidGraph(
 
   return { elements: created.length, diagrams: createdDiagrams.length, portals: new Map(portalIdFor) };
 }
-

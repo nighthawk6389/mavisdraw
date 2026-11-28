@@ -59,12 +59,14 @@ COPY packages/export/package.json ./packages/export/
 RUN pnpm install --frozen-lockfile --prod && rm -rf "$(pnpm store path)"
 
 # Built output. The server loads these workspace packages' dist at runtime:
-# llm (map serialization, MCP), export/svg-markup (embeds), compat/repo
+# llm (map serialization, MCP), export/svg-markup (embeds, which routes elbow
+# connectors with math), compat/repo
 # (repository analysis, pull request checks)
 COPY --from=build /app/apps/server/dist ./apps/server/dist
 COPY --from=build /app/packages/types/dist ./packages/types/dist
 COPY --from=build /app/packages/llm/dist ./packages/llm/dist
 COPY --from=build /app/packages/export/dist ./packages/export/dist
+COPY --from=build /app/packages/math/dist ./packages/math/dist
 COPY --from=build /app/packages/compat/dist ./packages/compat/dist
 # Migrations, applied by `node apps/server/dist/db/migrate.js`
 COPY apps/server/drizzle/ ./apps/server/drizzle/

@@ -22,6 +22,7 @@ COPY tsconfig.base.json ./
 COPY packages/types/ packages/types/
 COPY packages/llm/ packages/llm/
 COPY packages/export/ packages/export/
+COPY packages/math/ packages/math/
 COPY packages/compat/ packages/compat/
 COPY apps/server/ apps/server/
 
@@ -55,6 +56,7 @@ COPY --from=builder /app/apps/server/drizzle apps/server/drizzle
 COPY --from=builder /app/packages/types/dist packages/types/dist
 COPY --from=builder /app/packages/llm/dist packages/llm/dist
 COPY --from=builder /app/packages/export/dist packages/export/dist
+COPY --from=builder /app/packages/math/dist packages/math/dist
 COPY --from=builder /app/packages/compat/dist packages/compat/dist
 
 # Files stay root-owned (read-only for the process); the server writes nothing to disk

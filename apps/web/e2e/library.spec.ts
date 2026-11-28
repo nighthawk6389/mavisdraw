@@ -76,13 +76,21 @@ test.describe('Shapes and icons for architecture', () => {
   test('any shape can take an icon from the style panel, and lose it again', async ({ page }) => {
     await page.keyboard.press('r');
     await clickCanvas(page, 300, 250);
-    const picker = page.getByTestId('icon-select');
-    await expect(picker).toBeVisible();
-    await picker.selectOption('database');
+    // A grid of the icons themselves, searchable by name
+    const picker = page.getByTestId('icon-picker');
+    await expect(picker).toHaveAccessibleName('Icon: none');
+    await picker.click();
+    const grid = page.getByRole('group', { name: 'Choose an icon' });
+    await expect(grid.getByRole('button').nth(5)).toBeVisible();
+    await grid.getByRole('searchbox', { name: 'Search icons' }).fill('datab');
+    await grid.getByRole('button', { name: 'Database' }).click();
+    await expect(grid).toHaveCount(0);
     await expect
       .poll(async () => (await elements(page)).find((e) => e.type === 'rectangle')?.icon)
       .toBe('database');
-    await picker.selectOption('');
+    await expect(picker).toHaveAccessibleName('Icon: Database');
+    await picker.click();
+    await page.getByRole('button', { name: 'No icon' }).click();
     await expect
       .poll(async () => (await elements(page)).find((e) => e.type === 'rectangle')?.icon)
       .toBe('');

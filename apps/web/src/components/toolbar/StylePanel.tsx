@@ -5,8 +5,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
 import { useStylePrefs } from '../../stores/stylePrefsStore';
 import * as actions from '../../editor/actions';
-import { ICONS } from '@mavisdraw/export/library';
-import { LibraryIcon } from '../library/LibraryIcon';
+import IconPicker from './IconPicker';
 import type {
   MavisElement,
   FillStyle,
@@ -136,11 +135,6 @@ const ARROWHEAD_OPTIONS: { value: Arrowhead; label: string; icon: string }[] = [
  */
 /** Shapes that can show an icon. */
 const ICON_SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue', 'portal']);
-
-/** The icons, by label, for the picker. */
-const ICON_OPTIONS = Object.entries(ICONS)
-  .map(([id, def]) => [id, def.label] as const)
-  .sort((a, b) => a[1].localeCompare(b[1]));
 
 /** Fields that change while shapes move or resize: nothing in the panel shows them. */
 const GEOMETRY = new Set(['x', 'y', 'width', 'height', 'points', 'angle', 'version', 'updatedAt']);
@@ -555,22 +549,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       {/* Icon (shapes only): a datastore's, a service's, a cloud product's */}
       {hasShapeSelected && (
         <Section label="Icon">
-          <div className="flex items-center gap-2">
-            {icon && <LibraryIcon id={icon} size={18} color={strokeColor} />}
-            <select
-              data-testid="icon-select"
-              value={icon}
-              onChange={(e) => applyToAll({ icon: e.target.value } as Partial<MavisElement>)}
-              className="min-w-0 flex-1 rounded border border-gray-300 px-1 py-0.5 text-xs"
-            >
-              <option value="">None</option>
-              {ICON_OPTIONS.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <IconPicker
+            value={icon}
+            onChange={(next) => applyToAll({ icon: next } as Partial<MavisElement>)}
+          />
         </Section>
       )}
 

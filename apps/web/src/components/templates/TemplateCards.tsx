@@ -1,6 +1,37 @@
-import { TEMPLATES } from '../../templates/templates';
+import { useEffect, useState } from 'react';
+import { TEMPLATES, type Template } from '../../templates/templates';
+import { useThemeStore } from '../../stores/themeStore';
+import { templatePreview } from './templatePreview';
 
 export const BLANK = 'blank';
+
+/** A picture of the template's top level (a placeholder while it's drawn). */
+function Thumbnail({ template }: { template: Template }) {
+  const theme = useThemeStore((s) => s.theme);
+  const [src, setSrc] = useState<{ key: string; url: string | null } | null>(null);
+  const key = `${template.id}:${theme}`;
+  useEffect(() => {
+    let live = true;
+    void templatePreview(template, theme).then((url) => {
+      if (live) setSrc({ key, url });
+    });
+    return () => {
+      live = false;
+    };
+  }, [template, theme, key]);
+  const ready = src?.key === key ? src : null;
+  if (ready && !ready.url) return null;
+  return ready ? (
+    <img
+      src={ready.url!}
+      alt=""
+      data-testid="template-preview"
+      className="mb-2 h-24 w-full rounded border border-gray-100 bg-white object-contain"
+    />
+  ) : (
+    <div className="mb-2 h-24 w-full animate-pulse rounded bg-gray-100" aria-hidden="true" />
+  );
+}
 
 /**
  * Pick a starting point: a blank canvas or one of the templates. A radio
@@ -48,6 +79,7 @@ export default function TemplateCards({
               onChange={() => onChange(t.id)}
               className="sr-only"
             />
+            {'mermaid' in t && <Thumbnail template={t} />}
             <span className="text-sm font-medium text-gray-900">{t.name}</span>
             <span className="mt-1 line-clamp-3 text-xs text-gray-500">{t.description}</span>
             {t.tags.length > 0 && (

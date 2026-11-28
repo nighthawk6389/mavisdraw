@@ -301,3 +301,20 @@ test.describe('Context menu', () => {
     expect(background).toBe('rgba(0, 0, 0, 0)');
   });
 });
+
+test.describe('Previews', () => {
+  test('the template gallery shows a picture of each map', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await page
+      .getByTestId('empty-canvas-hint')
+      .getByRole('button', { name: 'Use a template' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Insert a template' });
+    const cards = dialog.getByRole('radio');
+    const previews = dialog.getByTestId('template-preview');
+    await expect(previews).toHaveCount(await cards.count(), { timeout: 15000 });
+    for (const img of await previews.all()) {
+      expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
+  });
+});
