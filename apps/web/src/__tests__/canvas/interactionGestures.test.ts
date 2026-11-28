@@ -636,3 +636,74 @@ describe('starting to type', () => {
     expect(h.callbacks.startTextEditing).toHaveBeenCalledWith(expect.objectContaining({ id: 'e' }), false);
   });
 });
+
+describe('drawing a connector point by point', () => {
+  const click = (h: ReturnType<typeof harness>, x: number, y: number) => {
+    h.mgr.onPointerMove(x, y);
+    h.mgr.onPointerDown(x, y, { button: 0, shiftKey: false });
+    h.mgr.onPointerUp(x, y);
+  };
+  const connectors = (h: ReturnType<typeof harness>) =>
+    h.all().filter((e) => e.type === 'arrow') as LinearElement[];
+
+  it('click, click, click, then a click on the last point: one connector with those points', () => {
+    const h = harness([], { tool: 'arrow' });
+    click(h, 100, 100);
+    expect(h.mgr.isGestureActive()).toBe(true);
+    h.mgr.onPointerMove(250, 120);
+    // The point follows the pointer while drawing
+    expect((h.mgr.getCreatingElement() as LinearElement).points.at(-1)).toEqual([150, 20]);
+    click(h, 300, 100);
+    click(h, 300, 250);
+    click(h, 302, 251); // on the last point: done
+    const [arrow] = connectors(h);
+    expect(arrow.points).toEqual([
+      [0, 0],
+      [200, 0],
+      [200, 150],
+    ]);
+    expect(h.mgr.isGestureActive()).toBe(false);
+    expect(h.selected()).toEqual([arrow.id]);
+  });
+
+  it('Enter or Escape ends it with the points clicked so far; one point is nothing', () => {
+    const h = harness([], { tool: 'line' });
+    click(h, 100, 100);
+    click(h, 200, 100);
+    h.mgr.onPointerMove(400, 400);
+    expect(h.mgr.finishPolyline()).toBe(true);
+    const [line] = h.all().filter((e) => e.type === 'line') as LinearElement[];
+    expect(line.points).toEqual([
+      [0, 0],
+      [100, 0],
+    ]);
+
+    const h2 = harness([], { tool: 'arrow' });
+    click(h2, 100, 100);
+    h2.mgr.onPointerMove(300, 300);
+    h2.mgr.cancelGesture();
+    expect(connectors(h2)).toHaveLength(0);
+    expect(h2.mgr.isGestureActive()).toBe(false);
+  });
+
+  it('attaches its ends to the shapes they land on, and the closing double-click starts no text', () => {
+    const h = harness([rect('a', 0, 0, 100, 100), rect('b', 400, 0, 100, 100)], { tool: 'arrow' });
+    click(h, 50, 50);
+    click(h, 250, 200);
+    click(h, 450, 50);
+    click(h, 450, 50);
+    h.mgr.onDoubleClick(450, 50);
+    const [arrow] = connectors(h);
+    expect(arrow.points).toHaveLength(3);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(arrow.id, 'start', 'a', expect.any(Number));
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(arrow.id, 'end', 'b', expect.any(Number));
+    expect(h.callbacks.startTextEditing).not.toHaveBeenCalled();
+  });
+
+  it('a drag still draws a straight connector at once', () => {
+    const h = harness([], { tool: 'arrow' });
+    h.drag([100, 100], [300, 180]);
+    expect(connectors(h)).toHaveLength(1);
+    expect(h.mgr.isGestureActive()).toBe(false);
+  });
+});

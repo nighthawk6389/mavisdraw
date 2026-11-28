@@ -64,6 +64,26 @@ test.describe('Export Dialog', () => {
     expect(options).toContain('PNG Image');
   });
 
+  test('starts on PNG with a preview of the diagram, and remembers the last format', async ({
+    page,
+  }) => {
+    await drawRectangle(page);
+    await page.keyboard.press('Control+Shift+E');
+    const select = page.getByTestId('export-format');
+    await expect(select).toHaveValue('png');
+    const preview = page.getByTestId('export-preview');
+    await expect(preview).toBeVisible();
+    expect(await preview.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(
+      0,
+    );
+    // Not a picture: no preview
+    await select.selectOption('drawio');
+    await expect(preview).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+E');
+    await expect(page.getByTestId('export-format')).toHaveValue('drawio');
+  });
+
   test('exports .mavisdraw file', async ({ page }) => {
     // Create a shape first
     await drawRectangle(page);
@@ -72,7 +92,7 @@ test.describe('Export Dialog', () => {
     await page.keyboard.press('Control+Shift+E');
     await expect(page.locator('h2:has-text("Export")')).toBeVisible();
 
-    // Select mavisdraw format (should be default)
+    // Pick the MavisDraw format (the dialog starts on PNG)
     const select = page.getByTestId('export-format');
     await select.selectOption('mavisdraw');
 

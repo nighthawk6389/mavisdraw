@@ -522,11 +522,27 @@ function outlinePoints(element: MavisElement): Point[] {
  */
 export function hitTestLasso(polygon: Point[], elements: MavisElement[]): MavisElement[] {
   if (polygon.length < 3) return [];
+  // Anything with a point outside the lasso's box can't be inside the lasso:
+  // that rules most shapes out without testing them against every lasso point
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of polygon) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
   return elements.filter((el) => {
     if (el.isDeleted) return false;
     if (el.type === 'text' && el.containerId) return false;
     const points = outlinePoints(el);
-    return points.length > 0 && points.every((p) => pointInPolygon(p, polygon));
+    if (points.length === 0) return false;
+    for (const p of points) {
+      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) return false;
+    }
+    return points.every((p) => pointInPolygon(p, polygon));
   });
 }
 

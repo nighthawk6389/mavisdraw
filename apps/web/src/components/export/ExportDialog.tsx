@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -44,6 +44,18 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+/** The format picked last time (per browser); a picture to start with. */
+const FORMAT_KEY = 'mavisdraw:export-format';
+function lastFormat(): ExportFormat {
+  try {
+    const stored = localStorage.getItem(FORMAT_KEY);
+    if (stored && FORMAT_OPTIONS.some((o) => o.value === stored)) return stored as ExportFormat;
+  } catch {
+    // Storage blocked: the default
+  }
+  return 'png';
+}
+
 export default function ExportDialog() {
   const showExportDialog = useUIStore((s) => s.showExportDialog);
   const toggleExportDialog = useUIStore((s) => s.toggleExportDialog);
@@ -51,7 +63,15 @@ export default function ExportDialog() {
   useModalDialog(dialogRef, toggleExportDialog, showExportDialog);
   const renderMode = useUIStore((s) => s.renderMode);
 
-  const [format, setFormat] = useState<ExportFormat>('mavisdraw');
+  const [format, setFormatState] = useState<ExportFormat>(lastFormat);
+  const setFormat = (next: ExportFormat) => {
+    setFormatState(next);
+    try {
+      localStorage.setItem(FORMAT_KEY, next);
+    } catch {
+      // This visit only
+    }
+  };
   const [includeBackground, setIncludeBackground] = useState(true);
   const [scale, setScale] = useState(2);
   const [embedScene, setEmbedScene] = useState(true);
@@ -220,6 +240,30 @@ export default function ExportDialog() {
     }
   }, [format, includeBackground, scale, embedScene, includeNested, renderMode, toggleExportDialog]);
 
+  // What a picture of the diagram on screen will look like
+  const isImage = format === 'png' || format === 'svg' || format === 'pdf';
+  const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
+  const preview = useMemo(() => {
+    if (!showExportDialog || !isImage) return null;
+    const onScreen = Array.from(useElementsStore.getState().elements.values()).filter(
+      (el) => el.diagramId === activeDiagramId && !el.isDeleted,
+    );
+    if (onScreen.length === 0) return null;
+    const svg = exportToSvg(
+      onScreen,
+      {
+        format: 'svg',
+        includeBackground,
+        scale: 1,
+        includeNestedDiagrams: false,
+        renderMode,
+        padding: 20,
+      },
+      includeBackground ? '#ffffff' : undefined,
+    );
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }, [showExportDialog, isImage, includeBackground, renderMode, activeDiagramId]);
+
   if (!showExportDialog) return null;
 
   return (
@@ -261,6 +305,15 @@ export default function ExportDialog() {
               ))}
             </select>
           </div>
+
+          {preview && (
+            <img
+              src={preview}
+              alt="Preview of the export"
+              data-testid="export-preview"
+              className="max-h-48 w-full rounded border border-gray-200 bg-gray-50 object-contain"
+            />
+          )}
 
           {/* Format-specific options */}
           {(format === 'png' || format === 'svg' || format === 'pdf') && (

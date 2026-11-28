@@ -164,6 +164,21 @@ Ranked by user impact; the parity pass itself (smart guides with equal spacing, 
 - ~~**Toolbar subscribes to whole stores**~~: fixed (one field per selector).
 - ~~**Offline journal runs on every element change**~~: improved. The journal, the live room and undo history now share one diff per store update (`diffElementMaps` is memoised, and skips the removal scan when nothing was removed). Per pointer move in a 2,000-shape drag: ~5ms, from ~9–12ms.
 
+### Editor audit (2026-11-28) — what's still open
+
+Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/performance) made 68 findings, some overlapping. The fixes went in eight commits on `ccr-742d8f37-6avg4q` (connectors, big selections, text, keys/undo/paste, styles and the floating inspector, chrome and commands, collaboration, polish). Still open:
+
+- **No spatial index; per-move cost grows with the project** (engine #21): the store holds every loaded diagram in one Map copied on each update, the stacking order is re-sorted every frame (`Canvas.tsx` `computeElementList`), and hover, binding, anchor and marquee lookups scan every element. Measured per move: 3.9 ms dragging one shape among 2,000, 11.3 ms among 5,000. Per-diagram maps, a cached stacking order and a grid or R-tree would fix it.
+- **Elbow connectors route through shapes** (engine #16, UX #4): `packages/math/src/elbow.ts` picks facing sides now, but doesn't route around obstacles, its own shapes included. Excalidraw routes on a sparse grid around the padded boxes.
+- **A connector doesn't remember the side it was attached to** (engine #4): ends are re-aimed at the neighbouring point when a shape moves (no longer at the far end), but a side picked with a connection dot isn't stored. An optional normalized anchor in `startBinding`/`endBinding` (`packages/types`) would keep it, as draw.io and Lucid do.
+- **Flip mirrors positions, not every shape** (`editor/flip.ts`): lines, arrows and drawings are mirrored point by point; shapes trade places and turn the other way but keep their own orientation, so a triangle flipped vertically still points up and images aren't drawn mirrored (the renderer can't).
+- **Bending an arrow gives a corner, not a curve** (UX #31): routing is an explicit choice (straight, curved, elbow); Excalidraw curves through bend points by default.
+- **Template cards and the icon picker have no previews** (UX #24, #33): templates are text cards and the style panel's icon picker is a plain list of 63 names.
+- **The export preview shows the diagram on screen only** (`ExportDialog.tsx`): with "Include nested diagrams" the file has more than the preview.
+- **Lasso still re-tests shapes at each new point** (engine #32): it's prefiltered by the lasso's box now (5,000 shapes against a 2,000-point lasso in a few ms), but the outline points could be computed once per gesture and only shapes near the new segment re-tested.
+- **Stacking values can run out of room** (`editor/stacking.ts`): reordering gives moved shapes a value between their neighbours; after many moves between the same two shapes they can't fit and the diagram is renumbered (every shape changes once). Excalidraw's string-based fractional indices never run out.
+- **Switching tools while drawing a connector point by point** keeps drawing it until the next double-click, Enter or Escape.
+
 ### Testing / CI
 
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.

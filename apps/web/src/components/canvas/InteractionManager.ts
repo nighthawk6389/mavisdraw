@@ -71,7 +71,9 @@ export type InteractionMode =
   | 'pending-waypoint'
   | 'dragging-elbow-segment'
   | 'erasing'
-  | 'lasso';
+  | 'lasso'
+  /** A connector drawn point by point: click, click…; double-click, Enter or Escape ends it. */
+  | 'polyline';
 
 /** Keyboard modifiers held during a pointer gesture. */
 export interface PointerModifiers {
@@ -303,6 +305,8 @@ export class InteractionManager {
   private pressedOnFrame = false;
   /** Where a shape being drawn started (snapped). */
   private creationOrigin: Point = { x: 0, y: 0 };
+  /** When a point-by-point connector was finished (its closing double-click isn't a new one). */
+  private polylineFinishedAt = 0;
   /** Selection kept by a Shift-marquee. */
   private marqueeBase: Set<string> = new Set();
   private lastMarqueeKey = '';
@@ -358,6 +362,8 @@ export class InteractionManager {
   private static readonly DOUBLE_CLICK_SLOP_PX = 6;
   /** About the operating systems' default (Windows 500ms, macOS a little less). */
   private static readonly DOUBLE_CLICK_THRESHOLD = 500;
+  /** A click this close (screen px) to the last point ends a connector drawn point by point. */
+  private static readonly POLYLINE_CLOSE_PX = 8;
 
   /** Track last waypoint click for double-click-to-remove (Excalidraw/draw.io style). */
   private lastWaypointClick: { arrowId: string; pointIndex: number; time: number } | null = null;
@@ -556,6 +562,15 @@ export class InteractionManager {
     this.startCanvasPoint = canvasPoint;
     this.startScreenPoint = { x: screenX, y: screenY };
     this.lastScreenPoint = { x: screenX, y: screenY };
+
+    if (this.mode === 'polyline') {
+      if (event.button === 0 && !this.isSpacePressed) {
+        this.polylineClick(screenX, screenY, canvasPoint);
+        return;
+      }
+      // Panning or a right-click: the connector is done
+      this.finishPolyline();
+    }
 
     // Hit radius in canvas units: ~18 screen pixels so handles are easy to click at any zoom
     const zoom = Math.max(0.1, viewport.getViewport().zoom);
@@ -952,6 +967,11 @@ export class InteractionManager {
         break;
       }
 
+      case 'polyline': {
+        this.movePolylineEnd(canvasPoint);
+        break;
+      }
+
       case 'creating': {
         if (!this.dragActive) {
           if (!exceedsDragThreshold(this.startScreenPoint, { x: screenX, y: screenY }, this.pointerType)) {
@@ -1008,7 +1028,8 @@ export class InteractionManager {
         const zoom = Math.max(0.1, viewport.getViewport().zoom);
         // A point every couple of screen pixels is plenty
         if (!last || Math.hypot(canvasPoint.x - last.x, canvasPoint.y - last.y) * zoom >= 2) {
-          this.lassoPath = [...this.lassoPath, canvasPoint];
+          // Grows in place (copying it every point made long lassos quadratic)
+          this.lassoPath.push(canvasPoint);
           this.updateLassoSelection();
         }
         break;
@@ -1221,6 +1242,12 @@ export class InteractionManager {
       this.resetClickTracking();
     }
 
+    // Drawing point by point: each click adds a point, the release nothing
+    if (this.mode === 'polyline') {
+      this.dragActive = false;
+      return;
+    }
+
     switch (this.mode) {
       case 'lasso': {
         this.updateLassoSelection();
@@ -1241,45 +1268,17 @@ export class InteractionManager {
       case 'creating': {
         const tool = this.callbacks.getActiveTool();
         if (this.creatingElement) {
-          // For arrows, check binding at endpoints
+          // A connector's ends attach to the shapes they're over (or just outside)
           if ((tool === 'arrow' || tool === 'line') && 'points' in this.creatingElement) {
-            const linear = this.creatingElement as LinearElement;
-            const excludeIds = new Set([this.creatingElement.id]);
-
-            // Each end attaches to the shape it's over (or just outside)
-            const endPt = linear.points[linear.points.length - 1];
-            const endTarget = this.bindingTargetAt(linear.x + endPt[0], linear.y + endPt[1], excludeIds);
-            const startPt = linear.points[0];
-            const startTarget = this.bindingTargetAt(
-              linear.x + startPt[0],
-              linear.y + startPt[1],
-              excludeIds,
-            );
-            this.snapTarget = null;
-
-            this.callbacks.addElement(this.creatingElement);
-
-            if (endTarget) {
-              this.callbacks.bindArrow(
-                this.creatingElement.id,
-                'end',
-                endTarget.element.id,
-                endTarget.gap,
-              );
-            }
-            if (startTarget) {
-              this.callbacks.bindArrow(
-                this.creatingElement.id,
-                'start',
-                startTarget.element.id,
-                startTarget.gap,
-              );
-            }
-            this.finishCreation(this.creatingElement);
+            this.addConnector(this.creatingElement as LinearElement);
           } else if (this.creatingElement.width > 2 || this.creatingElement.height > 2) {
             this.callbacks.addElement(this.creatingElement);
             this.finishCreation(this.creatingElement);
           }
+        } else if (!this.dragActive && (tool === 'arrow' || tool === 'line')) {
+          // A click with the arrow or line tool draws it point by point
+          this.startPolyline(tool);
+          return;
         } else if (!this.dragActive && BOX_TOOLS.has(tool)) {
           // A click places a shape of the default size, centred on the pointer
           const box = placedBox(tool, this.creationOrigin);
@@ -1614,6 +1613,8 @@ export class InteractionManager {
    * undo step ends up empty, so nothing is left to undo.
    */
   cancelGesture(): void {
+    // Escape ends a connector drawn point by point, keeping what's drawn (Excalidraw)
+    if (this.finishPolyline()) return;
     const mode = this.mode;
     if (
       (mode === 'dragging' || mode === 'resizing' || mode === 'rotating') &&
@@ -1699,6 +1700,12 @@ export class InteractionManager {
   }
 
   onDoubleClick(screenX: number, screenY: number): void {
+    // Ends a connector drawn point by point (and isn't a double-click on
+    // the canvas: that would start text)
+    if (this.finishPolyline()) return;
+    if (performance.now() - this.polylineFinishedAt < InteractionManager.DOUBLE_CLICK_THRESHOLD) {
+      return;
+    }
     const viewport = this.callbacks.getViewport();
     const canvasPoint = viewport.screenToCanvas(screenX, screenY);
     const elements = this.callbacks.getElements();
@@ -1893,6 +1900,114 @@ export class InteractionManager {
   }
 
   /** Select a newly created element, hand portals their child diagram, leave the tool. */
+  /** Add a new connector, attaching each end to the shape it's over (or just outside). */
+  private addConnector(linear: LinearElement): void {
+    const excludeIds = new Set([linear.id]);
+    const endPt = linear.points[linear.points.length - 1];
+    const endTarget = this.bindingTargetAt(linear.x + endPt[0], linear.y + endPt[1], excludeIds);
+    const startPt = linear.points[0];
+    const startTarget = this.bindingTargetAt(
+      linear.x + startPt[0],
+      linear.y + startPt[1],
+      excludeIds,
+    );
+    this.snapTarget = null;
+    this.callbacks.addElement(linear);
+    if (endTarget) {
+      this.callbacks.bindArrow(linear.id, 'end', endTarget.element.id, endTarget.gap);
+    }
+    if (startTarget) {
+      this.callbacks.bindArrow(linear.id, 'start', startTarget.element.id, startTarget.gap);
+    }
+    this.finishCreation(linear);
+  }
+
+  /** Start a connector drawn point by point at the press (a click, not a drag). */
+  private startPolyline(tool: 'arrow' | 'line'): void {
+    const origin = this.creationOrigin;
+    const draft = this.callbacks.createElement(tool, this.diagramId, origin.x, origin.y, 0, 0);
+    this.creatingElement = {
+      ...draft,
+      seed: this.creatingSeed,
+      points: [
+        [0, 0],
+        [0, 0],
+      ],
+    } as MavisElement;
+    this.mode = 'polyline';
+    this.dragActive = false;
+    this.rightButtonDown = false;
+    this.snapContext = null;
+  }
+
+  /** Where the point under the pointer goes (Shift: in 15° steps from the last point). */
+  private polylinePoint(canvasPoint: Point): [number, number] {
+    const linear = this.creatingElement as LinearElement;
+    let x = canvasPoint.x - linear.x;
+    let y = canvasPoint.y - linear.y;
+    if (this.mods.shiftKey) {
+      const [px, py] = linear.points[linear.points.length - 2];
+      const snapped = snapVectorAngle({ x: x - px, y: y - py });
+      x = px + snapped.x;
+      y = py + snapped.y;
+    }
+    return [x, y];
+  }
+
+  /** The connector's last point follows the pointer; the shape it would attach to lights up. */
+  private movePolylineEnd(canvasPoint: Point): void {
+    const linear = this.creatingElement as LinearElement | null;
+    if (!linear) return;
+    const points = linear.points.slice();
+    points[points.length - 1] = this.polylinePoint(canvasPoint);
+    this.creatingElement = { ...linear, points } as MavisElement;
+    const [ex, ey] = points[points.length - 1];
+    const target = this.bindingTargetAt(linear.x + ex, linear.y + ey, new Set([linear.id]));
+    this.snapTarget = target ? { element: target.element, anchor: '' } : null;
+  }
+
+  /** A click while drawing point by point: a new point, or (on the last one) the end. */
+  private polylineClick(screenX: number, screenY: number, canvasPoint: Point): void {
+    const linear = this.creatingElement as LinearElement | null;
+    if (!linear) return;
+    const [fx, fy] = linear.points[linear.points.length - 2];
+    const last = this.callbacks.getViewport().canvasToScreen(linear.x + fx, linear.y + fy);
+    if (Math.hypot(screenX - last.x, screenY - last.y) <= InteractionManager.POLYLINE_CLOSE_PX) {
+      this.finishPolyline();
+      return;
+    }
+    const at = this.polylinePoint(canvasPoint);
+    const points = linear.points.slice(0, -1);
+    points.push(at, [at[0], at[1]]);
+    this.creatingElement = { ...linear, points } as MavisElement;
+  }
+
+  /**
+   * End a connector drawn point by point (double-click, a click on its last
+   * point, Enter or Escape): it keeps the points clicked so far, and attaches
+   * its ends. False when none is being drawn.
+   */
+  finishPolyline(): boolean {
+    if (this.mode !== 'polyline') return false;
+    const linear = this.creatingElement as LinearElement | null;
+    this.mode = 'idle';
+    this.creatingElement = null;
+    this.snapTarget = null;
+    this.polylineFinishedAt = performance.now();
+    if (!linear) return true;
+    // Without the point that was following the pointer
+    const points = linear.points.slice(0, -1);
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const width = Math.max(...xs) - Math.min(...xs);
+    const height = Math.max(...ys) - Math.min(...ys);
+    if (points.length >= 2 && (width > 2 || height > 2)) {
+      this.addConnector({ ...linear, points, width, height });
+    }
+    this.callbacks.invalidateStatic();
+    return true;
+  }
+
   private finishCreation(element: MavisElement): void {
     this.callbacks.select(element.id);
     if (element.type === 'portal' && this.callbacks.onPortalCreated) {

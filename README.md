@@ -190,6 +190,7 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `V` / `H` | Select / Hand (pan) tool |
 | `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Portal, Comment |
 | `Q` | Keep the tool after drawing |
+| `A` / `L`, then click, click… | Draw a connector point by point; double-click, `Enter` or `Escape` ends it (a drag draws a straight one) |
 | `Space` (hold) | Temporary pan |
 | Mouse wheel / pinch | Zoom (trackpad two-finger scroll pans) |
 | Right-drag / right-click | Pan / context menu (`Shift+F10` or the Menu key from the keyboard) |

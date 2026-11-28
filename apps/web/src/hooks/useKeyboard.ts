@@ -237,6 +237,15 @@ export function useKeyboard(
         return;
       }
 
+      // Enter ends a connector being drawn point by point
+      if (key === 'enter') {
+        const drawing = interactionManagerRef.current as { finishPolyline?: () => boolean } | null;
+        if (drawing?.finishPolyline?.()) {
+          event.preventDefault();
+          return;
+        }
+      }
+
       // Enter: drill into a selected portal, or edit the selected element's label
       if (key === 'enter' && !mod && selectedIds.size === 1) {
         const [id] = Array.from(selectedIds);

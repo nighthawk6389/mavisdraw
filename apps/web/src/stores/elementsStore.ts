@@ -47,6 +47,7 @@ import {
   distributeOffsets,
   type ArrangeUnit,
 } from '../editor/arrange';
+import { zIndexesFor } from '../editor/stacking';
 
 export { getBindingEdgePoint } from './elementBindings';
 export type { HistoryEntry } from './history';
@@ -1273,22 +1274,34 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     const result = reorder(ordered.map((el) => el.id), moving, action);
     if (result.every((id, i) => id === ordered[i].id)) return;
 
+    // Only what moved gets a new value, between its new neighbours; if the
+    // values can't fit (ties, too close), the diagram is renumbered
+    const current = new Map(ordered.map((el) => [el.id, el.zIndex ?? 0]));
+    const newZ =
+      zIndexesFor(result, current, moving) ?? new Map(result.map((id, index) => [id, index]));
+
     state.pushHistory();
     set((prev) => {
       const next = new Map(prev.elements);
-      result.forEach((id, index) => {
+      const now = Date.now();
+      for (const [id, z] of newZ) {
         const el = next.get(id);
-        if (!el || el.zIndex === index) return;
-        next.set(id, { ...el, zIndex: index, version: el.version + 1, updatedAt: Date.now() } as MavisElement);
+        if (!el || el.zIndex === z) continue;
+        next.set(id, { ...el, zIndex: z, version: el.version + 1, updatedAt: now } as MavisElement);
         // Labels ride along with their shape
         for (const bound of el.boundElements) {
           if (bound.type !== 'text') continue;
           const label = next.get(bound.id);
           if (label && !label.isDeleted) {
-            next.set(label.id, { ...label, zIndex: index, version: label.version + 1, updatedAt: Date.now() } as MavisElement);
+            next.set(label.id, {
+              ...label,
+              zIndex: z,
+              version: label.version + 1,
+              updatedAt: now,
+            } as MavisElement);
           }
         }
-      });
+      }
       return { elements: next };
     });
   },

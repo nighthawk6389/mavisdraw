@@ -85,4 +85,47 @@ test.describe('Connectors', () => {
     expect(all.map((e) => e.type).sort()).toEqual(['arrow', 'rectangle']);
     expect(all.find((e) => e.type === 'arrow')!.startBinding?.elementId).toBe(box.id);
   });
+
+  test('clicking point to point draws a connector with bends; double-click ends it', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 180]);
+    await page.keyboard.press('r');
+    await drag(page, [520, 300], [640, 380]);
+    const b = await canvasBox(page);
+    await page.keyboard.press('a');
+    await page.mouse.click(b.x + 160, b.y + 140);
+    await page.mouse.click(b.x + 400, b.y + 140);
+    await page.mouse.move(b.x + 500, b.y + 260, { steps: 4 });
+    await page.mouse.dblclick(b.x + 580, b.y + 340);
+    const all = await elements(page);
+    const arrow = all.find((e) => e.type === 'arrow')!;
+    expect(arrow.points).toHaveLength(3);
+    const [box1, box2] = all.filter((e) => e.type === 'rectangle');
+    expect(arrow.startBinding?.elementId).toBe(box1.id);
+    expect(arrow.endBinding?.elementId).toBe(box2.id);
+    // The double-click didn't start text, and the arrow is selected
+    await expect(page.getByTestId('text-editor-frame')).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getSelectedIds: () => string[] } }
+        ).__MAVISDRAW__.getSelectedIds(),
+      ),
+    ).toEqual([arrow.id]);
+  });
+
+  test('Escape ends a connector drawn by clicking, keeping its points', async ({ page }) => {
+    const b = await canvasBox(page);
+    await page.keyboard.press('l');
+    await page.mouse.click(b.x + 100, b.y + 100);
+    await page.mouse.click(b.x + 300, b.y + 100);
+    await page.mouse.move(b.x + 300, b.y + 300, { steps: 4 });
+    await page.keyboard.press('Escape');
+    const [line] = await elements(page);
+    expect(line.type).toBe('line');
+    expect(line.points).toHaveLength(2);
+    expect(line.width).toBeCloseTo(200);
+  });
 });
