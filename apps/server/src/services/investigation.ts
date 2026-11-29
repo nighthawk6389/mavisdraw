@@ -349,6 +349,8 @@ export async function prepareInvestigation(
   projectId: string,
   userId: string,
   crossRepo: boolean,
+  /** In a map of several repositories, the one to investigate (default: the first). */
+  repository?: string,
 ): Promise<PreparedInvestigation> {
   const project = await db.query.projects.findFirst({
     where: eq(projects.id, projectId),
@@ -362,11 +364,12 @@ export async function prepareInvestigation(
     );
   }
   const linked = await linkedRepositories(projectId);
+  const wanted = (repository ?? `${source.owner}/${source.repo}`).toLowerCase();
+  if (repository && !source.repos?.some((r) => `${r.owner}/${r.repo}`.toLowerCase() === wanted)) {
+    throw new InvestigationError(`${repository} isn’t one of this map’s repositories.`, 400);
+  }
   const primaryLink =
-    linked.find(
-      (r) =>
-        `${r.owner}/${r.repo}`.toLowerCase() === `${source.owner}/${source.repo}`.toLowerCase(),
-    ) ?? linked[0];
+    linked.find((r) => `${r.owner}/${r.repo}`.toLowerCase() === wanted) ?? linked[0];
   if (!primaryLink)
     throw new InvestigationError(
       'This map’s repository isn’t on a GitHub host this server knows.',

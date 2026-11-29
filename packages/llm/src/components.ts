@@ -148,13 +148,17 @@ export function searchComponents(
 export function componentForPath(
   components: ComponentInfo[],
   filePath: string,
+  /** The file's repository ("owner/name"): components linked to another one don't own it. */
+  repo?: string,
 ): ComponentInfo | null {
   const path = trimSlashes(filePath).toLowerCase();
+  const inRepo = repo?.toLowerCase();
   let best: ComponentInfo | null = null;
   let bestDepth = -1;
   for (const c of components) {
     const own = c.code?.path?.toLowerCase();
     if (own === undefined) continue;
+    if (inRepo && c.code?.repo && c.code.repo.toLowerCase() !== inRepo) continue;
     // An empty path is the repository root: it covers everything, weakly
     const covers = own === '' || path === own || path.startsWith(`${own}/`);
     if (!covers) continue;

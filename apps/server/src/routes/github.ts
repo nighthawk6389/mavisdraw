@@ -7,6 +7,7 @@ import {
   exchangeCodeForToken,
   getGitHubUser,
   listRepos,
+  listOwnerRepos,
   getRepoBranches,
   getRepoTree,
   getFileContent,
@@ -102,9 +103,10 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
 
   // ── List repos ──────────────────────────────────────────
   app.get('/api/github/repos', { preHandler: [requireAuth] }, async (request, reply) => {
-    const { connectionId, page } = request.query as {
+    const { connectionId, page, perPage } = request.query as {
       connectionId: string;
       page?: string;
+      perPage?: string;
     };
     if (!connectionId) {
       return reply.code(400).send({ error: 'connectionId is required' });
@@ -114,7 +116,8 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
 
     try {
       const { accessToken, enterpriseUrl } = await getDecryptedToken(connectionId, userId);
-      const repos = await listRepos(accessToken, Number(page) || 1, 30, enterpriseUrl);
+      const size = Math.min(100, Math.max(1, Number(perPage) || 30));
+      const repos = await listRepos(accessToken, Number(page) || 1, size, enterpriseUrl);
       return reply.send({ repos });
     } catch (err) {
       if (err instanceof GitHubError) {
@@ -125,6 +128,31 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
       throw err;
     }
   });
+
+  // ── An organization's (or a person's) repositories, for a map of several ──
+  app.get(
+    '/api/github/owners/:owner/repos',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const { owner } = request.params as { owner: string };
+      const { connectionId } = request.query as { connectionId?: string };
+      if (!connectionId || !/^[A-Za-z0-9_.-]{1,100}$/.test(owner) || /^\.+$/.test(owner)) {
+        return reply.code(400).send({ error: 'An owner and connectionId are required' });
+      }
+      try {
+        const { accessToken, enterpriseUrl } = await getDecryptedToken(
+          connectionId,
+          request.user!.userId,
+        );
+        return reply.send({ repos: await listOwnerRepos(accessToken, owner, enterpriseUrl, 5) });
+      } catch (err) {
+        if (err instanceof GitHubError) {
+          return reply.code(err.statusCode).send({ error: err.message });
+        }
+        throw err;
+      }
+    },
+  );
 
   // ── List branches ───────────────────────────────────────
   app.get(

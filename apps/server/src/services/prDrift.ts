@@ -2,6 +2,8 @@ import {
   analyzeRepo,
   describeDrift,
   diffModels,
+  stitchRepos,
+  type RepoModel,
   isManifest,
   isRelevantPath,
   linkDrawing,
@@ -67,29 +69,72 @@ export function manifestsToRead(
   return { base: baseFiles.filter(isAnalyzed).slice(0, limit), changed: changed.slice(0, limit) };
 }
 
-/** Architecture changes between the PR's base and head. */
-export function architectureDrift(input: {
+interface PullRequestInput {
   repoName: string;
+  /** The repository's owner: their libraries are in-house (for maps of several repositories). */
+  owner?: string;
   baseFiles: string[];
   changes: PrFileChange[];
   base: Map<string, string>;
   head: Map<string, string>;
-}): DriftChange[] {
+}
+
+/** The repository's model at the PR's base and at its head. */
+export function pullRequestModels(input: PullRequestInput): {
+  before: RepoModel;
+  after: RepoModel;
+} {
   const removed = new Set(
     input.changes.filter((c) => c.status === 'removed').map((c) => c.filename),
   );
   const before = analyzeRepo({
     name: input.repoName,
+    owner: input.owner,
     files: input.baseFiles,
     read: (p) => input.base.get(p),
   });
   const after = analyzeRepo({
     name: input.repoName,
+    owner: input.owner,
     files: headFiles(input.baseFiles, input.changes),
     // Unchanged manifests read the same at both ends
     read: (p) => (removed.has(p) ? undefined : (input.head.get(p) ?? input.base.get(p))),
   });
+  return { before, after };
+}
+
+/** Architecture changes between the PR's base and head. */
+export function architectureDrift(input: PullRequestInput): DriftChange[] {
+  const { before, after } = pullRequestModels(input);
   return diffModels(before, after);
+}
+
+/**
+ * For a map of several repositories: what the PR changes, with its
+ * repository at base and head among the others as the map last saw them
+ * (so a new consumer of another repository's topic shows). Null for a map
+ * of one repository.
+ */
+export function repoSetDrift(
+  source: {
+    repos?: Array<{ owner: string; repo: string }>;
+    repoModels?: Record<string, RepoModel>;
+  },
+  repo: string,
+  models: { before: RepoModel; after: RepoModel },
+): DriftChange[] | null {
+  if (!source.repos?.length || !source.repoModels) return null;
+  const stored = new Map(
+    Object.entries(source.repoModels).map(([name, model]) => [name.toLowerCase(), model]),
+  );
+  const at = (own: RepoModel) =>
+    source.repos!.flatMap((r) => {
+      const name = `${r.owner}/${r.repo}`;
+      const model =
+        name.toLowerCase() === repo.toLowerCase() ? own : stored.get(name.toLowerCase());
+      return model ? [{ repo: name, model }] : [];
+    });
+  return diffModels(stitchRepos(at(models.before), 'set'), stitchRepos(at(models.after), 'set'));
 }
 
 export interface ProjectImpact {
@@ -138,22 +183,32 @@ export function impactOnProject(input: {
   model?: ProjectModel;
 }): ProjectImpact {
   const components = indexComponents(input.scene);
+  const prRepo = input.pr.repo.toLowerCase();
   const byCode = new Map<string, ComponentInfo>();
+  const byRepoCode = new Map<string, ComponentInfo>();
   for (const c of components) {
-    if (c.code && !byCode.has(codeKey(c.code.path))) byCode.set(codeKey(c.code.path), c);
+    if (!c.code) continue;
+    if (!byCode.has(codeKey(c.code.path))) byCode.set(codeKey(c.code.path), c);
+    const inRepo = `${c.code.repo?.toLowerCase() ?? ''}|${codeKey(c.code.path)}`;
+    if (!byRepoCode.has(inRepo)) byRepoCode.set(inRepo, c);
   }
   const byLabel = new Map<string, ComponentInfo>();
   for (const c of components) if (!byLabel.has(key(c.label))) byLabel.set(key(c.label), c);
-  const find = (repoComponent: { path: string; name: string }) =>
-    byCode.get(codeKey(repoComponent.path)) ?? byLabel.get(key(repoComponent.name));
+  // In a map of several repositories, a component is its repository's folder
+  const find = (repoComponent: { path: string; name: string; repo?: string }) =>
+    (repoComponent.repo
+      ? byRepoCode.get(`${repoComponent.repo.toLowerCase()}|${codeKey(repoComponent.path)}`)
+      : byCode.get(codeKey(repoComponent.path))) ?? byLabel.get(key(repoComponent.name));
 
-  // ── Which components the files belong to
+  // ── Which components the files belong to (components of other repositories don't own them)
   const counts = new Map<ComponentInfo, number>();
   let unmapped = 0;
   for (const change of input.changes) {
     const owner =
-      componentForPath(components, change.filename) ??
-      (change.previous_filename ? componentForPath(components, change.previous_filename) : null);
+      componentForPath(components, change.filename, prRepo) ??
+      (change.previous_filename
+        ? componentForPath(components, change.previous_filename, prRepo)
+        : null);
     if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
     else unmapped++;
   }
@@ -162,7 +217,11 @@ export function impactOnProject(input: {
   );
 
   // ── Architecture changes, against the map
-  const level = codeLevel(components, input.scene.rootDiagramId);
+  // The level the PR's repository's code is drawn on
+  const level = codeLevel(
+    components.filter((c) => !c.code?.repo || c.code.repo.toLowerCase() === prRepo),
+    input.scene.rootDiagramId,
+  );
   const onLevel = (c: ComponentInfo | undefined) => !!c && c.diagramId === level;
   // The model component a shape shows, and the relationships it knows
   const componentOf = new Map<string, string>();
@@ -195,7 +254,13 @@ export function impactOnProject(input: {
     }
   };
   // Drawn as "order-placed (Kafka topic)", "orders (PostgreSQL database)", "Redis"
-  const resourceOnMap = (r: RepoResource) => byLabel.get(key(resourceLabel(r)));
+  // (on the PR repository's level first: a map of several draws shared ones on each)
+  const resourceOnMap = (r: RepoResource) => {
+    const label = key(resourceLabel(r));
+    return (
+      components.find((c) => c.diagramId === level && key(c.label) === label) ?? byLabel.get(label)
+    );
+  };
   const linked = (a: ComponentInfo, b: ComponentInfo) => connected(a, b) || connected(b, a);
 
   const changes = input.drift.map((d) => {

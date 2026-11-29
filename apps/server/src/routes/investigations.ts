@@ -54,7 +54,10 @@ export async function investigationRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const body = z
-        .object({ crossRepo: z.boolean().default(false) })
+        .object({
+          crossRepo: z.boolean().default(false),
+          repository: z.string().max(201).optional(),
+        })
         .safeParse(request.body ?? {});
       if (!body.success) return reply.code(400).send({ error: 'Validation failed' });
       const userId = request.user!.userId;
@@ -66,7 +69,12 @@ export async function investigationRoutes(app: FastifyInstance): Promise<void> {
       }
       let prepared;
       try {
-        prepared = await prepareInvestigation(id, userId, body.data.crossRepo);
+        prepared = await prepareInvestigation(
+          id,
+          userId,
+          body.data.crossRepo,
+          body.data.repository,
+        );
       } catch (err) {
         if (err instanceof InvestigationError) {
           return reply.code(err.statusCode).send({ error: err.message });

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
 import { buildProjectModel } from '@mavisdraw/llm';
+import { analyzeRepo, describeDrift } from '@mavisdraw/compat/repo';
 import {
   affectsStructure,
   architectureDrift,
@@ -8,7 +9,9 @@ import {
   headFiles,
   impactOnProject,
   manifestsToRead,
+  pullRequestModels,
   renderPrComment,
+  repoSetDrift,
   type PrFileChange,
 } from '../services/prDrift.js';
 import { arrow, box, diagram, portal } from './fixtures/scene.js';
@@ -468,5 +471,107 @@ describe('the comment', () => {
     });
     expect(body).toContain('…and 30 more');
     expect(body.length).toBeLessThan(65_536);
+  });
+});
+
+describe('a map of several repositories', () => {
+  const orders = new Map([
+    ['package.json', pkg({ name: 'orders', scripts: { start: 'node .' } })],
+    [
+      'docker-compose.yml',
+      'services:\n  orders:\n    build: .\n    environment:\n      KAFKA_BROKERS: kafka:9092\n      ORDERS_PRODUCER_TOPIC: order-placed\n',
+    ],
+  ]);
+  const billingBase = new Map([
+    [
+      'package.json',
+      pkg({ name: 'billing', scripts: { start: 'node .' }, dependencies: { kafkajs: '^2' } }),
+    ],
+    ['.env.example', 'KAFKA_BROKERS=kafka:9092\n'],
+  ]);
+  const model = (name: string, files: Map<string, string>) =>
+    analyzeRepo({
+      name,
+      owner: 'acme',
+      files: Array.from(files.keys()),
+      read: (p) => files.get(p),
+    });
+  const source = {
+    repos: [
+      { owner: 'acme', repo: 'orders' },
+      { owner: 'acme', repo: 'billing' },
+    ],
+    repoModels: {
+      'acme/orders': model('orders', orders),
+      'acme/billing': model('billing', billingBase),
+    },
+  };
+  // billing's PR: it starts consuming the topic orders publishes
+  const prChanges: PrFileChange[] = [{ filename: '.env.example', status: 'modified' }];
+  const models = pullRequestModels({
+    repoName: 'billing',
+    owner: 'acme',
+    baseFiles: Array.from(billingBase.keys()),
+    changes: prChanges,
+    base: billingBase,
+    head: new Map([
+      ['.env.example', 'KAFKA_BROKERS=kafka:9092\nORDERS_CONSUMER_TOPIC=order-placed\n'],
+    ]),
+  });
+
+  it('the PR’s repository is compared among the others', () => {
+    expect(repoSetDrift(source, 'ACME/billing', models)!.map(describeDrift)).toEqual([
+      'billing now consumes order-placed (Kafka topic)',
+    ]);
+    // A map of one repository has none of its own
+    expect(repoSetDrift({}, 'acme/billing', models)).toBeNull();
+  });
+
+  it('files belong to the PR repository’s components, and the update goes on its level', () => {
+    const linked = (id: string, label: string, target: string, repo: string, diagramId: string) =>
+      ({
+        ...portal(id, label, target, '.', diagramId),
+        githubLink: { owner: 'acme', repo, path: '', ref: 'main' },
+      }) as unknown as MavisElement;
+    const scene: MavisDrawScene = {
+      rootDiagramId: 'root',
+      diagrams: [
+        diagram('root', 'acme'),
+        diagram('orders-d', 'orders', 'root'),
+        diagram('billing-d', 'billing', 'root'),
+        diagram('orders-c', 'orders', 'orders-d'),
+        diagram('billing-c', 'billing', 'billing-d'),
+      ],
+      elements: [
+        portal('orders-repo', 'orders', 'orders-d', null),
+        portal('billing-repo', 'billing', 'billing-d', null),
+        ...box('topic', 'order-placed (Kafka topic)'),
+        // Both repositories' services live at their root ('.')
+        linked('orders', 'orders', 'orders-c', 'orders', 'orders-d'),
+        linked('billing', 'billing', 'billing-c', 'billing', 'billing-d'),
+        ...box('topic-copy', 'order-placed (Kafka topic)', 'billing-d'),
+      ] as MavisElement[],
+    };
+    const impact = impactOnProject({
+      project: { id: 'p1', name: 'acme' },
+      scene,
+      changes: prChanges,
+      drift: repoSetDrift(source, 'acme/billing', models)!,
+      pr: { repo: 'acme/billing', number: 3, title: 'Consume orders' },
+    });
+    expect(impact.touched.map((t) => [t.component.label, t.component.diagramId])).toEqual([
+      ['billing', 'billing-d'],
+    ]);
+    expect(impact.changes).toEqual([
+      { text: 'billing now consumes order-placed (Kafka topic)', removal: false, onMap: false },
+    ]);
+    expect(impact.proposal?.diagramId).toBe('billing-d');
+    expect(impact.proposal?.built.connections).toEqual([
+      expect.objectContaining({
+        fromLabel: 'order-placed (Kafka topic)',
+        toLabel: 'billing',
+        label: 'consumed by',
+      }),
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
+import { diffModels } from '@mavisdraw/compat/repo';
 import type { Document } from '@hocuspocus/server';
 import { config, type GitHubAppConfig } from '../config.js';
 import { db } from '../db/client.js';
@@ -14,6 +15,8 @@ import { createProposal } from './proposalService.js';
 import {
   affectsStructure,
   architectureDrift,
+  pullRequestModels,
+  repoSetDrift,
   COMMENT_MARKER,
   hasNews,
   impactOnProject,
@@ -62,8 +65,19 @@ async function projectsForRepo(host: string, owner: string, repo: string) {
         eq(projects.prChecksEnabled, true),
         sql`${projects.repoSource}->>'kind' = 'github'`,
         sql`${projects.repoSource}->>'host' = ${host}`,
-        sql`lower(${projects.repoSource}->>'owner') = ${owner.toLowerCase()}`,
-        sql`lower(${projects.repoSource}->>'repo') = ${repo.toLowerCase()}`,
+        // The map's repository, or one of the repositories of a map of several
+        sql`(
+          (lower(${projects.repoSource}->>'owner') = ${owner.toLowerCase()}
+            and lower(${projects.repoSource}->>'repo') = ${repo.toLowerCase()})
+          or exists (
+            select 1 from jsonb_array_elements(
+              case when jsonb_typeof(${projects.repoSource}->'repos') = 'array'
+                then ${projects.repoSource}->'repos' else '[]'::jsonb end
+            ) e
+            where lower(e->>'owner') = ${owner.toLowerCase()}
+              and lower(e->>'repo') = ${repo.toLowerCase()}
+          )
+        )`,
       ),
     );
 }
@@ -89,25 +103,24 @@ export function isTransientFailure(err: unknown): boolean {
  */
 async function stillVerified(
   project: { id: string; repoSource: RepoSource | null },
+  pr: { owner: string; repo: string },
   now = Date.now(),
 ): Promise<boolean> {
   const source = project.repoSource;
   if (!source?.host) return false;
+  // A map of several repositories: only those the linker could push to are checked
+  const isSet = !!source.repos?.length;
+  const prRepo = `${pr.owner}/${pr.repo}`.toLowerCase();
+  if (isSet && !source.pushRepos?.some((r) => r.toLowerCase() === prRepo)) return false;
   if (source.verifiedAt && now - Date.parse(source.verifiedAt) < REVERIFY_AFTER_MS) return true;
+  const [owner, repo] = isSet ? [pr.owner, pr.repo] : [source.owner, source.repo];
   let ok = false;
   try {
     const linker = source.generatedBy;
     const role = linker ? await checkProjectAccess(project.id, linker) : null;
-    if (
-      linker &&
-      source.connectionId &&
-      source.owner &&
-      source.repo &&
-      (role === 'owner' || role === 'admin')
-    ) {
+    if (linker && source.connectionId && owner && repo && (role === 'owner' || role === 'admin')) {
       const token = await getDecryptedToken(source.connectionId, linker);
-      ok = !!(await repoAccess(token.accessToken, source.owner, source.repo, token.enterpriseUrl))
-        ?.push;
+      ok = !!(await repoAccess(token.accessToken, owner, repo, token.enterpriseUrl))?.push;
     }
   } catch (err) {
     if (isTransientFailure(err)) {
@@ -117,10 +130,17 @@ async function stillVerified(
     ok = false;
   }
   const { host: _host, verifiedAt: _verifiedAt, ...rest } = source;
-  await db
-    .update(projects)
-    .set({ repoSource: ok ? { ...source, verifiedAt: new Date(now).toISOString() } : rest })
-    .where(eq(projects.id, project.id));
+  let next: RepoSource;
+  if (ok) {
+    next = { ...source, verifiedAt: new Date(now).toISOString() };
+  } else if (isSet) {
+    // That repository's pull requests aren't checked any more; the others' still are
+    const pushRepos = (source.pushRepos ?? []).filter((r) => r.toLowerCase() !== prRepo);
+    next = pushRepos.length ? { ...source, pushRepos } : { ...rest, pushRepos };
+  } else {
+    next = rest;
+  }
+  await db.update(projects).set({ repoSource: next }).where(eq(projects.id, project.id));
   return ok;
 }
 
@@ -151,7 +171,7 @@ export async function checkPullRequest(
   const pr = event.pull_request;
   const linked = [];
   for (const project of await projectsForRepo(deps.cfg.webUrl, owner, repo)) {
-    if (await stillVerified(project)) linked.push(project);
+    if (await stillVerified(project, { owner, repo })) linked.push(project);
   }
   if (linked.length === 0 || !event.installation) return { commented: 'skipped', projects: 0 };
 
@@ -159,6 +179,7 @@ export async function checkPullRequest(
   const changes = await gh.pullRequestFiles(owner, repo, pr.number);
 
   let drift: ReturnType<typeof architectureDrift> = [];
+  let models: ReturnType<typeof pullRequestModels> | null = null;
   if (affectsStructure(changes)) {
     const baseFiles = await gh.tree(owner, repo, pr.base.sha);
     const toRead = manifestsToRead(baseFiles, changes);
@@ -166,7 +187,8 @@ export async function checkPullRequest(
       readAll(toRead.base, (p) => gh.content(owner, repo, p, pr.base.sha)),
       readAll(toRead.changed, (p) => gh.content(owner, repo, p, pr.head.sha)),
     ]);
-    drift = architectureDrift({ repoName: repo, baseFiles, changes, base, head });
+    models = pullRequestModels({ repoName: repo, owner, baseFiles, changes, base, head });
+    drift = diffModels(models.before, models.after);
   }
 
   const impacts = [];
@@ -182,7 +204,15 @@ export async function checkPullRequest(
         project: { id: project.id, name: project.name },
         scene,
         changes,
-        drift,
+        // A map of several repositories: this one's change among the others
+        drift:
+          (models &&
+            repoSetDrift(
+              project.repoSource as Parameters<typeof repoSetDrift>[0],
+              `${owner}/${repo}`,
+              models,
+            )) ??
+          drift,
         pr: { repo: `${owner}/${repo}`, number: pr.number, title: pr.title },
         model,
       });

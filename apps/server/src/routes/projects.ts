@@ -18,6 +18,16 @@ const createProjectSchema = z.object({
   workspaceId: z.string().min(1).max(64).nullable().optional(),
 });
 
+/** Repositories one map can cover. */
+const MAX_REPOS = 60;
+const modelSchema = z
+  .object({
+    name: z.string().max(200),
+    components: z.array(z.record(z.string(), z.unknown())).max(2000),
+    resources: z.array(z.record(z.string(), z.unknown())).max(1000),
+  })
+  .passthrough();
+
 const repoSourceSchema = z
   .object({
     kind: z.enum(['github', 'folder']),
@@ -27,13 +37,23 @@ const repoSourceSchema = z
     ref: z.string().max(200).optional(),
     connectionId: z.string().max(64).optional(),
     // The architecture model; bounded so a project row stays small
-    model: z
-      .object({
-        name: z.string().max(200),
-        components: z.array(z.record(z.string(), z.unknown())).max(500),
-        resources: z.array(z.record(z.string(), z.unknown())).max(200),
-      })
-      .passthrough(),
+    model: modelSchema,
+    // A map of several repositories: all of them, and each one's own model
+    repos: z
+      .array(
+        z.object({
+          owner: z.string().min(1).max(100),
+          repo: z.string().min(1).max(100),
+          ref: z.string().max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(MAX_REPOS)
+      .optional(),
+    repoModels: z
+      .record(z.string().max(201), modelSchema)
+      .refine((m) => Object.keys(m).length <= MAX_REPOS, 'Too many repositories')
+      .optional(),
   })
   .nullable();
 
@@ -222,14 +242,25 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const access = await checkProjectAccess(id, userId);
     if (!access || access === 'viewer') return reply.code(403).send({ error: 'Access denied' });
     // What makes a GitHub link feed pull-request checks (see docs/pr-checks.md)
-    let prChecks: { host: string; verifiedAt: string } | undefined;
+    let prChecks: { host: string; verifiedAt: string; pushRepos?: string[] } | undefined;
     if (parsed.data?.kind === 'github') {
-      // The linker must see the repository through their own GitHub connection
-      const { owner, repo, connectionId } = parsed.data;
+      // The linker must see the repository (every one, for a map of several)
+      // through their own GitHub connection
+      const { owner, repo, connectionId, repos } = parsed.data;
       if (!owner || !repo || !connectionId) {
         return reply
           .code(400)
           .send({ error: 'A GitHub link needs the repository and your connection' });
+      }
+      if (
+        repos &&
+        !repos.some(
+          (r) => `${r.owner}/${r.repo}`.toLowerCase() === `${owner}/${repo}`.toLowerCase(),
+        )
+      ) {
+        return reply
+          .code(400)
+          .send({ error: 'The map’s repository must be one of its repositories' });
       }
       let token: Awaited<ReturnType<typeof getDecryptedToken>>;
       try {
@@ -238,20 +269,29 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
         if (err instanceof GitHubError) return reply.code(403).send({ error: err.message });
         throw err;
       }
-      const repoRights = await repoAccess(token.accessToken, owner, repo, token.enterpriseUrl);
-      if (!repoRights) {
-        return reply.code(403).send({ error: `Your GitHub connection can't see ${owner}/${repo}` });
+      const pushable: string[] = [];
+      for (const r of repos ?? [{ owner, repo }]) {
+        const rights = await repoAccess(token.accessToken, r.owner, r.repo, token.enterpriseUrl);
+        if (!rights) {
+          return reply
+            .code(403)
+            .send({ error: `Your GitHub connection can't see ${r.owner}/${r.repo}` });
+        }
+        if (rights.push) pushable.push(`${r.owner}/${r.repo}`);
       }
       // Pull requests are only checked against maps linked by someone who
       // speaks for both sides: a project owner/admin with push access to the
       // repository. Anyone can read a public repository; that alone must not
       // put their map's text into its pull requests.
-      if ((access === 'owner' || access === 'admin') && repoRights.push) {
+      if ((access === 'owner' || access === 'admin') && pushable.length > 0) {
         prChecks = {
           host: token.enterpriseUrl ?? config.github.cloud.url,
           verifiedAt: new Date().toISOString(),
+          ...(repos ? { pushRepos: pushable } : {}),
         };
       }
+      // A map of one repository: pull requests only if that one can be pushed to
+      if (!repos && !pushable.includes(`${owner}/${repo}`)) prChecks = undefined;
     }
     const repoSource = parsed.data
       ? {

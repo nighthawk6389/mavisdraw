@@ -221,6 +221,11 @@ describe('componentForPath', () => {
     expect(componentForPath(root, '.env.example')?.label).toBe('Service');
     expect(componentForPath(root, 'src/index.ts')?.label).toBe('Service');
   });
+
+  it('given the file’s repository, ignores components linked to another one', () => {
+    expect(componentForPath(components, 'apps/api/src/x.ts', 'ACME/shop')?.label).toBe('API');
+    expect(componentForPath(components, 'apps/api/src/x.ts', 'acme/billing')).toBeNull();
+  });
 });
 
 describe('describeComponent', () => {

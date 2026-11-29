@@ -79,7 +79,12 @@ export async function linkedRepositories(projectId: string): Promise<LinkedRepo[
       });
       host = conn ? (conn.enterpriseUrl ?? config.github.cloud.url) : null;
     }
-    candidates.push({ ...source, host: allowedHost(host ?? config.github.cloud.url) });
+    const linkHost = allowedHost(host ?? config.github.cloud.url);
+    candidates.push({ ...source, host: linkHost });
+    // A map of several repositories: every one of them
+    for (const r of Array.isArray(source.repos) ? source.repos : []) {
+      candidates.push({ owner: r.owner, repo: r.repo, ref: r.ref ?? null, host: linkHost });
+    }
   }
   // Portals linked to code, across the project's diagrams
   const rows = await db.execute<{

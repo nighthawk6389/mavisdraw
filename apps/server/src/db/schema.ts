@@ -396,6 +396,15 @@ export interface RepoSource {
   verifiedAt?: string;
   /** Architecture model (see @mavisdraw/compat analyzeRepo) at generation time. */
   model: unknown;
+  /**
+   * A map of several repositories: all of them (owner/repo above is the
+   * first), each one's own model (by "owner/name", for re-stitching when one
+   * changes), and those the linker can push to (pull requests are checked on
+   * those only).
+   */
+  repos?: Array<{ owner: string; repo: string; ref?: string }>;
+  repoModels?: Record<string, unknown>;
+  pushRepos?: string[];
   generatedAt: string;
   generatedBy: string;
 }

@@ -467,17 +467,31 @@ export async function searchCode(
   }));
 }
 
+export interface OwnerRepo {
+  name: string;
+  description: string | null;
+  archived: boolean;
+  fork: boolean;
+  defaultBranch: string | null;
+}
+
 /** An organization's (or a user's) repositories, as far as the token can see. */
 export async function listOwnerRepos(
   accessToken: string,
   owner: string,
   enterpriseUrl?: string | null,
   pages = 3,
-): Promise<Array<{ name: string; description: string | null }>> {
-  const out: Array<{ name: string; description: string | null }> = [];
+): Promise<OwnerRepo[]> {
+  const out: OwnerRepo[] = [];
   let base = `/orgs/${encodeURIComponent(owner)}/repos`;
   for (let page = 1; page <= pages; page++) {
-    let batch: Array<{ name: string; description: string | null }>;
+    let batch: Array<{
+      name: string;
+      description: string | null;
+      archived?: boolean;
+      fork?: boolean;
+      default_branch?: string;
+    }>;
     try {
       batch = await githubFetch(`${base}?per_page=100&page=${page}`, accessToken, enterpriseUrl);
     } catch (err) {
@@ -494,7 +508,15 @@ export async function listOwnerRepos(
       }
       throw err;
     }
-    out.push(...batch.map((r) => ({ name: r.name, description: r.description ?? null })));
+    out.push(
+      ...batch.map((r) => ({
+        name: r.name,
+        description: r.description ?? null,
+        archived: !!r.archived,
+        fork: !!r.fork,
+        defaultBranch: r.default_branch ?? null,
+      })),
+    );
     if (batch.length < 100) break;
   }
   return out;
