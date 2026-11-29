@@ -34,6 +34,15 @@ test.describe('Persistence against the real backend', () => {
     await expect.poll(async () => (await getActiveElements(page)).length).toBe(1);
     await waitForSaved(page);
 
+    // On the dashboard, its card shows the map as it is (an empty one says so)
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    const card = page.getByTestId('project-card').filter({ hasText: 'Payments Platform' });
+    await expect(card.getByTestId('project-thumbnail').locator('img')).toHaveAttribute(
+      'src',
+      /^data:image\/svg\+xml/,
+    );
+    await expect(card).not.toContainText('Empty map');
+
     // Reload: the rectangle must come back from the server
     await page.reload();
     await openProject(page, 'Payments Platform');

@@ -23,11 +23,13 @@ import {
   apiListWorkspaces,
   apiCreateWorkspace,
   apiUpdateProject,
+  apiFetch,
   type ProjectResponse,
   type WorkspaceResponse,
 } from '../services/api';
 import WorkspaceMembersDialog from '../components/dashboard/WorkspaceMembersDialog';
 import { useUIStore } from '../stores/uiStore';
+import { useThemeStore } from '../stores/themeStore';
 import NotificationBell from '../components/comments/NotificationBell';
 import TemplateCards, { BLANK } from '../components/templates/TemplateCards';
 import { SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
@@ -496,7 +498,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                         if (project.rootDiagramId) onOpenProject(project.id);
                       }}
                     >
-                      <ProjectThumbnail name={project.name} />
+                      <ProjectThumbnail id={project.id} />
                       <div className="border-t border-ui-border p-3.5">
                         <div className="flex items-center justify-between">
                           <h4 className="truncate text-sm font-semibold text-ui-fg">
@@ -663,63 +665,50 @@ function Welcome({
   );
 }
 
+/** Pictures already fetched this session, by project and theme (shown while checking again) */
+const thumbnails = new Map<string, string | null>();
+
 /**
- * A project card's picture: a few boxes and the lines between them on a dot
- * grid, arranged from the project's name so each card looks its own.
+ * A project card's picture: its top level as it is (drawn by the server, the
+ * same renderer as embeds), or a word that it's empty.
  */
-function ProjectThumbnail({ name }: { name: string }) {
-  const seed = Array.from(name).reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  // The same numbers for the same name, every time
-  const r = (k: number) => {
-    const x = Math.sin((seed % 10007) + k * 12.9898) * 43758.5453;
-    return x - Math.floor(x);
-  };
-  const hues = [217, 262, 152, 28, 199];
-  const boxes = Array.from({ length: 3 + Math.floor(r(0) * 2) }, (_, i) => ({
-    x: 18 + i * 62 + r(i * 5 + 1) * 14,
-    y: 22 + r(i * 5 + 2) * 54,
-    w: 44 + r(i * 5 + 3) * 12,
-    h: 26 + r(i * 5 + 4) * 8,
-    hue: hues[Math.floor(r(i * 5 + 5) * hues.length)],
-  }));
+function ProjectThumbnail({ id }: { id: string }) {
+  const theme = useThemeStore((s) => s.theme);
+  const key = `${id}:${theme}`;
+  const [svg, setSvg] = useState<string | null | undefined>(() => thumbnails.get(key));
+  useEffect(() => {
+    // Always asked again: the server draws it anew only if the map changed
+    let live = true;
+    apiFetch<{ svg: string | null }>(`/api/projects/${id}/thumbnail?theme=${theme}`)
+      .then(({ svg: drawn }) => {
+        thumbnails.set(key, drawn);
+        if (live) setSvg(drawn);
+      })
+      .catch(() => live && setSvg(null));
+    return () => {
+      live = false;
+    };
+  }, [id, key, theme]);
+
   return (
-    <div className="relative h-32 overflow-hidden bg-ui-sunken">
+    <div className="relative h-32 overflow-hidden bg-ui-sunken" data-testid="project-thumbnail">
       <div
         className="absolute inset-0 opacity-60 [background-image:radial-gradient(rgb(var(--ui-border-strong))_1px,transparent_1px)] [background-size:14px_14px]"
         aria-hidden="true"
       />
-      <svg
-        viewBox="0 0 280 128"
-        preserveAspectRatio="xMidYMid meet"
-        className="absolute inset-0 h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-        aria-hidden="true"
-      >
-        {boxes.slice(1).map((b, i) => {
-          const a = boxes[i];
-          return (
-            <path
-              key={`l${i}`}
-              d={`M ${a.x + a.w} ${a.y + a.h / 2} C ${a.x + a.w + 16} ${a.y + a.h / 2}, ${b.x - 16} ${b.y + b.h / 2}, ${b.x} ${b.y + b.h / 2}`}
-              fill="none"
-              stroke="rgb(var(--ui-border-strong))"
-              strokeWidth="1.5"
-            />
-          );
-        })}
-        {boxes.map((b, i) => (
-          <rect
-            key={i}
-            x={b.x}
-            y={b.y}
-            width={b.w}
-            height={b.h}
-            rx="6"
-            fill={`hsl(${b.hue} 85% 55% / 0.12)`}
-            stroke={`hsl(${b.hue} 60% 55%)`}
-            strokeWidth="1.5"
-          />
-        ))}
-      </svg>
+      {svg === undefined ? (
+        <div className="ui-skeleton absolute inset-3 opacity-60" aria-hidden="true" />
+      ) : svg ? (
+        <img
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+          alt=""
+          className="absolute inset-0 h-full w-full object-contain p-3 transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+        />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center text-xs text-ui-subtle">
+          Empty map
+        </span>
+      )}
     </div>
   );
 }

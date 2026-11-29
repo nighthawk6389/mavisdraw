@@ -108,8 +108,8 @@ test.describe('Phase 1 editing', () => {
 
     await drawRect(page, 100, 100, 160, 140);
     await page.getByRole('button', { name: 'Zoom to fit' }).click();
-    // A small shape is fitted but never blown up past 200%
-    await expect(level).toHaveText('200%');
+    // A small shape is fitted but never blown up past 150%
+    await expect(level).toHaveText('150%');
   });
 
   test('typing right after double-clicking a shape keeps every letter', async ({ page }) => {

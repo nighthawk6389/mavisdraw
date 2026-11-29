@@ -124,6 +124,44 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     }
   };
 
+  // ── A project's picture on the dashboard (signed in) ───────
+
+  const thumbQuerySchema = z.object({ theme: z.enum(['light', 'dark']).optional() });
+  app.get('/api/projects/:id/thumbnail', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = thumbQuerySchema.safeParse(request.query ?? {});
+    if (!query.success) return reply.code(400).send({ error: 'Invalid options' });
+    if (!(await checkProjectAccess(id, request.user!.userId))) {
+      return reply.code(404).send({ error: 'Project not found' });
+    }
+    // Its top level, as it is now (the live room first, as embeds do)
+    const top = (await getDiagramSummaries(id)).find((d) => d.parentDiagramId === null);
+    if (!top) return reply.send({ svg: null });
+    const live = loadedRoom(app.hocuspocus.documents, top.id);
+    const theme = query.data.theme ?? 'light';
+    const version = `${top.updatedAt.toISOString()}:${live ? sha1(Y.encodeStateVector(live)) : ''}`;
+    const key = ['thumb', RENDERER_ID, top.id, version, theme].join('|');
+    let svg = svgCache.get(key);
+    if (svg === undefined) {
+      const elements = (
+        (live ? readLiveElements(live) : await getDiagramElements(top.id)) as MavisElement[]
+      ).filter((el) => !el.isDeleted);
+      // An empty map has no picture (the card says it's empty)
+      svg =
+        elements.length === 0
+          ? ''
+          : renderSvgMarkup(elements, {
+              theme,
+              renderMode: 'clean',
+              background: false,
+              padding: 16,
+              maxWidth: 560,
+            });
+      remember(key, svg);
+    }
+    return reply.header('Cache-Control', 'private, no-cache').send({ svg: svg || null });
+  });
+
   const gone = (reply: FastifyReply) =>
     reply.code(404).send({ error: 'This embed is no longer available' });
 

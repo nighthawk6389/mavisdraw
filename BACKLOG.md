@@ -195,6 +195,19 @@ A map can cover several repositories or an organization's: each analyzed on its 
 - **Arrows at the top can pass behind other repositories' boxes**: routing avoids only the two shapes an arrow joins (see the elbow connector item below).
 - **Investigations start from one repository of the set** and record findings against it; one that follows a call across repositories records it from that repository's side only.
 
+### New-user review (2026-11-29) — what's still open
+
+A staff engineer's first look (Miro, Excalidraw, Lucid/draw.io, Mermaid, IcePanel and Structurizr user) found the code link compelling and the maps hard to trust. Fixed since: layout and routing of generated maps, map integrity (connectors removed with their shapes, apply once, reuse of existing shapes, precise version compare), showing what an apply changed, nested-system cards that list their contents, Mermaid export, draw.io nested systems, top levels named after their project, new projects opening, real dashboard thumbnails, quick saves after bulk changes, clean embeds, templates with pattern shapes. Still open:
+
+- **Generated levels show folders, not interfaces** (`packages/compat/src/repo/map.ts` `repoToGraph`): a component's level is its main folders with file counts. Its dependencies, topics, tables and endpoints would say more; drift and the model find shapes by level and label, so this needs designing together with them.
+- **Routing around shapes happens when a map is generated or something is added** (`import/mermaidImport.ts` `bendAround`, `layout/placement.ts`), not live: a connector bent around a shape keeps its bends when shapes move, and an elbow connector still avoids only the two shapes it joins (see the editor audit).
+- **Drift and PR checks need setup to run continuously**: a folder-mapped map is checked by picking the folder again; PR checks need a self-hosted GitHub App. A CLI or GitHub Action (`npx mavisdraw check`) posting the same comment, scheduled drift checks for GitHub-linked maps, and a hosted App would make them run without anyone remembering.
+- **Presentation shows editor controls**: undo/redo and zoom stay on screen and toasts cover the stop card; comment pins cover a shape's label; remote cursors draw above dialogs.
+- **MCP vocabulary**: `kind: "system"` creates an empty nested diagram and drops the name-based shape (Stripe as a system); an `external` kind would say what's meant. Exports to the AI and MCP list label `[text]` elements as well as the shapes they label.
+- **A card lists what's inside only for levels that have loaded** (`editor/portalContents.ts`): levels load as they're opened, so a project reopened later shows names for those visited this session (and the thumbnail, if any, for the rest). The server could send each level's names with the project.
+- **No map file in the repository**: a `.mavisdraw/map.yml` (or the LLM markdown) kept in sync with the repository would make the map reviewable in PRs; Mermaid export is the manual version of it.
+- **The draw.io importer doesn't read page links back** (`packages/compat/src/drawio/import.ts`): a nested system exported to draw.io comes back as a box, not a nested diagram.
+
 ### Modern UI pass (2026-11-29) — what's still open
 
 - **`Select` (`components/ui/Select.tsx`) has no search box**: typing jumps to an option by its first letters, as a native select does, but a long list (repositories, branches) would be easier to filter as you type, as the command palette does.
