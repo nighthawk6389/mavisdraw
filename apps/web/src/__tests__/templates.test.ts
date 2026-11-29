@@ -116,3 +116,36 @@ describe('starting a project from a template', () => {
     expect(modules).toEqual(['Catalog module', 'Checkout module', 'Orders module']);
   });
 });
+
+describe('templates draw things as what they are', () => {
+  beforeEach(resetStores);
+
+  it('each look names a node of its template, a pattern there is, an icon there is', async () => {
+    const { stencilById, iconById } = await import('@mavisdraw/export/library');
+    for (const t of TEMPLATES) {
+      const graph = parseMermaidFlowchart(t.mermaid);
+      for (const [id, look] of Object.entries(t.looks ?? {})) {
+        expect(graph.nodes.has(id), `${t.id}: ${id}`).toBe(true);
+        if (look.stencil)
+          expect(stencilById(look.stencil), `${t.id}: ${look.stencil}`).toBeTruthy();
+        if (look.icon) expect(iconById(look.icon), `${t.id}: ${look.icon}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('the sample shows people as people and the payment provider as an outside system', async () => {
+    await insertTemplate(findTemplate(SAMPLE_TEMPLATE_ID)!);
+    const els = Array.from(useElementsStore.getState().elements.values()).filter(
+      (e) => !e.isDeleted && e.diagramId === ROOT,
+    );
+    const shapeOf = (label: string) => {
+      const text = els.find((e) => e.type === 'text' && (e as TextElement).text === label)!;
+      return els.find((e) => e.id === (text as TextElement).containerId)!;
+    };
+    expect(shapeOf('Customer')).toMatchObject({ type: 'rectangle', stencil: 'person' });
+    expect(shapeOf('Payment provider')).toMatchObject({
+      stencil: 'external-system',
+      icon: 'credit-card',
+    });
+  });
+});

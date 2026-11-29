@@ -4,6 +4,15 @@
  * multi-level architecture map, laid out, labelled and ready to edit.
  */
 
+import type { StencilId } from '@mavisdraw/types';
+
+/** What a node is drawn as: a pattern (a person, a topic, an outside system…), with an icon. */
+export interface NodeLook {
+  type?: 'rectangle' | 'cylinder' | 'queue';
+  stencil?: StencilId;
+  icon?: string;
+}
+
 export interface Template {
   id: string;
   name: string;
@@ -11,9 +20,17 @@ export interface Template {
   /** Short labels shown on the card. */
   tags: string[];
   mermaid: string;
+  /** Nodes drawn as what they are, by id (the rest keep their Mermaid shape) */
+  looks?: Record<string, NodeLook>;
 }
 
 const flow = (...lines: string[]) => ['flowchart LR', ...lines].join('\n');
+const pattern = (stencil: StencilId, icon?: string): NodeLook => ({
+  type: 'rectangle',
+  stencil,
+  ...(icon ? { icon } : {}),
+});
+const outside = (icon: string) => pattern('external-system', icon);
 
 export const TEMPLATES: Template[] = [
   {
@@ -49,6 +66,16 @@ export const TEMPLATES: Template[] = [
       '  checkout -->|charges cards| payments',
       '  worker -->|sends receipts| email',
     ),
+    looks: {
+      customer: pattern('person'),
+      staff: pattern('person'),
+      web: pattern('web-client'),
+      mobile: pattern('mobile-client'),
+      queue: { type: 'queue' },
+      worker: pattern('function'),
+      payments: outside('credit-card'),
+      email: outside('mail'),
+    },
   },
   {
     id: 'microservices',
@@ -80,6 +107,13 @@ export const TEMPLATES: Template[] = [
       '  orders_svc -->|OrderPlaced| bus',
       '  bus -->|OrderPlaced| notifications',
     ),
+    looks: {
+      clients: pattern('web-client'),
+      gateway: pattern('gateway'),
+      search: pattern('search-index'),
+      bus: pattern('message-bus'),
+      notifications: pattern('function'),
+    },
   },
   {
     id: 'aws-web-app',
@@ -110,6 +144,11 @@ export const TEMPLATES: Template[] = [
       '  cdn -->|dynamic| vpc',
       '  vpc -->|logs & metrics| logs',
     ),
+    looks: {
+      users: pattern('person'),
+      assets: pattern('object-store'),
+      cache: pattern('cache'),
+    },
   },
   {
     id: 'event-driven',
@@ -140,6 +179,11 @@ export const TEMPLATES: Template[] = [
       '  orders_topic --> notifier',
       '  notifier -->|failed deliveries| dlq',
     ),
+    looks: {
+      orders_topic: pattern('event-log'),
+      stock_topic: pattern('event-log'),
+      dlq: pattern('dead-letter'),
+    },
   },
   {
     id: 'data-pipeline',
@@ -168,6 +212,13 @@ export const TEMPLATES: Template[] = [
       '  warehouse --> bi',
       '  warehouse --> ml',
     ),
+    looks: {
+      events: pattern('event-log'),
+      saas: outside('globe'),
+      lake: pattern('object-store'),
+      elt: pattern('scheduled-job'),
+      marts: pattern('warehouse'),
+    },
   },
   {
     id: 'saas',
@@ -198,6 +249,17 @@ export const TEMPLATES: Template[] = [
       '  platform -->|email| sendgrid',
       '  platform -->|errors| sentry',
     ),
+    looks: {
+      customers: pattern('person'),
+      web: pattern('web-client'),
+      mobile: pattern('mobile-client'),
+      cache: pattern('cache'),
+      jobs: pattern('function'),
+      idp: outside('key'),
+      stripe: outside('credit-card'),
+      sendgrid: outside('mail'),
+      sentry: outside('activity'),
+    },
   },
 ];
 

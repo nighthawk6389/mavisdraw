@@ -377,8 +377,11 @@ function bendAround(
  * The top level of a Mermaid map, laid out as an import would lay it out,
  * without adding anything anywhere: a template's thumbnail.
  */
-export async function previewMermaidGraph(graph: MermaidGraph): Promise<MavisElement[]> {
-  const { entitiesByLevel, edgesByLevel } = collectLevels(graph);
+export async function previewMermaidGraph(
+  graph: MermaidGraph,
+  options: Pick<MermaidImportOptions, 'nodeExtras'> = {},
+): Promise<MavisElement[]> {
+  const { entitiesByLevel, edgesByLevel } = collectLevels(graph, options);
   const { created } = await buildLevel(
     graph,
     null,
@@ -388,7 +391,7 @@ export async function previewMermaidGraph(graph: MermaidGraph): Promise<MavisEle
     // Portals open nothing in a preview
     (sgId) => ({ id: `preview-${sgId}`, targetDiagramId: '' }),
     null,
-    {},
+    options,
   );
   return created;
 }

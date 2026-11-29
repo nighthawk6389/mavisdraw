@@ -78,7 +78,10 @@ export async function insertTemplate(
     import('@mavisdraw/compat'),
     import('../import/mermaidImport'),
   ]);
-  const result = await importMermaidGraph(parseMermaidFlowchart(template.mermaid), at);
+  // People, topics and outside systems drawn as what they are
+  const result = await importMermaidGraph(parseMermaidFlowchart(template.mermaid), at, {
+    nodeExtras: (id) => template.looks?.[id],
+  });
   // A fresh map is for looking at: nothing selected (and no style panel
   // over it). Selected, it's framed beside the panel
   if (options.select === false) useSelectionStore.getState().clearSelection();
