@@ -3,7 +3,7 @@ import { create } from 'zustand';
 /**
  * Light or dark, following the system unless the person picked one (Alt+Shift+D,
  * the toolbar, or ⌘K). Remembered per browser; applied as `html.dark`, which
- * styles/dark.css keys on.
+ * the design tokens (styles/globals.css) key on.
  */
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type Theme = 'light' | 'dark';

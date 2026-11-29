@@ -295,14 +295,24 @@ test.describe('Keyboard Shortcuts', () => {
     await mockAuthAndOpenEditor(page);
   });
 
-  test('Ctrl+S does not trigger browser save dialog', async ({ page }) => {
-    // This test ensures the keyboard shortcut is properly prevented
-    let browserSaveTriggered = false;
-
-    // If the browser's native save is triggered, it would show a dialog
-    // but in Playwright with headless, we just verify the version panel opens
+  test('Ctrl+S saves a version, not the web page', async ({ page }) => {
+    // The browser saves the page unless the key's default is prevented: see
+    // what the key event looks like once the app has handled it
+    await page.evaluate(() => {
+      window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey)) {
+          (window as unknown as { saveKeyPrevented?: boolean }).saveKeyPrevented =
+            e.defaultPrevented;
+        }
+      });
+    });
     await page.keyboard.press('Control+s');
     await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { saveKeyPrevented?: boolean }).saveKeyPrevented,
+      ),
+    ).toBe(true);
   });
 
   test('Ctrl+Shift+E opens export dialog', async ({ page }) => {

@@ -197,9 +197,7 @@ A map can cover several repositories or an organization's: each analyzed on its 
 
 ### Modern UI pass (2026-11-29) — what's still open
 
-- **A select's list is the platform's own**: the field looks like the others (`select.ui-input`, with its own chevron), but its popup doesn't match the menus. A custom listbox would.
-- **The investigation panel and the inspector panels** (`InvestigationPanel`, `ComponentPanel`, `PortalProperties`) start with their own title rows, not `PanelHeader` (`components/ui/Panel.tsx`): they sit inside other panels and have no close button of their own.
-- **`styles/dark.css` is nearly empty** (three utilities: code blocks, the comment pin's ring and its text; `make-dark-theme.mjs` now writes only those in use): once those are tokens it can go, apart from the canvas inversion.
+- **`Select` (`components/ui/Select.tsx`) has no search box**: typing jumps to an option by its first letters, as a native select does, but a long list (repositories, branches) would be easier to filter as you type, as the command palette does.
 
 ### Pattern shapes (docs/patterns.md) — what's still open
 
@@ -227,7 +225,6 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 
 ### Testing / CI
 
-- **`Ctrl+S does not trigger browser save dialog`** (`apps/web/e2e/export-import.spec.ts`) checks that the version panel opens, not what its name says: its `browserSaveTriggered` flag is never set (eslint's `prefer-const` flags it; `e2e/` isn't in `pnpm run lint`). It could check that the key event was prevented.
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.
 
 ---

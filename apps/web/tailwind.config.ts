@@ -30,6 +30,8 @@ export default {
           danger: token('danger'),
           success: token('success'),
           warning: token('warning'),
+          code: token('code'),
+          'code-fg': token('code-fg'),
         },
       },
       boxShadow: {

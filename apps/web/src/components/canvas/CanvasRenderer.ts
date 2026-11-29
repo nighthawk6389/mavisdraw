@@ -145,7 +145,7 @@ export class CanvasRenderer {
   /** Lets go of the layer bitmaps (two screen-sized canvases) once drags stop. */
   private releaseLayersTimer: ReturnType<typeof setTimeout> | null = null;
   /**
-   * The dark theme inverts the canvas for display (styles/dark.css): images
+   * The dark theme inverts the canvas for display (styles/globals.css): images
    * are drawn inverted so they show as they are.
    */
   private darkMode = false;

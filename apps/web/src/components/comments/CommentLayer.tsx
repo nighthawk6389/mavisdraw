@@ -166,7 +166,7 @@ const CommentPin = memo(function CommentPin({
       data-thread-id={thread.id}
       aria-label={`Comment by ${first.author.name}: ${first.body}${replies ? ` (${replies} ${replies === 1 ? 'reply' : 'replies'})` : ''}`}
       className={`pointer-events-auto absolute flex h-7 min-w-7 items-center gap-1 rounded-full rounded-bl-none border-2 px-1 text-[10px] font-semibold shadow-md transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent ${
-        active ? 'scale-110 border-ui-accent' : 'border-white'
+        active ? 'scale-110 border-ui-accent' : 'border-ui-surface'
       } ${resolved ? 'bg-ui-border-strong text-ui-muted' : 'bg-amber-400 text-amber-950'}`}
       style={{ left: x, top: y - 28 }}
       onPointerDown={(e) => e.stopPropagation()}
@@ -198,7 +198,7 @@ function DraftComposer({ x, y, left }: { x: number; y: number; left: number }) {
   return (
     <>
       <div
-        className="pointer-events-none absolute h-7 w-7 rounded-full rounded-bl-none border-2 border-white bg-ui-accent shadow-md"
+        className="pointer-events-none absolute h-7 w-7 rounded-full rounded-bl-none border-2 border-ui-surface bg-ui-accent shadow-md"
         style={{ left: x, top: y - 28 }}
       />
       <div

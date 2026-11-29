@@ -44,7 +44,7 @@ function Snippet({ label, text, testId }: { label: string; text: string; testId:
       </div>
       <pre
         data-testid={testId}
-        className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-gray-900 px-3 py-2 font-mono text-[11px] leading-relaxed text-gray-100"
+        className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-ui-code px-3 py-2 font-mono text-[11px] leading-relaxed text-ui-code-fg"
       >
         {text}
       </pre>

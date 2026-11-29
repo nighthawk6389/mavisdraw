@@ -24,6 +24,9 @@
   --ui-danger: 220 38 38;
   --ui-success: 21 128 61;
   --ui-warning: 180 83 9;
+  /* Code and commands to copy: dark in both themes */
+  --ui-code: 17 19 24;
+  --ui-code-fg: 236 236 240;
   --ui-shadow-float: 0 0 0 1px rgb(16 24 40 / 0.04), 0 1px 2px rgb(16 24 40 / 0.06),
     0 4px 12px -2px rgb(16 24 40 / 0.08);
   --ui-shadow-pop: 0 0 0 1px rgb(16 24 40 / 0.05), 0 4px 8px -2px rgb(16 24 40 / 0.08),
@@ -32,6 +35,7 @@
 }
 
 :root.dark {
+  color-scheme: dark;
   --ui-bg: 18 18 20;
   --ui-surface: 28 28 32;
   --ui-sunken: 22 22 25;
@@ -48,6 +52,8 @@
   --ui-danger: 248 113 113;
   --ui-success: 74 222 128;
   --ui-warning: 251 191 36;
+  --ui-code: 11 11 13;
+  --ui-code-fg: 220 220 228;
   --ui-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.3), 0 4px 16px -2px rgb(0 0 0 / 0.5);
   --ui-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.35), 0 16px 40px -8px rgb(0 0 0 / 0.6);
   --ui-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 24px 64px -12px rgb(0 0 0 / 0.7);
@@ -71,6 +77,18 @@ body {
   @apply bg-ui-bg font-sans text-ui-fg antialiased;
   font-feature-settings: 'cv11', 'ss01';
   text-rendering: optimizeLegibility;
+}
+
+/*
+ * The canvas in the dark theme: drawn as stored (the colours people chose)
+ * and inverted for display, the way Excalidraw does it, so a black stroke
+ * reads as white on a dark board. Images are inverted back when drawn
+ * (CanvasRenderer), and colour swatches show colours as the board does.
+ */
+.dark .mavis-canvas-layer,
+.dark .mavis-canvas-editor,
+.dark .mavis-color {
+  filter: invert(93%) hue-rotate(180deg);
 }
 
 /* The eraser: a small ring, its centre where it erases */

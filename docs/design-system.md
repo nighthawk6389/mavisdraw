@@ -8,7 +8,8 @@ moves the same, in light and dark.
 
 Semantic colours are CSS variables (`apps/web/src/styles/globals.css`, `:root` and `:root.dark`),
 exposed to Tailwind as `ui-*` colours (`apps/web/tailwind.config.ts`). Use these, not raw greys
-or blues: dark mode then comes for free.
+or blues: dark mode then comes for free. The only other dark-theme rule is the canvas's: it's
+drawn as stored and inverted for display (`globals.css`, `.dark .mavis-canvas-layer`).
 
 | Token                                  | For                                               |
 | -------------------------------------- | ------------------------------------------------- |
@@ -20,6 +21,7 @@ or blues: dark mode then comes for free.
 | `text-ui-fg` / `-muted` / `-subtle`    | text, from primary to hints                       |
 | `ui-accent` (`-hover`, `-soft`, `-fg`) | primary actions, selection, links                 |
 | `ui-danger` / `-success` / `-warning`  | states                                            |
+| `ui-code` / `ui-code-fg`               | code and commands to copy (dark in both themes)   |
 
 Shadows: `shadow-float` (islands over the canvas), `shadow-pop` (menus, popovers),
 `shadow-dialog`. Motion: `animate-pop-in` (menus), `animate-dialog-in`, `animate-fade-in`

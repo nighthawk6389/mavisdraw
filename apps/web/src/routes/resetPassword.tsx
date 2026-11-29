@@ -49,7 +49,7 @@ export default function ResetPasswordPage() {
     'w-full px-3 py-2 border border-ui-border-strong rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-ui-accent/30 focus:border-ui-accent';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-ui-bg flex items-center justify-center p-4">
       <div
         className="w-full max-w-md rounded-2xl border border-ui-border bg-ui-surface p-8 shadow-pop"
         data-testid="reset-password"

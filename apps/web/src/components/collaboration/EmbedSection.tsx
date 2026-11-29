@@ -150,7 +150,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
       <p className="mb-1 text-xs text-ui-subtle">{TABS.find((t) => t.id === tab)!.hint}</p>
       <pre
         data-testid="embed-snippet"
-        className="mb-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-gray-900 px-3 py-2 font-mono text-[11px] text-gray-100"
+        className="mb-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-ui-code px-3 py-2 font-mono text-[11px] text-ui-code-fg"
       >
         {text}
       </pre>

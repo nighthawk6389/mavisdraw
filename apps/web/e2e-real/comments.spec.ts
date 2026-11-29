@@ -59,6 +59,14 @@ test.describe('Comments', () => {
 
     // Olivia sees the pin appear without reloading, and gets a mention notification
     await expect(pins(a)).toHaveCount(1);
+    // Its number is dark on amber in the dark theme too
+    const pinText = () =>
+      pins(a)
+        .first()
+        .evaluate((el) => getComputedStyle(el).color);
+    await a.evaluate(() => document.documentElement.classList.add('dark'));
+    expect(await pinText()).toBe('rgb(69, 26, 3)');
+    await a.evaluate(() => document.documentElement.classList.remove('dark'));
     await expect(a.getByTestId('notification-count')).toHaveText('1');
     await a.getByTestId('notification-bell').click();
     await expect(a.getByTestId('notification-item')).toContainText('Victor Viewer mentioned you');
