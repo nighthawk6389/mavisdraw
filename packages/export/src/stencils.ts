@@ -56,6 +56,11 @@ export interface StencilDefinition {
    * the others say what they are by their shape and glyph.
    */
   takesIcon?: boolean;
+  /**
+   * Its silhouette, where it isn't just its outline: what arrows meet and
+   * clicks hit (a topic's arrows fanning out are part of it).
+   */
+  outline?: (w: number, h: number) => string;
 }
 
 // ── Path helpers ──────────────────────────────────────────────────────
@@ -219,6 +224,19 @@ export const STENCILS: StencilDefinition[] = [
           arrow(x0, h / 2, w - 1, h / 2 + spread, tip),
         ],
       };
+    },
+    outline: (w, h) => {
+      const fan = clamp(w * 0.16, 14, 34);
+      const spread = Math.min(h * 0.34, fan);
+      return `${pipe(w - fan, h).body} ${poly(
+        [
+          [w - fan - pipeEnd(w - fan, h), h / 2 - spread],
+          [w, h / 2 - spread],
+          [w, h / 2 + spread],
+          [w - fan - pipeEnd(w - fan, h), h / 2 + spread],
+        ],
+        true,
+      )}`;
     },
     insets: (w, h) => {
       const fan = clamp(w * 0.16, 14, 34);
@@ -789,6 +807,169 @@ const BY_ID = new Map(STENCILS.map((s) => [s.id, s]));
 /** A stencil by id (null for anything else, from a file or an older version). */
 export function stencilById(id: unknown): StencilDefinition | null {
   return typeof id === 'string' ? (BY_ID.get(id as StencilId) ?? null) : null;
+}
+
+// ── Silhouettes: where arrows meet a pattern, and what a click hits ────
+
+export type Polygon = Array<[number, number]>;
+
+/**
+ * A path as polygons (one per subpath), arcs flattened. Reads the paths the
+ * helpers above write: M, L, A (unrotated) and Z.
+ */
+export function pathPolygons(d: string, stepsPerArc = 10): Polygon[] {
+  const t = d.trim().split(/\s+/);
+  const out: Polygon[] = [];
+  let poly: Polygon = [];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < t.length; ) {
+    const cmd = t[i++];
+    if (cmd === 'M') {
+      if (poly.length > 1) out.push(poly);
+      x = Number(t[i++]);
+      y = Number(t[i++]);
+      poly = [[x, y]];
+    } else if (cmd === 'L') {
+      x = Number(t[i++]);
+      y = Number(t[i++]);
+      poly.push([x, y]);
+    } else if (cmd === 'A') {
+      const rx = Math.abs(Number(t[i++]));
+      const ry = Math.abs(Number(t[i++]));
+      i++; // rotation: always 0 here
+      const large = t[i++] === '1';
+      const sweep = t[i++] === '1';
+      const x2 = Number(t[i++]);
+      const y2 = Number(t[i++]);
+      poly.push(...arcPoints(x, y, rx, ry, large, sweep, x2, y2, stepsPerArc));
+      x = x2;
+      y = y2;
+    } else if (cmd === 'Z') {
+      continue;
+    } else {
+      throw new Error(`Unexpected path command "${cmd}"`);
+    }
+  }
+  if (poly.length > 1) out.push(poly);
+  return out;
+}
+
+/** The points along an SVG arc (endpoint form, no rotation), its end included. */
+function arcPoints(
+  x1: number,
+  y1: number,
+  rx: number,
+  ry: number,
+  large: boolean,
+  sweep: boolean,
+  x2: number,
+  y2: number,
+  steps: number,
+): Polygon {
+  if (rx === 0 || ry === 0 || (x1 === x2 && y1 === y2)) return [[x2, y2]];
+  const dx = (x1 - x2) / 2;
+  const dy = (y1 - y2) / 2;
+  const lambda = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx;
+  const den = rx * rx * dy * dy + ry * ry * dx * dx;
+  const coef = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+  const cxp = (coef * rx * dy) / ry;
+  const cyp = (-coef * ry * dx) / rx;
+  const cx = cxp + (x1 + x2) / 2;
+  const cy = cyp + (y1 + y2) / 2;
+  const angle = (ux: number, uy: number, vx: number, vy: number) =>
+    Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const start = angle(1, 0, (dx - cxp) / rx, (dy - cyp) / ry);
+  let delta = angle((dx - cxp) / rx, (dy - cyp) / ry, (-dx - cxp) / rx, (-dy - cyp) / ry);
+  if (!sweep && delta > 0) delta -= 2 * Math.PI;
+  if (sweep && delta < 0) delta += 2 * Math.PI;
+  const n = Math.max(2, Math.ceil((steps * Math.abs(delta)) / Math.PI));
+  const pts: Polygon = [];
+  for (let k = 1; k <= n; k++) {
+    const a = start + (delta * k) / n;
+    pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+  }
+  pts[pts.length - 1] = [x2, y2];
+  return pts;
+}
+
+const silhouettes = new Map<string, Polygon[]>();
+
+/** A pattern's silhouette at a size, as polygons (null for anything that isn't one). */
+export function stencilOutline(id: unknown, w: number, h: number): Polygon[] | null {
+  const def = stencilById(id);
+  if (!def || !(w > 0) || !(h > 0)) return null;
+  const key = `${def.id}:${w}:${h}`;
+  let polys = silhouettes.get(key);
+  if (!polys) {
+    polys = pathPolygons(def.outline?.(w, h) ?? def.paths(w, h).body);
+    if (silhouettes.size > 500) silhouettes.clear();
+    silhouettes.set(key, polys);
+  }
+  return polys;
+}
+
+/**
+ * Where a ray from (cx, cy) through (tx, ty) leaves the silhouette: the
+ * outermost crossing (so an arrow to a person meets the head, not the gap
+ * beside it). Null if it doesn't cross.
+ */
+export function outlineExit(
+  polys: Polygon[],
+  cx: number,
+  cy: number,
+  tx: number,
+  ty: number,
+): [number, number] | null {
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (dx === 0 && dy === 0) return null;
+  let best = -1;
+  for (const poly of polys) {
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - cx) * ey - (ay - cy) * ex) / den;
+      const u = ((ax - cx) * dy - (ay - cy) * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1 && t > best) best = t;
+    }
+  }
+  return best > 0 ? [cx + dx * best, cy + dy * best] : null;
+}
+
+/** Inside the silhouette, or within `tolerance` of its outline. */
+export function pointInOutline(polys: Polygon[], x: number, y: number, tolerance = 0): boolean {
+  for (const poly of polys) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i];
+      const [xj, yj] = poly[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  if (tolerance <= 0) return false;
+  for (const poly of polys) {
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const len2 = ex * ex + ey * ey || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / len2));
+      if (Math.hypot(x - (ax + u * ex), y - (ay + u * ey)) <= tolerance) return true;
+    }
+  }
+  return false;
 }
 
 /** What a stencil's drawing takes from a box's label area. */

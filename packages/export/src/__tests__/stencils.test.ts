@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import {
   hasPatternTone,
+  outlineExit,
+  pathPolygons,
+  pointInOutline,
+  stencilOutline,
   PATTERN_TONES,
   patternColors,
   STENCILS,
@@ -230,5 +234,60 @@ describe('pattern colours', () => {
     expect(tintOf('#000000', 0.9)).toBe('#e6e6e6');
     expect(tintOf('#abc')).toBe('#f7f8fa');
     expect(tintOf('rebeccapurple')).toBeNull();
+  });
+});
+
+describe('pattern silhouettes', () => {
+  it('turn paths into polygons, arcs flattened', () => {
+    const [ring] = pathPolygons('M 0 10 A 10 10 0 1 0 20 10 A 10 10 0 1 0 0 10 Z');
+    for (const [x, y] of ring) expect(Math.hypot(x - 10, y - 10)).toBeCloseTo(10, 5);
+    expect(ring.length).toBeGreaterThan(12);
+    const subpaths = pathPolygons('M 0 0 L 10 0 L 10 10 Z M 20 20 L 30 20 L 30 30 Z');
+    expect(subpaths).toHaveLength(2);
+  });
+
+  it('every pattern has one inside its box', () => {
+    for (const s of STENCILS) {
+      const polys = stencilOutline(s.id, s.size.width, s.size.height)!;
+      expect(polys.length, s.id).toBeGreaterThan(0);
+      for (const poly of polys) {
+        for (const [x, y] of poly) {
+          expect(x, s.id).toBeGreaterThanOrEqual(-0.5);
+          expect(x, s.id).toBeLessThanOrEqual(s.size.width + 0.5);
+          expect(y, s.id).toBeGreaterThanOrEqual(-0.5);
+          expect(y, s.id).toBeLessThanOrEqual(s.size.height + 0.5);
+        }
+      }
+    }
+    expect(stencilOutline('nope', 100, 100)).toBeNull();
+    expect(stencilOutline('topic', 0, 100)).toBeNull();
+  });
+
+  it('arrows meet a person at the head, and a topic at the tips of its fan', () => {
+    const person = stencilOutline('person', 110, 120)!;
+    // Straight up from the middle: the top of the head
+    const [, top] = outlineExit(person, 55, 60, 55, -100)!;
+    expect(top).toBeLessThan(3);
+    // Towards the top-left corner: the body's rounded shoulder, not the box's corner
+    const [x, y] = outlineExit(person, 55, 60, 0, 0)!;
+    expect(x).toBeGreaterThan(5);
+    expect(y).toBeGreaterThan(20);
+    const topic = stencilOutline('topic', 210, 64)!;
+    expect(outlineExit(topic, 105, 32, 400, 32)![0]).toBeCloseTo(210, 0);
+    // A message bus: its bar, not the air where its taps are
+    const bus = stencilOutline('message-bus', 260, 76)!;
+    expect(outlineExit(bus, 130, 38, 130, -50)![1]).toBeGreaterThan(10);
+  });
+
+  it('a click beside a person’s head or outside a hexagon misses it', () => {
+    const person = stencilOutline('person', 110, 120)!;
+    expect(pointInOutline(person, 55, 80)).toBe(true);
+    expect(pointInOutline(person, 55, 15)).toBe(true);
+    expect(pointInOutline(person, 4, 4)).toBe(false);
+    // …within a few pixels of the outline counts (the stroke)
+    expect(pointInOutline(person, -2, 80, 4)).toBe(true);
+    const fn = stencilOutline('function', 160, 70)!;
+    expect(pointInOutline(fn, 3, 3)).toBe(false);
+    expect(pointInOutline(fn, 80, 35)).toBe(true);
   });
 });

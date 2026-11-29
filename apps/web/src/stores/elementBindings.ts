@@ -6,7 +6,13 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { anchorPoint, anchorSide, facingSides, sideMidpoint } from '@mavisdraw/math';
-import { cylinderPaths, queuePaths, stencilInsets } from '@mavisdraw/export/library';
+import {
+  cylinderPaths,
+  outlineExit,
+  queuePaths,
+  stencilInsets,
+  stencilOutline,
+} from '@mavisdraw/export/library';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -200,6 +206,11 @@ export function getBindingEdgePoint(
   const cy = element.y + element.height / 2;
   const angle = Math.atan2(fromY - cy, fromX - cx);
 
+  // A pattern: where the line from its middle leaves its silhouette (a
+  // person's head, a hexagon's side), not its box
+  const onOutline = patternExit(element, fromX, fromY, gap);
+  if (onOutline) return onOutline;
+
   switch (element.type) {
     case 'ellipse': {
       const rx = element.width / 2 + gap;
@@ -228,11 +239,43 @@ export function getBindingEdgePoint(
 }
 
 /**
+ * Where the line from a pattern's middle towards (toX, toY) leaves its
+ * silhouette, `gap` further out; null for other shapes. Unturned frame.
+ */
+function patternExit(element: MavisElement, toX: number, toY: number, gap: number): Point | null {
+  if (element.type !== 'rectangle') return null;
+  const polys = stencilOutline(
+    (element as RectangleElement).stencil,
+    element.width,
+    element.height,
+  );
+  if (!polys) return null;
+  const hit = outlineExit(
+    polys,
+    element.width / 2,
+    element.height / 2,
+    toX - element.x,
+    toY - element.y,
+  );
+  if (!hit) return null;
+  const dx = toX - (element.x + element.width / 2);
+  const dy = toY - (element.y + element.height / 2);
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    x: element.x + hit[0] + (dx / len) * gap,
+    y: element.y + hit[1] + (dy / len) * gap,
+  };
+}
+
+/**
  * A fixed attachment point on a shape (0–1 across its box), `gap` outside
- * the side it's on, turned with the shape.
+ * the side it's on, turned with the shape. On a pattern, the point on its
+ * silhouette in that direction.
  */
 export function anchoredPoint(element: MavisElement, anchor: [number, number], gap: number): Point {
-  const [x, y] = anchorPoint(element, anchor, gap);
+  const [bx, by] = anchorPoint(element, anchor, 0);
+  const onOutline = patternExit(element, bx, by, gap);
+  const [x, y] = onOutline ? [onOutline.x, onOutline.y] : anchorPoint(element, anchor, gap);
   if (!element.angle) return { x, y };
   const cx = element.x + element.width / 2;
   const cy = element.y + element.height / 2;

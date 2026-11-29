@@ -1,4 +1,5 @@
-import type { MavisElement, Point, Bounds, LinearElement } from '@mavisdraw/types';
+import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } from '@mavisdraw/types';
+import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
   getCubicControlPoints,
   cubicPoint,
@@ -370,7 +371,18 @@ export function hitTestElement(canvasPoint: Point, element: MavisElement, elemen
   const local = toLocalCoords(canvasPoint, element);
 
   switch (element.type) {
-    case 'rectangle':
+    case 'rectangle': {
+      // A pattern: its silhouette (beside a person's head is empty space)
+      const polys = stencilOutline(
+        (element as RectangleElement).stencil,
+        element.width,
+        element.height,
+      );
+      if (polys) {
+        return pointInOutline(polys, local.x, local.y, HIT_TOLERANCE + element.strokeWidth / 2);
+      }
+      return hitTestRectangle(local, element);
+    }
     case 'image':
     case 'portal':
       return hitTestRectangle(local, element);
@@ -1171,6 +1183,20 @@ export function getAnchorPoints(element: MavisElement): { position: AnchorPositi
     { position: 'bottom', x: cx, y: element.y + element.height },
     { position: 'left', x: element.x, y: cy },
   ];
+  // A pattern's sit on its silhouette (a message bus's on its bar, not its taps)
+  const polys =
+    element.type === 'rectangle'
+      ? stencilOutline((element as RectangleElement).stencil, element.width, element.height)
+      : null;
+  if (polys) {
+    for (const a of anchors) {
+      const hit = outlineExit(polys, element.width / 2, element.height / 2, a.x - element.x, a.y - element.y);
+      if (hit) {
+        a.x = element.x + hit[0];
+        a.y = element.y + hit[1];
+      }
+    }
+  }
   if (!element.angle) return anchors;
   // Rotated shapes: the anchors sit on the turned edges
   const cos = Math.cos(element.angle);

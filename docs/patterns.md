@@ -84,6 +84,13 @@ The faces you'd see are shaded a little darker than the fill (a database's lid, 
 topic's end, a browser's title bar, an event stream's records, the chip behind a router's glyph),
 and inner lines are lighter than the outline, so the shape reads first and its detail second.
 
+## Arrows and clicks
+
+Arrows meet a pattern where its outline is, not its bounding box: an arrow from above lands on a
+person's head, one from the side on a function's hexagon, one to a topic at the tips of its fan.
+The connection dots sit on the outline too (a message bus's on its bar), and a click in the empty
+space beside a person's head or outside a hexagon doesn't select the shape.
+
 ## Drawn for you
 
 - **Maps from code** ([topology.md](topology.md)): a Kafka topic is an event stream, a topic on

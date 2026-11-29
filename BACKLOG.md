@@ -205,8 +205,6 @@ A map can cover several repositories or an organization's: each analyzed on its 
 
 Shapes for the messaging, data and systems patterns (`packages/export/src/stencils.ts`), drawn on the canvas, in exports and embeds, used by the library, *Drawn as*, repo maps and proposals. Still open:
 
-- **Arrows attach to a pattern's box, not its outline** (`apps/web/src/stores/elementBindings.ts` anchors): a person's arrows meet the corners of its box beside the head, a message bus's meet the air above its bar. Each stencil could give its own outline for anchoring.
-- **Hit testing uses the box** too: clicking just outside a function's hexagon, inside its box, selects it.
 - **Mermaid, draw.io, Excalidraw and Miro exports draw a box** (`packages/compat/src/*`). draw.io has shapes for some (`shape=mxgraph.…`), Mermaid for a few (`[/ /]`, `{{ }}` for the hexagon), Excalidraw none.
 - **No tools of their own**: only Datastore and Queue have keys (B, U). The most used patterns (topic, cache, external system) could have keys, or a "recent patterns" row in the toolbar.
 - **The model's kind is one per pattern** (`packages/llm/src/stencils.ts`): a gateway is a service, though some teams think of an API gateway as infrastructure.

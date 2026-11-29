@@ -7,6 +7,8 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { resourceLook } from '../repo/repoMap';
 import { insertFromLibrary, insertPattern } from '../editor/insertFromLibrary';
 import { colourNewShape, recolourFor } from '../editor/patternStyle';
+import { anchoredPoint, getBindingEdgePoint } from '../stores/elementBindings';
+import { getAnchorPoints, hitTestElement } from '../components/canvas/HitTesting';
 
 describe('what a repository’s resources are drawn as', () => {
   it('a topic as a topic, a log as a log, a queue as a queue', () => {
@@ -184,5 +186,61 @@ describe('what colour a shape is', () => {
       type: 'cylinder',
       strokeColor: '#1971c2',
     });
+  });
+});
+
+describe('arrows and clicks follow a pattern’s silhouette', () => {
+  const pattern = (stencil: string, width: number, height: number, angle = 0) =>
+    ({
+      id: 'p',
+      type: 'rectangle',
+      stencil,
+      x: 100,
+      y: 100,
+      width,
+      height,
+      angle,
+      strokeWidth: 2,
+      isDeleted: false,
+    }) as unknown as MavisElement;
+
+  it('an arrow from above meets a person at the top of the head', () => {
+    const person = pattern('person', 110, 120);
+    const end = getBindingEdgePoint(person, 155, -200, 0);
+    expect(end.x).toBeCloseTo(155, 3);
+    expect(end.y).toBeLessThan(103);
+    // From the upper left: the shoulder, not the box's empty corner
+    const shoulder = getBindingEdgePoint(person, 0, 0, 0);
+    expect(shoulder.x).toBeGreaterThan(104);
+    expect(shoulder.y).toBeGreaterThan(120);
+    // With a gap, that far beyond it
+    const gapped = getBindingEdgePoint(person, 155, -200, 8);
+    expect(gapped.y).toBeCloseTo(end.y - 8, 3);
+  });
+
+  it('a turned pattern too', () => {
+    const turned = pattern('person', 110, 120, Math.PI);
+    // Upside down: the head is at the bottom of the box
+    const end = getBindingEdgePoint(turned, 155, 1000, 0);
+    expect(end.y).toBeGreaterThan(217);
+  });
+
+  it('a message bus’s top attachment and dot are on its bar, not above its taps', () => {
+    const bus = pattern('message-bus', 260, 76);
+    const top = anchoredPoint(bus, [0.5, 0], 0);
+    expect(top.y).toBeGreaterThan(110);
+    const dot = getAnchorPoints(bus).find((a) => a.position === 'top')!;
+    expect(dot.y).toBeCloseTo(top.y, 3);
+    // An ordinary box keeps its box
+    const box = { ...bus, stencil: null } as unknown as MavisElement;
+    expect(anchoredPoint(box, [0.5, 0], 0).y).toBe(100);
+  });
+
+  it('a click beside a person’s head misses it; on it, or on its outline, hits', () => {
+    const person = pattern('person', 110, 120);
+    expect(hitTestElement({ x: 103, y: 103 }, person)).toBe(false);
+    expect(hitTestElement({ x: 155, y: 110 }, person)).toBe(true);
+    expect(hitTestElement({ x: 155, y: 190 }, person)).toBe(true);
+    expect(hitTestElement({ x: 98, y: 190 }, person)).toBe(true);
   });
 });

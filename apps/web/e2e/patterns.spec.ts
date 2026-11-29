@@ -4,6 +4,7 @@ import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 interface El {
   id: string;
   type: string;
+  points?: [number, number][];
   stencil?: string | null;
   icon?: string;
   strokeColor: string;
@@ -129,5 +130,61 @@ test.describe('Pattern shapes', () => {
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await shapes(page))[0].stencil ?? null).toBeNull();
     expect(errors).toEqual([]);
+  });
+
+  test('an arrow meets a person at the head, and a click beside the head misses it', async ({
+    page,
+  }) => {
+    await page.getByTestId('library-button').click();
+    const panel = page.getByTestId('library-panel');
+    await panel.getByRole('button', { name: 'Patterns', exact: true }).click();
+    await panel.getByRole('button', { name: 'Add Person', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await shapes(page)).length).toBe(1);
+    const [person] = await shapes(page);
+
+    // Canvas and screen are the same scale here (100%): find the person on screen
+    const canvas = (await page.locator('canvas').last().boundingBox())!;
+    const vp = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { scrollX: number; scrollY: number; zoom: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
+    );
+    const toScreen = (x: number, y: number) => ({
+      x: canvas.x + (x + vp.scrollX) * vp.zoom,
+      y: canvas.y + (y + vp.scrollY) * vp.zoom,
+    });
+    const centre = toScreen(person.x + person.width / 2, person.y + person.height / 2);
+    const above = toScreen(person.x + person.width / 2, person.y - 160);
+
+    // Beside the head is empty space: clicking there selects nothing
+    const besideHead = toScreen(person.x + 6, person.y + 6);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(besideHead.x, besideHead.y);
+    const selected = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getSelectedIds: () => string[] } }
+        ).__MAVISDRAW__.getSelectedIds(),
+      );
+    expect(await selected()).toEqual([]);
+
+    // An arrow from above, dropped on the person, ends at the top of the head
+    await page.keyboard.press('a');
+    await page.mouse.move(above.x, above.y);
+    await page.mouse.down();
+    await page.mouse.move(centre.x, centre.y, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await elements(page)).some((e) => e.type === 'arrow'))
+      .toBe(true);
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+    const [ex, ey] = arrow.points!.at(-1)!;
+    expect(arrow.x + ex).toBeCloseTo(person.x + person.width / 2, 0);
+    // The head's top (within the arrow's small gap), not the box's middle
+    expect(arrow.y + ey).toBeLessThan(person.y + 12);
+    expect(arrow.y + ey).toBeGreaterThan(person.y - 12);
   });
 });
