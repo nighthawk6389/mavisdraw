@@ -4,18 +4,39 @@ import { lazyPanel, prefetchPanels } from './utils/lazyPanel';
 
 // Heavy, rarely-open panels load on first use
 const ExportDialog = lazyPanel(() => import('./components/export/ExportDialog'), 'Export');
-const ComponentPanel = lazyPanel(() => import('./components/model/ComponentPanel'), 'The details panel');
+const ComponentPanel = lazyPanel(
+  () => import('./components/model/ComponentPanel'),
+  'The details panel',
+);
 const AgentPanel = lazyPanel(() => import('./components/agent/AgentPanel'), 'AI Chat');
-const LibraryPanel = lazyPanel(() => import('./components/library/LibraryPanel'), 'The shape library');
-const VersionHistoryPanel = lazyPanel(() => import('./components/version/VersionHistoryPanel'), 'Version history');
+const LibraryPanel = lazyPanel(
+  () => import('./components/library/LibraryPanel'),
+  'The shape library',
+);
+const VersionHistoryPanel = lazyPanel(
+  () => import('./components/version/VersionHistoryPanel'),
+  'Version history',
+);
 const TourPanel = lazyPanel(() => import('./components/present/TourPanel'), 'Presenting');
 const RepoMapDialog = lazyPanel(() => import('./components/repo/RepoMapDialog'), 'Code');
-const PresentationOverlay = lazyPanel(() => import('./components/present/PresentationOverlay'), 'Presenting');
+const PresentationOverlay = lazyPanel(
+  () => import('./components/present/PresentationOverlay'),
+  'Presenting',
+);
 const CommandPalette = lazyPanel(() => import('./components/command/CommandPalette'), 'Search');
-const MermaidDialog = lazyPanel(() => import('./components/command/MermaidDialog'), 'Mermaid import');
+const MermaidDialog = lazyPanel(
+  () => import('./components/command/MermaidDialog'),
+  'Mermaid import',
+);
 const ProposalsPanel = lazyPanel(() => import('./components/agent/ProposalsPanel'), 'Proposals');
-const AgentAccessDialog = lazyPanel(() => import('./components/agent/AgentAccessDialog'), 'Connecting a coding agent');
-const TemplateDialog = lazyPanel(() => import('./components/templates/TemplateDialog'), 'Templates');
+const AgentAccessDialog = lazyPanel(
+  () => import('./components/agent/AgentAccessDialog'),
+  'Connecting a coding agent',
+);
+const TemplateDialog = lazyPanel(
+  () => import('./components/templates/TemplateDialog'),
+  'Templates',
+);
 import Toolbar from './components/toolbar/Toolbar';
 import PaletteLoading from './components/command/PaletteLoading';
 import ShortcutsDialog from './components/command/ShortcutsDialog';
