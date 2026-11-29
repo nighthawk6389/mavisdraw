@@ -62,6 +62,34 @@ test.describe('Connectors', () => {
     expect(moved.y + movedEnd[1]).toBeGreaterThan(250);
   });
 
+  test('deleting a box takes its connectors with it; undo brings both back', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [260, 180]);
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [660, 180]);
+    await page.keyboard.press('a');
+    await drag(page, [180, 140], [580, 140]);
+    expect((await elements(page)).map((e) => e.type).sort()).toEqual([
+      'arrow',
+      'rectangle',
+      'rectangle',
+    ]);
+
+    // Select B and delete it: no arrow is left pointing at nothing
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + 640, b.y + 170);
+    await page.keyboard.press('Delete');
+    expect((await elements(page)).map((e) => e.type)).toEqual(['rectangle']);
+
+    await page.keyboard.press('Control+z');
+    expect((await elements(page)).map((e) => e.type).sort()).toEqual([
+      'arrow',
+      'rectangle',
+      'rectangle',
+    ]);
+  });
+
   test('grabbing a box by the middle of its edge moves it; the dot just outside draws a connector', async ({
     page,
   }) => {

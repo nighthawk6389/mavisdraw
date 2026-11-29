@@ -47,6 +47,15 @@ describe('agentStore', () => {
     });
   });
 
+  describe('resolve', () => {
+    it('marks a proposal the store has not seen yet (one shown in the chat)', () => {
+      useAgentStore.getState().resolve(makeProposal({ proposalId: 'chat-1' }), 'applied');
+      expect(useAgentStore.getState().proposals.get('chat-1')?.status).toBe('applied');
+      useAgentStore.getState().resolve(makeProposal({ proposalId: 'chat-1' }), 'dismissed');
+      expect(useAgentStore.getState().proposals.get('chat-1')?.status).toBe('dismissed');
+    });
+  });
+
   describe('updateProposalStatus', () => {
     it('marks a proposal as applied', () => {
       useAgentStore.getState().addProposal(makeProposal());

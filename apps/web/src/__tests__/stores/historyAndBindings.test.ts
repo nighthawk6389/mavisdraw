@@ -270,10 +270,29 @@ describe('binding integrity', () => {
     expect(get(label.id).isDeleted).toBe(true);
   });
 
-  it('deleting a shape frees (but keeps) arrows bound to it', () => {
+  it('deleting a shape deletes the connectors attached to it, in one undo step', () => {
     const a = addRect(0, 0);
     const b = addRect(400, 0);
     const arrow = boundArrow(a, b);
+    // A free arrow merely near it stays
+    const free = store().createElement('arrow', D, 380, 200, 20, 20) as LinearElement;
+    store().addElement(free);
+    store().deleteElements([b.id]);
+    expect(get(arrow.id).isDeleted).toBe(true);
+    expect(get(free.id).isDeleted).toBe(false);
+    // …and the shape at its other end forgets it
+    expect(get(a.id).boundElements.some((x) => x.id === arrow.id)).toBe(false);
+    store().undo();
+    expect(get(arrow.id).isDeleted).toBe(false);
+    expect(get(b.id).isDeleted).toBe(false);
+    expect((get(arrow.id) as LinearElement).endBinding?.elementId).toBe(b.id);
+  });
+
+  it('a locked connector stays when its shape goes, let go of it', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 0);
+    const arrow = boundArrow(a, b);
+    store().updateElement(arrow.id, { isLocked: true });
     store().deleteElements([b.id]);
     const after = get(arrow.id) as LinearElement;
     expect(after.isDeleted).toBe(false);

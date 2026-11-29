@@ -95,12 +95,38 @@ function describe(
   changed.delete('text');
   changed.delete('label');
 
+  // A connector's ends: which shape each is on is what a person changes; its
+  // gap and focus, and its points while both ends are attached, follow the
+  // shapes (a box that grows when renamed nudges every arrow on it)
+  const endOf = (binding: unknown) =>
+    binding && typeof binding === 'object'
+      ? ((binding as { elementId?: string }).elementId ?? null)
+      : null;
+  const anchorOf = (binding: unknown) =>
+    JSON.stringify((binding as { anchor?: unknown } | null)?.anchor ?? null);
+  const reconnected =
+    endOf(b.startBinding) !== endOf(a.startBinding) || endOf(b.endBinding) !== endOf(a.endBinding);
+  const reanchored =
+    anchorOf(b.startBinding) !== anchorOf(a.startBinding) ||
+    anchorOf(b.endBinding) !== anchorOf(a.endBinding);
+  const followsItsShapes = !reconnected && !!endOf(a.startBinding) && !!endOf(a.endBinding);
+  changed.delete('startBinding');
+  changed.delete('endBinding');
+  if (followsItsShapes) {
+    for (const key of ['x', 'y', 'width', 'height', 'points']) changed.delete(key);
+  }
+
   if (changed.has('x') || changed.has('y')) details.push('Moved');
   if (changed.has('width') || changed.has('height')) {
     if (!('points' in after) || !changed.has('points')) details.push('Resized');
   }
-  if (changed.has('startBinding') || changed.has('endBinding')) details.push('Reconnected');
-  else if (changed.has('points') || changed.has('waypoints') || changed.has('routingMode')) {
+  if (reconnected) details.push('Reconnected');
+  else if (
+    reanchored ||
+    changed.has('points') ||
+    changed.has('waypoints') ||
+    changed.has('routingMode')
+  ) {
     details.push('Rerouted');
   }
   if ([...changed].some((k) => STYLE.has(k))) details.push('Restyled');

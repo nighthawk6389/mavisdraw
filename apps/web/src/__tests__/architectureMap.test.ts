@@ -318,6 +318,30 @@ describe('applying AI proposals', () => {
     expect(cache.x).toBeGreaterThan(api.x + api.width);
   });
 
+  it('uses a shape the diagram already has, not a second one with the same name', async () => {
+    const api = store().createElement('rectangle', ROOT, 0, 0, 140, 70);
+    store().addElement(api);
+    store().createBoundText(api.id, 'API');
+
+    // The model re-proposes the API it was told about
+    const result = await applyProposal({
+      proposalId: 'p-dup',
+      description: 'Add a cache in front of the API',
+      status: 'pending',
+      changes: [
+        { action: 'add', elementType: 'rectangle', label: 'api' },
+        { action: 'add', elementType: 'rectangle', label: 'Redis Cache' },
+      ],
+      connections: [{ fromLabel: 'API', toLabel: 'Redis Cache', label: 'reads' }],
+    });
+
+    expect(result.added).toBe(1);
+    const apis = all().filter((e) => e.type === 'text' && textOf(e).toLowerCase() === 'api');
+    expect(apis).toHaveLength(1);
+    const arrow = all().find((e) => e.type === 'arrow') as LinearElement;
+    expect(arrow.startBinding?.elementId).toBe(api.id);
+  });
+
   it('shows a component from another diagram here as the same one, opening the same diagram', async () => {
     const detail = useDiagramStore.getState().createDiagram(ROOT, 'orig', 'Payments');
     const result = await applyProposal({

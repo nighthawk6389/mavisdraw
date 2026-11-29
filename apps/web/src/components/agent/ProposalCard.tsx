@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { DiagramProposal } from '@mavisdraw/types';
 import ProposalChangeList from './ProposalChangeList';
 import { useAgentStore } from '../../stores/agentStore';
@@ -7,15 +7,22 @@ import { toast } from '../../stores/toastStore';
 import { applyProposal } from './applyProposal';
 
 export default function ProposalCard({ proposal }: { proposal: DiagramProposal }) {
-  const updateProposalStatus = useAgentStore((s) => s.updateProposalStatus);
+  // The chat shows the proposal as the model sent it; what's become of it is in the store
+  const status =
+    useAgentStore((s) => s.proposals.get(proposal.proposalId)?.status) ?? proposal.status;
+  const resolve = useAgentStore((s) => s.resolve);
 
   const [applying, setApplying] = useState(false);
+  // Two quick clicks are one apply
+  const busy = useRef(false);
 
   const handleApply = async () => {
+    if (busy.current || status !== 'pending') return;
+    busy.current = true;
     setApplying(true);
     try {
       const result = await applyProposal(proposal);
-      updateProposalStatus(proposal.proposalId, 'applied');
+      resolve(proposal, 'applied');
       const parts = [
         result.added && `${result.added} added`,
         result.connected && `${result.connected} connected`,
@@ -32,15 +39,16 @@ export default function ProposalCard({ proposal }: { proposal: DiagramProposal }
         'error',
       );
     } finally {
+      busy.current = false;
       setApplying(false);
     }
   };
 
   const handleDismiss = () => {
-    updateProposalStatus(proposal.proposalId, 'dismissed');
+    resolve(proposal, 'dismissed');
   };
 
-  const isResolved = proposal.status !== 'pending';
+  const isResolved = status !== 'pending';
 
   return (
     <div className="border border-ui-border rounded-lg p-3 bg-ui-sunken text-sm">
@@ -55,12 +63,10 @@ export default function ProposalCard({ proposal }: { proposal: DiagramProposal }
       {isResolved ? (
         <span
           className={`text-xs font-medium px-2 py-1 rounded ${
-            proposal.status === 'applied'
-              ? 'bg-ui-success/15 text-ui-success'
-              : 'bg-ui-hover text-ui-subtle'
+            status === 'applied' ? 'bg-ui-success/15 text-ui-success' : 'bg-ui-hover text-ui-subtle'
           }`}
         >
-          {proposal.status === 'applied' ? 'Applied' : 'Dismissed'}
+          {status === 'applied' ? 'Applied' : 'Dismissed'}
         </span>
       ) : (
         <div className="flex gap-2">

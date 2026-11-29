@@ -462,12 +462,24 @@ function syncConnectorLabels(next: Map<string, MavisElement>, connector: LinearE
  */
 export function cascadeDelete(next: Map<string, MavisElement>, ids: Iterable<string>): Set<string> {
   const toDelete = new Set<string>();
+  const withLabel = (el: MavisElement) => {
+    toDelete.add(el.id);
+    for (const bound of el.boundElements ?? []) {
+      if (bound.type === 'text') toDelete.add(bound.id);
+    }
+  };
   for (const id of ids) {
     const el = next.get(id);
     if (!el || el.isDeleted || el.isLocked) continue;
-    toDelete.add(id);
+    withLabel(el);
+    // A connector says how this relates to something else: without it, it
+    // means nothing, so it goes too (a locked one is only let go, below)
     for (const bound of el.boundElements ?? []) {
-      if (bound.type === 'text') toDelete.add(bound.id);
+      if (bound.type !== 'arrow' && bound.type !== 'line') continue;
+      const arrow = next.get(bound.id) as LinearElement | undefined;
+      if (!arrow || arrow.isDeleted || arrow.isLocked) continue;
+      if (arrow.startBinding?.elementId !== id && arrow.endBinding?.elementId !== id) continue;
+      withLabel(arrow);
     }
   }
 
@@ -498,7 +510,7 @@ export function cascadeDelete(next: Map<string, MavisElement>, ids: Iterable<str
       if (containerId) removeBackReference(next, containerId, id, toDelete);
     }
 
-    // Shape deleted: arrows that pointed at it become free-standing.
+    // Shape deleted: a locked arrow that pointed at it stays, let go of it.
     for (const bound of el.boundElements ?? []) {
       if (bound.type !== 'arrow' && bound.type !== 'line') continue;
       if (toDelete.has(bound.id)) continue;

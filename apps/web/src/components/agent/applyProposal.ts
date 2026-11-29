@@ -143,6 +143,17 @@ async function applyTo(
     if (change.action !== 'add') continue;
     const type = change.elementType as ElementType;
     if (!ADDABLE.has(type)) continue;
+    // Already on this diagram (by name, or the same component): that one is
+    // used, not drawn twice; connections to it attach to it
+    const already =
+      resolveExisting(change.label) ??
+      (change.componentId
+        ? existing.find((el) => el.componentId === change.componentId)
+        : undefined);
+    if (already) {
+      newByLabel.set(change.label.trim().toLowerCase(), already);
+      continue;
+    }
     const text = measureText(change.label, 20, 'hand-drawn', 1.25);
     const width = type === 'portal' ? 220 : Math.min(300, Math.max(140, text.width + 48));
     const height = type === 'portal' ? 130 : Math.max(70, text.height + 36);
