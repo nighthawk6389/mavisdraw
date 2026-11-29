@@ -99,7 +99,8 @@ space beside a person's head or outside a hexagon doesn't select the shape.
   Elasticsearch a search index, and an outside service (Stripe, an in-house API an investigation
   found) an outside system. Databases and other queues keep their own shapes.
 - **Proposals** from the AI assistant, coding agents (MCP) and pull request checks use the same
-  catalog: proposing "Redis" adds a cache.
+  catalog: proposing "Redis" adds a cache, and a queue called `orders-dlq` a dead-letter queue. A
+  pull request check draws what it found in the code exactly as a map from code would.
 
 ## What it means for the model and the AI
 

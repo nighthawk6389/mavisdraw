@@ -478,3 +478,58 @@ export function catalogFor(name: string): CatalogEntry | null {
     pool.find((e) => normalize(e.name) === q) ?? pool.find(byKeyword) ?? pool.find(byName) ?? null
   );
 }
+
+/** A resource found in code: what it's called, what kind it is, what it's on. */
+export interface ResourceLike {
+  name: string;
+  /** 'datastore' | 'cache' | 'queue' | 'external' | … */
+  kind: string;
+  /** The technology it's on ("Kafka", "PostgreSQL") */
+  technology?: string;
+  /** What it is on that technology */
+  detail?: 'database' | 'topic' | 'queue';
+}
+
+/**
+ * The shape and icon a resource is drawn with, wherever it's drawn (a map from
+ * code, a pull request's proposal): the library's entry for its technology (a
+ * Kafka topic looks like Kafka), or its kind's.
+ */
+export function resourceLook(r: ResourceLike): {
+  type: LibraryShape;
+  stencil?: StencilId;
+  icon?: string;
+} {
+  // Where messages that couldn't be handled go, whatever it's on
+  if (r.kind === 'queue' && isDeadLetter(r.name))
+    return { type: 'rectangle', stencil: 'dead-letter' };
+  const entry = catalogFor(r.technology ?? r.name);
+  if (entry) {
+    const look = entryLook(entry);
+    // A topic on a broker drawn as a queue (RabbitMQ, NATS) fans out all the same
+    if (r.detail === 'topic' && look.shape === 'queue')
+      return { type: 'rectangle', stencil: 'topic' };
+    return {
+      type: look.shape,
+      ...(look.stencil ? { stencil: look.stencil } : {}),
+      ...(look.icon ? { icon: look.icon } : {}),
+    };
+  }
+  if (r.kind === 'datastore') return { type: 'cylinder', icon: 'database' };
+  if (r.kind === 'cache') return { type: 'rectangle', stencil: 'cache' };
+  if (r.kind === 'queue') {
+    return r.detail === 'topic'
+      ? { type: 'rectangle', stencil: 'topic' }
+      : { type: 'queue', icon: 'list-ordered' };
+  }
+  if (r.kind === 'external') return { type: 'rectangle', stencil: 'external-system' };
+  return { type: 'rectangle' };
+}
+
+/** "orders-dlq", "orders.DLQ", "dead_letter_orders", "OrdersDeadLetter". */
+export function isDeadLetter(name: string): boolean {
+  return (
+    /(?:^|[^a-z0-9])(?:dlq|dead[-_. ]?letters?)(?:$|[^a-z0-9])/i.test(name) ||
+    /DLQ|DeadLetter/.test(name)
+  );
+}

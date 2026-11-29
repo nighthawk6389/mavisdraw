@@ -243,10 +243,19 @@ export function impactOnProject(input: {
     remove: [],
   };
   const adding = new Set<string>();
-  const add = (name: string, kind: ComponentKind, codePath?: string) => {
+  const add = (
+    name: string,
+    kind: ComponentKind,
+    extra: { codePath?: string; resource?: RepoResource } = {},
+  ) => {
     if (adding.has(key(name))) return;
     adding.add(key(name));
-    request.add.push(codePath !== undefined ? { name, kind, codePath } : { name, kind });
+    request.add.push({
+      name,
+      kind,
+      ...(extra.codePath !== undefined ? { codePath: extra.codePath } : {}),
+      ...(extra.resource ? { resource: extra.resource } : {}),
+    });
   };
   const connect = (from: string, to: string, label?: string) => {
     if (!request.connect.some((c) => key(c.from) === key(from) && key(c.to) === key(to))) {
@@ -270,7 +279,9 @@ export function impactOnProject(input: {
       case 'component-added': {
         const existing = find(d.component);
         if (!existing)
-          add(d.component.name, 'system', d.component.path === '.' ? '' : d.component.path);
+          add(d.component.name, 'system', {
+            codePath: d.component.path === '.' ? '' : d.component.path,
+          });
         return { text, removal, onMap: !!existing };
       }
       case 'component-removed': {
@@ -303,6 +314,7 @@ export function impactOnProject(input: {
                 : d.resource.kind === 'queue'
                   ? 'queue'
                   : 'datastore',
+              { resource: d.resource },
             );
           }
           // "publishes", "reads/writes"...; a consumer's arrow comes from the topic

@@ -208,7 +208,6 @@ Shapes for the messaging, data and systems patterns (`packages/export/src/stenci
 - **Mermaid, draw.io, Excalidraw and Miro exports draw a box** (`packages/compat/src/*`). draw.io has shapes for some (`shape=mxgraph.…`), Mermaid for a few (`[/ /]`, `{{ }}` for the hexagon), Excalidraw none.
 - **No tools of their own**: only Datastore and Queue have keys (B, U). The most used patterns (topic, cache, external system) could have keys, or a "recent patterns" row in the toolbar.
 - **The model's kind is one per pattern** (`packages/llm/src/stencils.ts`): a gateway is a service, though some teams think of an API gateway as infrastructure.
-- **Proposals pick a shape by the label alone** (`apps/server/src/services/proposalInput.ts` `lookOf`): a topic on RabbitMQ or NATS ("orders (RabbitMQ topic)") is proposed as a plain queue, where a map from code draws a topic (`resourceLook` knows the resource's `detail`). PR drift could pass the resource itself.
 - **The deserializer** (`packages/llm/src/deserialize.ts`) lays a pattern out at the plain box's size (180×80), not its own: the llm package can't see the sizes in `@mavisdraw/export`.
 
 ### Editor audit (2026-11-28) — what's still open

@@ -183,4 +183,55 @@ describe('how new components are drawn', () => {
       ['Billing', 'portal', undefined, undefined],
     ]);
   });
+
+  it('a queue named for what couldn’t be delivered as a dead-letter queue', () => {
+    const result = buildProposal(
+      { description: 'Retries', add: [{ name: 'orders-dlq', kind: 'queue' }] },
+      root,
+    );
+    expect(result.ok && result.proposal.changes[0]).toMatchObject({
+      elementType: 'rectangle',
+      properties: { stencil: 'dead-letter' },
+    });
+  });
+
+  it('a resource a pull request adds, as a map from code draws it', () => {
+    const result = buildProposal(
+      {
+        description: 'Messaging',
+        add: [
+          {
+            name: 'invoices (RabbitMQ topic)',
+            kind: 'queue',
+            resource: { name: 'invoices', kind: 'queue', technology: 'RabbitMQ', detail: 'topic' },
+          },
+          {
+            name: 'jobs (RabbitMQ queue)',
+            kind: 'queue',
+            resource: { name: 'jobs', kind: 'queue', technology: 'RabbitMQ', detail: 'queue' },
+          },
+          {
+            name: 'invoices-dlq (Amazon SQS queue)',
+            kind: 'queue',
+            resource: {
+              name: 'invoices-dlq',
+              kind: 'queue',
+              technology: 'Amazon SQS',
+              detail: 'queue',
+            },
+          },
+        ],
+      },
+      root,
+    );
+    const changes = result.ok ? result.proposal.changes : [];
+    expect(
+      changes.map((c) => c.action === 'add' && [c.elementType, c.properties?.stencil]),
+    ).toEqual([
+      // A topic fans out, even on a broker drawn as a queue
+      ['rectangle', 'topic'],
+      ['queue', undefined],
+      ['rectangle', 'dead-letter'],
+    ]);
+  });
 });

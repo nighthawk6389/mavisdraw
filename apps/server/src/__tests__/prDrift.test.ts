@@ -350,6 +350,65 @@ services:
     );
   });
 
+  it('a queue added for what couldn’t be handled is proposed as a dead-letter queue', () => {
+    const compose = (env: string) => `
+services:
+  billing:
+    build: ./services/billing
+    environment:${env || ' {}'}
+`;
+    const before = new Map([
+      ['docker-compose.yml', compose('')],
+      [
+        'services/billing/package.json',
+        pkg({
+          name: 'billing',
+          scripts: { start: 'node .' },
+          dependencies: { '@aws-sdk/client-sqs': '^3' },
+        }),
+      ],
+    ]);
+    const prChanges: PrFileChange[] = [{ filename: 'docker-compose.yml', status: 'modified' }];
+    const after = new Map([
+      [
+        'docker-compose.yml',
+        compose(`
+      INVOICES_SQS_QUEUE: invoices
+      FAILED_INVOICES_SQS_QUEUE: invoices-dlq`),
+      ],
+    ]);
+    const result = impactOnProject({
+      project: { id: 'p1', name: 'Shop Map' },
+      scene: {
+        rootDiagramId: 'root',
+        diagrams: [diagram('root', 'Shop'), diagram('billing-d', 'billing', 'root')],
+        elements: [portal('billing', 'billing', 'billing-d', 'services/billing')] as MavisElement[],
+      },
+      changes: prChanges,
+      drift: architectureDrift({
+        repoName: 'shop',
+        baseFiles: Array.from(before.keys()),
+        changes: prChanges,
+        base: before,
+        head: after,
+      }),
+      pr,
+    });
+    // As the map from code draws them
+    expect(result.proposal!.built.changes).toEqual([
+      expect.objectContaining({
+        elementType: 'queue',
+        label: 'invoices (Amazon SQS queue)',
+        properties: { icon: 'list-ordered' },
+      }),
+      expect.objectContaining({
+        elementType: 'rectangle',
+        label: 'invoices-dlq (Amazon SQS queue)',
+        properties: { stencil: 'dead-letter' },
+      }),
+    ]);
+  });
+
   it('proposes nothing when the map is already up to date', () => {
     const quiet = impactOnProject({
       project: { id: 'p1', name: 'Shop Map' },

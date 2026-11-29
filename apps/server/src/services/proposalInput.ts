@@ -1,5 +1,11 @@
 import type { ComponentInfo } from '@mavisdraw/llm';
-import { catalogFor, entryLook } from '@mavisdraw/export/library';
+import {
+  catalogFor,
+  entryLook,
+  isDeadLetter,
+  resourceLook,
+  type ResourceLike,
+} from '@mavisdraw/export/library';
 import type {
   ModelComponent,
   ProjectModel,
@@ -18,7 +24,16 @@ export type ComponentKind = 'component' | 'datastore' | 'queue' | 'system';
 export interface ProposalRequest {
   description: string;
   /** `codePath`: the repository folder a new system stands for (PR checks know it). */
-  add?: Array<{ name: string; kind?: ComponentKind; codePath?: string }>;
+  add?: Array<{
+    name: string;
+    kind?: ComponentKind;
+    codePath?: string;
+    /**
+     * PR checks: the resource found in the code, so it's drawn as a map from
+     * code draws it (a topic on RabbitMQ as a topic). Not offered to agents.
+     */
+    resource?: ResourceLike;
+  }>;
   connect?: Array<{ from: string; to: string; label?: string }>;
   rename?: Array<{ component: string; to: string }>;
   remove?: Array<{ component: string }>;
@@ -46,8 +61,16 @@ const ELEMENT_TYPE: Record<ComponentKind, string> = {
 function lookOf(
   name: string,
   kind: ComponentKind,
+  resource?: ResourceLike,
 ): { elementType: string; stencil?: string; icon?: string } {
   if (kind === 'system') return { elementType: 'portal' };
+  if (resource) {
+    const look = resourceLook(resource);
+    return { elementType: look.type, stencil: look.stencil, icon: look.icon };
+  }
+  // Where messages that couldn't be handled go
+  if (kind === 'queue' && isDeadLetter(name))
+    return { elementType: 'rectangle', stencil: 'dead-letter' };
   const entry = catalogFor(name);
   if (entry) {
     const look = entryLook(entry);
@@ -162,7 +185,7 @@ export function buildProposal(
                 ? 'queue'
                 : 'component',
           )
-      : lookOf(name, a.kind ?? 'component');
+      : lookOf(name, a.kind ?? 'component', a.resource);
     const change: ProposedChangeAdd = { action: 'add', elementType: look.elementType, label };
     if (other) {
       // The same component, shown here too
