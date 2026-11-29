@@ -79,18 +79,18 @@ export default function IconPicker({
         aria-expanded={open}
         aria-label={`Icon: ${current?.label ?? 'none'}`}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 rounded border border-gray-300 px-2 py-1 text-left text-xs text-gray-700 hover:bg-gray-50"
+        className="flex w-full items-center gap-2 rounded border border-ui-border-strong px-2 py-1 text-left text-xs text-ui-fg hover:bg-ui-hover"
       >
         {current ? (
           <LibraryIcon id={current.id} size={16} />
         ) : (
           <span
-            className="h-4 w-4 rounded border border-dashed border-gray-300"
+            className="h-4 w-4 rounded border border-dashed border-ui-border-strong"
             aria-hidden="true"
           />
         )}
         <span className="flex-1 truncate">{current?.label ?? 'None'}</span>
-        <span className="text-gray-400" aria-hidden="true">
+        <span className="text-ui-subtle" aria-hidden="true">
           ▾
         </span>
       </button>
@@ -99,7 +99,7 @@ export default function IconPicker({
           ref={gridRef}
           role="group"
           aria-label="Choose an icon"
-          className="mt-1 rounded-lg border border-gray-200 bg-white p-2 shadow-sm"
+          className="mt-1 rounded-lg border border-ui-border bg-ui-surface p-2 shadow-sm"
         >
           <input
             type="search"
@@ -111,7 +111,7 @@ export default function IconPicker({
             }}
             placeholder="Search icons…"
             aria-label="Search icons"
-            className="mb-2 w-full rounded border border-gray-300 px-2 py-1 text-xs focus:border-blue-400 focus:outline-none"
+            className="mb-2 w-full rounded border border-ui-border-strong px-2 py-1 text-xs focus:border-ui-accent focus:outline-none"
           />
           <div
             className="grid max-h-56 grid-cols-5 gap-1 overflow-y-auto"
@@ -126,8 +126,10 @@ export default function IconPicker({
                 title="No icon"
                 aria-pressed={!value}
                 onClick={() => choose('')}
-                className={`flex h-9 items-center justify-center rounded border text-[10px] text-gray-500 ${
-                  !value ? 'border-blue-400 bg-blue-50' : 'border-transparent hover:bg-gray-100'
+                className={`flex h-9 items-center justify-center rounded border text-[10px] text-ui-subtle ${
+                  !value
+                    ? 'border-ui-accent bg-ui-accent-soft'
+                    : 'border-transparent hover:bg-ui-hover'
                 }`}
               >
                 None
@@ -141,17 +143,17 @@ export default function IconPicker({
                 title={o.label}
                 aria-pressed={o.id === value}
                 onClick={() => choose(o.id)}
-                className={`flex h-9 items-center justify-center rounded border text-gray-700 ${
+                className={`flex h-9 items-center justify-center rounded border text-ui-fg ${
                   o.id === value
-                    ? 'border-blue-400 bg-blue-50'
-                    : 'border-transparent hover:bg-gray-100'
+                    ? 'border-ui-accent bg-ui-accent-soft'
+                    : 'border-transparent hover:bg-ui-hover'
                 }`}
               >
                 <LibraryIcon id={o.id} size={20} />
               </button>
             ))}
             {shown.length === 0 && (
-              <p className="col-span-5 py-3 text-center text-xs text-gray-400">
+              <p className="col-span-5 py-3 text-center text-xs text-ui-subtle">
                 No icon called that
               </p>
             )}

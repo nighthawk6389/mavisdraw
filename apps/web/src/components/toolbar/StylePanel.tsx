@@ -449,12 +449,12 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     <aside
       data-testid="style-panel"
       aria-label="Style"
-      className="pointer-events-auto min-h-0 w-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 flex flex-col gap-3 shadow-md"
+      className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 overflow-y-auto p-3 [scrollbar-width:thin]"
     >
       {header}
-      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Style</h3>
+      <h3 className="ui-label">Style</h3>
       {preview && (
-        <p data-testid="next-shape-style" className="-mt-2 text-xs text-gray-500">
+        <p data-testid="next-shape-style" className="-mt-2 text-xs text-ui-subtle">
           For the next {preview.type === 'freedraw' ? 'drawing' : preview.type} you draw
         </p>
       )}
@@ -475,14 +475,14 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           {selectedElements.length >= 3 && (
             <div className="flex gap-1 mt-1">
               <button
-                className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
+                className="ui-btn ui-btn-secondary ui-btn-sm flex-1"
                 title="Equal gaps across (Shift+Alt+H)"
                 onClick={() => distributeElements(Array.from(selectedIds), 'horizontal')}
               >
                 Space across
               </button>
               <button
-                className="flex-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
+                className="ui-btn ui-btn-secondary ui-btn-sm flex-1"
                 title="Equal gaps down (Shift+Alt+V)"
                 onClick={() => distributeElements(Array.from(selectedIds), 'vertical')}
               >
@@ -528,10 +528,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           {FILL_STYLES.map((fs) => (
             <button
               key={fs.value}
-              className={`px-2 py-1 text-xs rounded border ${
+              className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                 fillStyle === fs.value
-                  ? 'border-blue-500 bg-blue-50 text-blue-700'
-                  : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                  ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                  : 'border-ui-border text-ui-muted hover:bg-ui-hover'
               }`}
               onClick={() => setFill(fs.value)}
               aria-pressed={fillStyle === fs.value}
@@ -552,10 +552,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           {STROKE_WIDTHS.map((sw) => (
             <button
               key={sw.value}
-              className={`px-2 py-1 text-xs rounded border ${
+              className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                 strokeWidth === sw.value
-                  ? 'border-blue-500 bg-blue-50 text-blue-700'
-                  : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                  ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                  : 'border-ui-border text-ui-muted hover:bg-ui-hover'
               }`}
               onClick={() => applyToAll({ strokeWidth: sw.value })}
               aria-pressed={strokeWidth === sw.value}
@@ -572,10 +572,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           {STROKE_STYLES.map((ss) => (
             <button
               key={ss.value}
-              className={`px-2 py-1 text-xs rounded border font-mono ${
+              className={`h-7 rounded-md border px-2.5 font-mono text-xs transition-colors ${
                 strokeStyle === ss.value
-                  ? 'border-blue-500 bg-blue-50 text-blue-700'
-                  : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                  ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                  : 'border-ui-border text-ui-muted hover:bg-ui-hover'
               }`}
               onClick={() => applyToAll({ strokeStyle: ss.value })}
               aria-pressed={strokeStyle === ss.value}
@@ -597,7 +597,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           value={opacity}
           onChange={(e) => applyToAll({ opacity: parseInt(e.target.value, 10) }, 'opacity')}
           aria-label="Opacity"
-          className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ui-border accent-[rgb(var(--ui-accent))]"
         />
       </Section>
 
@@ -612,7 +612,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           value={roughness}
           onChange={(e) => applyToAll({ roughness: parseFloat(e.target.value) }, 'roughness')}
           aria-label="Roughness"
-          className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ui-border accent-[rgb(var(--ui-accent))]"
         />
       </Section>
       )}
@@ -639,10 +639,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                 return (
                   <button
                     key={rm.value}
-                    className={`px-2 py-1 text-xs rounded border ${
+                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                       currentRouting === rm.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToLinear({ routingMode: rm.value })}
                   >
@@ -663,10 +663,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                 return (
                   <button
                     key={ah.value}
-                    className={`w-7 h-7 text-xs rounded border flex items-center justify-center ${
+                    className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors ${
                       current === ah.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToLinear({ startArrowhead: ah.value })}
                     title={ah.label}
@@ -688,10 +688,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                 return (
                   <button
                     key={ah.value}
-                    className={`w-7 h-7 text-xs rounded border flex items-center justify-center ${
+                    className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors ${
                       current === ah.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToLinear({ endArrowhead: ah.value })}
                     title={ah.label}
@@ -708,13 +708,13 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       {/* Font Controls */}
       {hasTextSelected && (
         <>
-          <div className="w-full h-px bg-gray-200" />
-          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Text</h3>
+          <div className="w-full h-px bg-ui-border" />
+          <h3 className="ui-label">Text</h3>
 
           {/* Font Family */}
           <Section label="Font">
             <select
-              className="w-full text-xs border border-gray-200 rounded px-2 py-1"
+              className="ui-input h-7 rounded-md px-2 text-xs"
               value={
                 textTargets[0]?.fontFamily ?? 'hand-drawn'
               }
@@ -732,7 +732,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           <Section label="Size">
             <input
               type="number"
-              className="w-full text-xs border border-gray-200 rounded px-2 py-1"
+              className="ui-input h-7 rounded-md px-2 text-xs"
               min="8"
               max="200"
               value={
@@ -748,7 +748,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
 
           {/* Text Alignment */}
           <Section label="Alignment">
-            <div className="text-xs text-gray-500 mb-0.5">Horizontal</div>
+            <div className="text-xs text-ui-subtle mb-0.5">Horizontal</div>
             <div className="flex gap-1 mb-2">
               {TEXT_ALIGNS.map((ta) => {
                 // Selected text, or the labels inside selected shapes
@@ -756,10 +756,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                 return (
                   <button
                     key={ta.value}
-                    className={`px-2 py-1 text-xs rounded border ${
+                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                       currentAlign === ta.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToText({ textAlign: ta.value })}
                   >
@@ -768,17 +768,17 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                 );
               })}
             </div>
-            <div className="text-xs text-gray-500 mb-0.5">Vertical</div>
+            <div className="text-xs text-ui-subtle mb-0.5">Vertical</div>
             <div className="flex gap-1">
               {VERTICAL_ALIGNS.map((va) => {
                 const currentVertical = textTargets[0]?.verticalAlign ?? 'top';
                 return (
                   <button
                     key={va.value}
-                    className={`px-2 py-1 text-xs rounded border ${
+                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                       currentVertical === va.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToText({ verticalAlign: va.value })}
                   >
@@ -806,7 +806,7 @@ function Section({
 }) {
   return (
     <div className="flex flex-col gap-1" role="group" aria-label={label}>
-      <span className="text-xs text-gray-500">{label}</span>
+      <span className="text-[11px] font-medium text-ui-subtle">{label}</span>
       {children}
     </div>
   );
@@ -829,8 +829,8 @@ function ColorPicker({
         {colors.map(({ value: color, name }) => (
           <button
             key={color}
-            className={`mavis-color w-5 h-5 rounded border ${
-              value === color ? 'border-blue-500 ring-1 ring-blue-300' : 'border-gray-200'
+            className={`mavis-color h-6 w-6 rounded-md border transition-transform duration-100 hover:scale-110 ${
+              value === color ? 'border-ui-accent ring-2 ring-ui-accent/30' : 'border-black/10'
             }`}
             style={{ backgroundColor: color }}
             onClick={() => onChange(color)}
@@ -840,10 +840,10 @@ function ColorPicker({
           />
         ))}
         <button
-          className={`w-5 h-5 rounded border ${
+          className={`h-6 w-6 rounded-md border transition-transform duration-100 hover:scale-110 ${
             value === 'transparent'
-              ? 'border-blue-500 ring-1 ring-blue-300'
-              : 'border-gray-200'
+              ? 'border-ui-accent ring-2 ring-ui-accent/30'
+              : 'border-ui-border'
           }`}
           style={{
             background:
@@ -869,7 +869,7 @@ function ColorPicker({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="min-w-0 flex-1 text-xs border border-gray-200 rounded px-1 py-0.5"
+          className="min-w-0 flex-1 text-xs border border-ui-border rounded px-1 py-0.5"
           placeholder="#hex"
           aria-label={`${label} (hex)`}
         />
@@ -898,7 +898,7 @@ function AlignButton({
 }) {
   return (
     <button
-      className="px-1 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center justify-center"
+      className="ui-btn ui-btn-secondary ui-btn-sm flex items-center justify-center"
       onClick={onClick}
       title={label}
       aria-label={label}

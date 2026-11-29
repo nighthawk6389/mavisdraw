@@ -50,14 +50,14 @@ export default function LayerPanel() {
   return (
     <aside
       aria-label="Layers"
-      className="w-56 bg-white border-l border-gray-200 overflow-y-auto flex flex-col z-10"
+      className="w-56 bg-ui-surface border-l border-ui-border overflow-y-auto flex flex-col z-10"
     >
-      <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200">
-        <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-ui-border">
+        <h3 className="text-xs font-semibold text-ui-subtle uppercase tracking-wider">
           Layers
         </h3>
         <button
-          className="text-xs text-blue-600 hover:text-blue-800 px-2 py-0.5 rounded hover:bg-blue-50"
+          className="text-xs text-ui-accent hover:text-ui-accent-hover px-2 py-0.5 rounded hover:bg-ui-accent-soft"
           onClick={() => addLayer()}
         >
           + Add
@@ -152,8 +152,8 @@ function LayerRow({
 
   return (
     <div
-      className={`flex flex-col border-b border-gray-100 ${
-        isActive ? 'bg-blue-50' : 'hover:bg-gray-50'
+      className={`flex flex-col border-b border-ui-border ${
+        isActive ? 'bg-ui-accent-soft' : 'hover:bg-ui-hover'
       }`}
       draggable
       onDragStart={onDragStart}
@@ -164,7 +164,7 @@ function LayerRow({
         {/* Visibility toggle */}
         <button
           className={`w-5 h-5 flex items-center justify-center text-xs rounded ${
-            layer.isVisible ? 'text-gray-600' : 'text-gray-300'
+            layer.isVisible ? 'text-ui-muted' : 'text-gray-300'
           }`}
           onClick={onToggleVisibility}
           title={layer.isVisible ? 'Hide layer' : 'Show layer'}
@@ -175,7 +175,7 @@ function LayerRow({
         {/* Lock toggle */}
         <button
           className={`w-5 h-5 flex items-center justify-center text-xs rounded ${
-            layer.isLocked ? 'text-red-500' : 'text-gray-400'
+            layer.isLocked ? 'text-red-500' : 'text-ui-subtle'
           }`}
           onClick={onToggleLock}
           title={layer.isLocked ? 'Unlock layer' : 'Lock layer'}
@@ -192,19 +192,19 @@ function LayerRow({
           {isEditing ? (
             <input
               ref={inputRef}
-              className="w-full text-xs border border-blue-300 rounded px-1 py-0.5 outline-none"
+              className="w-full text-xs border border-ui-accent/40 rounded px-1 py-0.5 outline-none"
               defaultValue={layer.name}
               onBlur={handleRenameBlur}
               onKeyDown={handleRenameKeyDown}
             />
           ) : (
-            <span className="text-xs text-gray-700 truncate block">{layer.name}</span>
+            <span className="text-xs text-ui-fg truncate block">{layer.name}</span>
           )}
         </div>
 
         {/* Opacity toggle */}
         <button
-          className="w-5 h-5 flex items-center justify-center text-xs text-gray-400 hover:text-gray-600"
+          className="w-5 h-5 flex items-center justify-center text-xs text-ui-subtle hover:text-ui-muted"
           onClick={() => setShowOpacity(!showOpacity)}
           title={`Opacity: ${layer.opacity}%`}
         >
@@ -214,7 +214,7 @@ function LayerRow({
         {/* Delete */}
         {canDelete && (
           <button
-            className="w-5 h-5 flex items-center justify-center text-xs text-gray-400 hover:text-red-500"
+            className="w-5 h-5 flex items-center justify-center text-xs text-ui-subtle hover:text-red-500"
             onClick={onDelete}
             title="Delete layer"
           >
@@ -232,7 +232,7 @@ function LayerRow({
             max="100"
             value={layer.opacity}
             onChange={(e) => onOpacityChange(parseInt(e.target.value, 10))}
-            className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+            className="w-full h-1 bg-ui-border rounded-lg appearance-none cursor-pointer"
           />
         </div>
       )}

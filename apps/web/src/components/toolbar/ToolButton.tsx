@@ -60,10 +60,10 @@ export default function ToolButton({
     <button
       type="button"
       // Shorter on short screens, so every tool fits without scrolling
-      className={`relative flex h-[clamp(28px,4.6vh,40px)] w-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+      className={`relative flex h-[clamp(26px,4.4vh,36px)] w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent active:scale-95 ${
         isActive
-          ? 'border-blue-300 bg-blue-100 text-blue-700'
-          : 'border-transparent text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+          ? 'bg-ui-accent-soft text-ui-accent'
+          : 'text-ui-muted hover:bg-ui-hover hover:text-ui-fg'
       }`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -87,7 +87,7 @@ export default function ToolButton({
       {showKey && shortcut && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0.5 right-1 text-[9px] leading-none text-gray-400"
+          className="pointer-events-none absolute bottom-0.5 right-0.5 text-[8.5px] font-medium leading-none text-ui-subtle/80"
         >
           {shortcut}
         </span>

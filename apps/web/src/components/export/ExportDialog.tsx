@@ -267,21 +267,21 @@ export default function ExportDialog() {
   if (!showExportDialog) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-dialog-title"
         tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl w-[420px] max-h-[90vh] overflow-y-auto"
+        className="border border-ui-border bg-ui-surface rounded-2xl shadow-dialog animate-dialog-in w-[420px] max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h2 id="export-dialog-title" className="text-sm font-semibold text-gray-800">Export</h2>
+          <h2 id="export-dialog-title" className="text-sm font-semibold text-ui-fg">Export</h2>
           <button
             aria-label="Close"
             onClick={toggleExportDialog}
-            className="text-gray-400 hover:text-gray-600 text-lg leading-none"
+            className="text-ui-subtle hover:text-ui-muted text-lg leading-none"
           >
             &times;
           </button>
@@ -290,13 +290,13 @@ export default function ExportDialog() {
         <div className="p-4 space-y-4">
           {/* Format selector */}
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Format</label>
+            <label className="block text-xs font-medium text-ui-muted mb-1">Format</label>
             <select
               data-testid="export-format"
               aria-label="Format"
               value={format}
               onChange={(e) => setFormat(e.target.value as ExportFormat)}
-              className="w-full border rounded px-2 py-1.5 text-sm bg-white"
+              className="ui-input pr-8 h-9 w-full"
             >
               {FORMAT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -311,13 +311,13 @@ export default function ExportDialog() {
               src={preview}
               alt="Preview of the export"
               data-testid="export-preview"
-              className="max-h-48 w-full rounded border border-gray-200 bg-gray-50 object-contain"
+              className="max-h-48 w-full rounded border border-ui-border bg-ui-sunken object-contain"
             />
           )}
 
           {/* Format-specific options */}
           {(format === 'png' || format === 'svg' || format === 'pdf') && (
-            <label className="flex items-center gap-2 text-sm text-gray-700">
+            <label className="flex items-center gap-2 text-sm text-ui-fg">
               <input
                 type="checkbox"
                 checked={includeBackground}
@@ -331,19 +331,19 @@ export default function ExportDialog() {
           {format === 'png' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Scale</label>
+                <label className="block text-xs font-medium text-ui-muted mb-1">Scale</label>
                 <select
                   aria-label="Scale"
                   value={scale}
                   onChange={(e) => setScale(Number(e.target.value))}
-                  className="w-full border rounded px-2 py-1.5 text-sm bg-white"
+                  className="ui-input pr-8 h-9 w-full"
                 >
                   <option value={1}>1x</option>
                   <option value={2}>2x</option>
                   <option value={3}>3x</option>
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-sm text-gray-700">
+              <label className="flex items-center gap-2 text-sm text-ui-fg">
                 <input
                   type="checkbox"
                   checked={embedScene}
@@ -355,7 +355,7 @@ export default function ExportDialog() {
             </>
           )}
 
-          <label className="flex items-center gap-2 text-sm text-gray-700">
+          <label className="flex items-center gap-2 text-sm text-ui-fg">
             <input
               type="checkbox"
               checked={includeNested}
@@ -366,17 +366,17 @@ export default function ExportDialog() {
           </label>
         </div>
 
-        <div className="flex justify-end gap-2 px-4 py-3 border-t bg-gray-50 rounded-b-lg">
+        <div className="flex justify-end gap-2 px-4 py-3 border-t bg-ui-sunken rounded-b-lg">
           <button
             onClick={toggleExportDialog}
-            className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800"
+            className="px-3 py-1.5 text-sm text-ui-muted hover:text-ui-fg"
           >
             Cancel
           </button>
           <button
             onClick={handleExport}
             disabled={isExporting}
-            className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            className="ui-btn ui-btn-primary"
           >
             {isExporting ? 'Exporting...' : 'Export'}
           </button>

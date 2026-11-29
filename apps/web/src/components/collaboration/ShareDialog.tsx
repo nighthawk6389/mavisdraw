@@ -141,21 +141,21 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div className="fixed inset-0 bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in flex items-center justify-center z-50">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-dialog-title"
         tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl w-full max-w-md mx-4 flex max-h-[90vh] flex-col"
+        className="border border-ui-border bg-ui-surface rounded-2xl shadow-dialog animate-dialog-in w-full max-w-md mx-4 flex max-h-[90vh] flex-col"
       >
-        <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <h3 id="share-dialog-title" className="text-lg font-semibold text-gray-900">Share Project</h3>
+        <div className="flex items-center justify-between p-4 border-b border-ui-border">
+          <h3 id="share-dialog-title" className="text-lg font-semibold text-ui-fg">Share Project</h3>
           <button
             aria-label="Close"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 text-xl leading-none"
+            className="text-ui-subtle hover:text-ui-muted text-xl leading-none"
           >
             &times;
           </button>
@@ -170,7 +170,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
 
           {/* Invite by email */}
           <div>
-            <h4 className="text-sm font-medium text-gray-700 mb-2">Invite people</h4>
+            <h4 className="text-sm font-medium text-ui-fg mb-2">Invite people</h4>
             <form onSubmit={handleInvite} className="flex items-center gap-2">
               <input
                 type="email"
@@ -178,13 +178,13 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="name@company.com"
                 aria-label="Email to invite"
-                className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 px-3 py-2 border border-ui-border-strong rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ui-accent/30"
               />
               <select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as 'viewer' | 'editor' | 'admin')}
                 aria-label="Invite role"
-                className="px-2 py-2 border border-gray-300 rounded-md text-sm"
+                className="ui-input pr-8 h-9 w-auto"
               >
                 <option value="viewer">Can view</option>
                 <option value="editor">Can edit</option>
@@ -192,14 +192,14 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
               </select>
               <button
                 type="submit"
-                className="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
+                className="ui-btn ui-btn-primary"
               >
                 Invite
               </button>
             </form>
             {inviteResult && (
               <div
-                className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900"
+                className="mt-2 rounded-md bg-ui-accent-soft px-3 py-2 text-sm text-blue-900"
                 data-testid="invite-result"
               >
                 {inviteResult.text}
@@ -208,7 +208,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                     readOnly
                     value={inviteResult.link}
                     aria-label="Invite link"
-                    className="mt-1 w-full rounded border bg-white px-2 py-1 font-mono text-xs"
+                    className="mt-1 w-full rounded border bg-ui-surface px-2 py-1 font-mono text-xs"
                     onFocus={(e) => e.currentTarget.select()}
                   />
                 )}
@@ -219,17 +219,17 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                 {invites.map((i) => (
                   <li
                     key={i.id}
-                    className="flex items-center justify-between rounded-md bg-gray-50 px-3 py-1.5 text-sm"
+                    className="flex items-center justify-between rounded-md bg-ui-sunken px-3 py-1.5 text-sm"
                     data-testid="pending-invite"
                   >
-                    <span className="truncate text-gray-700">
+                    <span className="truncate text-ui-fg">
                       ✉ {i.email}{' '}
-                      <span className="text-xs text-gray-400">· invited · {i.role}</span>
+                      <span className="text-xs text-ui-subtle">· invited · {i.role}</span>
                     </span>
                     <span className="flex gap-2 text-xs">
                       <button
                         type="button"
-                        className="text-blue-600 hover:underline"
+                        className="text-ui-accent hover:underline"
                         onClick={() =>
                           void navigator.clipboard?.writeText(
                             `${window.location.origin}/invite/${i.token}`,
@@ -258,12 +258,12 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
 
           {/* Create share link */}
           <div>
-            <h4 className="text-sm font-medium text-gray-700 mb-2">Create share link</h4>
+            <h4 className="text-sm font-medium text-ui-fg mb-2">Create share link</h4>
             <div className="flex items-center gap-2">
               <select
                 value={shareRole}
                 onChange={(e) => setShareRole(e.target.value as 'viewer' | 'editor')}
-                className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="ui-input pr-8 h-9 w-auto"
               >
                 <option value="viewer">Can view</option>
                 <option value="editor">Can edit</option>
@@ -274,7 +274,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                   setShareLifetime(e.target.value === 'never' ? null : Number(e.target.value))
                 }
                 aria-label="Link expires"
-                className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="ui-input pr-8 h-9 w-auto"
               >
                 {LINK_LIFETIMES.map((l) => (
                   <option key={l.label} value={l.days ?? 'never'}>
@@ -285,7 +285,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
               <button
                 onClick={handleCreateLink}
                 disabled={isLoading}
-                className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm disabled:opacity-50"
+                className="ui-btn ui-btn-primary"
               >
                 {isLoading ? 'Creating...' : 'Create Link'}
               </button>
@@ -297,11 +297,11 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                   type="text"
                   value={shareLink}
                   readOnly
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm bg-gray-50"
+                  className="flex-1 px-3 py-2 border border-ui-border-strong rounded-md text-sm bg-ui-sunken"
                 />
                 <button
                   onClick={handleCopyLink}
-                  className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50"
+                  className="ui-btn ui-btn-secondary"
                 >
                   {copied ? 'Copied!' : 'Copy'}
                 </button>
@@ -311,9 +311,9 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
 
           {/* Current permissions */}
           <div>
-            <h4 className="text-sm font-medium text-gray-700 mb-2">People with access</h4>
+            <h4 className="text-sm font-medium text-ui-fg mb-2">People with access</h4>
             {permissions.length === 0 ? (
-              <p className="text-sm text-gray-500">No one else has access yet</p>
+              <p className="text-sm text-ui-subtle">No one else has access yet</p>
             ) : (
               <ul className="space-y-2">
                 {permissions
@@ -321,24 +321,24 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                   .map((permission) => (
                     <li
                       key={permission.id}
-                      className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-md"
+                      className="flex items-center justify-between py-2 px-3 bg-ui-sunken rounded-md"
                     >
                       <div>
-                        <div className="text-sm font-medium text-gray-900">
+                        <div className="text-sm font-medium text-ui-fg">
                           {permission.name ?? permission.email ?? 'Unknown'}
                         </div>
                         {permission.email && (
-                          <div className="text-xs text-gray-500">{permission.email}</div>
+                          <div className="text-xs text-ui-subtle">{permission.email}</div>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-500 bg-gray-200 px-2 py-0.5 rounded">
+                        <span className="text-xs text-ui-subtle bg-ui-border px-2 py-0.5 rounded">
                           {permission.role}
                         </span>
                         {isOwner && (
                           <button
                             onClick={() => void handleTransfer(permission)}
-                            className="text-xs text-gray-500 hover:text-gray-800"
+                            className="text-xs text-ui-subtle hover:text-ui-fg"
                           >
                             Make owner
                           </button>
@@ -359,8 +359,8 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
           {/* Active share links */}
           {permissions.filter((p) => p.shareToken && !p.userId).length > 0 && (
             <div>
-              <h4 className="text-sm font-medium text-gray-700 mb-1">Share links</h4>
-              <p className="mb-2 text-xs text-gray-500">
+              <h4 className="text-sm font-medium text-ui-fg mb-1">Share links</h4>
+              <p className="mb-2 text-xs text-ui-subtle">
                 Revoking or expiring a link stops new people joining with it. People who already
                 joined keep access: remove them above.
               </p>
@@ -371,15 +371,15 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                     <li
                       key={permission.id}
                       data-testid="share-link-item"
-                      className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-md"
+                      className="flex items-center justify-between py-2 px-3 bg-ui-sunken rounded-md"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-500">Link ({permission.role})</span>
-                        <span className="text-xs text-gray-400 font-mono">
+                        <span className="text-xs text-ui-subtle">Link ({permission.role})</span>
+                        <span className="text-xs text-ui-subtle font-mono">
                           ...{permission.shareToken?.slice(-8)}
                         </span>
                         <span
-                          className={`text-xs ${isExpired(permission.expiresAt) ? 'text-red-600' : 'text-gray-500'}`}
+                          className={`text-xs ${isExpired(permission.expiresAt) ? 'text-red-600' : 'text-ui-subtle'}`}
                         >
                           {describeExpiry(permission.expiresAt)}
                         </span>
@@ -396,15 +396,15 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
             </div>
           )}
 
-          <div className="border-t border-gray-200 pt-4">
+          <div className="border-t border-ui-border pt-4">
             <EmbedSection projectId={projectId} />
           </div>
         </div>
 
-        <div className="p-4 border-t border-gray-200">
+        <div className="p-4 border-t border-ui-border">
           <button
             onClick={onClose}
-            className="w-full py-2 text-sm text-gray-600 hover:text-gray-800"
+            className="w-full py-2 text-sm text-ui-muted hover:text-ui-fg"
           >
             Done
           </button>

@@ -38,8 +38,8 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-lg p-8">
-        <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">
+      <div className="bg-ui-surface rounded-2xl border border-ui-border shadow-pop p-8">
+        <h2 className="mb-6 text-center text-2xl font-semibold tracking-tight text-ui-fg">
           Create your account
         </h2>
 
@@ -60,7 +60,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="name" className="block text-sm font-medium text-ui-fg mb-1">
               Name
             </label>
             <input
@@ -69,13 +69,13 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="Your name"
             />
           </div>
 
           <div>
-            <label htmlFor="signup-email" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="signup-email" className="block text-sm font-medium text-ui-fg mb-1">
               Email
             </label>
             <input
@@ -84,7 +84,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="you@example.com"
             />
           </div>
@@ -92,7 +92,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
           <div>
             <label
               htmlFor="signup-password"
-              className="block text-sm font-medium text-gray-700 mb-1"
+              className="block text-sm font-medium text-ui-fg mb-1"
             >
               Password
             </label>
@@ -103,7 +103,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={8}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="At least 8 characters"
             />
           </div>
@@ -111,7 +111,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
           <div>
             <label
               htmlFor="confirm-password"
-              className="block text-sm font-medium text-gray-700 mb-1"
+              className="block text-sm font-medium text-ui-fg mb-1"
             >
               Confirm Password
             </label>
@@ -121,7 +121,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="Confirm your password"
             />
           </div>
@@ -129,17 +129,17 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2 px-4 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="ui-btn ui-btn-primary h-10 w-full text-sm"
           >
             {isLoading ? 'Creating account...' : 'Create account'}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-gray-600">
+        <p className="mt-6 text-center text-sm text-ui-muted">
           Already have an account?{' '}
           <button
             onClick={onSwitchToLogin}
-            className="text-blue-600 hover:text-blue-500 font-medium"
+            className="text-ui-accent hover:text-ui-accent-hover font-medium"
           >
             Sign in
           </button>

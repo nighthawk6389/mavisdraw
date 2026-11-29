@@ -41,18 +41,18 @@ export default function ProposalsPanel() {
 
   return (
     <aside
-      className="flex w-80 flex-col overflow-hidden border-l bg-white"
+      className="flex w-80 flex-col overflow-hidden border-l bg-ui-surface"
       aria-label="Proposed map updates"
       data-testid="proposals-panel"
     >
       <div className="flex items-center justify-between border-b px-3 py-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-700">
-          Proposed updates <span className="font-normal text-gray-400">({proposals.length})</span>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-fg">
+          Proposed updates <span className="font-normal text-ui-subtle">({proposals.length})</span>
         </h3>
         <button
           type="button"
           aria-label="Close proposals"
-          className="text-sm text-gray-400 hover:text-gray-600"
+          className="text-sm text-ui-subtle hover:text-ui-muted"
           onClick={() => useProposalsStore.getState().setPanelOpen(false)}
         >
           &times;
@@ -61,7 +61,7 @@ export default function ProposalsPanel() {
 
       <div className="flex-1 overflow-y-auto">
         {proposals.length === 0 ? (
-          <div className="space-y-3 px-3 py-6 text-center text-sm text-gray-500">
+          <div className="space-y-3 px-3 py-6 text-center text-sm text-ui-subtle">
             <p>Nothing waiting for review.</p>
             <p className="text-xs">
               Coding agents connected to MavisDraw propose updates here when their changes alter the
@@ -70,7 +70,7 @@ export default function ProposalsPanel() {
             <button
               type="button"
               onClick={() => useUIStore.getState().setShowAgentAccess(true)}
-              className="text-xs font-medium text-blue-600 hover:text-blue-800"
+              className="text-xs font-medium text-ui-accent hover:text-ui-accent-hover"
             >
               Connect a coding agent
             </button>
@@ -82,7 +82,7 @@ export default function ProposalsPanel() {
               const busy = busyId === p.id;
               return (
                 <li key={p.id} className="border-b px-3 py-3 text-sm" data-testid="proposal">
-                  <div className="mb-1 flex items-center gap-1 text-[11px] text-gray-500">
+                  <div className="mb-1 flex items-center gap-1 text-[11px] text-ui-subtle">
                     <span className="rounded bg-violet-100 px-1.5 py-0.5 font-medium text-violet-800">
                       {p.source === 'pull_request' ? 'Pull request' : 'Agent'}
                     </span>
@@ -92,11 +92,11 @@ export default function ProposalsPanel() {
                     {p.authorName && <span className="shrink-0">· {p.authorName}</span>}
                     <span className="ml-auto shrink-0">{timeAgo(p.createdAt)}</span>
                   </div>
-                  <p className="mb-1 font-medium text-gray-800">{p.description}</p>
+                  <p className="mb-1 font-medium text-ui-fg">{p.description}</p>
                   <button
                     type="button"
                     onClick={() => void useProposalsStore.getState().show(p.id)}
-                    className="mb-2 text-[11px] text-blue-600 hover:text-blue-800"
+                    className="mb-2 text-[11px] text-ui-accent hover:text-ui-accent-hover"
                   >
                     On “{diagram?.title ?? 'a diagram'}” — show
                   </button>
@@ -105,7 +105,7 @@ export default function ProposalsPanel() {
                       href={p.sourceUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="mb-2 ml-2 text-[11px] text-blue-600 hover:text-blue-800"
+                      className="mb-2 ml-2 text-[11px] text-ui-accent hover:text-ui-accent-hover"
                     >
                       View source
                     </a>
@@ -122,7 +122,7 @@ export default function ProposalsPanel() {
                         type="button"
                         disabled={busy || !!busyId}
                         onClick={() => void useProposalsStore.getState().apply(p.id)}
-                        className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="ui-btn ui-btn-primary ui-btn-sm"
                       >
                         {busy ? 'Working…' : 'Apply'}
                       </button>
@@ -130,13 +130,13 @@ export default function ProposalsPanel() {
                         type="button"
                         disabled={!!busyId}
                         onClick={() => void useProposalsStore.getState().dismiss(p.id)}
-                        className="rounded bg-gray-200 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-300 disabled:opacity-50"
+                        className="rounded bg-ui-border px-3 py-1 text-xs font-medium text-ui-fg hover:bg-gray-300 disabled:opacity-50"
                       >
                         Dismiss
                       </button>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-gray-400">
+                    <p className="text-[11px] text-ui-subtle">
                       People who can edit the map apply or dismiss proposals.
                     </p>
                   )}

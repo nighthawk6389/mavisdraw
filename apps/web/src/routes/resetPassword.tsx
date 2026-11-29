@@ -51,10 +51,10 @@ export default function ResetPasswordPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-md rounded-lg bg-white p-8 shadow-lg"
+        className="w-full max-w-md rounded-2xl border border-ui-border bg-ui-surface p-8 shadow-pop"
         data-testid="reset-password"
       >
-        <h1 className="mb-6 text-center text-2xl font-bold text-gray-900">Choose a new password</h1>
+        <h1 className="mb-6 text-center text-2xl font-bold text-ui-fg">Choose a new password</h1>
         {error && (
           <div
             role="alert"
@@ -66,10 +66,7 @@ export default function ResetPasswordPage() {
         {token ? (
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label
-                htmlFor="new-password"
-                className="mb-1 block text-sm font-medium text-gray-700"
-              >
+              <label htmlFor="new-password" className="mb-1 block text-sm font-medium text-ui-fg">
                 New password
               </label>
               <input
@@ -87,7 +84,7 @@ export default function ResetPasswordPage() {
             <div>
               <label
                 htmlFor="confirm-password"
-                className="mb-1 block text-sm font-medium text-gray-700"
+                className="mb-1 block text-sm font-medium text-ui-fg"
               >
                 Confirm it
               </label>
@@ -105,16 +102,16 @@ export default function ResetPasswordPage() {
             <button
               type="submit"
               disabled={saving}
-              className="w-full rounded-md bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+              className="ui-btn ui-btn-primary w-full disabled:opacity-60"
             >
               {saving ? 'Saving…' : 'Set password and sign in'}
             </button>
           </form>
         ) : null}
-        <p className="mt-4 text-center text-sm text-gray-600">
+        <p className="mt-4 text-center text-sm text-ui-muted">
           <button
             type="button"
-            className="text-blue-600 hover:underline"
+            className="text-ui-accent hover:underline"
             onClick={() => navigate('/', { replace: true })}
           >
             Back to sign in

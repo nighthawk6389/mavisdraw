@@ -113,7 +113,7 @@ export default function MentionTextarea({
         aria-label={placeholder ?? 'Comment'}
         aria-autocomplete="list"
         aria-expanded={open}
-        className="block w-full resize-none rounded-md border border-gray-300 px-2 py-1.5 text-sm leading-snug focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="block w-full resize-none rounded-md border border-ui-border-strong px-2 py-1.5 text-sm leading-snug focus:border-ui-accent focus:outline-none focus:ring-1 focus:ring-ui-accent/30"
         onChange={(e) => {
           onChange(e.target.value);
           setCaret(e.target.selectionStart ?? e.target.value.length);
@@ -126,7 +126,7 @@ export default function MentionTextarea({
         <ul
           role="listbox"
           aria-label="Mention someone"
-          className="absolute left-0 top-full z-50 mt-1 w-56 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-sm shadow-lg"
+          className="absolute left-0 top-full z-50 mt-1 w-56 overflow-hidden rounded-xl border border-ui-border bg-ui-surface py-1 text-sm shadow-pop animate-pop-in"
         >
           {suggestions.map((m, i) => (
             <li
@@ -134,7 +134,7 @@ export default function MentionTextarea({
               role="option"
               aria-selected={i === highlight}
               className={`flex cursor-pointer items-center gap-2 px-2 py-1 ${
-                i === highlight ? 'bg-blue-50 text-blue-900' : 'text-gray-700'
+                i === highlight ? 'bg-ui-accent-soft text-blue-900' : 'text-ui-fg'
               }`}
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -142,7 +142,7 @@ export default function MentionTextarea({
               }}
               onMouseEnter={() => setHighlight(i)}
             >
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-200 text-[9px] font-semibold text-gray-600">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ui-border text-[9px] font-semibold text-ui-muted">
                 {initials(m.name)}
               </span>
               {m.name}

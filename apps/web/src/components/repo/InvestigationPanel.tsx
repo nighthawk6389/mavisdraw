@@ -121,12 +121,12 @@ export default function InvestigationPanel({
 
   return (
     <section
-      className="mb-4 rounded-md border border-gray-200 px-3 py-2"
+      className="mb-4 rounded-md border border-ui-border px-3 py-2"
       aria-label="Investigate with AI"
       data-testid="investigation"
     >
-      <h3 className="mb-1 font-medium text-gray-900">Investigate with AI</h3>
-      <p className="mb-2 text-xs text-gray-600">
+      <h3 className="mb-1 font-medium text-ui-fg">Investigate with AI</h3>
+      <p className="mb-2 text-xs text-ui-muted">
         AI reads the code for what settings and known libraries don’t show: in-house libraries,
         other teams’ services, topics named in code. Every finding cites the code it came from, for
         you to add to the map or dismiss.
@@ -136,7 +136,7 @@ export default function InvestigationPanel({
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            className="rounded-md bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700"
+            className="ui-btn ui-btn-primary"
             onClick={() =>
               projectId &&
               void useInvestigationStore
@@ -151,7 +151,7 @@ export default function InvestigationPanel({
               value={startFrom}
               onChange={(e) => setStartFrom(e.target.value)}
               aria-label="Start from"
-              className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+              className="ui-input pr-8 h-7 px-2 text-xs w-auto"
             >
               {repos.map((r) => (
                 <option key={r} value={r}>
@@ -160,7 +160,7 @@ export default function InvestigationPanel({
               ))}
             </select>
           )}
-          <label className="flex items-center gap-1.5 text-xs text-gray-700">
+          <label className="flex items-center gap-1.5 text-xs text-ui-fg">
             <input
               type="checkbox"
               checked={crossRepo}
@@ -169,7 +169,7 @@ export default function InvestigationPanel({
             Also look in {owner}’s other repositories
           </label>
           {crossRepo && (
-            <p className="w-full text-xs text-gray-500">
+            <p className="w-full text-xs text-ui-subtle">
               It reads them with your GitHub access. What it finds, with short quotes from the code,
               is visible to everyone who can open this map.
             </p>
@@ -179,7 +179,7 @@ export default function InvestigationPanel({
 
       {running && (
         <div className="mb-2" data-testid="investigation-progress">
-          <div className="mb-1 flex items-center gap-2 text-xs text-gray-700">
+          <div className="mb-1 flex items-center gap-2 text-xs text-ui-fg">
             <span
               className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-500"
               aria-hidden="true"
@@ -189,13 +189,13 @@ export default function InvestigationPanel({
             </span>
             <button
               type="button"
-              className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50"
+              className="ui-btn ui-btn-secondary ui-btn-sm"
               onClick={() => useInvestigationStore.getState().stop()}
             >
               Stop
             </button>
           </div>
-          <ul className="space-y-0.5 text-xs text-gray-500" aria-live="polite">
+          <ul className="space-y-0.5 text-xs text-ui-subtle" aria-live="polite">
             {progress.map((line, i) => (
               <li key={i} className="truncate">
                 {line}
@@ -212,11 +212,11 @@ export default function InvestigationPanel({
       )}
 
       {investigation && !running && investigation.status !== 'running' && (
-        <p className="mb-2 text-xs text-gray-700" data-testid="investigation-summary">
+        <p className="mb-2 text-xs text-ui-fg" data-testid="investigation-summary">
           {investigation.summary ??
             (investigation.status === 'stopped' ? 'Stopped before it finished.' : '')}
           {investigation.usage.reads !== undefined && (
-            <span className="text-gray-400">
+            <span className="text-ui-subtle">
               {' '}
               ({investigation.usage.reads} files read, {investigation.usage.searches ?? 0} searches)
             </span>
@@ -227,16 +227,16 @@ export default function InvestigationPanel({
       {shown.length > 0 && (
         <ul className="max-h-80 space-y-2 overflow-y-auto" data-testid="finding-list">
           {shown.map(({ f, i }) => (
-            <li key={i} className="rounded-md bg-gray-50 px-3 py-2" data-testid="finding">
+            <li key={i} className="rounded-md bg-ui-sunken px-3 py-2" data-testid="finding">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <div
-                    className={`font-medium ${f.status === 'accepted' ? 'text-gray-400' : 'text-gray-900'}`}
+                    className={`font-medium ${f.status === 'accepted' ? 'text-ui-subtle' : 'text-ui-fg'}`}
                   >
                     {describeFinding(f)}
                     {f.target.repository && (
                       <a
-                        className="ml-1 text-xs font-normal text-blue-700 hover:underline"
+                        className="ml-1 text-xs font-normal text-ui-accent hover:underline"
                         href={`${host}/${f.target.repository}`}
                         target="_blank"
                         rel="noreferrer"
@@ -245,12 +245,12 @@ export default function InvestigationPanel({
                       </a>
                     )}
                   </div>
-                  <p className="text-xs text-gray-600">{f.summary}</p>
+                  <p className="text-xs text-ui-muted">{f.summary}</p>
                   <ul className="mt-1 space-y-0.5 text-xs">
                     {f.evidence.map((e, j) => (
                       <li key={j} className="truncate">
                         <a
-                          className="text-blue-700 hover:underline"
+                          className="text-ui-accent hover:underline"
                           href={evidenceUrl(e)}
                           target="_blank"
                           rel="noreferrer"
@@ -259,7 +259,7 @@ export default function InvestigationPanel({
                           {e.path}
                           {e.line ? `:${e.line}` : ''}
                         </a>
-                        {e.quote && <code className="ml-1 text-gray-500">{e.quote}</code>}
+                        {e.quote && <code className="ml-1 text-ui-subtle">{e.quote}</code>}
                       </li>
                     ))}
                   </ul>
@@ -270,7 +270,7 @@ export default function InvestigationPanel({
                       ? 'bg-green-100 text-green-800'
                       : f.confidence === 'medium'
                         ? 'bg-amber-100 text-amber-800'
-                        : 'bg-gray-200 text-gray-700'
+                        : 'bg-ui-border text-ui-fg'
                   }`}
                   title="How sure the investigator is"
                 >
@@ -285,14 +285,14 @@ export default function InvestigationPanel({
                     <>
                       <button
                         type="button"
-                        className="text-xs text-gray-500 hover:text-gray-800"
+                        className="text-xs text-ui-subtle hover:text-ui-fg"
                         onClick={() => void setStatus(i, 'dismissed')}
                       >
                         Dismiss
                       </button>
                       <button
                         type="button"
-                        className="rounded bg-white px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50"
+                        className="rounded bg-ui-surface px-2 py-0.5 text-xs font-medium text-ui-accent ring-1 ring-ui-accent/30 hover:bg-ui-accent-soft"
                         onClick={() => void accept(f, i)}
                       >
                         Add to map
@@ -306,11 +306,11 @@ export default function InvestigationPanel({
         </ul>
       )}
       {dismissed > 0 && (
-        <p className="mt-1 text-xs text-gray-400">
+        <p className="mt-1 text-xs text-ui-subtle">
           {dismissed} dismissed{' '}
           <button
             type="button"
-            className="underline hover:text-gray-600"
+            className="underline hover:text-ui-muted"
             onClick={() =>
               findings.forEach((f, i) => f?.status === 'dismissed' && void setStatus(i, 'new'))
             }
@@ -322,7 +322,7 @@ export default function InvestigationPanel({
 
       {canEdit && !running && withRules.length > 0 && (
         <div className="mt-3 border-t pt-2" data-testid="investigation-rules">
-          <p className="mb-1.5 text-xs text-gray-700">
+          <p className="mb-1.5 text-xs text-ui-fg">
             Teach {owner}/{repo} to recognise{' '}
             {rules()
               .map((r) => r.name)
@@ -334,21 +334,21 @@ export default function InvestigationPanel({
             <button
               type="button"
               disabled={opening}
-              className="rounded-md border border-gray-300 px-2.5 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+              className="ui-btn ui-btn-secondary ui-btn-sm"
               onClick={() => void openPullRequest()}
             >
               {opening ? 'Opening…' : 'Open a pull request'}
             </button>
             <button
               type="button"
-              className="rounded-md border border-gray-300 px-2.5 py-1 text-xs hover:bg-gray-50"
+              className="ui-btn ui-btn-secondary ui-btn-sm"
               onClick={() => void copyRules()}
             >
               Copy the rules
             </button>
             {prUrl && (
               <a
-                className="text-xs text-blue-700 hover:underline"
+                className="text-xs text-ui-accent hover:underline"
                 href={prUrl}
                 target="_blank"
                 rel="noreferrer"

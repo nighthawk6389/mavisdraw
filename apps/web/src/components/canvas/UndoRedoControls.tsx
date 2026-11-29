@@ -3,12 +3,11 @@ import { useElementsStore } from '../../stores/elementsStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { getCanvasController } from './canvasController';
 import { shortcut } from '../../utils/platform';
-import { RedoIcon, UndoIcon } from '../toolbar/icons';
+import { Redo2, Undo2 } from 'lucide-react';
 
-const buttonClass =
-  'flex h-8 w-9 items-center justify-center text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default disabled:text-gray-300 disabled:hover:bg-transparent';
+const buttonClass = 'ui-icon-btn disabled:cursor-default';
 
-/** Bottom-left undo and redo (Excalidraw, tldraw, Miro): not everyone knows the keys. */
+/** Undo and redo beside the zoom (Excalidraw, tldraw, Miro): not everyone knows the keys. */
 export default function UndoRedoControls() {
   // Booleans: re-renders only when undo or redo becomes (un)available
   const canUndo = useElementsStore((s) => s.canUndo());
@@ -25,28 +24,30 @@ export default function UndoRedoControls() {
 
   return (
     <div
-      className="absolute bottom-3 left-3 z-20 flex items-center overflow-hidden rounded-lg border border-gray-200 bg-white/95 shadow-sm backdrop-blur"
+      className="ui-island pointer-events-auto flex items-center gap-0.5 p-1"
       data-testid="undo-redo"
     >
       <button
         type="button"
         className={buttonClass}
         aria-label="Undo"
-        title={`Undo (${shortcut('Mod+Z')})`}
+        data-tip={`Undo  ·  ${shortcut('Mod+Z')}`}
+        data-tip-side="top"
         disabled={!canUndo}
         onClick={() => run(false)}
       >
-        <UndoIcon />
+        <Undo2 size={17} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <button
         type="button"
         className={buttonClass}
         aria-label="Redo"
-        title={`Redo (${shortcut('Mod+Shift+Z')})`}
+        data-tip={`Redo  ·  ${shortcut('Mod+Shift+Z')}`}
+        data-tip-side="top"
         disabled={!canRedo}
         onClick={() => run(true)}
       >
-        <RedoIcon />
+        <Redo2 size={17} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
   );

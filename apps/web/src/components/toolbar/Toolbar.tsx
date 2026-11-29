@@ -68,7 +68,7 @@ function moveFocusWithArrows(event: React.KeyboardEvent<HTMLElement>) {
   buttons[next].focus();
 }
 
-const Divider = () => <div className="my-1 h-px w-8 shrink-0 bg-gray-200" aria-hidden="true" />;
+const Divider = () => <div className="my-1 h-px w-6 shrink-0 bg-ui-border" aria-hidden="true" />;
 
 export default function Toolbar() {
   // One field each: the whole stores change for things the toolbar doesn't show
@@ -95,8 +95,8 @@ export default function Toolbar() {
       aria-orientation="vertical"
       onKeyDown={moveFocusWithArrows}
       onScroll={() => setTip(null)}
-      // Scrolls on short screens rather than cutting off its last buttons
-      className="z-40 flex w-12 shrink-0 flex-col items-center gap-[clamp(2px,0.5vh,4px)] overflow-y-auto overflow-x-hidden border-r border-gray-200 bg-white py-2 [scrollbar-width:none]"
+      // A floating island; scrolls on short screens rather than cutting off its last buttons
+      className="ui-island pointer-events-auto flex max-h-full w-11 shrink-0 animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
     >
       {tools.map((config) => (
         <ToolButton
@@ -143,7 +143,7 @@ export default function Toolbar() {
 
       {/* Tool lock indicator */}
       {isToolLocked && (
-        <div className="mt-auto flex h-4 w-8 shrink-0 items-center justify-center text-xs text-blue-500">
+        <div className="flex h-4 shrink-0 items-center justify-center rounded bg-ui-accent-soft px-1 text-[9px] font-semibold uppercase tracking-wide text-ui-accent">
           Locked
         </div>
       )}
@@ -151,11 +151,11 @@ export default function Toolbar() {
       {tip && (
         <span
           role="tooltip"
-          className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs text-white shadow"
-          style={{ top: tip.top, left: tip.left }}
+          className="pointer-events-none fixed z-50 -translate-y-1/2 animate-fade-in whitespace-nowrap rounded-md bg-[rgb(17_19_24)] px-2 py-1 text-[12px] font-medium text-white shadow-pop dark:bg-[rgb(236_236_240)] dark:text-[rgb(17_19_24)]"
+          style={{ top: tip.top, left: tip.left + 4 }}
         >
           {tip.label}
-          {tip.shortcut && <span className="ml-1.5 text-gray-400">{tip.shortcut}</span>}
+          {tip.shortcut && <span className="ml-2 opacity-60">{tip.shortcut}</span>}
         </span>
       )}
     </aside>

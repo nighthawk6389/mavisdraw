@@ -62,13 +62,13 @@ export default function ProposalChangeList({
         </li>
       ))}
       {connections.map((conn, i) => (
-        <li key={`conn-${i}`} className="flex items-center gap-1 text-blue-700">
+        <li key={`conn-${i}`} className="flex items-center gap-1 text-ui-accent">
           <span className="w-4 text-center font-mono text-xs">&rarr;</span>
           <span>
             &quot;{conn.fromLabel}&quot; &rarr; &quot;{conn.toLabel}&quot;
-            {conn.label && <span className="text-gray-500"> ({conn.label})</span>}
+            {conn.label && <span className="text-ui-subtle"> ({conn.label})</span>}
             {(conn.fromComponentId || conn.toComponentId) && (
-              <span className="text-gray-500"> — recorded: one end is on another diagram</span>
+              <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>
             )}
           </span>
         </li>

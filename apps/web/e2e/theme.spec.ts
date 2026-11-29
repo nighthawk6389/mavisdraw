@@ -18,7 +18,7 @@ test.describe('Dark mode', () => {
     await mockAuthAndOpenEditor(page);
     expect(await isDark(page)).toBe(true);
     // Panels are dark, and the board is inverted for display
-    expect(await background(page, 'toolbar')).toBe('rgb(28, 28, 32)');
+    expect(await background(page, 'toolbar')).toMatch(/^rgba?\(28, 28, 32/);
     const filter = await page
       .locator('canvas.mavis-canvas-layer')
       .first()
@@ -30,7 +30,7 @@ test.describe('Dark mode', () => {
     await page.getByTestId('theme-toggle').click();
     await page.keyboard.press('Escape');
     expect(await isDark(page)).toBe(false);
-    expect(await background(page, 'toolbar')).toBe('rgb(255, 255, 255)');
+    expect(await background(page, 'toolbar')).toMatch(/^rgba?\(255, 255, 255/);
     await page.reload();
     await expect(page.getByTestId('toolbar')).toBeVisible();
     expect(await isDark(page)).toBe(false);

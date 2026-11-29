@@ -60,7 +60,7 @@ export default function TemplateDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4"
       onClick={close}
     >
       <div
@@ -69,22 +69,22 @@ export default function TemplateDialog() {
         role="dialog"
         aria-modal="true"
         aria-label="Insert a template"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
-          <h2 className="font-semibold text-gray-900">Insert a template</h2>
+          <h2 className="font-semibold text-ui-fg">Insert a template</h2>
           <button
             type="button"
             aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
+            className="text-ui-subtle hover:text-ui-muted"
             onClick={close}
           >
             ×
           </button>
         </div>
         <div className="overflow-y-auto px-5 py-4">
-          <p className="mb-3 text-sm text-gray-600">
+          <p className="mb-3 text-sm text-ui-muted">
             Each template is a multi-level map: boxes marked ↗ open into their own diagram.
             Everything is editable.
           </p>
@@ -94,7 +94,7 @@ export default function TemplateDialog() {
           <button
             type="button"
             onClick={close}
-            className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800"
+            className="px-3 py-1.5 text-sm text-ui-muted hover:text-ui-fg"
           >
             Cancel
           </button>
@@ -102,7 +102,7 @@ export default function TemplateDialog() {
             type="button"
             disabled={busy}
             onClick={() => void insert()}
-            className="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            className="ui-btn ui-btn-primary"
           >
             {busy ? 'Adding…' : 'Insert'}
           </button>

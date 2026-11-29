@@ -67,17 +67,17 @@ export default function VerifyEmailPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-ui-sunken px-4">
       <div
-        className="w-full max-w-md rounded-lg border border-gray-200 bg-white p-6 text-center shadow-sm"
+        className="w-full max-w-md rounded-lg border border-ui-border bg-ui-surface p-6 text-center shadow-sm"
         data-testid="verify-email"
         aria-live="polite"
       >
-        {state.status === 'working' && <p className="text-gray-600">Confirming your email…</p>}
+        {state.status === 'working' && <p className="text-ui-muted">Confirming your email…</p>}
         {state.status === 'done' && (
           <>
-            <h1 className="text-lg font-semibold text-gray-900">Your email is confirmed</h1>
-            <p className="mt-2 text-sm text-gray-600">
+            <h1 className="text-lg font-semibold text-ui-fg">Your email is confirmed</h1>
+            <p className="mt-2 text-sm text-ui-muted">
               {state.claimed > 0
                 ? `${state.claimed} ${state.claimed === 1 ? 'invitation was' : 'invitations were'} waiting for you, and ${state.claimed === 1 ? "it's" : "they're"} now in your dashboard.`
                 : 'Anything shared with this address will now come straight to you.'}
@@ -85,7 +85,7 @@ export default function VerifyEmailPage() {
             <button
               type="button"
               onClick={() => navigate('/', { replace: true })}
-              className="mt-5 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="mt-5 rounded-md bg-ui-accent px-4 py-2 text-sm font-medium text-white hover:bg-ui-accent-hover"
             >
               {signedIn && state.signedInAsThem ? 'Go to your dashboard' : 'Continue'}
             </button>
@@ -93,8 +93,8 @@ export default function VerifyEmailPage() {
         )}
         {state.status === 'failed' && (
           <>
-            <h1 className="text-lg font-semibold text-gray-900">We couldn’t confirm your email</h1>
-            <p className="mt-2 text-sm text-gray-600" role="alert">
+            <h1 className="text-lg font-semibold text-ui-fg">We couldn’t confirm your email</h1>
+            <p className="mt-2 text-sm text-ui-muted" role="alert">
               {state.message}
             </p>
             <div className="mt-5 flex justify-center gap-3">
@@ -103,7 +103,7 @@ export default function VerifyEmailPage() {
                   type="button"
                   onClick={resend}
                   disabled={resent === 'sending' || resent === 'sent'}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                  className="ui-btn ui-btn-primary disabled:opacity-60"
                 >
                   {resent === 'sent' ? 'New link sent' : 'Send a new link'}
                 </button>
@@ -111,7 +111,7 @@ export default function VerifyEmailPage() {
               <button
                 type="button"
                 onClick={() => navigate('/', { replace: true })}
-                className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                className="rounded-md border border-ui-border-strong px-4 py-2 text-sm text-ui-fg hover:bg-ui-hover"
               >
                 Continue
               </button>

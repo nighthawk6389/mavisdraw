@@ -40,10 +40,13 @@ const box = (id: string, diagramId: string, x: number) => ({
 
 /** Export the open project as a .mavisdraw file and return its text. */
 async function exportFile(page: Page): Promise<string> {
-  await page.locator('button[title="Export diagram"]').click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByTestId('export-format').selectOption('mavisdraw');
   const download = page.waitForEvent('download');
-  await page.locator('button.bg-blue-600:has-text("Export")').click();
+  await page
+    .getByRole('dialog', { name: 'Export' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click();
   return readFile(await (await download).path(), 'utf8');
 }
 

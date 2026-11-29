@@ -55,7 +55,7 @@ function FolderInput({ onPick, label }: { onPick: (files: FileList) => void; lab
     ref.current?.setAttribute('directory', '');
   }, []);
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-ui-accent px-3 py-2 text-sm font-medium text-white hover:bg-ui-accent-hover">
       {label}
       <input
         ref={ref}
@@ -231,7 +231,7 @@ export default function RepoMapDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4"
       onClick={() => setOpen(false)}
     >
       <div
@@ -241,15 +241,15 @@ export default function RepoMapDialog() {
         aria-modal="true"
         aria-label="Map ⇄ code"
         data-testid="repo-dialog"
-        className="w-full max-w-xl rounded-xl bg-white shadow-xl"
+        className="w-full max-w-xl rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
-          <h2 className="font-semibold text-gray-900">Map ⇄ code</h2>
+          <h2 className="font-semibold text-ui-fg">Map ⇄ code</h2>
           <button
             type="button"
             aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
+            className="text-ui-subtle hover:text-ui-muted"
             onClick={() => setOpen(false)}
           >
             ×
@@ -257,7 +257,7 @@ export default function RepoMapDialog() {
         </div>
 
         {!source ? (
-          <div className="space-y-5 px-5 py-4 text-sm text-gray-700">
+          <div className="space-y-5 px-5 py-4 text-sm text-ui-fg">
             <p>
               Turn a repository into a nested architecture map: one level per app and package
               (linked to its code), their main folders inside, and the databases, caches, topics,
@@ -265,12 +265,12 @@ export default function RepoMapDialog() {
               against the code to see what changed.
             </p>
             <div>
-              <div className="mb-2 font-medium text-gray-900">From a folder on this computer</div>
+              <div className="mb-2 font-medium text-ui-fg">From a folder on this computer</div>
               <FolderInput
                 label={busy ? 'Reading…' : 'Choose a repository folder'}
                 onPick={(f) => void generateFromFolder(f)}
               />
-              <p className="mt-1 text-xs text-gray-500">
+              <p className="mt-1 text-xs text-ui-subtle">
                 Only file names, manifests and deployment config (package.json, go.mod,
                 docker-compose, Kubernetes, .env.example…) are read, in your browser. Passwords in
                 connection strings never reach the map.
@@ -278,10 +278,10 @@ export default function RepoMapDialog() {
             </div>
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-medium text-gray-900">From GitHub</span>
+                <span className="font-medium text-ui-fg">From GitHub</span>
                 {connections.length > 0 && (
                   <span
-                    className="flex rounded-md border border-gray-200 text-xs"
+                    className="flex rounded-md border border-ui-border text-xs"
                     role="group"
                     aria-label="How many repositories"
                   >
@@ -290,7 +290,7 @@ export default function RepoMapDialog() {
                         key={label}
                         type="button"
                         aria-pressed={several === (i === 1)}
-                        className={`px-2 py-0.5 ${several === (i === 1) ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'} ${i === 0 ? 'rounded-l-md' : 'rounded-r-md'}`}
+                        className={`px-2 py-0.5 ${several === (i === 1) ? 'bg-gray-900 text-white' : 'text-ui-muted hover:bg-ui-hover'} ${i === 0 ? 'rounded-l-md' : 'rounded-r-md'}`}
                         onClick={() => setSeveral(i === 1)}
                       >
                         {label}
@@ -300,7 +300,7 @@ export default function RepoMapDialog() {
                 )}
               </div>
               {connections.length === 0 ? (
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-ui-subtle">
                   Connect GitHub (header → GitHub) to map a repository there.
                 </p>
               ) : several ? (
@@ -316,7 +316,7 @@ export default function RepoMapDialog() {
                     value={repoChoice}
                     onChange={(e) => setRepoChoice(e.target.value)}
                     aria-label="Repository"
-                    className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5"
+                    className="ui-input pr-8 h-9 min-w-0 flex-1"
                   >
                     <option value="">Choose a repository…</option>
                     {repos.map((r) => (
@@ -330,12 +330,12 @@ export default function RepoMapDialog() {
                     onChange={(e) => setRef(e.target.value)}
                     placeholder="branch (default)"
                     aria-label="Branch"
-                    className="w-32 rounded-md border border-gray-300 px-2 py-1.5"
+                    className="w-32 rounded-md border border-ui-border-strong px-2 py-1.5"
                   />
                   <button
                     type="button"
                     disabled={!repoChoice || busy}
-                    className="rounded-md bg-blue-600 px-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="ui-btn ui-btn-primary"
                     onClick={() => void generateFromGitHub()}
                   >
                     Map it
@@ -345,9 +345,9 @@ export default function RepoMapDialog() {
             </div>
           </div>
         ) : (
-          <div className="px-5 py-4 text-sm text-gray-700">
+          <div className="px-5 py-4 text-sm text-ui-fg">
             <p className="mb-3" data-testid="repo-linked">
-              Mapped from <span className="font-medium text-gray-900">{source.label}</span> ·{' '}
+              Mapped from <span className="font-medium text-ui-fg">{source.label}</span> ·{' '}
               {timeAgo(source.generatedAt)} · {source.model.components.length} components
             </p>
             <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -355,7 +355,7 @@ export default function RepoMapDialog() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="ui-btn ui-btn-primary"
                   onClick={() => void checkGitHub()}
                 >
                   {busy ? (progress ?? 'Checking…') : 'Check against the code'}
@@ -389,7 +389,7 @@ export default function RepoMapDialog() {
 
             {drift && drift.length > 0 && (
               <>
-                <h3 className="mb-2 font-medium text-gray-900">
+                <h3 className="mb-2 font-medium text-ui-fg">
                   {drift.length} {drift.length === 1 ? 'change' : 'changes'} in the code since the
                   map was made
                 </h3>
@@ -401,16 +401,16 @@ export default function RepoMapDialog() {
                     return (
                       <li
                         key={i}
-                        className="flex items-center gap-2 rounded-md bg-gray-50 px-3 py-2"
+                        className="flex items-center gap-2 rounded-md bg-ui-sunken px-3 py-2"
                         data-testid="drift-item"
                       >
-                        <span className={`flex-1 ${done ? 'text-gray-400 line-through' : ''}`}>
+                        <span className={`flex-1 ${done ? 'text-ui-subtle line-through' : ''}`}>
                           {describeDrift(change)}
                         </span>
                         {portal && change.kind !== 'component-added' && (
                           <button
                             type="button"
-                            className="text-xs text-gray-500 hover:text-gray-800"
+                            className="text-xs text-ui-subtle hover:text-ui-fg"
                             onClick={() => focusElement(portal)}
                           >
                             Show
@@ -422,7 +422,7 @@ export default function RepoMapDialog() {
                           <button
                             type="button"
                             disabled={busy}
-                            className="rounded bg-white px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50"
+                            className="rounded bg-ui-surface px-2 py-0.5 text-xs font-medium text-ui-accent ring-1 ring-ui-accent/30 hover:bg-ui-accent-soft"
                             onClick={() => void fix(change, i)}
                           >
                             {actionFor(change)}
@@ -435,7 +435,7 @@ export default function RepoMapDialog() {
                 <div className="mt-3 flex justify-end">
                   <button
                     type="button"
-                    className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+                    className="ui-btn ui-btn-secondary"
                     onClick={() =>
                       void run(async () => {
                         await markUpToDate();

@@ -9,7 +9,7 @@ export default function PresenterBanner() {
   if (!remote || following || presenting) return null;
   return (
     <div
-      className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900 shadow-md"
+      className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-ui-accent/30 bg-ui-accent-soft px-4 py-1.5 text-xs text-blue-900 shadow-md"
       role="status"
       data-testid="presenter-banner"
     >
@@ -18,7 +18,7 @@ export default function PresenterBanner() {
       </span>
       <button
         type="button"
-        className="rounded-full bg-blue-600 px-3 py-0.5 font-medium text-white hover:bg-blue-700"
+        className="ui-btn ui-btn-primary ui-btn-sm"
         onClick={() => void usePresentStore.getState().follow()}
       >
         Follow

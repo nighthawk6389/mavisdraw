@@ -127,16 +127,16 @@ export default function PortalProperties() {
 
   return (
     <div
-      className="bg-white border border-gray-200 rounded-lg shadow-sm p-3 w-56"
+      className="bg-ui-surface border border-ui-border rounded-lg shadow-sm p-3 w-56"
       data-testid="portal-properties"
     >
-      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+      <h3 className="text-xs font-semibold text-ui-subtle uppercase tracking-wide mb-2">
         Portal Properties
       </h3>
 
       {/* Label */}
       <div className="mb-3">
-        <label className="text-xs text-gray-500 block mb-1">Label</label>
+        <label className="text-xs text-ui-subtle block mb-1">Label</label>
         <input
           type="text"
           className="w-full px-2 py-1 text-sm border border-gray-300 rounded
@@ -152,10 +152,9 @@ export default function PortalProperties() {
 
       {/* Portal style */}
       <div className="mb-3">
-        <label className="text-xs text-gray-500 block mb-1">Style</label>
+        <label className="text-xs text-ui-subtle block mb-1">Style</label>
         <select
-          className="w-full px-2 py-1 text-sm border border-gray-300 rounded
-            focus:outline-none focus:border-blue-400 bg-white"
+          className="ui-input pr-8 h-9 w-full border-gray-300 focus:border-blue-400 bg-white"
           value={selectedPortal.portalStyle}
           onChange={handleStyleChange}
         >
@@ -169,7 +168,7 @@ export default function PortalProperties() {
 
       {/* Target info */}
       {hasTarget && targetDiagram && (
-        <div className="mb-3 px-2 py-1.5 bg-blue-50 rounded text-xs text-blue-700">
+        <div className="mb-3 px-2 py-1.5 bg-ui-accent-soft rounded text-xs text-ui-accent">
           Linked to: <strong>{targetDiagram.title}</strong>
         </div>
       )}
@@ -187,10 +186,9 @@ export default function PortalProperties() {
             </button>
 
             <div>
-              <label className="text-xs text-gray-500 block mb-1">Link Existing</label>
+              <label className="text-xs text-ui-subtle block mb-1">Link Existing</label>
               <select
-                className="w-full px-2 py-1 text-xs border border-gray-300 rounded
-                  focus:outline-none focus:border-blue-400 bg-white"
+                className="ui-input pr-8 h-7 px-2 text-xs w-full border-gray-300 focus:border-blue-400 bg-white"
                 value=""
                 onChange={handleLinkExisting}
               >
@@ -228,23 +226,23 @@ export default function PortalProperties() {
 
       {/* GitHub Link */}
       <div className="mt-3 border-t pt-3">
-        <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+        <h4 className="text-xs font-semibold text-ui-subtle uppercase tracking-wide mb-2">
           GitHub Link
         </h4>
 
         {selectedPortal.githubLink ? (
           <div className="space-y-1.5">
-            <div className="px-2 py-1.5 bg-gray-50 rounded text-xs text-gray-700">
+            <div className="px-2 py-1.5 bg-ui-sunken rounded text-xs text-ui-fg">
               <span className="font-medium">
                 {selectedPortal.githubLink.owner}/{selectedPortal.githubLink.repo}
               </span>
               {selectedPortal.githubLink.path && (
-                <span className="text-gray-500"> / {selectedPortal.githubLink.path}</span>
+                <span className="text-ui-subtle"> / {selectedPortal.githubLink.path}</span>
               )}
               {selectedPortal.githubLink.ref &&
                 selectedPortal.githubLink.ref !== 'main' &&
                 selectedPortal.githubLink.ref !== 'HEAD' && (
-                  <span className="text-gray-400"> ({selectedPortal.githubLink.ref})</span>
+                  <span className="text-ui-subtle"> ({selectedPortal.githubLink.ref})</span>
                 )}
             </div>
             <button
@@ -271,7 +269,7 @@ export default function PortalProperties() {
             Link Repository
           </button>
         ) : (
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-ui-subtle">
             Connect a GitHub account first via the GitHub button in the toolbar.
           </p>
         )}

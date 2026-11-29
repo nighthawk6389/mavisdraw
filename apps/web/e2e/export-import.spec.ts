@@ -44,7 +44,7 @@ test.describe('Export Dialog', () => {
     await expect(page.locator('h2:has-text("Export")')).not.toBeVisible();
 
     // Click the Export button in the header bar
-    await page.locator('button[title="Export diagram"]').click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
     await expect(page.locator('h2:has-text("Export")')).toBeVisible();
 
     // Close with the X button
@@ -98,7 +98,10 @@ test.describe('Export Dialog', () => {
 
     // Trigger download
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('button.bg-blue-600:has-text("Export")').click();
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
     const download = await downloadPromise;
 
     // Verify downloaded file
@@ -122,7 +125,10 @@ test.describe('Export Dialog', () => {
     await select.selectOption('svg');
 
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('button.bg-blue-600:has-text("Export")').click();
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
     const download = await downloadPromise;
 
     expect(download.suggestedFilename()).toMatch(/\.svg$/);
@@ -260,7 +266,10 @@ test.describe('Version History Panel', () => {
     // Type a label and save
     const input = page.locator('input[placeholder="Version label..."]');
     await input.fill('Test Version 1');
-    await page.locator('button.bg-blue-600:has-text("Save")').click();
+    await page
+      .getByTestId('version-history')
+      .getByRole('button', { name: 'Save', exact: true })
+      .click();
 
     // Wait for the snapshot to appear in the list
     await expect(page.getByTestId('version-entry').getByText('Test Version 1')).toBeVisible({

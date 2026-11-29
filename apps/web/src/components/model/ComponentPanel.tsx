@@ -105,11 +105,11 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
         />
       ) : (
         <>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-ui-subtle">
             Component
           </div>
-          <div className="mt-1 font-medium text-gray-900">{label}</div>
-          <p className="mt-2 text-xs text-gray-500">
+          <div className="mt-1 font-medium text-ui-fg">{label}</div>
+          <p className="mt-2 text-xs text-ui-subtle">
             Details, other appearances and dependencies show up once the map is saved.
           </p>
         </>
@@ -227,7 +227,7 @@ function ComponentDetails({
       <div className="flex items-center justify-between gap-2">
         <select
           aria-label="Kind"
-          className="rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600"
+          className="ui-input pr-8 h-9 w-auto bg-ui-sunken text-[11px] uppercase tracking-wide"
           value={component.kind}
           disabled={!canEdit}
           onChange={(e) => void save({ kind: e.target.value })}
@@ -243,7 +243,7 @@ function ComponentDetails({
             {elsewhere.length > 0 && (
               <button
                 type="button"
-                className="text-gray-500 hover:text-gray-800"
+                className="text-ui-subtle hover:text-ui-fg"
                 title="Make this shape its own component"
                 onClick={() => unlinkComponent(element.id)}
               >
@@ -252,7 +252,7 @@ function ComponentDetails({
             )}
             <button
               type="button"
-              className="text-blue-600 hover:text-blue-800"
+              className="text-ui-accent hover:text-ui-accent-hover"
               onClick={() => setLinking((v) => !v)}
               aria-expanded={linking}
             >
@@ -264,7 +264,7 @@ function ComponentDetails({
 
       {linking && (
         <div
-          className="rounded border border-blue-100 bg-blue-50/50 p-2"
+          className="rounded border border-blue-100 bg-ui-accent-soft/50 p-2"
           data-testid="link-component"
         >
           <input
@@ -280,21 +280,21 @@ function ComponentDetails({
               <li key={c.id}>
                 <button
                   type="button"
-                  className="w-full truncate rounded px-1.5 py-1 text-left hover:bg-white"
+                  className="w-full truncate rounded px-1.5 py-1 text-left hover:bg-ui-surface"
                   onClick={() => {
                     linkToComponent(element.id, c);
                     setLinking(false);
                   }}
                 >
                   {c.name}
-                  <span className="ml-1 text-xs text-gray-400">
+                  <span className="ml-1 text-xs text-ui-subtle">
                     {c.appearances[0]?.path.join(' › ')}
                   </span>
                 </button>
               </li>
             ))}
             {linkable.length === 0 && (
-              <li className="px-1.5 py-1 text-xs text-gray-400">Nothing to link</li>
+              <li className="px-1.5 py-1 text-xs text-ui-subtle">Nothing to link</li>
             )}
           </ul>
         </div>
@@ -320,11 +320,11 @@ function ComponentDetails({
           {component.appearances.map((a) => (
             <li key={a.elementId}>
               {a.diagramId === activeDiagramId ? (
-                <span className="text-gray-500">{a.path.join(' › ')} (here)</span>
+                <span className="text-ui-subtle">{a.path.join(' › ')} (here)</span>
               ) : (
                 <button
                   type="button"
-                  className="text-left text-blue-600 hover:underline"
+                  className="text-left text-ui-accent hover:underline"
                   onClick={() => showAppearance(a.diagramId, a.elementId)}
                 >
                   {a.path.join(' › ')}
@@ -333,7 +333,7 @@ function ComponentDetails({
             </li>
           ))}
           {component.detailDiagramId && (
-            <li className="text-xs text-gray-500">Opens into its own diagram</li>
+            <li className="text-xs text-ui-subtle">Opens into its own diagram</li>
           )}
         </ul>
       </Section>
@@ -408,7 +408,7 @@ function ComponentDetails({
                 href={l.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="truncate text-blue-600 hover:underline"
+                className="truncate text-ui-accent hover:underline"
               >
                 {l.label}
               </a>
@@ -416,7 +416,7 @@ function ComponentDetails({
                 <button
                   type="button"
                   aria-label={`Remove link ${l.label}`}
-                  className="text-gray-400 hover:text-red-600"
+                  className="text-ui-subtle hover:text-red-600"
                   onClick={() => void save({ links: component.links.filter((_, j) => j !== i) })}
                 >
                   ×
@@ -457,7 +457,7 @@ function ComponentDetails({
               value={linkDraft.url}
               onChange={(e) => setLinkDraft((d) => ({ ...d, url: e.target.value }))}
             />
-            <button type="submit" className="rounded bg-gray-100 px-2 text-xs hover:bg-gray-200">
+            <button type="submit" className="rounded bg-ui-hover px-2 text-xs hover:bg-ui-hover">
               Add
             </button>
           </form>
@@ -466,7 +466,7 @@ function ComponentDetails({
 
       {component.code && (
         <Section title="Code">
-          <code className="text-xs text-gray-700">
+          <code className="text-xs text-ui-fg">
             {component.code.repo ? `${component.code.repo}/` : ''}
             {component.code.path || '(repository root)'}
           </code>
@@ -501,7 +501,7 @@ function ComponentDetails({
                 {canEdit && (
                   <button
                     type="button"
-                    className="shrink-0 text-xs text-blue-600 hover:underline"
+                    className="shrink-0 text-xs text-ui-accent hover:underline"
                     onClick={() => drawRelationshipHere(r, activeDiagramId, model)}
                   >
                     Draw
@@ -519,7 +519,7 @@ function ComponentDetails({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ui-subtle">
         {title}
       </div>
       {children}
@@ -538,15 +538,15 @@ function DependencyList({
   empty: string;
   testId: string;
 }) {
-  if (items.length === 0) return <p className="text-xs text-gray-400">{empty}</p>;
+  if (items.length === 0) return <p className="text-xs text-ui-subtle">{empty}</p>;
   return (
     <ul className="space-y-0.5" data-testid={testId}>
       {items.map((d) => (
         <li key={`${d.relationship.id}`} className="truncate">
           {nameOf(d.componentId)}
-          {d.via && <span className="text-xs text-gray-400"> via {nameOf(d.via)}</span>}
+          {d.via && <span className="text-xs text-ui-subtle"> via {nameOf(d.via)}</span>}
           {(d.relationship.technology || d.relationship.labels[0]) && (
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-ui-subtle">
               {' '}
               · {d.relationship.technology ?? d.relationship.labels[0]}
             </span>
@@ -600,14 +600,14 @@ function TagEditor({
       {shown.map((tag) => (
         <span
           key={tag}
-          className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
+          className="inline-flex items-center gap-1 rounded-full bg-ui-hover px-2 py-0.5 text-xs text-ui-fg"
         >
           {tag}
           {canEdit && (
             <button
               type="button"
               aria-label={`Remove tag ${tag}`}
-              className="text-gray-400 hover:text-red-600"
+              className="text-ui-subtle hover:text-red-600"
               onClick={() => commit(shown.filter((t) => t !== tag))}
             >
               ×
@@ -615,11 +615,11 @@ function TagEditor({
           )}
         </span>
       ))}
-      {shown.length === 0 && !canEdit && <span className="text-xs text-gray-400">No tags</span>}
+      {shown.length === 0 && !canEdit && <span className="text-xs text-ui-subtle">No tags</span>}
       {canEdit && shown.length < 20 && (
         <input
           aria-label="Add a tag"
-          className="min-w-[6rem] flex-1 rounded border border-transparent px-1 py-0.5 text-xs focus:border-blue-400 focus:outline-none"
+          className="min-w-[6rem] flex-1 rounded border border-transparent px-1 py-0.5 text-xs focus:border-ui-accent focus:outline-none"
           placeholder="Add a tag"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

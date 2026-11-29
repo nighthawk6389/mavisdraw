@@ -167,7 +167,7 @@ function MinimapCanvas() {
 
   return (
     <div
-      className="absolute bottom-14 right-3 z-20 overflow-hidden rounded-lg border border-gray-200 bg-white/95 shadow-sm"
+      className="ui-island absolute bottom-[60px] right-3 z-20 animate-pop-in overflow-hidden"
       data-testid="minimap"
     >
       <canvas

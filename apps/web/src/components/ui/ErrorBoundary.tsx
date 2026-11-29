@@ -27,24 +27,24 @@ export default class ErrorBoundary extends React.Component<{ children: React.Rea
     return (
       <div
         role="alert"
-        className="flex min-h-screen items-center justify-center bg-gray-50 p-6"
+        className="flex min-h-screen items-center justify-center bg-ui-sunken p-6"
         data-testid="crash-screen"
       >
-        <div className="max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm">
-          <h1 className="mb-2 text-lg font-semibold text-gray-900">Something went wrong</h1>
-          <p className="mb-4 text-sm text-gray-600">
+        <div className="max-w-md rounded-xl border border-ui-border bg-ui-surface p-6 text-center shadow-sm">
+          <h1 className="mb-2 text-lg font-semibold text-ui-fg">Something went wrong</h1>
+          <p className="mb-4 text-sm text-ui-muted">
             MavisDraw hit an unexpected error. Your recent edits are kept in this browser —
             reloading brings them back.
           </p>
           <button
             type="button"
-            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            className="ui-btn ui-btn-primary"
             onClick={() => window.location.reload()}
           >
             Reload
           </button>
           {this.state.reportId && (
-            <p className="mt-3 text-xs text-gray-400">Reference: {this.state.reportId}</p>
+            <p className="mt-3 text-xs text-ui-subtle">Reference: {this.state.reportId}</p>
           )}
         </div>
       </div>

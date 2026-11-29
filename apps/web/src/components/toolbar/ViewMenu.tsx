@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import ToolButton, { type ToolTip } from './ToolButton';
 import { useUIStore } from '../../stores/uiStore';
 import { useThemeStore } from '../../stores/themeStore';
@@ -166,7 +167,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
           aria-label="View options"
           data-testid="view-menu"
           onKeyDown={onMenuKeyDown}
-          className="fixed z-50 min-w-[220px] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl"
+          className="ui-popover fixed z-50 min-w-[230px] p-1"
           style={{ left: anchor.right + 8, top }}
         >
           {toggles.map((t) => (
@@ -176,14 +177,14 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
               role="menuitemcheckbox"
               aria-checked={t.checked}
               data-testid={t.testId}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-gray-800 outline-none hover:bg-blue-50 focus-visible:bg-blue-50"
+              className="ui-menu-item"
               onClick={t.toggle}
             >
-              <span className="w-4 text-blue-600" aria-hidden="true">
-                {t.checked ? '✓' : ''}
+              <span className="flex w-4 justify-center text-ui-accent" aria-hidden="true">
+                {t.checked ? <Check size={14} strokeWidth={2.25} /> : null}
               </span>
               <span className="flex-1">{t.label}</span>
-              {t.hint && <span className="text-xs text-gray-400">{t.hint}</span>}
+              {t.hint && <span className="text-xs text-ui-subtle">{t.hint}</span>}
             </button>
           ))}
         </div>

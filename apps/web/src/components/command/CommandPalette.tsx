@@ -485,7 +485,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center bg-black/20 pt-[12vh]"
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in pt-[12vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -496,7 +496,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-[560px] max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl"
+        className="w-[560px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
       >
         <input
           ref={inputRef}
@@ -506,7 +506,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           aria-activedescendant={results[active] ? `cmd-${results[active].id}` : undefined}
           aria-label="Search shapes, diagrams and commands"
           placeholder="Jump to a shape or diagram, or run a command…"
-          className="w-full border-b border-gray-100 px-4 py-3 text-base outline-none"
+          className="w-full border-b border-ui-border px-4 py-3 text-base outline-none"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -521,7 +521,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           className="max-h-[50vh] overflow-y-auto py-1"
         >
           {results.length === 0 && (
-            <li className="px-4 py-6 text-center text-sm text-gray-400">No matches</li>
+            <li className="px-4 py-6 text-center text-sm text-ui-subtle">No matches</li>
           )}
           {results.map((r, i) => (
             <li
@@ -531,7 +531,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
               aria-selected={i === active}
               data-index={i}
               className={`flex cursor-pointer items-center gap-3 px-4 py-2 text-sm ${
-                i === active ? 'bg-blue-50' : ''
+                i === active ? 'bg-ui-accent-soft' : ''
               }`}
               onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
@@ -539,16 +539,16 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                 choose(r);
               }}
             >
-              <span className="w-16 shrink-0 text-xs uppercase tracking-wide text-gray-400">
+              <span className="w-16 shrink-0 text-xs uppercase tracking-wide text-ui-subtle">
                 {kindLabel[r.kind]}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-gray-900">{r.title}</span>
+                <span className="block truncate text-ui-fg">{r.title}</span>
                 {r.subtitle && (
-                  <span className="block truncate text-xs text-gray-500">{r.subtitle}</span>
+                  <span className="block truncate text-xs text-ui-subtle">{r.subtitle}</span>
                 )}
               </span>
-              {r.hint && <span className="text-xs text-gray-400">{r.hint}</span>}
+              {r.hint && <span className="text-xs text-ui-subtle">{r.hint}</span>}
             </li>
           ))}
         </ul>

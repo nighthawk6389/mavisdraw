@@ -24,7 +24,7 @@ const PATTERNS_IN_ALL = 6;
 function ShapeHint({ entry }: { entry: CatalogEntry }) {
   if (entry.stencil) {
     return (
-      <span className="text-gray-400" title="Drawn as this pattern">
+      <span className="text-ui-subtle" title="Drawn as this pattern">
         <StencilPreview
           id={entry.stencil}
           width={28}
@@ -36,7 +36,7 @@ function ShapeHint({ entry }: { entry: CatalogEntry }) {
   }
   if (entry.shape === 'rectangle') return null;
   return (
-    <span className="text-[10px] uppercase tracking-wide text-gray-400">
+    <span className="text-[10px] uppercase tracking-wide text-ui-subtle">
       {entry.shape === 'cylinder' ? 'datastore' : 'queue'}
     </span>
   );
@@ -52,9 +52,9 @@ function PatternTile({ stencil }: { stencil: StencilDefinition }) {
       onClick={() => insertPattern(stencil)}
       title={`${stencil.name}: ${stencil.description}`}
       aria-label={`Add ${stencil.name}`}
-      className="flex flex-col items-center gap-1 rounded-md border border-transparent px-1 pb-1 pt-1.5 text-[11px] leading-tight text-gray-600 hover:border-gray-200 hover:bg-gray-50 focus-visible:border-blue-300"
+      className="flex flex-col items-center gap-1 rounded-md border border-transparent px-1 pb-1 pt-1.5 text-[11px] leading-tight text-ui-muted hover:border-ui-border hover:bg-ui-hover focus-visible:border-ui-accent/40"
     >
-      <span className="text-gray-700">
+      <span className="text-ui-fg">
         <StencilPreview id={stencil.id} width={60} height={36} />
       </span>
       <span className="line-clamp-2 w-full text-center">{shortName(stencil)}</span>
@@ -79,7 +79,7 @@ function PatternGrid({ patterns, grouped }: { patterns: StencilDefinition[]; gro
         if (inCategory.length === 0) return null;
         return (
           <section key={category} aria-label={category} className="px-1 pb-1">
-            <h4 className="px-1 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+            <h4 className="px-1 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-ui-subtle">
               {category}
             </h4>
             <div className="grid grid-cols-3 gap-1">
@@ -152,9 +152,9 @@ export default function LibraryPanel() {
       ref={panelRef}
       data-testid="library-panel"
       aria-label="Shape library"
-      className="flex max-h-[70vh] w-80 flex-col rounded-lg border border-gray-200 bg-white shadow-lg"
+      className="flex max-h-[70vh] w-80 flex-col rounded-lg border border-ui-border bg-ui-surface shadow-lg"
     >
-      <header className="flex items-center gap-2 border-b border-gray-100 p-2">
+      <header className="flex items-center gap-2 border-b border-ui-border p-2">
         <input
           type="search"
           autoFocus
@@ -165,19 +165,19 @@ export default function LibraryPanel() {
           }}
           placeholder="Search: topic, DLQ, Postgres, S3, Pod…"
           aria-label="Search the library"
-          className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1 text-sm focus:border-blue-400 focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-ui-border-strong px-2 py-1 text-sm focus:border-ui-accent focus:outline-none"
         />
         <button
           type="button"
           onClick={() => setShowLibrary(false)}
-          className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+          className="rounded p-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
           aria-label="Close the library"
         >
           ×
         </button>
       </header>
       <nav
-        className="flex flex-wrap gap-1 border-b border-gray-100 px-2 py-1.5"
+        className="flex flex-wrap gap-1 border-b border-ui-border px-2 py-1.5"
         aria-label="Patterns and providers"
       >
         {TABS.map((t) => (
@@ -187,7 +187,9 @@ export default function LibraryPanel() {
             onClick={() => setTab(t)}
             aria-pressed={tab === t}
             className={`rounded px-2 py-0.5 text-xs ${
-              tab === t ? 'bg-blue-50 font-medium text-blue-700' : 'text-gray-500 hover:bg-gray-50'
+              tab === t
+                ? 'bg-ui-accent-soft font-medium text-ui-accent'
+                : 'text-ui-subtle hover:bg-ui-hover'
             }`}
           >
             {t === 'all' ? 'All' : t === 'patterns' ? 'Patterns' : PROVIDERS[t].label}
@@ -198,7 +200,7 @@ export default function LibraryPanel() {
         {patterns.length > 0 && (
           <div data-testid="library-patterns" aria-label="Patterns" role="group" className="pb-1">
             {tab === 'all' && (
-              <h4 className="px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <h4 className="px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ui-subtle">
                 Patterns
               </h4>
             )}
@@ -206,13 +208,13 @@ export default function LibraryPanel() {
           </div>
         )}
         {tab === 'all' && patterns.length > 0 && entries.length > 0 && (
-          <h4 className="border-t border-gray-100 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+          <h4 className="border-t border-ui-border px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ui-subtle">
             Services
           </h4>
         )}
         <ul className="p-1" role="list">
           {entries.length === 0 && patterns.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-gray-400">Nothing called that</li>
+            <li className="px-3 py-6 text-center text-sm text-ui-subtle">Nothing called that</li>
           )}
           {entries.map((entry) => (
             <li key={entry.id}>
@@ -221,14 +223,14 @@ export default function LibraryPanel() {
                 data-testid="library-item"
                 data-entry={entry.id}
                 onClick={() => insertFromLibrary(entry)}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50"
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-ui-hover"
                 title={`Add ${entry.name}${entry.provider === 'generic' ? '' : ` (${PROVIDERS[entry.provider].label})`}`}
               >
                 <LibraryIcon id={entry.icon} color={PROVIDERS[entry.provider].color} />
-                <span className="min-w-0 flex-1 truncate text-gray-800">{entry.name}</span>
+                <span className="min-w-0 flex-1 truncate text-ui-fg">{entry.name}</span>
                 <ShapeHint entry={entry} />
                 {tab === 'all' && entry.provider !== 'generic' && (
-                  <span className="text-[10px] text-gray-400">
+                  <span className="text-[10px] text-ui-subtle">
                     {PROVIDERS[entry.provider].label}
                   </span>
                 )}

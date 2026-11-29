@@ -53,7 +53,7 @@ test.describe('Toolbar', () => {
   test('clicking a tool button activates it', async ({ page }) => {
     const rectButton = toolButton(page, 'Rectangle');
     await rectButton.click();
-    await expect(rectButton).toHaveClass(/bg-blue-100/);
+    await expect(rectButton).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('clicking a different tool deactivates the previous one', async ({ page }) => {
@@ -61,11 +61,11 @@ test.describe('Toolbar', () => {
     const ellipseButton = toolButton(page, 'Ellipse');
 
     await rectButton.click();
-    await expect(rectButton).toHaveClass(/bg-blue-100/);
+    await expect(rectButton).toHaveAttribute('aria-pressed', 'true');
 
     await ellipseButton.click();
-    await expect(ellipseButton).toHaveClass(/bg-blue-100/);
-    await expect(rectButton).not.toHaveClass(/bg-blue-100/);
+    await expect(ellipseButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(rectButton).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('the View menu switches the hand-drawn look and the grid', async ({ page }) => {
@@ -96,44 +96,44 @@ test.describe('Keyboard Shortcuts', () => {
 
   test('pressing R activates rectangle tool', async ({ page }) => {
     await page.keyboard.press('r');
-    await expect(toolButton(page, 'Rectangle')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing V activates select tool', async ({ page }) => {
     await page.keyboard.press('r');
     await page.keyboard.press('v');
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing E activates ellipse tool', async ({ page }) => {
     await page.keyboard.press('e');
-    await expect(toolButton(page, 'Ellipse')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Ellipse')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing H activates hand tool', async ({ page }) => {
     await page.keyboard.press('h');
-    await expect(toolButton(page, 'Hand')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Hand')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing D activates diamond tool', async ({ page }) => {
     await page.keyboard.press('d');
-    await expect(toolButton(page, 'Diamond')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Diamond')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing L activates line tool', async ({ page }) => {
     await page.keyboard.press('l');
-    await expect(toolButton(page, 'Line')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Line')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing A activates arrow tool', async ({ page }) => {
     await page.keyboard.press('a');
-    await expect(toolButton(page, 'Arrow')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Arrow')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('pressing Escape resets to select tool', async ({ page }) => {
     await page.keyboard.press('r');
     await page.keyboard.press('Escape');
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -157,7 +157,7 @@ test.describe('Canvas Interactions', () => {
     await page.mouse.up();
 
     // After drawing, tool should reset to select (if not locked)
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('panning with the hand tool', async ({ page }) => {
@@ -175,7 +175,7 @@ test.describe('Canvas Interactions', () => {
     await page.mouse.up();
 
     // Hand tool should still be active (hand doesn't auto-reset)
-    await expect(toolButton(page, 'Hand')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Hand')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('zoom with mouse wheel', async ({ page }) => {
@@ -201,7 +201,7 @@ test.describe('Canvas Interactions', () => {
     await page.mouse.move(box!.x + 300, box!.y + 250, { steps: 5 });
     await page.mouse.up();
 
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('drawing a line on the canvas', async ({ page }) => {
@@ -215,7 +215,7 @@ test.describe('Canvas Interactions', () => {
     await page.mouse.move(box!.x + 400, box!.y + 300, { steps: 5 });
     await page.mouse.up();
 
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -265,6 +265,9 @@ test.describe('Responsive Layout', () => {
     const toolbar = page.getByTestId('toolbar');
     const box = await toolbar.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.x).toBe(0);
+    // Floating just inside the canvas's left edge
+    const canvas = (await page.locator('canvas').last().boundingBox())!;
+    expect(box!.x).toBeGreaterThanOrEqual(canvas.x);
+    expect(box!.x).toBeLessThan(canvas.x + 24);
   });
 });

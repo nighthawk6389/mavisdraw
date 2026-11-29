@@ -36,27 +36,31 @@ export default function PresenceAvatars() {
   };
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="mr-1 flex items-center gap-1.5">
       {/* Connection status indicator */}
-      <div className={`w-2 h-2 rounded-full ${statusColor}`} title={statusText} />
+      <div
+        className={`h-2 w-2 rounded-full ring-2 ring-ui-surface ${statusColor}`}
+        title={statusText}
+      />
 
       {/* Offline label when disconnected */}
       {connectionStatus === 'disconnected' && (
-        <span className="text-xs text-gray-400 ml-0.5">Offline</span>
+        <span className="text-xs text-ui-subtle">Offline</span>
       )}
 
       {/* User avatars — clickable to follow viewport */}
-      <div className="flex -space-x-2">
+      <div className="flex -space-x-1.5">
         {connectedUsers.slice(0, 5).map((user) => {
           const isFollowing = followingUserId === user.id;
           return (
             <button
               key={user.id}
               onClick={() => handleAvatarClick(user.id)}
-              className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs text-white font-medium cursor-pointer transition-all ${
+              data-tip={isFollowing ? `Following ${user.name}` : user.name}
+              className={`relative flex h-7 w-7 animate-pop-in cursor-pointer items-center justify-center rounded-full text-xs font-semibold text-white ring-2 transition-transform duration-150 ${
                 isFollowing
-                  ? 'border-blue-500 ring-2 ring-blue-300 scale-110'
-                  : 'border-white hover:scale-105'
+                  ? 'z-10 scale-110 ring-ui-accent'
+                  : 'ring-ui-surface hover:z-10 hover:-translate-y-0.5'
               }`}
               style={{ backgroundColor: user.color }}
               aria-label={
@@ -71,14 +75,14 @@ export default function PresenceAvatars() {
           );
         })}
         {connectedUsers.length > 5 && (
-          <div className="w-7 h-7 rounded-full border-2 border-white bg-gray-400 flex items-center justify-center text-xs text-white font-medium">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-ui-sunken text-xs font-medium text-ui-muted ring-2 ring-ui-surface">
             +{connectedUsers.length - 5}
           </div>
         )}
       </div>
 
       {connectedUsers.length > 0 && (
-        <span className="text-xs text-gray-500 ml-1">
+        <span className="hidden text-xs text-ui-subtle 2xl:inline">
           {connectedUsers.length} online
         </span>
       )}

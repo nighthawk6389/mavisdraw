@@ -98,7 +98,7 @@ test.describe('Diagram Tree Sidebar', () => {
 
   test('root diagram node is highlighted as active', async ({ page }) => {
     const rootNode = page.getByTestId('tree-node-root-diagram');
-    await expect(rootNode).toHaveClass(/bg-blue-100/);
+    await expect(rootNode).toHaveAttribute('aria-current', 'page');
   });
 
   test('closing sidebar via X button hides it', async ({ page }) => {

@@ -195,6 +195,13 @@ A map can cover several repositories or an organization's: each analyzed on its 
 - **Arrows at the top can pass behind other repositories' boxes**: routing avoids only the two shapes an arrow joins (see the elbow connector item below).
 - **Investigations start from one repository of the set** and record findings against it; one that follows a call across repositories records it from that repository's side only.
 
+### Modern UI pass (2026-11-29) — what's still open
+
+- **The canvas context menu can't animate in** (`apps/web/src/components/canvas/ContextMenu.tsx`): with the `animate-pop-in` entrance the other menus have, `e2e/editing.spec.ts` "context menu reorders overlapping shapes" fails every time: after *Send to back*, Escape and a click on the overlap select the shape now behind. The reorder itself happens (zIndex is right), the element list is re-sorted, and it isn't timing (an 800 ms pause doesn't help). Something about a transformed menu over the canvas leaves the interaction manager in a different state; find it before animating this menu.
+- **Native `<select>`s** keep the platform's popup: a custom listbox would match the menus.
+- **Older panels still have their own headers** (comments, history, AI chat, proposals, investigation): the tokens and buttons are shared now, but their header rows (title, close button) could become one component.
+- **Some one-off colours remain** (about 50 `text-gray-300`, `bg-blue-500`… in `apps/web/src`): dark mode still covers them through `styles/dark.css`, which can go once they're tokens.
+
 ### Pattern shapes (docs/patterns.md) — what's still open
 
 Shapes for the messaging, data and systems patterns (`packages/export/src/stencils.ts`), drawn on the canvas, in exports and embeds, used by the library, *Drawn as*, repo maps and proposals. Still open:

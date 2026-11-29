@@ -82,15 +82,15 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
   if (!embed) {
     return (
       <div>
-        <h4 className="mb-1 text-sm font-medium text-gray-700">Embed</h4>
-        <p className="mb-2 text-xs text-gray-500">
+        <h4 className="mb-1 text-sm font-medium text-ui-fg">Embed</h4>
+        <p className="mb-2 text-xs text-ui-subtle">
           Show this map in docs, wikis or a GitHub README, read-only and always current.
         </p>
         <button
           type="button"
           disabled={busy}
           onClick={() => void publish(false)}
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          className="ui-btn ui-btn-secondary"
         >
           Publish an embed
         </button>
@@ -117,12 +117,12 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
   return (
     <div data-testid="embed-section">
       <div className="mb-1 flex items-center justify-between">
-        <h4 className="text-sm font-medium text-gray-700">Embed</h4>
+        <h4 className="text-sm font-medium text-ui-fg">Embed</h4>
         <a
           href={snippets.viewerUrl}
           target="_blank"
           rel="noreferrer"
-          className="text-xs text-blue-600 hover:text-blue-800"
+          className="text-xs text-ui-accent hover:text-ui-accent-hover"
         >
           Preview ↗
         </a>
@@ -131,7 +131,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
         Published: anyone with the link can view every level of this map.
       </p>
       <div
-        className="mb-2 flex overflow-hidden rounded border border-gray-300 text-xs"
+        className="mb-2 flex overflow-hidden rounded border border-ui-border-strong text-xs"
         role="tablist"
       >
         {TABS.map((t) => (
@@ -141,13 +141,13 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex-1 px-2 py-1 ${tab === t.id ? 'bg-gray-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+            className={`flex-1 px-2 py-1 ${tab === t.id ? 'bg-gray-800 text-white' : 'bg-ui-surface text-ui-muted hover:bg-ui-hover'}`}
           >
             {t.label}
           </button>
         ))}
       </div>
-      <p className="mb-1 text-xs text-gray-500">{TABS.find((t) => t.id === tab)!.hint}</p>
+      <p className="mb-1 text-xs text-ui-subtle">{TABS.find((t) => t.id === tab)!.hint}</p>
       <pre
         data-testid="embed-snippet"
         className="mb-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-gray-900 px-3 py-2 font-mono text-[11px] text-gray-100"
@@ -158,7 +158,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
         <button
           type="button"
           onClick={() => void copy()}
-          className="rounded bg-blue-600 px-3 py-1 font-medium text-white hover:bg-blue-700"
+          className="ui-btn ui-btn-primary ui-btn-sm"
         >
           Copy
         </button>
@@ -166,7 +166,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
           type="button"
           disabled={busy}
           onClick={() => void publish(true)}
-          className="text-gray-600 hover:text-gray-800 disabled:opacity-50"
+          className="text-ui-muted hover:text-ui-fg disabled:opacity-50"
           title="Make a new link; the current one stops working"
         >
           New link

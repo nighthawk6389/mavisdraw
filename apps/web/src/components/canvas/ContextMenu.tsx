@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { LinearElement, MavisElement, Point, PortalElement, RoutingMode } from '@mavisdraw/types';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useElementsStore } from '../../stores/elementsStore';
@@ -400,32 +401,31 @@ export default function ContextMenu({
       data-testid="context-menu"
       onKeyDown={onMenuKeyDown}
       onContextMenu={(e) => e.preventDefault()}
-      className="absolute z-50 min-w-[220px] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl"
+      // No entrance animation (see BACKLOG: with one, a click after "Send to back" picked the shape behind)
+      className="absolute z-50 min-w-[230px] rounded-xl border border-ui-border bg-ui-surface p-1 shadow-pop"
       style={{ left: position.left, top: position.top }}
     >
       {visible.map((item) =>
         item.kind === 'separator' ? (
-          <div key={item.id} role="separator" className="my-1 h-px bg-gray-100" />
+          <div key={item.id} role="separator" className="ui-menu-separator" />
         ) : (
           <button
             key={item.id}
             type="button"
             role={item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={item.checked}
-            className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none hover:bg-blue-50 focus-visible:bg-blue-50 ${
-              item.danger ? 'text-red-600' : 'text-gray-800'
-            }`}
+            className={`ui-menu-item ${item.danger ? 'text-ui-danger' : ''}`}
             onClick={() => {
               item.run();
               onClose();
               getCanvasController()?.invalidate();
             }}
           >
-            <span className="w-4 text-blue-600" aria-hidden="true">
-              {item.checked ? '✓' : ''}
+            <span className="flex w-4 justify-center text-ui-accent" aria-hidden="true">
+              {item.checked ? <Check size={14} strokeWidth={2.25} /> : null}
             </span>
             <span className="flex-1">{item.label}</span>
-            {item.hint && <span className="text-xs text-gray-400">{item.hint}</span>}
+            {item.hint && <span className="text-xs text-ui-subtle">{item.hint}</span>}
           </button>
         ),
       )}

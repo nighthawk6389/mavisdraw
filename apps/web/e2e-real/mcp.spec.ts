@@ -85,7 +85,7 @@ test.describe('Coding agents (MCP)', () => {
       .toEqual(['API', 'Orders']);
 
     // Create a token from the dashboard, as a new user would
-    await page.getByRole('button', { name: '← Projects' }).click();
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
     await page.getByRole('button', { name: 'Connect a coding agent' }).click();
     const dialog = page.getByRole('dialog', { name: 'Connect a coding agent' });
     await dialog.getByLabel('Token name').fill('Claude Code (e2e)');

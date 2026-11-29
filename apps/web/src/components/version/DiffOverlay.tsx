@@ -76,22 +76,22 @@ export default function DiffOverlay() {
         </g>
       </svg>
       <div
-        className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-gray-200 bg-white/95 px-4 py-1.5 text-xs shadow-md backdrop-blur"
+        className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-ui-border bg-ui-surface/95 px-4 py-1.5 text-xs shadow-md backdrop-blur"
         role="status"
         data-testid="diff-banner"
       >
-        <span className="text-gray-600">
-          Changes since <span className="font-semibold text-gray-900">{compare.title}</span>
+        <span className="text-ui-muted">
+          Changes since <span className="font-semibold text-ui-fg">{compare.title}</span>
         </span>
         <span className="flex items-center gap-2 font-medium">
           <Legend color={COLORS.added} label={`${diff.added} added`} />
           <Legend color={COLORS.changed} label={`${diff.changed} changed`} />
           <Legend color={COLORS.removed} label={`${diff.removed} removed`} />
         </span>
-        {diff.changes.length === 0 && <span className="text-gray-500">{summarize(diff)}</span>}
+        {diff.changes.length === 0 && <span className="text-ui-subtle">{summarize(diff)}</span>}
         <button
           type="button"
-          className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700 hover:bg-gray-200"
+          className="rounded-full bg-ui-hover px-2 py-0.5 text-ui-fg hover:bg-ui-hover"
           onClick={() => useVersionStore.getState().stopCompare()}
         >
           Done
@@ -103,7 +103,7 @@ export default function DiffOverlay() {
 
 function Legend({ color, label }: { color: string; label: string }) {
   return (
-    <span className="flex items-center gap-1 text-gray-700">
+    <span className="flex items-center gap-1 text-ui-fg">
       <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
       {label}
     </span>

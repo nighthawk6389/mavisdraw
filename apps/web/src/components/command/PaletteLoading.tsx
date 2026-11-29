@@ -26,13 +26,13 @@ export function clearPaletteDraft(): void {
  */
 export default function PaletteLoading({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/20 pt-[12vh]">
-      <div className="w-[560px] max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl">
+    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in pt-[12vh]">
+      <div className="w-[560px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in">
         <input
           autoFocus
           aria-label="Search shapes, diagrams and commands"
           placeholder="Jump to a shape or diagram, or run a command…"
-          className="w-full border-b border-gray-100 px-4 py-3 text-base outline-none"
+          className="w-full border-b border-ui-border px-4 py-3 text-base outline-none"
           defaultValue={draft}
           onChange={(e) => {
             draft = e.target.value;

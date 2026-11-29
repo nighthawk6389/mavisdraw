@@ -89,17 +89,17 @@ export default function VersionHistoryPanel() {
 
   return (
     <div
-      className="w-64 border-l bg-white flex flex-col overflow-hidden"
+      className="w-64 border-l bg-ui-surface flex flex-col overflow-hidden"
       data-testid="version-history"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b">
-        <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
+        <h3 className="text-xs font-semibold text-ui-fg uppercase tracking-wide">
           Version History
         </h3>
         <button
           onClick={toggleVersionHistory}
-          className="text-gray-400 hover:text-gray-600 text-sm"
+          className="text-ui-subtle hover:text-ui-muted text-sm"
         >
           &times;
         </button>
@@ -107,7 +107,7 @@ export default function VersionHistoryPanel() {
 
       {/* Save new version */}
       {canEditProject && (
-        <div className="px-3 py-2 border-b bg-gray-50">
+        <div className="px-3 py-2 border-b bg-ui-sunken">
           <div className="flex gap-1">
             <input
               type="text"
@@ -117,12 +117,12 @@ export default function VersionHistoryPanel() {
                 if (e.key === 'Enter') handleSave();
               }}
               placeholder="Version label..."
-              className="flex-1 text-xs border rounded px-2 py-1 bg-white"
+              className="flex-1 text-xs border rounded px-2 py-1 bg-ui-surface"
             />
             <button
               onClick={handleSave}
               disabled={isSaving || !newLabel.trim()}
-              className="text-xs px-2 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+              className="ui-btn ui-btn-primary ui-btn-sm"
             >
               Save
             </button>
@@ -147,7 +147,7 @@ export default function VersionHistoryPanel() {
             </button>
           </div>
           {diff.changes.length === 0 && (
-            <p className="px-3 py-3 text-xs text-gray-500">
+            <p className="px-3 py-3 text-xs text-ui-subtle">
               Nothing has changed since this version.
             </p>
           )}
@@ -166,11 +166,9 @@ export default function VersionHistoryPanel() {
                     {c.kind}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-gray-800">
-                      {c.name}
-                    </span>
+                    <span className="block truncate text-xs font-medium text-ui-fg">{c.name}</span>
                     {c.details.length > 0 && (
-                      <span className="block truncate text-[11px] text-gray-500">
+                      <span className="block truncate text-[11px] text-ui-subtle">
                         {c.details.join(' · ')}
                       </span>
                     )}
@@ -184,30 +182,34 @@ export default function VersionHistoryPanel() {
 
       {/* Snapshot list */}
       <div className="flex-1 overflow-y-auto">
-        {isLoading && <div className="px-3 py-4 text-xs text-gray-400 text-center">Loading...</div>}
+        {isLoading && (
+          <div className="px-3 py-4 text-xs text-ui-subtle text-center">Loading...</div>
+        )}
 
         {!isLoading && snapshots.length === 0 && (
-          <div className="px-3 py-4 text-xs text-gray-400 text-center">No versions saved yet.</div>
+          <div className="px-3 py-4 text-xs text-ui-subtle text-center">No versions saved yet.</div>
         )}
 
         {snapshots.map((snapshot) => (
           <div
             key={snapshot.id}
             data-testid="version-entry"
-            className="px-3 py-2 border-b hover:bg-gray-50 group"
+            className="px-3 py-2 border-b hover:bg-ui-hover group"
           >
             <div className="flex items-start justify-between">
               <div className="flex-1 min-w-0">
-                <div className="text-xs font-medium text-gray-800 truncate">
+                <div className="text-xs font-medium text-ui-fg truncate">
                   {snapshot.label || `Version ${snapshot.version}`}
                 </div>
-                <div className="text-[10px] text-gray-400 mt-0.5 flex items-center gap-1">
+                <div className="text-[10px] text-ui-subtle mt-0.5 flex items-center gap-1">
                   <span>{formatDate(new Date(snapshot.createdAt).getTime())}</span>
                   {snapshot.trigger === 'auto' && (
-                    <span className="bg-gray-200 text-gray-500 px-1 rounded text-[9px]">auto</span>
+                    <span className="bg-ui-border text-ui-subtle px-1 rounded text-[9px]">
+                      auto
+                    </span>
                   )}
                 </div>
-                <div className="text-[10px] text-gray-400">{snapshot.elementCount} elements</div>
+                <div className="text-[10px] text-ui-subtle">{snapshot.elementCount} elements</div>
               </div>
 
               <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ml-2">
@@ -220,7 +222,7 @@ export default function VersionHistoryPanel() {
                   className={`text-[10px] px-1.5 py-0.5 rounded ${
                     compare?.snapshotId === snapshot.id
                       ? 'bg-amber-200 text-amber-900'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      : 'bg-ui-hover text-ui-fg hover:bg-ui-hover'
                   }`}
                   title="Show what changed since this version"
                   aria-pressed={compare?.snapshotId === snapshot.id}
@@ -230,7 +232,7 @@ export default function VersionHistoryPanel() {
                 {canEditProject && (
                   <button
                     onClick={() => handleRestore(snapshot.id)}
-                    className="text-[10px] px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100"
+                    className="text-[10px] px-1.5 py-0.5 bg-ui-accent-soft text-ui-accent rounded hover:bg-ui-accent-soft"
                     title="Restore this version (for everyone)"
                   >
                     Restore

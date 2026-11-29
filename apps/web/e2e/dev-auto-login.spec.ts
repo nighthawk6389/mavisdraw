@@ -38,7 +38,9 @@ test.describe('Dev Auto-Login', () => {
     await expect(loginForm).not.toBeVisible();
 
     // Should see the logged-in user name
-    await expect(page.locator('text=Demo User')).toBeVisible();
+    await page.getByRole('button', { name: 'Account' }).click();
+    await expect(page.getByRole('menu', { name: 'Account' })).toContainText('Demo User');
+    await page.keyboard.press('Escape');
 
     // Should see the dashboard
     await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();

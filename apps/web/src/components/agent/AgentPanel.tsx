@@ -91,13 +91,13 @@ export default function AgentPanel() {
   if (!showAgentChat) return null;
 
   return (
-    <div className="w-80 border-l border-gray-200 bg-white flex flex-col h-full">
+    <div className="w-80 border-l border-ui-border bg-ui-surface flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200">
-        <span className="text-sm font-medium text-gray-700">AI Chat</span>
+      <div className="flex items-center justify-between px-3 py-2 border-b border-ui-border">
+        <span className="text-sm font-medium text-ui-fg">AI Chat</span>
         <button
           onClick={() => useUIStore.getState().toggleAgentChat()}
-          className="text-gray-400 hover:text-gray-600 text-lg leading-none"
+          className="text-ui-subtle hover:text-ui-muted text-lg leading-none"
           title="Close"
         >
           &times;
@@ -107,7 +107,7 @@ export default function AgentPanel() {
       {/* Messages */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {messages.length === 0 && (
-          <p className="text-xs text-gray-400 text-center mt-8">
+          <p className="text-xs text-ui-subtle text-center mt-8">
             Ask me to describe, create, or modify your diagram. I can also browse linked GitHub
             repos.
           </p>
@@ -127,18 +127,18 @@ export default function AgentPanel() {
       </div>
 
       {/* Input */}
-      <form onSubmit={handleSubmit} className="border-t border-gray-200 p-2 flex gap-2">
+      <form onSubmit={handleSubmit} className="border-t border-ui-border p-2 flex gap-2">
         <input
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           placeholder="Ask about your diagram..."
-          className="flex-1 text-sm px-3 py-1.5 border border-gray-300 rounded focus:outline-none focus:border-blue-500"
+          className="flex-1 text-sm px-3 py-1.5 border border-ui-border-strong rounded focus:outline-none focus:border-ui-accent"
           disabled={isStreaming}
         />
         <button
           type="submit"
           disabled={isStreaming || !inputText.trim()}
-          className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed rounded"
+          className="ui-btn ui-btn-primary disabled:bg-gray-300"
         >
           Send
         </button>

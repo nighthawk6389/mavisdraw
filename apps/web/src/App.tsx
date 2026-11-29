@@ -20,33 +20,27 @@ import PaletteLoading from './components/command/PaletteLoading';
 import ShortcutsDialog from './components/command/ShortcutsDialog';
 import StylePanel from './components/toolbar/StylePanel';
 import LayerPanel from './components/toolbar/LayerPanel';
-import Breadcrumb from './components/navigation/Breadcrumb';
+import EditorTopBar from './components/navigation/EditorTopBar';
 import DiagramTreeSidebar from './components/navigation/DiagramTreeSidebar';
-import MoreMenu from './components/navigation/MoreMenu';
 import PortalProperties from './components/elements/PortalProperties';
 import ImportHandler from './components/export/ImportHandler';
 import CommentsPanel from './components/comments/CommentsPanel';
 import PresenterBanner from './components/present/PresenterBanner';
 import { usePresentStore } from './stores/presentStore';
 import { useRepoStore } from './repo/repoStore';
-import NotificationBell from './components/comments/NotificationBell';
 import GitHubConnectDialog from './components/github/GitHubConnectDialog';
-import PresenceAvatars from './components/collaboration/PresenceAvatars';
 import ShareDialog from './components/collaboration/ShareDialog';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useClipboard } from './hooks/useClipboard';
 import { installDiagramAsCodePaste } from './import/diagramAsCode';
 import Toaster from './components/ui/Toaster';
-import { shortcut } from './utils/platform';
 import { getCanvasController } from './components/canvas/canvasController';
 import { useAutoSnapshot } from './hooks/useAutoSnapshot';
-import { useAutoSave, type SaveStatus } from './hooks/useAutoSave';
+import { useAutoSave } from './hooks/useAutoSave';
 import { useSelectionStore } from './stores/selectionStore';
 import { useElementsStore } from './stores/elementsStore';
 import { useAuthStore } from './stores/authStore';
-import { signOut } from './services/signOut';
 import { useUIStore } from './stores/uiStore';
-import { openImportDialog } from './components/export/ImportHandler';
 import { useDiagramStore } from './stores/diagramStore';
 import LoginPage from './routes/login';
 import VerifyEmailPage from './routes/verifyEmail';
@@ -75,7 +69,6 @@ import {
   readJournal,
   startJournal,
   stopJournal,
-  useJournalStore,
 } from './services/offlineJournal';
 import { usePermissionStore, type ProjectRole } from './stores/permissionStore';
 import { toast } from './stores/toastStore';
@@ -90,48 +83,6 @@ import {
 } from './services/diagramSync';
 import { recordSaved, resetSaveTracking } from './services/saveTracker';
 import type { MavisElement, Diagram } from '@mavisdraw/types';
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
-    return () => {
-      window.removeEventListener('online', up);
-      window.removeEventListener('offline', down);
-    };
-  }, []);
-  return online;
-}
-
-function SaveIndicator({ status }: { status: SaveStatus }) {
-  const pending = useJournalStore((s) => s.pending);
-  const online = useOnline();
-  // Edits that exist only on this device: say so plainly (they're safe, and
-  // will be saved when the connection is back)
-  if (pending > 0 && (!online || status === 'error')) {
-    return (
-      <span
-        className="px-2 text-xs text-amber-700"
-        data-testid="offline-indicator"
-        title="Your changes are stored in this browser and will be saved when you're back online, even if you close the tab."
-      >
-        {online ? 'Not saved yet' : 'Offline'} · {pending} {pending === 1 ? 'change' : 'changes'}{' '}
-        kept on this device
-      </span>
-    );
-  }
-  if (status === 'idle') return null;
-
-  const label = status === 'saving' ? 'Saving...' : status === 'saved' ? 'Saved' : 'Save failed';
-
-  const color =
-    status === 'saving' ? 'text-gray-500' : status === 'saved' ? 'text-green-600' : 'text-red-500';
-
-  return <span className={`text-xs ${color} px-2`}>{label}</span>;
-}
 
 const closeCommandPalette = () => useUIStore.getState().setShowCommandPalette(false);
 
@@ -155,7 +106,6 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
 
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
-  const user = useAuthStore((s) => s.user);
 
   const { saveStatus, manualSave } = useAutoSave(activeDiagramId);
   const showAgentChat = useUIStore((s) => s.showAgentChat);
@@ -179,7 +129,6 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const tourOpen = usePresentStore((s) => s.panelOpen);
   const proposalsOpen = useProposalsStore((s) => s.panelOpen);
   const repoDialogOpen = useRepoStore((s) => s.dialogOpen);
-  const repoDrift = useRepoStore((s) => (s.drift ? s.drift.length - s.applied.size : 0));
   const canShare = role === 'owner' || role === 'admin';
 
   // A project with several diagrams opens with its diagram tree; one with a
@@ -254,182 +203,16 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   );
 
   return (
-    <div className="flex flex-col h-full w-full bg-white">
-      {/* Top bar with breadcrumb, save status, and user info */}
-      <div
-        className={`flex items-center justify-between border-b border-gray-200 bg-white ${inPresentation ? 'hidden' : ''}`}
-      >
-        <div className="flex min-w-0 items-center">
-          <button
-            onClick={onBackToDashboard}
-            className="shrink-0 whitespace-nowrap px-3 py-2 text-sm text-gray-500 hover:text-gray-700 border-r border-gray-200"
-            title="Back to dashboard"
-          >
-            &larr; Projects
-          </button>
-          <Breadcrumb />
-          <SaveIndicator status={saveStatus} />
-        </div>
-        {/* Narrower than 1280px: the less-used buttons go under "More" */}
-        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap pl-3 pr-3">
-          {!canEditProject && (
-            <span
-              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-              title="You have view access to this project"
-              data-testid="view-only-badge"
-            >
-              View only
-            </span>
-          )}
-          <PresenceAvatars />
-          <button
-            onClick={() => useUIStore.getState().setShowCommandPalette(true)}
-            className="flex items-center gap-2 text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-            title="Jump to any shape or diagram, or run a command"
-            aria-label="Search"
-          >
-            Search
-            <kbd className="rounded bg-gray-100 px-1 text-[10px] text-gray-500">
-              {shortcut('Mod+K')}
-            </kbd>
-          </button>
-          {canEditProject && (
-            <button
-              onClick={openImportDialog}
-              className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-              title="Import file"
-            >
-              Import
-            </button>
-          )}
-          <button
-            onClick={() => useUIStore.getState().toggleExportDialog()}
-            className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-            title="Export diagram"
-          >
-            Export
-          </button>
-          <button
-            onClick={() => useUIStore.getState().toggleVersionHistory()}
-            className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-            title="Version history"
-          >
-            History
-          </button>
-          <CommentsButton />
-          <ProposalsButton />
-          <button
-            onClick={() => usePresentStore.getState().setPanelOpen(!tourOpen)}
-            className={`text-xs px-2 py-1 border rounded ${
-              tourOpen
-                ? 'border-blue-300 bg-blue-50 text-blue-700'
-                : 'border-gray-300 text-gray-500 hover:text-gray-700'
-            }`}
-            title="Walk people through the map, level by level"
-            aria-pressed={tourOpen}
-          >
-            Present
-          </button>
-          {canEditProject && (
-            <>
-              <button
-                onClick={() => useRepoStore.getState().setDialogOpen(true)}
-                className={`text-xs px-2 py-1 border rounded ${
-                  repoDrift ? '' : 'hidden xl:inline-block'
-                } ${
-                  repoDrift
-                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                    : 'border-gray-300 text-gray-500 hover:text-gray-700'
-                }`}
-                title="Generate the map from a repository, and check it against the code"
-              >
-                Code{repoDrift ? ` · ${repoDrift} changes` : ''}
-              </button>
-              <button
-                onClick={() => useUIStore.getState().toggleGitHubDialog()}
-                className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-                title="GitHub connections"
-              >
-                GitHub
-              </button>
-              <button
-                onClick={() => useUIStore.getState().toggleAgentChat()}
-                className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-                title="AI Chat"
-              >
-                AI Chat
-              </button>
-            </>
-          )}
-          <div className="w-px h-4 bg-gray-300" />
-          {canShare && (
-            <button
-              onClick={() => setShowShareDialog(true)}
-              className="text-xs text-white bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded"
-            >
-              Share
-            </button>
-          )}
-          {canEditProject && (
-            <button
-              onClick={manualSave}
-              className="hidden xl:inline-block text-xs text-gray-500 hover:text-gray-700 px-2 py-1 border border-gray-300 rounded"
-            >
-              Save
-            </button>
-          )}
-          <MoreMenu
-            className="xl:hidden"
-            items={[
-              ...(canEditProject
-                ? [
-                    {
-                      id: 'import',
-                      label: 'Import…',
-                      hint: shortcut('Mod+O'),
-                      run: openImportDialog,
-                    },
-                  ]
-                : []),
-              {
-                id: 'export',
-                label: 'Export…',
-                hint: shortcut('Mod+Shift+E'),
-                run: () => useUIStore.getState().toggleExportDialog(),
-              },
-              {
-                id: 'history',
-                label: 'Version history',
-                hint: shortcut('Mod+S'),
-                run: () => useUIStore.getState().toggleVersionHistory(),
-              },
-              ...(canEditProject
-                ? [
-                    {
-                      id: 'code',
-                      label: 'Code: map a repository',
-                      run: () => useRepoStore.getState().setDialogOpen(true),
-                    },
-                    {
-                      id: 'github',
-                      label: 'GitHub connections',
-                      run: () => useUIStore.getState().toggleGitHubDialog(),
-                    },
-                    { id: 'save', label: 'Save', run: manualSave },
-                  ]
-                : []),
-            ]}
-          />
-          <NotificationBell />
-          <span className="hidden xl:inline text-xs text-gray-500">{user?.name}</span>
-          <button
-            onClick={() => void signOut()}
-            className="text-xs text-gray-400 hover:text-gray-600"
-          >
-            Sign out
-          </button>
-        </div>
-      </div>
+    <div className="flex flex-col h-full w-full bg-ui-surface">
+      <EditorTopBar
+        onBack={onBackToDashboard}
+        saveStatus={saveStatus}
+        onSave={manualSave}
+        canEdit={canEditProject}
+        canShare={canShare}
+        onShare={() => setShowShareDialog(true)}
+        hidden={inPresentation}
+      />
 
       {/* Share dialog */}
       {projectId && (
@@ -442,12 +225,17 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
 
       {/* Main content area */}
       <div className="flex flex-1 min-h-0">
-        {!inPresentation && <Toolbar />}
         {!inPresentation && <DiagramTreeSidebar />}
 
         {/* Canvas area with optional portal properties panel */}
         <div className="flex flex-1 relative">
           <Canvas interactionManagerRef={interactionManagerRef} />
+          {/* The tools, floating over the canvas's left side */}
+          {!inPresentation && (
+            <div className="pointer-events-none absolute bottom-3 left-3 top-3 z-40 flex items-start">
+              <Toolbar />
+            </div>
+          )}
           {!inPresentation && <EmptyCanvasHint />}
           <PresenterBanner />
           {inPresentation && (
@@ -458,7 +246,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
 
           {/* Shape library: architecture shapes and cloud services */}
           {showLibrary && canEditProject && !inPresentation && (
-            <div className="absolute left-2 top-2 z-30">
+            <div className="absolute left-[64px] top-3 z-30">
               <Suspense fallback={null}>
                 <LibraryPanel />
               </Suspense>
@@ -584,55 +372,7 @@ function AgentAccessHost() {
   );
 }
 
-/**
- * Header toggle for map updates proposed by coding agents: only there when
- * something is waiting (or the panel is open), with how many.
- */
-function ProposalsButton() {
-  const count = useProposalsStore((s) => s.proposals.length);
-  const panelOpen = useProposalsStore((s) => s.panelOpen);
-  if (count === 0 && !panelOpen) return null;
-  return (
-    <button
-      onClick={() => useProposalsStore.getState().setPanelOpen(!panelOpen)}
-      className={`text-xs px-2 py-1 border rounded ${
-        panelOpen
-          ? 'border-violet-400 bg-violet-100 text-violet-900'
-          : 'border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100'
-      }`}
-      title="Map updates proposed by coding agents, waiting for review"
-      aria-pressed={panelOpen}
-    >
-      Proposals{count > 0 ? ` · ${count}` : ''}
-    </button>
-  );
-}
-
 /** Load a project into the editor stores; optionally open a nested diagram. */
-/** Header toggle for the comments panel, with the number of open threads. */
-function CommentsButton() {
-  const threads = useCommentsStore((s) => s.threads);
-  const panelOpen = useCommentsStore((s) => s.panelOpen);
-  const open = useMemo(
-    () => Array.from(threads.values()).filter((t) => !t.resolvedAt).length,
-    [threads],
-  );
-  return (
-    <button
-      onClick={() => useCommentsStore.getState().setPanelOpen(!panelOpen)}
-      className={`text-xs px-2 py-1 border rounded ${
-        panelOpen
-          ? 'border-blue-300 bg-blue-50 text-blue-700'
-          : 'border-gray-300 text-gray-500 hover:text-gray-700'
-      }`}
-      title="Comments (C to add one)"
-      aria-pressed={panelOpen}
-    >
-      Comments{open > 0 ? ` · ${open}` : ''}
-    </button>
-  );
-}
-
 async function loadProject(projectId: string, diagramId: string | null): Promise<void> {
   stopJournal();
   const { project } = await apiGetProject(projectId);
@@ -836,8 +576,8 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-500">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-ui-sunken">
+        <div className="text-ui-subtle">Loading...</div>
       </div>
     );
   }
@@ -873,8 +613,8 @@ export default function App() {
 
   if (route.name === 'project' || route.name === 'share' || route.name === 'invite') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-500">{openError ?? 'Opening…'}</div>
+      <div className="min-h-screen flex items-center justify-center bg-ui-sunken">
+        <div className="text-ui-subtle">{openError ?? 'Opening…'}</div>
         <Toaster />
       </div>
     );

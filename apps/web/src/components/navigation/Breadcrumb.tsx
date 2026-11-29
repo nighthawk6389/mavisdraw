@@ -1,6 +1,8 @@
 import React from 'react';
+import { ChevronRight } from 'lucide-react';
 import { useDiagramStore } from '../../stores/diagramStore';
 
+/** Where you are in the map: each level above is a link back up. */
 export default function Breadcrumb() {
   const diagramPath = useDiagramStore((s) => s.diagramPath);
   const diagrams = useDiagramStore((s) => s.diagrams);
@@ -11,22 +13,20 @@ export default function Breadcrumb() {
     const rootDiagram = diagrams.get(diagramPath[0]);
     return (
       <nav
-        className="flex items-center h-8 px-3 bg-white/80 backdrop-blur-sm border-b
-          border-gray-200 text-sm select-none z-20"
+        className="flex h-8 min-w-0 select-none items-center px-1.5 text-sm"
         data-testid="breadcrumb"
+        aria-label="Where you are"
       >
-        <span className="font-semibold text-gray-800 truncate">
-          {rootDiagram?.title ?? 'Root'}
-        </span>
+        <span className="truncate font-semibold text-ui-fg">{rootDiagram?.title ?? 'Root'}</span>
       </nav>
     );
   }
 
   return (
     <nav
-      className="flex items-center h-8 px-3 bg-white/80 backdrop-blur-sm border-b
-        border-gray-200 text-sm select-none z-20 overflow-x-auto"
+      className="flex h-8 min-w-0 select-none items-center overflow-x-auto px-0.5 text-sm"
       data-testid="breadcrumb"
+      aria-label="Where you are"
     >
       {diagramPath.map((diagramId, index) => {
         const diagram = diagrams.get(diagramId);
@@ -36,21 +36,23 @@ export default function Breadcrumb() {
         return (
           <React.Fragment key={diagramId}>
             {index > 0 && (
-              <span className="mx-1.5 text-gray-400 flex-shrink-0" aria-hidden="true">
-                ›
-              </span>
+              <ChevronRight
+                size={14}
+                className="mx-0.5 shrink-0 text-ui-subtle/70"
+                aria-hidden="true"
+              />
             )}
             {isLast ? (
               <span
-                className="font-semibold text-gray-800 truncate max-w-[160px]"
+                className="max-w-[180px] animate-fade-in truncate px-1 font-semibold text-ui-fg"
                 title={title}
+                aria-current="page"
               >
                 {title}
               </span>
             ) : (
               <button
-                className="text-blue-600 hover:text-blue-800 hover:underline truncate
-                  max-w-[140px] transition-colors"
+                className="max-w-[140px] truncate rounded-md px-1.5 py-1 text-ui-muted transition-colors hover:bg-ui-hover hover:text-ui-fg"
                 onClick={() => navigateToPathIndex(index)}
                 title={title}
               >

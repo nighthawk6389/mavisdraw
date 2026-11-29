@@ -38,7 +38,7 @@ export function TokenScopeFields({
   return (
     <div className="space-y-3 text-sm" data-testid={`${idPrefix}-scope`}>
       <fieldset>
-        <legend className="mb-1 text-xs font-medium text-gray-600">It can</legend>
+        <legend className="mb-1 text-xs font-medium text-ui-muted">It can</legend>
         <div className="space-y-1">
           {canPropose && (
             <label className="flex items-center gap-2">
@@ -65,7 +65,7 @@ export function TokenScopeFields({
         </div>
       </fieldset>
       <fieldset>
-        <legend className="mb-1 text-xs font-medium text-gray-600">On</legend>
+        <legend className="mb-1 text-xs font-medium text-ui-muted">On</legend>
         <div className="space-y-1">
           <label className="flex items-center gap-2">
             <input
@@ -90,20 +90,20 @@ export function TokenScopeFields({
         </div>
         {limited && (
           <div
-            className="mt-2 max-h-40 overflow-y-auto rounded-md border border-gray-200 p-2"
+            className="mt-2 max-h-40 overflow-y-auto rounded-md border border-ui-border p-2"
             role="group"
             aria-label="Maps it can open"
           >
             {projects === null ? (
-              <p className="text-gray-400">Loading your maps…</p>
+              <p className="text-ui-subtle">Loading your maps…</p>
             ) : projects.length === 0 ? (
-              <p className="text-gray-500">You don't have any maps yet.</p>
+              <p className="text-ui-subtle">You don't have any maps yet.</p>
             ) : (
               projects.map((p) => (
                 <label key={p.id} className="flex items-center gap-2 py-0.5">
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5 rounded text-blue-600 focus:ring-blue-500"
+                    className="h-3.5 w-3.5 rounded text-ui-accent focus:ring-ui-accent/30"
                     checked={chosen.has(p.id)}
                     onChange={() => toggle(p.id)}
                   />

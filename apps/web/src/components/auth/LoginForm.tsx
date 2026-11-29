@@ -23,8 +23,10 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <div className="bg-white rounded-lg shadow-lg p-8">
-        <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Sign in to MavisDraw</h2>
+      <div className="bg-ui-surface rounded-2xl border border-ui-border shadow-pop p-8">
+        <h2 className="mb-6 text-center text-2xl font-semibold tracking-tight text-ui-fg">
+          Sign in to MavisDraw
+        </h2>
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
@@ -37,7 +39,7 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="email" className="block text-sm font-medium text-ui-fg mb-1">
               Email
             </label>
             <input
@@ -46,13 +48,13 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="you@example.com"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="password" className="block text-sm font-medium text-ui-fg mb-1">
               Password
             </label>
             <input
@@ -61,14 +63,14 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="ui-input h-10"
               placeholder="Enter your password"
             />
             {onForgotPassword && (
               <button
                 type="button"
                 onClick={onForgotPassword}
-                className="mt-1 text-xs text-blue-600 hover:text-blue-500"
+                className="mt-1 text-xs text-ui-accent hover:text-ui-accent-hover"
               >
                 Forgot your password?
               </button>
@@ -78,17 +80,17 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2 px-4 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="ui-btn ui-btn-primary h-10 w-full text-sm"
           >
             {isLoading ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-gray-600">
+        <p className="mt-6 text-center text-sm text-ui-muted">
           Don't have an account?{' '}
           <button
             onClick={onSwitchToSignup}
-            className="text-blue-600 hover:text-blue-500 font-medium"
+            className="text-ui-accent hover:text-ui-accent-hover font-medium"
           >
             Sign up
           </button>

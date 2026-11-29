@@ -48,15 +48,15 @@ export default function PresentationOverlay() {
         onClick={() => presenting && void usePresentStore.getState().next()}
         onWheel={(e) => e.stopPropagation()}
       />
-      <div className="pointer-events-auto absolute bottom-6 left-1/2 w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-gray-200 bg-white/95 px-5 py-3 shadow-xl backdrop-blur">
+      <div className="pointer-events-auto absolute bottom-6 left-1/2 w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-ui-border bg-ui-surface/95 px-5 py-3 shadow-xl backdrop-blur">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-ui-subtle">
               {following && remote ? `Following ${remote.presenterName} · ` : ''}
               Stop {index + 1} of {stops.length}
             </div>
             <h2
-              className="truncate text-lg font-semibold text-gray-900"
+              className="truncate text-lg font-semibold text-ui-fg"
               data-testid="presentation-title"
             >
               {stop?.title}
@@ -69,7 +69,7 @@ export default function PresentationOverlay() {
                   type="button"
                   aria-label="Previous stop"
                   disabled={index === 0}
-                  className="rounded-full px-2 py-1 text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+                  className="rounded-full px-2 py-1 text-ui-muted hover:bg-ui-hover disabled:opacity-30"
                   onClick={() => void usePresentStore.getState().prev()}
                 >
                   ‹
@@ -78,7 +78,7 @@ export default function PresentationOverlay() {
                   type="button"
                   aria-label="Next stop"
                   disabled={index >= stops.length - 1}
-                  className="rounded-full px-2 py-1 text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+                  className="rounded-full px-2 py-1 text-ui-muted hover:bg-ui-hover disabled:opacity-30"
                   onClick={() => void usePresentStore.getState().next()}
                 >
                   ›
@@ -87,7 +87,7 @@ export default function PresentationOverlay() {
             )}
             <button
               type="button"
-              className="ml-2 rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-700 hover:bg-gray-200"
+              className="ml-2 rounded-full bg-ui-hover px-3 py-1 text-xs text-ui-fg hover:bg-ui-hover"
               onClick={() =>
                 presenting
                   ? usePresentStore.getState().end()
@@ -100,13 +100,13 @@ export default function PresentationOverlay() {
         </div>
         {stop?.note && (
           <p
-            className="mt-1 whitespace-pre-wrap text-sm text-gray-600"
+            className="mt-1 whitespace-pre-wrap text-sm text-ui-muted"
             data-testid="presentation-note"
           >
             {stop.note}
           </p>
         )}
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-gray-100">
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-ui-hover">
           <div
             className="h-full rounded-full bg-blue-500 transition-all"
             style={{ width: `${((index + 1) / Math.max(1, stops.length)) * 100}%` }}

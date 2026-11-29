@@ -35,9 +35,9 @@ export default function EmptyCanvasHint() {
       <section
         aria-label="Start your map"
         data-testid="empty-canvas-hint"
-        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white/95 px-3 py-2 text-xs text-gray-600 shadow-lg backdrop-blur"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-ui-border bg-ui-surface/95 px-3 py-2 text-xs text-ui-muted shadow-lg backdrop-blur"
       >
-        <span className="font-semibold text-gray-900">Start your map:</span>
+        <span className="font-semibold text-ui-fg">Start your map:</span>
         <button
           type="button"
           className={action}
@@ -60,14 +60,14 @@ export default function EmptyCanvasHint() {
           From Mermaid
         </button>
         <span className="hidden sm:inline">
-          or draw: <kbd className="rounded bg-gray-100 px-1">R</kbd> box ·{' '}
-          <kbd className="rounded bg-gray-100 px-1">O</kbd> nested system ·{' '}
-          <kbd className="rounded bg-gray-100 px-1">A</kbd> arrow
+          or draw: <kbd className="rounded bg-ui-hover px-1">R</kbd> box ·{' '}
+          <kbd className="rounded bg-ui-hover px-1">O</kbd> nested system ·{' '}
+          <kbd className="rounded bg-ui-hover px-1">A</kbd> arrow
         </span>
         <button
           type="button"
           aria-label="Dismiss"
-          className="ml-1 text-gray-400 hover:text-gray-600"
+          className="ml-1 text-ui-subtle hover:text-ui-muted"
           onClick={() => setDismissed(true)}
         >
           ×

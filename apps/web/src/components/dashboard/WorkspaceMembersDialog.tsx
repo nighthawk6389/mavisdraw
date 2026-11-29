@@ -100,7 +100,7 @@ export default function WorkspaceMembersDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4"
       onClick={onClose}
     >
       <div
@@ -109,15 +109,15 @@ export default function WorkspaceMembersDialog({
         role="dialog"
         aria-modal="true"
         aria-label={`${workspace.name} members`}
-        className="w-full max-w-lg rounded-xl bg-white shadow-xl"
+        className="w-full max-w-lg rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
-          <h2 className="font-semibold text-gray-900">{workspace.name} · Members</h2>
+          <h2 className="font-semibold text-ui-fg">{workspace.name} · Members</h2>
           <button
             type="button"
             aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
+            className="text-ui-subtle hover:text-ui-muted"
             onClick={onClose}
           >
             ×
@@ -132,21 +132,18 @@ export default function WorkspaceMembersDialog({
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Invite by email"
               aria-label="Email to invite"
-              className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              className="flex-1 rounded-md border border-ui-border-strong px-3 py-1.5 text-sm focus:border-ui-accent focus:outline-none"
             />
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as 'member' | 'admin')}
               aria-label="Role"
-              className="rounded-md border border-gray-300 px-2 text-sm"
+              className="ui-input pr-8 h-9 w-auto"
             >
               <option value="member">Member</option>
               <option value="admin">Admin</option>
             </select>
-            <button
-              type="submit"
-              className="rounded-md bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-700"
-            >
+            <button type="submit" className="ui-btn ui-btn-primary">
               Invite
             </button>
           </form>
@@ -154,7 +151,7 @@ export default function WorkspaceMembersDialog({
 
         {message && (
           <div
-            className="border-b bg-blue-50 px-5 py-2 text-sm text-blue-900"
+            className="border-b bg-ui-accent-soft px-5 py-2 text-sm text-blue-900"
             data-testid="invite-result"
           >
             {message.text}
@@ -163,12 +160,12 @@ export default function WorkspaceMembersDialog({
                 <input
                   readOnly
                   value={message.link}
-                  className="flex-1 rounded border bg-white px-2 py-1 font-mono text-xs"
+                  className="flex-1 rounded border bg-ui-surface px-2 py-1 font-mono text-xs"
                   aria-label="Invite link"
                 />
                 <button
                   type="button"
-                  className="rounded bg-white px-2 text-xs text-blue-700 ring-1 ring-blue-200 hover:bg-blue-100"
+                  className="rounded bg-ui-surface px-2 text-xs text-ui-accent ring-1 ring-ui-accent/30 hover:bg-ui-accent-soft"
                   onClick={() => void navigator.clipboard?.writeText(message.link!)}
                 >
                   Copy
@@ -190,10 +187,10 @@ export default function WorkspaceMembersDialog({
                 {m.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-gray-900">
-                  {m.name} {m.userId === me && <span className="text-gray-400">(you)</span>}
+                <div className="truncate text-sm font-medium text-ui-fg">
+                  {m.name} {m.userId === me && <span className="text-ui-subtle">(you)</span>}
                 </div>
-                <div className="truncate text-xs text-gray-500">{m.email}</div>
+                <div className="truncate text-xs text-ui-subtle">{m.email}</div>
               </div>
               {canManage && m.userId !== me && (myRole === 'owner' || m.role !== 'owner') ? (
                 <>
@@ -209,7 +206,7 @@ export default function WorkspaceMembersDialog({
                         ),
                       )
                     }
-                    className="rounded border border-gray-300 px-1 py-0.5 text-xs"
+                    className="rounded border border-ui-border-strong px-1 py-0.5 text-xs"
                   >
                     <option value="member">Member</option>
                     <option value="admin">Admin</option>
@@ -217,14 +214,14 @@ export default function WorkspaceMembersDialog({
                   </select>
                   <button
                     type="button"
-                    className="text-xs text-gray-400 hover:text-red-600"
+                    className="text-xs text-ui-subtle hover:text-red-600"
                     onClick={() => void act(() => apiRemoveWorkspaceMember(workspace.id, m.userId))}
                   >
                     Remove
                   </button>
                 </>
               ) : (
-                <span className="text-xs capitalize text-gray-500">{m.role}</span>
+                <span className="text-xs capitalize text-ui-subtle">{m.role}</span>
               )}
             </li>
           ))}
@@ -234,16 +231,16 @@ export default function WorkspaceMembersDialog({
               className="flex items-center gap-3 py-2 text-sm"
               data-testid="pending-invite"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-gray-300 text-xs text-gray-400">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-ui-border-strong text-xs text-ui-subtle">
                 ✉
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-gray-700">{i.email}</div>
-                <div className="text-xs text-gray-400">Invited · {i.role}</div>
+                <div className="truncate text-ui-fg">{i.email}</div>
+                <div className="text-xs text-ui-subtle">Invited · {i.role}</div>
               </div>
               <button
                 type="button"
-                className="text-xs text-blue-600 hover:underline"
+                className="text-xs text-ui-accent hover:underline"
                 onClick={() =>
                   void navigator.clipboard?.writeText(`${window.location.origin}/invite/${i.token}`)
                 }
@@ -252,7 +249,7 @@ export default function WorkspaceMembersDialog({
               </button>
               <button
                 type="button"
-                className="text-xs text-gray-400 hover:text-red-600"
+                className="text-xs text-ui-subtle hover:text-red-600"
                 onClick={() => void act(() => apiRevokeWorkspaceInvite(workspace.id, i.id))}
               >
                 Revoke
@@ -261,7 +258,7 @@ export default function WorkspaceMembersDialog({
           ))}
         </ul>
 
-        <div className="flex justify-between border-t px-5 py-3 text-xs text-gray-500">
+        <div className="flex justify-between border-t px-5 py-3 text-xs text-ui-subtle">
           <span>Members can edit every project in the workspace; admins can manage it.</span>
           <button
             type="button"

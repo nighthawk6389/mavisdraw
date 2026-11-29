@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary, { CrashTrigger } from './components/ui/ErrorBoundary';
 import { initErrorReporting } from './observability';
+import '@fontsource-variable/inter';
 import './styles/globals.css';
 import './styles/dark.css';
 import { initTheme } from './stores/themeStore';

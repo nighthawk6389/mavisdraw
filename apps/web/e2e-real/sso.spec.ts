@@ -35,7 +35,9 @@ test.describe('Single sign-on', () => {
     await page.getByTestId('sso-button').click();
     // Through the provider and back, signed in
     await expect(page.getByText('Recent projects')).toBeVisible();
-    await expect(page.getByText('Ana Acme')).toBeVisible();
+    await page.getByRole('button', { name: 'Account' }).click();
+    await expect(page.getByRole('menu', { name: 'Account' })).toContainText('Ana Acme');
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('confirm-email-banner')).toHaveCount(0);
   });
 
@@ -55,7 +57,9 @@ test.describe('Single sign-on', () => {
     await page.goto('/');
     await page.getByTestId('sso-button').click();
     await expect(page.getByText('Recent projects')).toBeVisible();
-    await expect(page.getByText('Rae Render')).toBeVisible();
+    await page.getByRole('button', { name: 'Account' }).click();
+    await expect(page.getByRole('menu', { name: 'Account' })).toContainText('Rae Render');
+    await page.keyboard.press('Escape');
     // The one-time code leaves the address at once, and works only once
     expect(new URL(page.url()).hash).toBe('');
     const reused = await page.request.post(`${API_URL}/api/auth/sso/exchange`, {

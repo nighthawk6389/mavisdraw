@@ -26,10 +26,10 @@ function Thumbnail({ template }: { template: Template }) {
       src={ready.url!}
       alt=""
       data-testid="template-preview"
-      className="mb-2 h-24 w-full rounded border border-gray-100 bg-white object-contain"
+      className="mb-2 h-24 w-full rounded border border-ui-border bg-ui-surface object-contain"
     />
   ) : (
-    <div className="mb-2 h-24 w-full animate-pulse rounded bg-gray-100" aria-hidden="true" />
+    <div className="mb-2 h-24 w-full animate-pulse rounded bg-ui-hover" aria-hidden="true" />
   );
 }
 
@@ -67,8 +67,8 @@ export default function TemplateCards({
             key={t.id}
             className={`flex cursor-pointer flex-col rounded-lg border p-3 text-left transition-colors ${
               selected
-                ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500'
-                : 'border-gray-200 bg-white hover:border-gray-300'
+                ? 'border-ui-accent bg-ui-accent-soft ring-1 ring-ui-accent'
+                : 'border-ui-border bg-ui-surface hover:border-ui-border-strong'
             }`}
           >
             <input
@@ -80,14 +80,14 @@ export default function TemplateCards({
               className="sr-only"
             />
             {'mermaid' in t && <Thumbnail template={t} />}
-            <span className="text-sm font-medium text-gray-900">{t.name}</span>
-            <span className="mt-1 line-clamp-3 text-xs text-gray-500">{t.description}</span>
+            <span className="text-sm font-medium text-ui-fg">{t.name}</span>
+            <span className="mt-1 line-clamp-3 text-xs text-ui-subtle">{t.description}</span>
             {t.tags.length > 0 && (
               <span className="mt-2 flex flex-wrap gap-1">
                 {t.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600"
+                    className="rounded bg-ui-hover px-1.5 py-0.5 text-[10px] font-medium text-ui-muted"
                   >
                     {tag}
                   </span>

@@ -62,9 +62,9 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
 
   if (!status) return null;
   return (
-    <div className="mb-4 rounded-md border border-gray-200 px-3 py-2" data-testid="pr-checks">
-      <h3 className="mb-1 font-medium text-gray-900">Pull request checks</h3>
-      <p className="mb-2 text-xs text-gray-600">
+    <div className="mb-4 rounded-md border border-ui-border px-3 py-2" data-testid="pr-checks">
+      <h3 className="mb-1 font-medium text-ui-fg">Pull request checks</h3>
+      <p className="mb-2 text-xs text-ui-muted">
         Every pull request on <span className="font-medium">{repo}</span> gets a comment saying
         which components it touches and how it changes the architecture, and the map update shows up
         here under Proposals for one-click review.
@@ -78,7 +78,7 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
       ) : status.configured ? (
         <>
           {enabled !== null && (
-            <label className="mb-2 flex items-center gap-2 text-xs text-gray-700">
+            <label className="mb-2 flex items-center gap-2 text-xs text-ui-fg">
               <input
                 type="checkbox"
                 data-testid="pr-checks-toggle"
@@ -90,7 +90,7 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
                 ? 'On for this map: a comment and a check on each pull request'
                 : 'Off for this map: its pull requests aren’t checked'}
               {!canManage && (
-                <span className="text-gray-400">(owners and admins can change this)</span>
+                <span className="text-ui-subtle">(owners and admins can change this)</span>
               )}
             </label>
           )}
@@ -104,14 +104,14 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
               Install the GitHub App on {repo}
             </a>
           ) : (
-            <p className="text-xs text-gray-500">Install your MavisDraw GitHub App on {repo}.</p>
+            <p className="text-xs text-ui-subtle">Install your MavisDraw GitHub App on {repo}.</p>
           )}
         </>
       ) : (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-ui-subtle">
           Not set up on this server yet. An administrator registers the GitHub App once at{' '}
           <a
-            className="text-blue-600 hover:underline"
+            className="text-ui-accent hover:underline"
             href={`${absoluteApiBase()}/api/github-app/setup`}
             target="_blank"
             rel="noreferrer"

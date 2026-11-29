@@ -59,7 +59,7 @@ test.describe('Shape Creation Preview', () => {
     await page.mouse.move(box.x + 400, box.y + 350, { steps: 5 });
     await page.mouse.up();
 
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('created rectangle is visible and can be selected and deleted', async ({ page }) => {

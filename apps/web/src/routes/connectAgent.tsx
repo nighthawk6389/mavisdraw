@@ -116,21 +116,21 @@ export default function ConnectAgentPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
       <div
-        className="w-full max-w-md rounded-lg bg-white p-8 shadow-lg"
+        className="w-full max-w-md rounded-2xl border border-ui-border bg-ui-surface p-8 shadow-pop"
         data-testid="connect-agent"
       >
-        {phase.name === 'loading' && <p className="text-center text-gray-500">Loading…</p>}
+        {phase.name === 'loading' && <p className="text-center text-ui-subtle">Loading…</p>}
 
         {phase.name === 'error' && (
           <>
-            <h1 className="mb-4 text-xl font-bold text-gray-900">Connect a coding agent</h1>
+            <h1 className="mb-4 text-xl font-bold text-ui-fg">Connect a coding agent</h1>
             <p role="alert" className="mb-6 text-sm text-red-700">
               {phase.message}
             </p>
             <button
               type="button"
               onClick={() => navigate('/', { replace: true })}
-              className="text-sm text-blue-600 hover:text-blue-800"
+              className="text-sm text-ui-accent hover:text-ui-accent-hover"
             >
               Go to your maps
             </button>
@@ -138,17 +138,17 @@ export default function ConnectAgentPage() {
         )}
 
         {phase.name === 'leaving' && (
-          <p className="text-center text-gray-700" role="status">
+          <p className="text-center text-ui-fg" role="status">
             {phase.message}
           </p>
         )}
 
         {phase.name === 'asking' && (
           <>
-            <h1 className="mb-1 text-xl font-bold text-gray-900">
+            <h1 className="mb-1 text-xl font-bold text-ui-fg">
               Connect {phase.request.client.name}?
             </h1>
-            <p className="mb-4 text-sm text-gray-600">
+            <p className="mb-4 text-sm text-ui-muted">
               It wants to use MavisDraw as <strong>{user?.name || user?.email || 'you'}</strong>: to
               read your architecture maps
               {phase.request.requestedAccess === 'propose'
@@ -163,7 +163,7 @@ export default function ConnectAgentPage() {
               projects={phase.request.projects}
               canPropose={phase.request.requestedAccess === 'propose'}
             />
-            <p className="mt-4 text-xs text-gray-500">
+            <p className="mt-4 text-xs text-ui-subtle">
               <Destination redirect={phase.request.redirect} />
             </p>
             <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
@@ -176,7 +176,7 @@ export default function ConnectAgentPage() {
                 data-testid="connect-agent-deny"
                 disabled={busy}
                 onClick={() => void answer(false)}
-                className="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+                className="rounded-md px-3 py-1.5 text-sm text-ui-muted hover:bg-ui-hover disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -185,7 +185,7 @@ export default function ConnectAgentPage() {
                 data-testid="connect-agent-approve"
                 disabled={busy || !scopeIsComplete(scope)}
                 onClick={() => void answer(true)}
-                className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="ui-btn ui-btn-primary"
               >
                 Approve
               </button>

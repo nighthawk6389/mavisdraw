@@ -47,7 +47,7 @@ test.describe('Comments', () => {
     await expect(input).toHaveValue('Should this call be async? @Olivia Owner what do you think?');
     await input.press('Enter'); // posts
     await expect(b.getByTestId('comment-thread')).toContainText('Victor Viewer');
-    await expect(b.getByTestId('comment-thread').locator('.text-blue-700')).toHaveText(
+    await expect(b.getByTestId('comment-thread').locator('[data-mention]')).toHaveText(
       '@Olivia Owner',
     );
 

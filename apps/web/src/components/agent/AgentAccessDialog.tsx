@@ -32,11 +32,11 @@ function Snippet({ label, text, testId }: { label: string; text: string; testId:
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="text-xs font-medium text-gray-600">{label}</span>
+        <span className="text-xs font-medium text-ui-muted">{label}</span>
         <button
           type="button"
           onClick={() => void copy(text, label)}
-          className="text-xs text-blue-600 hover:text-blue-800"
+          className="text-xs text-ui-accent hover:text-ui-accent-hover"
         >
           Copy
         </button>
@@ -144,7 +144,7 @@ export default function AgentAccessDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4"
       onClick={close}
     >
       <div
@@ -153,15 +153,15 @@ export default function AgentAccessDialog() {
         role="dialog"
         aria-modal="true"
         aria-label="Connect a coding agent"
-        className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-xl bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
-          <h2 className="font-semibold text-gray-900">Connect a coding agent</h2>
+          <h2 className="font-semibold text-ui-fg">Connect a coding agent</h2>
           <button
             type="button"
             aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
+            className="text-ui-subtle hover:text-ui-muted"
             onClick={close}
           >
             ×
@@ -169,7 +169,7 @@ export default function AgentAccessDialog() {
         </div>
 
         <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm">
-          <p className="text-gray-600">
+          <p className="text-ui-muted">
             Coding agents like Claude Code and Cursor can read your architecture maps over{' '}
             <abbr title="Model Context Protocol">MCP</abbr>: which component owns the file they're
             changing, what it talks to, and the big picture. When their change alters the
@@ -179,11 +179,11 @@ export default function AgentAccessDialog() {
           <section className="space-y-2" aria-labelledby="agent-sign-in-heading">
             <h3
               id="agent-sign-in-heading"
-              className="text-xs font-semibold uppercase tracking-wide text-gray-500"
+              className="text-xs font-semibold uppercase tracking-wide text-ui-subtle"
             >
               Sign in from your agent
             </h3>
-            <p className="text-gray-600">
+            <p className="text-ui-muted">
               Add MavisDraw to your agent. The first time it connects it opens your browser, and you
               choose what it may do and on which maps.
             </p>
@@ -199,7 +199,7 @@ export default function AgentAccessDialog() {
             />
           </section>
 
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-subtle">
             Or use an access token
           </h3>
 
@@ -218,14 +218,14 @@ export default function AgentAccessDialog() {
               <button
                 type="button"
                 onClick={() => setCreated(null)}
-                className="text-xs text-gray-600 hover:text-gray-800"
+                className="text-xs text-ui-muted hover:text-ui-fg"
               >
                 Done
               </button>
             </div>
           ) : (
             <form onSubmit={create} className="space-y-3">
-              <p className="text-gray-600">
+              <p className="text-ui-muted">
                 For agents that can't sign in through a browser (CI jobs, older clients).
               </p>
               <div className="flex gap-2">
@@ -235,12 +235,12 @@ export default function AgentAccessDialog() {
                   placeholder="Name it, e.g. “Claude Code on my laptop”"
                   aria-label="Token name"
                   maxLength={100}
-                  className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                  className="flex-1 rounded-md border border-ui-border-strong px-3 py-1.5 text-sm focus:border-ui-accent focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!name.trim() || busy || !scopeIsComplete(scope)}
-                  className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="ui-btn ui-btn-primary"
                 >
                   Create token
                 </button>
@@ -263,13 +263,13 @@ export default function AgentAccessDialog() {
           )}
 
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ui-subtle">
               Connected agents and tokens
             </h3>
             {tokens === null ? (
-              <p className="text-gray-400">Loading…</p>
+              <p className="text-ui-subtle">Loading…</p>
             ) : tokens.length === 0 ? (
-              <p className="text-gray-500">None yet.</p>
+              <p className="text-ui-subtle">None yet.</p>
             ) : (
               <ul className="divide-y rounded-md border" aria-label="Access tokens">
                 {tokens.map((t) => {
@@ -278,9 +278,9 @@ export default function AgentAccessDialog() {
                     <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="truncate font-medium text-gray-800">{t.name}</span>
+                          <span className="truncate font-medium text-ui-fg">{t.name}</span>
                           {t.kind === 'oauth' && (
-                            <span className="shrink-0 rounded bg-blue-50 px-1.5 text-[10px] font-medium text-blue-700">
+                            <span className="shrink-0 rounded bg-ui-accent-soft px-1.5 text-[10px] font-medium text-ui-accent">
                               signed in
                             </span>
                           )}
@@ -290,7 +290,7 @@ export default function AgentAccessDialog() {
                             {limits}
                           </div>
                         )}
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-ui-subtle">
                           {t.kind === 'personal' && (
                             <>
                               <code>{t.prefix}…</code> ·{' '}
@@ -315,7 +315,7 @@ export default function AgentAccessDialog() {
             )}
           </div>
 
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-ui-subtle">
             An agent acts as you, within the limits you chose: it sees the maps you can see, and can
             propose (never make) changes where you can edit. Endpoint:{' '}
             <code className="break-all">{MCP_URL}</code>

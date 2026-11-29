@@ -111,13 +111,56 @@ test.describe('Toolbar', () => {
   });
 });
 
+test.describe('Top bar', () => {
+  test('its tools are icons that say what they are; the account menu has the theme, shortcuts and signing out', async ({
+    page,
+  }) => {
+    await mockAuthAndOpenEditor(page);
+    // Each icon has a name and a tooltip, with its shortcut where it has one
+    const exportButton = page.getByRole('button', { name: 'Export', exact: true });
+    await expect(exportButton).toHaveAttribute('data-tip', /^Export {2}· {2}(Ctrl|⌘)/);
+    await expect(page.getByRole('button', { name: 'AI Chat' })).toHaveAttribute(
+      'data-tip',
+      'AI Chat',
+    );
+    // Back to the projects
+    await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
+
+    // Who you are, and the theme
+    const account = page.getByRole('button', { name: 'Account' });
+    await account.click();
+    const menu = page.getByRole('menu', { name: 'Account' });
+    await expect(menu).toContainText('Test User');
+    await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Dark mode' }).click();
+    await expect(menu).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+      true,
+    );
+    // …and back, from the same place
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Light mode' }).click();
+    expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+      false,
+    );
+
+    // Shortcuts, and Escape gives focus back to the menu's button
+    await account.click();
+    await page.keyboard.press('Escape');
+    await expect(account).toBeFocused();
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    await expect(page.getByRole('dialog', { name: /Keyboard shortcuts/ })).toBeVisible();
+  });
+});
+
 test.describe('Small screens', () => {
   test('at 1024×600 every tool and the top bar fit; the rest is under More', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await mockAuthAndOpenEditor(page);
     const viewButton = page.getByTestId('view-menu-button');
     await expect(viewButton).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Account' })).toBeInViewport({ ratio: 1 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(overflow).toBeLessThanOrEqual(1024);
     await page.getByRole('button', { name: 'More' }).click();

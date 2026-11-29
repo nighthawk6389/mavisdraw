@@ -129,7 +129,7 @@ test.describe('Scroll-to-Zoom', () => {
     await page.mouse.up();
 
     // Tool should reset to select (element was created successfully)
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -195,7 +195,7 @@ test.describe('Right-Click Pan', () => {
     await page.waitForTimeout(100);
 
     // Rectangle tool should still be active (no creation happened)
-    await expect(toolButton(page, 'Rectangle')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
 
     expect(errors).toEqual([]);
   });
@@ -258,7 +258,7 @@ test.describe('Right-Click Pan', () => {
     await page.mouse.move(box.x + 400, box.y + 350, { steps: 5 });
     await page.mouse.up();
 
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -346,7 +346,7 @@ test.describe('Combined Zoom and Pan', () => {
     await page.mouse.move(box.x + 350, box.y + 300, { steps: 5 });
     await page.mouse.up();
 
-    await expect(toolButton(page, 'Select')).toHaveClass(/bg-blue-100/);
+    await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 
     await page.waitForTimeout(200);
     expect(errors).toEqual([]);

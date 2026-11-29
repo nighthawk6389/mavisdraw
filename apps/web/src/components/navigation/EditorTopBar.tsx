@@ -1,0 +1,347 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bot,
+  ChevronLeft,
+  CloudOff,
+  Code2,
+  Download,
+  GitBranch,
+  History,
+  Loader2,
+  MessageSquare,
+  MoreHorizontal,
+  Presentation,
+  Save,
+  Search,
+  Sparkles,
+  Upload,
+  UserPlus,
+  Check,
+  AlertCircle,
+} from 'lucide-react';
+import Breadcrumb from './Breadcrumb';
+import NotificationBell from '../comments/NotificationBell';
+import PresenceAvatars from '../collaboration/PresenceAvatars';
+import IconButton, { CountBadge } from '../ui/IconButton';
+import Menu, { type MenuItem } from '../ui/Menu';
+import { LogoMark } from '../ui/Logo';
+import AccountMenu from '../ui/AccountMenu';
+import { useUIStore } from '../../stores/uiStore';
+import { usePresentStore } from '../../stores/presentStore';
+import { useRepoStore } from '../../repo/repoStore';
+import { useCommentsStore } from '../../stores/commentsStore';
+import { useProposalsStore } from '../../stores/proposalsStore';
+import { useJournalStore } from '../../services/offlineJournal';
+import { openImportDialog } from '../export/ImportHandler';
+import { shortcut } from '../../utils/platform';
+import type { SaveStatus } from '../../hooks/useAutoSave';
+
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return online;
+}
+
+/** Saving, saved, or kept on this device until the connection is back. */
+function SaveIndicator({ status }: { status: SaveStatus }) {
+  const pending = useJournalStore((s) => s.pending);
+  const online = useOnline();
+  // Edits that exist only on this device: say so plainly (they're safe, and
+  // will be saved when the connection is back)
+  if (pending > 0 && (!online || status === 'error')) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
+        data-testid="offline-indicator"
+        title="Your changes are stored in this browser and will be saved when you're back online, even if you close the tab."
+      >
+        <CloudOff size={13} aria-hidden="true" />
+        {online ? 'Not saved yet' : 'Offline'} · {pending} {pending === 1 ? 'change' : 'changes'}{' '}
+        kept on this device
+      </span>
+    );
+  }
+  if (status === 'idle') return null;
+  if (status === 'saving') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 px-1 text-xs text-ui-subtle">
+        <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+        Saving…
+      </span>
+    );
+  }
+  if (status === 'saved') {
+    return (
+      <span
+        key="saved"
+        className="inline-flex shrink-0 animate-fade-in items-center gap-1 px-1 text-xs text-ui-subtle"
+      >
+        <Check size={13} className="text-ui-success" aria-hidden="true" />
+        Saved
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 px-1 text-xs font-medium text-ui-danger">
+      <AlertCircle size={13} aria-hidden="true" />
+      Save failed
+    </span>
+  );
+}
+
+/** Comments, with the number of open threads. */
+function CommentsButton() {
+  const threads = useCommentsStore((s) => s.threads);
+  const panelOpen = useCommentsStore((s) => s.panelOpen);
+  const open = useMemo(
+    () => Array.from(threads.values()).filter((t) => !t.resolvedAt).length,
+    [threads],
+  );
+  return (
+    <IconButton
+      icon={MessageSquare}
+      label={`Comments${open > 0 ? ` · ${open}` : ''}`}
+      shortcut="C"
+      pressed={panelOpen}
+      onClick={() => useCommentsStore.getState().setPanelOpen(!panelOpen)}
+      badge={<CountBadge count={open} />}
+    />
+  );
+}
+
+/**
+ * Map updates proposed by coding agents: only there when something is
+ * waiting (or the panel is open), with how many.
+ */
+function ProposalsButton() {
+  const count = useProposalsStore((s) => s.proposals.length);
+  const panelOpen = useProposalsStore((s) => s.panelOpen);
+  if (count === 0 && !panelOpen) return null;
+  return (
+    <IconButton
+      icon={Bot}
+      label={`Proposals${count > 0 ? ` · ${count}` : ''}`}
+      pressed={panelOpen}
+      onClick={() => useProposalsStore.getState().setPanelOpen(!panelOpen)}
+      badge={<CountBadge count={count} tone="violet" />}
+    />
+  );
+}
+
+/**
+ * The editor's top bar: where you are (back to projects, the diagram's
+ * path, whether it's saved), search, the project's tools as icons with
+ * tooltips, who's here, Share, notifications and your account. Narrower than
+ * 1280px, the less-used tools move under More.
+ */
+export default function EditorTopBar({
+  onBack,
+  saveStatus,
+  onSave,
+  canEdit,
+  canShare,
+  onShare,
+  hidden,
+}: {
+  onBack: () => void;
+  saveStatus: SaveStatus;
+  onSave: () => void;
+  canEdit: boolean;
+  canShare: boolean;
+  onShare: () => void;
+  hidden: boolean;
+}) {
+  const tourOpen = usePresentStore((s) => s.panelOpen);
+  const repoDrift = useRepoStore((s) => (s.drift ? s.drift.length - s.applied.size : 0));
+  const agentOpen = useUIStore((s) => s.showAgentChat);
+  const historyOpen = useUIStore((s) => s.showVersionHistory);
+
+  const more: MenuItem[] = [
+    ...(canEdit
+      ? [
+          {
+            id: 'import',
+            label: 'Import…',
+            icon: Upload,
+            hint: shortcut('Mod+O'),
+            run: openImportDialog,
+          },
+        ]
+      : []),
+    {
+      id: 'export',
+      label: 'Export…',
+      icon: Download,
+      hint: shortcut('Mod+Shift+E'),
+      run: () => useUIStore.getState().toggleExportDialog(),
+    },
+    {
+      id: 'history',
+      label: 'Version history',
+      icon: History,
+      hint: shortcut('Mod+S'),
+      run: () => useUIStore.getState().toggleVersionHistory(),
+    },
+    ...(canEdit
+      ? [
+          {
+            id: 'code',
+            label: 'Code: map a repository',
+            icon: Code2,
+            run: () => useRepoStore.getState().setDialogOpen(true),
+          },
+          {
+            id: 'github',
+            label: 'GitHub connections',
+            icon: GitBranch,
+            run: () => useUIStore.getState().toggleGitHubDialog(),
+          },
+          { id: 'save', label: 'Save', icon: Save, run: onSave, separated: true },
+        ]
+      : []),
+  ];
+
+  return (
+    <header
+      className={`relative z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-ui-border bg-ui-surface px-2 ${
+        hidden ? 'hidden' : ''
+      }`}
+    >
+      {/* Where you are */}
+      <div className="flex min-w-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Projects"
+          data-tip="All projects"
+          className="group relative flex h-8 shrink-0 items-center gap-1 rounded-lg pl-1 pr-2 text-ui-muted transition-colors hover:bg-ui-hover hover:text-ui-fg"
+        >
+          <ChevronLeft
+            size={15}
+            aria-hidden="true"
+            className="transition-transform duration-150 group-hover:-translate-x-0.5"
+          />
+          <LogoMark size={22} />
+        </button>
+        <span className="mx-1 h-5 w-px shrink-0 bg-ui-border" aria-hidden="true" />
+        <Breadcrumb />
+        <SaveIndicator status={saveStatus} />
+      </div>
+
+      {/* Find anything */}
+      <button
+        type="button"
+        onClick={() => useUIStore.getState().setShowCommandPalette(true)}
+        aria-label="Search"
+        className="hidden h-8 w-56 shrink items-center gap-2 rounded-lg border border-ui-border bg-ui-sunken px-2.5 text-[13px] text-ui-subtle transition-colors hover:border-ui-border-strong hover:bg-ui-surface hover:text-ui-muted lg:flex xl:w-64"
+        title="Jump to any shape or diagram, or run a command"
+      >
+        <Search size={14} aria-hidden="true" />
+        <span className="flex-1 text-left">Search</span>
+        <kbd className="ui-kbd">{shortcut('Mod+K')}</kbd>
+      </button>
+
+      {/* The project's tools, who's here, sharing, you */}
+      <div className="flex shrink-0 items-center gap-0.5">
+        {!canEdit && (
+          <span
+            className="mr-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+            title="You have view access to this project"
+            data-testid="view-only-badge"
+          >
+            View only
+          </span>
+        )}
+        <PresenceAvatars />
+        <IconButton
+          icon={Search}
+          label="Search"
+          shortcut={shortcut('Mod+K')}
+          className="lg:hidden"
+          onClick={() => useUIStore.getState().setShowCommandPalette(true)}
+        />
+        <div className="hidden items-center gap-0.5 xl:flex">
+          {canEdit && (
+            <IconButton
+              icon={Upload}
+              label="Import"
+              shortcut={shortcut('Mod+O')}
+              onClick={openImportDialog}
+            />
+          )}
+          <IconButton
+            icon={Download}
+            label="Export"
+            shortcut={shortcut('Mod+Shift+E')}
+            onClick={() => useUIStore.getState().toggleExportDialog()}
+          />
+          <IconButton
+            icon={History}
+            label="History"
+            pressed={historyOpen}
+            onClick={() => useUIStore.getState().toggleVersionHistory()}
+          />
+          <span className="mx-1 h-5 w-px bg-ui-border" aria-hidden="true" />
+        </div>
+        <CommentsButton />
+        <ProposalsButton />
+        <IconButton
+          icon={Presentation}
+          label="Present"
+          pressed={tourOpen}
+          onClick={() => usePresentStore.getState().setPanelOpen(!tourOpen)}
+        />
+        {canEdit && (
+          <>
+            <IconButton
+              icon={Code2}
+              label={`Code${repoDrift ? ` · ${repoDrift} changes` : ''}`}
+              className={repoDrift ? '' : 'hidden xl:inline-flex'}
+              onClick={() => useRepoStore.getState().setDialogOpen(true)}
+              badge={<CountBadge count={repoDrift} tone="warning" />}
+            />
+            <IconButton
+              icon={GitBranch}
+              label="GitHub"
+              className="hidden xl:inline-flex"
+              onClick={() => useUIStore.getState().toggleGitHubDialog()}
+            />
+            <IconButton
+              icon={Sparkles}
+              label="AI Chat"
+              pressed={agentOpen}
+              onClick={() => useUIStore.getState().toggleAgentChat()}
+            />
+          </>
+        )}
+        {canEdit && (
+          <IconButton icon={Save} label="Save" className="hidden xl:inline-flex" onClick={onSave} />
+        )}
+        <Menu
+          label="More"
+          tip="More"
+          className="xl:hidden"
+          trigger={<MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />}
+          items={more}
+        />
+        {canShare && (
+          <button type="button" onClick={onShare} className="ui-btn ui-btn-primary mx-1.5">
+            <UserPlus size={15} aria-hidden="true" />
+            Share
+          </button>
+        )}
+        <NotificationBell />
+        <AccountMenu />
+      </div>
+    </header>
+  );
+}

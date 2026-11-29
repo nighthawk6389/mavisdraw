@@ -317,12 +317,14 @@ test.describe('Offline', () => {
       asked = d.message();
       void d.dismiss();
     });
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Account' }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect.poll(() => asked).toContain('1 change on this device hasn’t been saved yet');
     await expect(page.getByTestId('offline-indicator')).toContainText('kept on this device');
 
     page.once('dialog', (d) => void d.accept());
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Account' }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Sign in to MavisDraw' })).toBeVisible();
 
     // Signing in again later: the discarded edit doesn't come back

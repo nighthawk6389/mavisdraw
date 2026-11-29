@@ -1,10 +1,11 @@
 import React from 'react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useToastStore } from '../../stores/toastStore';
 
-const KIND_STYLES = {
-  info: 'border-gray-200 bg-white text-gray-800',
-  success: 'border-green-200 bg-white text-gray-800',
-  error: 'border-red-200 bg-red-50 text-red-800',
+const KIND_ICON = {
+  info: <Info size={16} className="shrink-0 text-ui-accent" aria-hidden="true" />,
+  success: <CheckCircle2 size={16} className="shrink-0 text-ui-success" aria-hidden="true" />,
+  error: <AlertCircle size={16} className="shrink-0 text-ui-danger" aria-hidden="true" />,
 } as const;
 
 /** Bottom-center notifications; announced to screen readers. */
@@ -22,14 +23,16 @@ export default function Toaster() {
         <div
           key={t.id}
           data-testid="toast"
-          className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border px-4 py-2.5 text-sm shadow-lg ${KIND_STYLES[t.kind]}`}
+          className={`pointer-events-auto flex max-w-md animate-slide-up items-center gap-2.5 rounded-xl border bg-ui-surface py-2.5 pl-3.5 pr-2 text-[13px] text-ui-fg shadow-pop ${
+            t.kind === 'error' ? 'border-red-500/25' : 'border-ui-border'
+          }`}
         >
-          {t.kind === 'success' && <span className="text-green-600" aria-hidden="true">✓</span>}
+          {KIND_ICON[t.kind]}
           <span className="whitespace-pre-line">{t.message}</span>
           {t.action && (
             <button
               type="button"
-              className="font-medium text-blue-600 hover:text-blue-800"
+              className="ui-btn ui-btn-ghost ui-btn-sm text-ui-accent hover:text-ui-accent-hover"
               onClick={() => {
                 t.action!.run();
                 dismiss(t.id);
@@ -41,10 +44,10 @@ export default function Toaster() {
           <button
             type="button"
             aria-label="Dismiss"
-            className="text-gray-400 hover:text-gray-600"
+            className="ui-icon-btn size-6 rounded-md"
             onClick={() => dismiss(t.id)}
           >
-            ×
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
       ))}

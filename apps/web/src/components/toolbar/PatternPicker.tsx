@@ -66,8 +66,8 @@ function Tile({
       title={title}
       aria-pressed={selected}
       onClick={onClick}
-      className={`flex flex-col items-center gap-0.5 rounded border px-0.5 py-1 text-[10px] leading-tight text-gray-600 ${
-        selected ? 'border-blue-400 bg-blue-50' : 'border-transparent hover:bg-gray-100'
+      className={`flex flex-col items-center gap-0.5 rounded border px-0.5 py-1 text-[10px] leading-tight text-ui-muted ${
+        selected ? 'border-ui-accent bg-ui-accent-soft' : 'border-transparent hover:bg-ui-hover'
       }`}
     >
       {children}
@@ -153,7 +153,7 @@ export default function PatternPicker({
         aria-expanded={open}
         aria-label={`Drawn as: ${currentLabel}`}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 rounded border border-gray-300 px-2 py-1 text-left text-xs text-gray-700 hover:bg-gray-50"
+        className="flex w-full items-center gap-2 rounded border border-ui-border-strong px-2 py-1 text-left text-xs text-ui-fg hover:bg-ui-hover"
       >
         {current ? (
           <StencilPreview id={current.id} width={24} height={16} />
@@ -168,7 +168,7 @@ export default function PatternPicker({
           </svg>
         )}
         <span className="flex-1 truncate">{currentLabel}</span>
-        <span className="text-gray-400" aria-hidden="true">
+        <span className="text-ui-subtle" aria-hidden="true">
           ▾
         </span>
       </button>
@@ -177,7 +177,7 @@ export default function PatternPicker({
           ref={gridRef}
           role="group"
           aria-label="Choose a shape"
-          className="mt-1 rounded-lg border border-gray-200 bg-white p-2 shadow-sm"
+          className="mt-1 rounded-lg border border-ui-border bg-ui-surface p-2 shadow-sm"
         >
           <input
             type="search"
@@ -190,7 +190,7 @@ export default function PatternPicker({
             }}
             placeholder="Search: topic, DLQ, cache…"
             aria-label="Search patterns"
-            className="mb-2 w-full rounded border border-gray-300 px-2 py-1 text-xs focus:border-blue-400 focus:outline-none"
+            className="mb-2 w-full rounded border border-ui-border-strong px-2 py-1 text-xs focus:border-ui-accent focus:outline-none"
           />
           <div className="max-h-72 overflow-y-auto" onKeyDown={onGridKeyDown}>
             {!query && (
@@ -222,7 +222,7 @@ export default function PatternPicker({
               if (inCategory.length === 0) return null;
               return (
                 <div key={category} role="group" aria-label={category}>
-                  <p className="mb-0.5 mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                  <p className="mb-0.5 mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-ui-subtle">
                     {category}
                   </p>
                   <div className="grid grid-cols-3 gap-1">
@@ -242,7 +242,7 @@ export default function PatternPicker({
               );
             })}
             {shown.length === 0 && (
-              <p className="py-3 text-center text-xs text-gray-400">No pattern called that</p>
+              <p className="py-3 text-center text-xs text-ui-subtle">No pattern called that</p>
             )}
           </div>
         </div>

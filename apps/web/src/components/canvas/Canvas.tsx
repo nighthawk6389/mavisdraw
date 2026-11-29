@@ -1743,8 +1743,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       <CommentLayer />
       <CursorOverlay />
       <Minimap />
-      <ZoomControls />
-      <UndoRedoControls />
+      {/* Bottom right: undo and redo, then the zoom */}
+      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-end gap-2">
+        <UndoRedoControls />
+        <ZoomControls />
+      </div>
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />
       )}

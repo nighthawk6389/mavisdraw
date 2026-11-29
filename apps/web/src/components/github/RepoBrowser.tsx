@@ -106,7 +106,7 @@ export default function RepoBrowser({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -117,7 +117,7 @@ export default function RepoBrowser({
         aria-modal="true"
         aria-label="Browse a GitHub repository"
         tabIndex={-1}
-        className="flex h-[600px] w-full max-w-2xl flex-col rounded-xl bg-white shadow-2xl"
+        className="flex h-[600px] w-full max-w-2xl flex-col rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-4 py-3">
@@ -128,7 +128,7 @@ export default function RepoBrowser({
                   setStep('repos');
                   clearFileContent();
                 }}
-                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                className="rounded p-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
                 title="Back to repos"
               >
                 <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -148,7 +148,7 @@ export default function RepoBrowser({
           </div>
           <button
             onClick={onClose}
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            className="rounded p-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
           >
             <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path
@@ -163,11 +163,11 @@ export default function RepoBrowser({
         {/* Branch selector (tree step only) */}
         {step === 'tree' && branches.length > 0 && (
           <div className="flex items-center gap-2 border-b px-4 py-2">
-            <label className="text-xs text-gray-500">Branch:</label>
+            <label className="text-xs text-ui-subtle">Branch:</label>
             <select
               value={selectedRef}
               onChange={(e) => setSelectedRef(e.target.value)}
-              className="rounded border px-2 py-1 text-xs"
+              className="ui-input pr-8 h-7 px-2 text-xs w-auto"
             >
               {branches.map((b) => (
                 <option key={b.name} value={b.name}>
@@ -176,7 +176,7 @@ export default function RepoBrowser({
               ))}
             </select>
             {currentPath && (
-              <span className="text-xs text-gray-400">/ {currentPath}</span>
+              <span className="text-xs text-ui-subtle">/ {currentPath}</span>
             )}
           </div>
         )}
@@ -189,7 +189,7 @@ export default function RepoBrowser({
 
           {isLoading && (
             <div className="flex items-center justify-center py-12">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-gray-900" />
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-ui-border-strong border-t-gray-900" />
             </div>
           )}
 
@@ -201,7 +201,7 @@ export default function RepoBrowser({
                   placeholder="Search repositories..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-md border px-3 py-2 text-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-md border px-3 py-2 text-sm placeholder:text-ui-subtle focus:border-ui-accent focus:outline-none"
                 />
               </div>
               <div className="divide-y">
@@ -209,7 +209,7 @@ export default function RepoBrowser({
                   <button
                     key={repo.id}
                     onClick={() => selectRepo(repo.owner.login, repo.name, repo.default_branch)}
-                    className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-gray-50"
+                    className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-ui-hover"
                   >
                     <div className="mt-0.5">
                       {repo.private ? (
@@ -217,7 +217,7 @@ export default function RepoBrowser({
                           <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
                         </svg>
                       ) : (
-                        <svg className="h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
+                        <svg className="h-4 w-4 text-ui-subtle" viewBox="0 0 20 20" fill="currentColor">
                           <path fillRule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clipRule="evenodd" />
                         </svg>
                       )}
@@ -225,9 +225,9 @@ export default function RepoBrowser({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{repo.full_name}</p>
                       {repo.description && (
-                        <p className="mt-0.5 truncate text-xs text-gray-500">{repo.description}</p>
+                        <p className="mt-0.5 truncate text-xs text-ui-subtle">{repo.description}</p>
                       )}
-                      <div className="mt-1 flex items-center gap-3 text-xs text-gray-400">
+                      <div className="mt-1 flex items-center gap-3 text-xs text-ui-subtle">
                         {repo.language && <span>{repo.language}</span>}
                         <span>Updated {new Date(repo.updated_at).toLocaleDateString()}</span>
                       </div>
@@ -243,7 +243,7 @@ export default function RepoBrowser({
               {currentPath && (
                 <button
                   onClick={navigateUp}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-500 hover:bg-gray-50"
+                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ui-subtle hover:bg-ui-hover"
                 >
                   <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                     <path
@@ -265,20 +265,20 @@ export default function RepoBrowser({
                       fetchFileContent(connectionId, selectedOwner, selectedRepo, entry.path, selectedRef);
                     }
                   }}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-gray-50"
+                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-ui-hover"
                 >
                   {entry.type === 'tree' ? (
                     <svg className="h-4 w-4 text-blue-500" viewBox="0 0 20 20" fill="currentColor">
                       <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
                     </svg>
                   ) : (
-                    <svg className="h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
+                    <svg className="h-4 w-4 text-ui-subtle" viewBox="0 0 20 20" fill="currentColor">
                       <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
                     </svg>
                   )}
                   <span className="truncate">{entry.path.split('/').pop()}</span>
                   {entry.size != null && entry.type === 'blob' && (
-                    <span className="ml-auto text-xs text-gray-400">
+                    <span className="ml-auto text-xs text-ui-subtle">
                       {entry.size < 1024
                         ? `${entry.size} B`
                         : `${(entry.size / 1024).toFixed(1)} KB`}
@@ -294,12 +294,12 @@ export default function RepoBrowser({
               <div className="flex items-center justify-between pb-2">
                 <button
                   onClick={clearFileContent}
-                  className="text-xs text-blue-600 hover:underline"
+                  className="text-xs text-ui-accent hover:underline"
                 >
                   Back to tree
                 </button>
               </div>
-              <pre className="max-h-96 overflow-auto rounded-md bg-gray-50 p-3 text-xs leading-relaxed">
+              <pre className="max-h-96 overflow-auto rounded-md bg-ui-sunken p-3 text-xs leading-relaxed">
                 {fileContent}
               </pre>
             </div>
@@ -309,7 +309,7 @@ export default function RepoBrowser({
         {/* Footer — link button */}
         {step === 'tree' && (
           <div className="flex items-center justify-between border-t px-4 py-3">
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-ui-subtle">
               {selectedOwner}/{selectedRepo}
               {currentPath ? `/${currentPath}` : ''}
             </span>

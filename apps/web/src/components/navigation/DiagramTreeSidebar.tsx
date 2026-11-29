@@ -71,9 +71,10 @@ function TreeNode({
   return (
     <div>
       <div
-        className={`flex items-center h-7 px-1 cursor-pointer rounded group relative
-          ${isActive ? 'bg-blue-100 text-blue-800' : 'hover:bg-gray-100 text-gray-700'}
+        className={`flex items-center h-7 px-1 cursor-pointer rounded-md group relative transition-colors
+          ${isActive ? 'bg-ui-accent-soft font-medium text-ui-accent' : 'hover:bg-ui-hover text-ui-fg'}
         `}
+        aria-current={isActive ? 'page' : undefined}
         style={{ paddingLeft: `${depth * 16 + 4}px` }}
         onClick={() => onNavigate(node.diagram.id)}
         onContextMenu={handleContextMenu}
@@ -82,7 +83,7 @@ function TreeNode({
         {/* Expand/collapse toggle */}
         <button
           className={`w-4 h-4 flex items-center justify-center text-xs mr-1 flex-shrink-0
-            ${hasChildren ? 'text-gray-500' : 'text-transparent'}`}
+            ${hasChildren ? 'text-ui-subtle' : 'text-transparent'}`}
           onClick={(e) => {
             e.stopPropagation();
             if (hasChildren) setExpanded(!expanded);
@@ -113,7 +114,7 @@ function TreeNode({
         )}
 
         {/* Element count */}
-        <span className="text-[10px] text-gray-400 ml-1 flex-shrink-0">
+        <span className="text-[10px] text-ui-subtle ml-1 flex-shrink-0">
           {elementCount}
         </span>
 
@@ -125,7 +126,7 @@ function TreeNode({
             onClick={(e) => e.stopPropagation()}
           >
             <button
-              className="w-full text-left px-3 py-1 text-xs hover:bg-gray-100"
+              className="w-full text-left px-3 py-1 text-xs hover:bg-ui-hover"
               onClick={() => {
                 setIsEditing(true);
                 setShowContextMenu(false);
@@ -134,7 +135,7 @@ function TreeNode({
               Rename
             </button>
             <button
-              className="w-full text-left px-3 py-1 text-xs hover:bg-gray-100"
+              className="w-full text-left px-3 py-1 text-xs hover:bg-ui-hover"
               onClick={() => {
                 onCreateChild(node.diagram.id);
                 setShowContextMenu(false);
@@ -270,12 +271,12 @@ export default function DiagramTreeSidebar() {
   return (
     <aside
       aria-label="Diagrams"
-      className="w-52 bg-white border-r border-gray-200 flex flex-col z-10 select-none"
+      className="w-52 bg-ui-surface border-r border-ui-border flex flex-col z-10 select-none"
       data-testid="diagram-tree-sidebar"
     >
       {/* Header */}
-      <div className="flex items-center justify-between h-8 px-2 border-b border-gray-100">
-        <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
+      <div className="flex items-center justify-between h-8 px-2 border-b border-ui-border">
+        <span className="text-xs font-semibold text-ui-muted uppercase tracking-wide">
           Diagrams
         </span>
         <button
