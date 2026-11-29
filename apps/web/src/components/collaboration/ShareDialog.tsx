@@ -15,6 +15,7 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { toast } from '../../stores/toastStore';
 import EmbedSection from './EmbedSection';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 interface ShareDialogProps {
   projectId: string;
@@ -152,18 +153,12 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
       >
         <div className="flex items-center justify-between p-4 border-b border-ui-border">
           <h3 id="share-dialog-title" className="text-lg font-semibold text-ui-fg">Share Project</h3>
-          <button
-            aria-label="Close"
-            onClick={onClose}
-            className="text-ui-subtle hover:text-ui-muted text-xl leading-none"
-          >
-            &times;
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto">
           {error && (
-            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            <div className="text-sm text-ui-danger bg-ui-danger/[0.07] border border-ui-danger/25 rounded-md px-3 py-2">
               {error}
             </div>
           )}
@@ -184,7 +179,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as 'viewer' | 'editor' | 'admin')}
                 aria-label="Invite role"
-                className="ui-input pr-8 h-9 w-auto"
+                className="ui-input w-auto"
               >
                 <option value="viewer">Can view</option>
                 <option value="editor">Can edit</option>
@@ -199,7 +194,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
             </form>
             {inviteResult && (
               <div
-                className="mt-2 rounded-md bg-ui-accent-soft px-3 py-2 text-sm text-blue-900"
+                className="mt-2 rounded-md bg-ui-accent-soft px-3 py-2 text-sm text-ui-accent"
                 data-testid="invite-result"
               >
                 {inviteResult.text}
@@ -240,7 +235,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                       </button>
                       <button
                         type="button"
-                        className="text-red-500 hover:text-red-700"
+                        className="text-ui-danger hover:text-ui-danger"
                         onClick={() =>
                           void apiRevokeProjectInvite(projectId, i.id).then(() =>
                             setInvites((prev) => prev.filter((x) => x.id !== i.id)),
@@ -263,7 +258,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
               <select
                 value={shareRole}
                 onChange={(e) => setShareRole(e.target.value as 'viewer' | 'editor')}
-                className="ui-input pr-8 h-9 w-auto"
+                className="ui-input w-auto"
               >
                 <option value="viewer">Can view</option>
                 <option value="editor">Can edit</option>
@@ -274,7 +269,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                   setShareLifetime(e.target.value === 'never' ? null : Number(e.target.value))
                 }
                 aria-label="Link expires"
-                className="ui-input pr-8 h-9 w-auto"
+                className="ui-input w-auto"
               >
                 {LINK_LIFETIMES.map((l) => (
                   <option key={l.label} value={l.days ?? 'never'}>
@@ -345,7 +340,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                         )}
                         <button
                           onClick={() => handleRevoke(permission.id)}
-                          className="text-xs text-red-500 hover:text-red-700"
+                          className="text-xs text-ui-danger hover:text-ui-danger"
                         >
                           Remove
                         </button>
@@ -379,14 +374,14 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                           ...{permission.shareToken?.slice(-8)}
                         </span>
                         <span
-                          className={`text-xs ${isExpired(permission.expiresAt) ? 'text-red-600' : 'text-ui-subtle'}`}
+                          className={`text-xs ${isExpired(permission.expiresAt) ? 'text-ui-danger' : 'text-ui-subtle'}`}
                         >
                           {describeExpiry(permission.expiresAt)}
                         </span>
                       </div>
                       <button
                         onClick={() => handleRevoke(permission.id)}
-                        className="text-xs text-red-500 hover:text-red-700"
+                        className="text-xs text-ui-danger hover:text-ui-danger"
                       >
                         Revoke
                       </button>

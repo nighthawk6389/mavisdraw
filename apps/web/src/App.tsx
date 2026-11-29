@@ -8,7 +8,7 @@ const ComponentPanel = lazyPanel(
   () => import('./components/model/ComponentPanel'),
   'The details panel',
 );
-const AgentPanel = lazyPanel(() => import('./components/agent/AgentPanel'), 'AI Chat');
+const AgentPanel = lazyPanel(() => import('./components/agent/AgentPanel'), 'AI chat');
 const LibraryPanel = lazyPanel(
   () => import('./components/library/LibraryPanel'),
   'The shape library',

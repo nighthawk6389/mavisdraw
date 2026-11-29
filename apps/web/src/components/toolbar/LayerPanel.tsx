@@ -2,6 +2,7 @@ import React, { useCallback, useRef } from 'react';
 import { useLayerStore } from '../../stores/layerStore';
 import { useUIStore } from '../../stores/uiStore';
 import type { Layer } from '@mavisdraw/types';
+import { PanelHeader } from '../ui/Panel';
 
 export default function LayerPanel() {
   const showLayerPanel = useUIStore((s) => s.showLayerPanel);
@@ -50,19 +51,20 @@ export default function LayerPanel() {
   return (
     <aside
       aria-label="Layers"
-      className="w-56 bg-ui-surface border-l border-ui-border overflow-y-auto flex flex-col z-10"
+      className="ui-side-panel z-10 w-56 overflow-y-auto border-l"
     >
-      <div className="flex items-center justify-between px-3 py-2 border-b border-ui-border">
-        <h3 className="text-xs font-semibold text-ui-subtle uppercase tracking-wider">
-          Layers
-        </h3>
-        <button
-          className="text-xs text-ui-accent hover:text-ui-accent-hover px-2 py-0.5 rounded hover:bg-ui-accent-soft"
-          onClick={() => addLayer()}
-        >
-          + Add
-        </button>
-      </div>
+      <PanelHeader
+        title="Layers"
+        actions={
+          <button
+            type="button"
+            className="ui-btn ui-btn-ghost ui-btn-sm"
+            onClick={() => addLayer()}
+          >
+            + Add
+          </button>
+        }
+      />
 
       <div className="flex-1 overflow-y-auto">
         {sortedLayers.map((layer, displayIndex) => (
@@ -164,7 +166,7 @@ function LayerRow({
         {/* Visibility toggle */}
         <button
           className={`w-5 h-5 flex items-center justify-center text-xs rounded ${
-            layer.isVisible ? 'text-ui-muted' : 'text-gray-300'
+            layer.isVisible ? 'text-ui-muted' : 'text-ui-subtle/60'
           }`}
           onClick={onToggleVisibility}
           title={layer.isVisible ? 'Hide layer' : 'Show layer'}
@@ -175,7 +177,7 @@ function LayerRow({
         {/* Lock toggle */}
         <button
           className={`w-5 h-5 flex items-center justify-center text-xs rounded ${
-            layer.isLocked ? 'text-red-500' : 'text-ui-subtle'
+            layer.isLocked ? 'text-ui-danger' : 'text-ui-subtle'
           }`}
           onClick={onToggleLock}
           title={layer.isLocked ? 'Unlock layer' : 'Lock layer'}
@@ -214,7 +216,7 @@ function LayerRow({
         {/* Delete */}
         {canDelete && (
           <button
-            className="w-5 h-5 flex items-center justify-center text-xs text-ui-subtle hover:text-red-500"
+            className="w-5 h-5 flex items-center justify-center text-xs text-ui-subtle hover:text-ui-danger"
             onClick={onDelete}
             title="Delete layer"
           >

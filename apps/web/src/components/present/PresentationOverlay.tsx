@@ -108,7 +108,7 @@ export default function PresentationOverlay() {
         )}
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-ui-hover">
           <div
-            className="h-full rounded-full bg-blue-500 transition-all"
+            className="h-full rounded-full bg-ui-accent transition-all"
             style={{ width: `${((index + 1) / Math.max(1, stops.length)) * 100}%` }}
           />
         </div>

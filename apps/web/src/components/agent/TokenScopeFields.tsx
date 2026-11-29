@@ -34,7 +34,7 @@ export function TokenScopeFields({
     onChange({ ...value, projectIds: [...next] });
   };
 
-  const radio = 'h-3.5 w-3.5 text-blue-600 focus:ring-blue-500';
+  const radio = 'h-3.5 w-3.5 text-ui-accent focus:ring-ui-accent/30';
   return (
     <div className="space-y-3 text-sm" data-testid={`${idPrefix}-scope`}>
       <fieldset>

@@ -28,7 +28,7 @@ export default function EmptyCanvasHint() {
   if (dismissed || !isEmpty || !isTopLevel || !canEdit || drawing) return null;
 
   const action =
-    'rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800';
+    'rounded-md border border-ui-border bg-ui-surface px-2.5 py-1 text-xs font-medium text-ui-fg hover:border-ui-accent/40 hover:bg-ui-accent-soft hover:text-ui-accent-hover';
   return (
     // Above the zoom controls (bottom right), so it never covers them
     <div className="pointer-events-none absolute inset-x-0 bottom-14 z-20 flex justify-center px-4">

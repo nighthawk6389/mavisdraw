@@ -31,8 +31,8 @@ export default function SsoSignIn({ name, primary }: { name: string; primary: bo
       data-testid="sso-button"
       className={
         primary
-          ? 'w-full rounded-md bg-gray-900 px-4 py-2.5 font-medium text-white hover:bg-gray-800'
-          : 'w-full rounded-md border border-gray-300 bg-white px-4 py-2 font-medium text-gray-800 hover:bg-gray-50'
+          ? 'w-full rounded-md bg-ui-fg px-4 py-2.5 font-medium text-ui-bg hover:opacity-90'
+          : 'w-full rounded-md border border-ui-border-strong bg-ui-surface px-4 py-2 font-medium text-ui-fg hover:bg-ui-hover'
       }
     >
       Sign in with {name}

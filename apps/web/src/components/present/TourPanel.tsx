@@ -2,6 +2,7 @@ import React from 'react';
 import { usePresentStore } from '../../stores/presentStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { usePermissionStore } from '../../stores/permissionStore';
+import { PanelHeader } from '../ui/Panel';
 
 /** Build and run a presentation path through the map's levels. */
 export default function TourPanel() {
@@ -14,22 +15,12 @@ export default function TourPanel() {
   if (!open) return null;
 
   return (
-    <aside
-      className="flex w-72 flex-col overflow-hidden border-l bg-ui-surface"
-      aria-label="Tour"
-      data-testid="tour-panel"
-    >
-      <div className="flex items-center justify-between border-b px-3 py-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-fg">Tour</h3>
-        <button
-          type="button"
-          aria-label="Close tour"
-          className="text-sm text-ui-subtle hover:text-ui-muted"
-          onClick={() => store().setPanelOpen(false)}
-        >
-          &times;
-        </button>
-      </div>
+    <aside className="ui-side-panel w-72 border-l" aria-label="Tour" data-testid="tour-panel">
+      <PanelHeader
+        title="Tour"
+        closeLabel="Close tour"
+        onClose={() => store().setPanelOpen(false)}
+      />
 
       <div className="flex flex-wrap gap-2 border-b bg-ui-sunken px-3 py-2">
         <button
@@ -140,7 +131,7 @@ export default function TourPanel() {
                 </button>
                 <button
                   type="button"
-                  className="hover:text-red-600"
+                  className="hover:text-ui-danger"
                   onClick={() => store().removeStop(stop.id)}
                 >
                   Remove

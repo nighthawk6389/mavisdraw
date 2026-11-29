@@ -30,6 +30,7 @@ import InvestigationPanel from './InvestigationPanel';
 import RepoSetPicker from './RepoSetPicker';
 import type { RepoRef } from '../../services/api';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 const timeAgo = (iso: string) => {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -246,14 +247,7 @@ export default function RepoMapDialog() {
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
           <h2 className="font-semibold text-ui-fg">Map ⇄ code</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="text-ui-subtle hover:text-ui-muted"
-            onClick={() => setOpen(false)}
-          >
-            ×
-          </button>
+          <CloseButton onClick={() => setOpen(false)} />
         </div>
 
         {!source ? (
@@ -290,7 +284,7 @@ export default function RepoMapDialog() {
                         key={label}
                         type="button"
                         aria-pressed={several === (i === 1)}
-                        className={`px-2 py-0.5 ${several === (i === 1) ? 'bg-gray-900 text-white' : 'text-ui-muted hover:bg-ui-hover'} ${i === 0 ? 'rounded-l-md' : 'rounded-r-md'}`}
+                        className={`px-2 py-0.5 ${several === (i === 1) ? 'bg-ui-fg text-ui-bg' : 'text-ui-muted hover:bg-ui-hover'} ${i === 0 ? 'rounded-l-md' : 'rounded-r-md'}`}
                         onClick={() => setSeveral(i === 1)}
                       >
                         {label}
@@ -316,7 +310,7 @@ export default function RepoMapDialog() {
                     value={repoChoice}
                     onChange={(e) => setRepoChoice(e.target.value)}
                     aria-label="Repository"
-                    className="ui-input pr-8 h-9 min-w-0 flex-1"
+                    className="ui-input min-w-0 flex-1"
                   >
                     <option value="">Choose a repository…</option>
                     {repos.map((r) => (
@@ -417,7 +411,7 @@ export default function RepoMapDialog() {
                           </button>
                         )}
                         {done ? (
-                          <span className="text-xs text-green-700">Done ✓</span>
+                          <span className="text-xs text-ui-success">Done ✓</span>
                         ) : (
                           <button
                             type="button"

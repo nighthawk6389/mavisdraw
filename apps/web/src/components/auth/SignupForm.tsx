@@ -44,14 +44,14 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
         </h2>
 
         {displayError && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+          <div className="mb-4 p-3 bg-ui-danger/[0.07] border border-ui-danger/25 rounded-md text-ui-danger text-sm">
             {displayError}
             <button
               onClick={() => {
                 setValidationError('');
                 clearError();
               }}
-              className="ml-2 text-red-500 hover:text-red-700"
+              className="ml-2 text-ui-danger hover:text-ui-danger"
             >
               ×
             </button>

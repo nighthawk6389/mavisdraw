@@ -70,7 +70,7 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
         here under Proposals for one-click review.
       </p>
       {status.configured && !active ? (
-        <p className="text-xs text-amber-800" data-testid="pr-checks-off">
+        <p className="text-xs text-ui-warning" data-testid="pr-checks-off">
           Off for this map: pull requests are only checked against maps linked by a project owner or
           admin whose GitHub account can push to {repo}. Such a person can turn them on with “Check
           against the code”, then “Mark map as up to date”.
@@ -99,7 +99,7 @@ export default function PullRequestChecks({ repo, active }: { repo: string; acti
               href={status.installUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-block rounded bg-gray-900 px-3 py-1 text-xs font-medium text-white hover:bg-gray-700"
+              className="inline-block rounded bg-ui-fg px-3 py-1 text-xs font-medium text-ui-bg hover:opacity-90"
             >
               Install the GitHub App on {repo}
             </a>

@@ -244,15 +244,15 @@ test.describe('Version History Panel', () => {
 
   test('Ctrl+S opens version history panel', async ({ page }) => {
     // Panel should not be visible initially
-    await expect(page.locator('text=Version History')).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).not.toBeVisible();
 
     // Open with keyboard shortcut
     await page.keyboard.press('Control+s');
-    await expect(page.locator('h3:has-text("Version History")')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible();
 
     // Close by pressing Ctrl+S again (toggle)
     await page.keyboard.press('Control+s');
-    await expect(page.locator('h3:has-text("Version History")')).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).not.toBeVisible();
   });
 
   test('can save a version with a label', async ({ page }) => {
@@ -261,7 +261,7 @@ test.describe('Version History Panel', () => {
 
     // Open version history
     await page.keyboard.press('Control+s');
-    await expect(page.locator('h3:has-text("Version History")')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible();
 
     // Type a label and save
     const input = page.locator('input[placeholder="Version label..."]');
@@ -297,7 +297,7 @@ test.describe('Keyboard Shortcuts', () => {
     // If the browser's native save is triggered, it would show a dialog
     // but in Playwright with headless, we just verify the version panel opens
     await page.keyboard.press('Control+s');
-    await expect(page.locator('h3:has-text("Version History")')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible();
   });
 
   test('Ctrl+Shift+E opens export dialog', async ({ page }) => {

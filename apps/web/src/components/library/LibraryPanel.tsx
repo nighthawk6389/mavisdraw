@@ -12,6 +12,7 @@ import { insertFromLibrary, insertPattern } from '../../editor/insertFromLibrary
 import { LibraryIcon } from './LibraryIcon';
 import { StencilPreview } from './StencilPreview';
 import { shortName } from '../toolbar/PatternPicker';
+import { CloseButton } from '../ui/Panel';
 
 type Tab = Provider | 'all' | 'patterns';
 
@@ -152,7 +153,7 @@ export default function LibraryPanel() {
       ref={panelRef}
       data-testid="library-panel"
       aria-label="Shape library"
-      className="flex max-h-[70vh] w-80 flex-col rounded-lg border border-ui-border bg-ui-surface shadow-lg"
+      className="ui-popover flex max-h-[70vh] w-80 flex-col"
     >
       <header className="flex items-center gap-2 border-b border-ui-border p-2">
         <input
@@ -165,16 +166,9 @@ export default function LibraryPanel() {
           }}
           placeholder="Search: topic, DLQ, Postgres, S3, Pod…"
           aria-label="Search the library"
-          className="min-w-0 flex-1 rounded-md border border-ui-border-strong px-2 py-1 text-sm focus:border-ui-accent focus:outline-none"
+          className="ui-input h-8 min-w-0 flex-1 px-2.5"
         />
-        <button
-          type="button"
-          onClick={() => setShowLibrary(false)}
-          className="rounded p-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
-          aria-label="Close the library"
-        >
-          ×
-        </button>
+        <CloseButton label="Close the library" onClick={() => setShowLibrary(false)} />
       </header>
       <nav
         className="flex flex-wrap gap-1 border-b border-ui-border px-2 py-1.5"

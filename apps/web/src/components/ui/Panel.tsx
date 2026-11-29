@@ -1,0 +1,54 @@
+import type { ReactNode } from 'react';
+import { X } from 'lucide-react';
+import IconButton from './IconButton';
+
+/** The ✕ that closes a panel, dialog or popover: one look, a name to say what it closes. */
+export function CloseButton({
+  label = 'Close',
+  onClick,
+  className = '',
+}: {
+  label?: string;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <IconButton
+      label={label}
+      icon={X}
+      onClick={onClick}
+      data-tip-align="end"
+      className={`size-7 ${className}`}
+    />
+  );
+}
+
+/**
+ * The top of a side panel: its title (and a count or a word about it), what
+ * it offers there, and a close button.
+ */
+export function PanelHeader({
+  title,
+  meta,
+  actions,
+  onClose,
+  closeLabel,
+}: {
+  title: ReactNode;
+  /** After the title, quieter: "3 open", "(12)" */
+  meta?: ReactNode;
+  actions?: ReactNode;
+  onClose?: () => void;
+  closeLabel?: string;
+}) {
+  return (
+    <div className="ui-panel-head">
+      <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ui-fg">
+        {title}
+        {meta != null && <span className="ml-1.5 font-normal text-ui-subtle">{meta}</span>}
+      </h3>
+      {actions}
+      {onClose && <CloseButton label={closeLabel} onClick={onClose} />}
+    </div>
+  );
+}

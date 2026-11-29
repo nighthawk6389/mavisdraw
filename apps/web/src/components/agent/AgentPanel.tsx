@@ -10,6 +10,7 @@ import { parseRoute } from '../../routing';
 import { serializeScene } from '@mavisdraw/llm';
 import type { MavisDrawScene, MavisElement, Diagram } from '@mavisdraw/types';
 import ChatMessage from './ChatMessage';
+import { PanelHeader } from '../ui/Panel';
 
 function buildDiagramMarkdown(): string {
   const elementsState = useElementsStore.getState();
@@ -91,18 +92,12 @@ export default function AgentPanel() {
   if (!showAgentChat) return null;
 
   return (
-    <div className="w-80 border-l border-ui-border bg-ui-surface flex flex-col h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-ui-border">
-        <span className="text-sm font-medium text-ui-fg">AI Chat</span>
-        <button
-          onClick={() => useUIStore.getState().toggleAgentChat()}
-          className="text-ui-subtle hover:text-ui-muted text-lg leading-none"
-          title="Close"
-        >
-          &times;
-        </button>
-      </div>
+    <aside aria-label="AI chat" className="ui-side-panel h-full w-80 border-l">
+      <PanelHeader
+        title="AI chat"
+        closeLabel="Close AI chat"
+        onClose={() => useUIStore.getState().toggleAgentChat()}
+      />
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
@@ -116,7 +111,7 @@ export default function AgentPanel() {
           <ChatMessage key={m.id} message={m} />
         ))}
         {error && (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
+          <div role="alert" className="rounded-md border border-ui-danger/25 bg-ui-danger/[0.07] p-2 text-xs text-ui-danger">
             {friendlyError(error)}
             <button type="button" className="ml-2 underline" onClick={() => clearError()}>
               Dismiss
@@ -138,11 +133,11 @@ export default function AgentPanel() {
         <button
           type="submit"
           disabled={isStreaming || !inputText.trim()}
-          className="ui-btn ui-btn-primary disabled:bg-gray-300"
+          className="ui-btn ui-btn-primary disabled:bg-ui-border-strong"
         >
           Send
         </button>
       </form>
-    </div>
+    </aside>
   );
 }

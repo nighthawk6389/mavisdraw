@@ -177,7 +177,7 @@ export default function RepoSetPicker({
                 checked={picked.has(r.fullName)}
                 onChange={() => toggle(r.fullName)}
               />
-              <span className={r.aside ? 'text-gray-400' : 'text-gray-800'}>{r.fullName}</span>
+              <span className={r.aside ? 'text-ui-subtle' : 'text-ui-fg'}>{r.fullName}</span>
               {r.aside && <span className="text-[10px] text-ui-subtle">archived or fork</span>}
               {r.description && <span className="truncate text-ui-subtle">{r.description}</span>}
             </label>

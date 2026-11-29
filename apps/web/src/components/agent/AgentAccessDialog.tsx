@@ -18,6 +18,7 @@ import {
   type ScopeProject,
 } from './TokenScopeFields';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 async function copy(text: string, what: string): Promise<void> {
   try {
@@ -158,14 +159,7 @@ export default function AgentAccessDialog() {
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
           <h2 className="font-semibold text-ui-fg">Connect a coding agent</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="text-ui-subtle hover:text-ui-muted"
-            onClick={close}
-          >
-            ×
-          </button>
+          <CloseButton onClick={close} />
         </div>
 
         <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm">
@@ -204,8 +198,8 @@ export default function AgentAccessDialog() {
           </h3>
 
           {setup && created ? (
-            <div className="space-y-3 rounded-lg border border-green-200 bg-green-50 p-3">
-              <p className="font-medium text-green-900">
+            <div className="space-y-3 rounded-lg border border-ui-success/25 bg-ui-success/10 p-3">
+              <p className="font-medium text-ui-fg">
                 Token “{created.name}” created. Copy it now: it won't be shown again.
               </p>
               <Snippet label="Token" text={created.token} testId="new-token" />
@@ -257,7 +251,7 @@ export default function AgentAccessDialog() {
           )}
 
           {error && (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="text-sm text-ui-danger">
               {error}
             </p>
           )}
@@ -286,7 +280,7 @@ export default function AgentAccessDialog() {
                           )}
                         </div>
                         {limits && (
-                          <div className="text-xs text-amber-700" data-testid="token-limits">
+                          <div className="text-xs text-ui-warning" data-testid="token-limits">
                             {limits}
                           </div>
                         )}
@@ -304,7 +298,7 @@ export default function AgentAccessDialog() {
                         type="button"
                         onClick={() => void revoke(t)}
                         aria-label={`${t.kind === 'oauth' ? 'Disconnect' : 'Revoke'} ${t.name}`}
-                        className="shrink-0 text-xs text-red-600 hover:text-red-800"
+                        className="shrink-0 text-xs text-ui-danger hover:text-ui-danger"
                       >
                         {t.kind === 'oauth' ? 'Disconnect' : 'Revoke'}
                       </button>

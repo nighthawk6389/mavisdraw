@@ -9,7 +9,7 @@ export default function PresenterBanner() {
   if (!remote || following || presenting) return null;
   return (
     <div
-      className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-ui-accent/30 bg-ui-accent-soft px-4 py-1.5 text-xs text-blue-900 shadow-md"
+      className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-ui-accent/30 bg-ui-accent-soft px-4 py-1.5 text-xs text-ui-accent shadow-md"
       role="status"
       data-testid="presenter-banner"
     >

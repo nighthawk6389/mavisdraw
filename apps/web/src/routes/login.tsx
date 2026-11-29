@@ -115,7 +115,7 @@ export default function LoginPage({
           <p
             role="alert"
             data-testid="sso-error"
-            className="mb-4 w-full max-w-md animate-pop-in rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-2.5 text-center text-sm text-ui-danger"
+            className="mb-4 w-full max-w-md animate-pop-in rounded-xl border border-ui-danger/20 bg-ui-danger/5 px-4 py-2.5 text-center text-sm text-ui-danger"
           >
             {ssoProblem}
           </p>

@@ -17,6 +17,9 @@ import {
   readPinPositions,
   relativeTime,
 } from './commentUtils';
+import { CloseButton } from '../ui/Panel';
+import IconButton from '../ui/IconButton';
+import { Trash2 } from 'lucide-react';
 
 const POPOVER_WIDTH = 300;
 
@@ -163,8 +166,8 @@ const CommentPin = memo(function CommentPin({
       data-thread-id={thread.id}
       aria-label={`Comment by ${first.author.name}: ${first.body}${replies ? ` (${replies} ${replies === 1 ? 'reply' : 'replies'})` : ''}`}
       className={`pointer-events-auto absolute flex h-7 min-w-7 items-center gap-1 rounded-full rounded-bl-none border-2 px-1 text-[10px] font-semibold shadow-md transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent ${
-        active ? 'scale-110 border-blue-600' : 'border-white'
-      } ${resolved ? 'bg-gray-300 text-ui-muted' : 'bg-amber-400 text-amber-950'}`}
+        active ? 'scale-110 border-ui-accent' : 'border-white'
+      } ${resolved ? 'bg-ui-border-strong text-ui-muted' : 'bg-amber-400 text-amber-950'}`}
       style={{ left: x, top: y - 28 }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => useCommentsStore.getState().openThread(active ? null : thread.id)}
@@ -195,7 +198,7 @@ function DraftComposer({ x, y, left }: { x: number; y: number; left: number }) {
   return (
     <>
       <div
-        className="pointer-events-none absolute h-7 w-7 rounded-full rounded-bl-none border-2 border-white bg-blue-500 shadow-md"
+        className="pointer-events-none absolute h-7 w-7 rounded-full rounded-bl-none border-2 border-white bg-ui-accent shadow-md"
         style={{ left: x, top: y - 28 }}
       />
       <div
@@ -283,35 +286,28 @@ const ThreadPopover = memo(function ThreadPopover({
           <button
             type="button"
             className={`rounded px-2 py-0.5 text-xs ${
-              resolved ? 'text-ui-muted hover:bg-ui-hover' : 'text-green-700 hover:bg-green-50'
+              resolved
+                ? 'text-ui-muted hover:bg-ui-hover'
+                : 'text-ui-success hover:bg-ui-success/10'
             }`}
             onClick={() => void store().setResolved(thread.id, !resolved)}
           >
             {resolved ? 'Reopen' : '✓ Resolve'}
           </button>
           {(thread.createdBy === userId || canModerate) && (
-            <button
-              type="button"
-              aria-label="Delete thread"
-              title="Delete thread"
-              className="rounded px-1.5 py-0.5 text-xs text-ui-subtle hover:bg-red-50 hover:text-red-600"
+            <IconButton
+              label="Delete thread"
+              icon={Trash2}
+              data-tip-align="end"
+              className="size-7 hover:bg-ui-danger/10 hover:text-ui-danger"
               onClick={() => {
                 if (confirm('Delete this thread and all its replies?')) {
                   void store().deleteThread(thread.id);
                 }
               }}
-            >
-              🗑
-            </button>
+            />
           )}
-          <button
-            type="button"
-            aria-label="Close"
-            className="rounded px-1.5 py-0.5 text-sm text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
-            onClick={() => store().openThread(null)}
-          >
-            ×
-          </button>
+          <CloseButton label="Close thread" onClick={() => store().openThread(null)} />
         </div>
       </div>
 
@@ -371,7 +367,7 @@ function CommentItem({
   return (
     <li className="group mb-3 last:mb-0" data-testid="comment">
       <div className="flex items-center gap-2">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-semibold text-indigo-700">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ui-accent-soft text-[10px] font-semibold text-ui-accent">
           {initials(comment.author.name)}
         </span>
         <span className="text-xs font-semibold text-ui-fg">{comment.author.name}</span>
@@ -398,7 +394,7 @@ function CommentItem({
             )}
             <button
               type="button"
-              className="text-[11px] text-ui-subtle hover:text-red-600"
+              className="text-[11px] text-ui-subtle hover:text-ui-danger"
               onClick={() =>
                 void useCommentsStore.getState().deleteComment(comment.id, comment.threadId)
               }

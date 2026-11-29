@@ -7,6 +7,7 @@ import { findTemplate, TEMPLATES } from '../../templates/templates';
 import { activeDiagramIsEmpty, insertTemplate } from '../../templates/startup';
 import TemplateCards from './TemplateCards';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 const close = () => useUIStore.getState().setShowTemplateDialog(false);
 
@@ -74,14 +75,7 @@ export default function TemplateDialog() {
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
           <h2 className="font-semibold text-ui-fg">Insert a template</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="text-ui-subtle hover:text-ui-muted"
-            onClick={close}
-          >
-            ×
-          </button>
+          <CloseButton onClick={close} />
         </div>
         <div className="overflow-y-auto px-5 py-4">
           <p className="mb-3 text-sm text-ui-muted">

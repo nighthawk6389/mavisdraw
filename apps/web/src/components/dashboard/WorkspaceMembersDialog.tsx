@@ -12,6 +12,7 @@ import {
 } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 /** Who's in a workspace; invite by email; change roles. */
 export default function WorkspaceMembersDialog({
@@ -114,14 +115,7 @@ export default function WorkspaceMembersDialog({
       >
         <div className="flex items-center justify-between border-b px-5 py-3">
           <h2 className="font-semibold text-ui-fg">{workspace.name} · Members</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="text-ui-subtle hover:text-ui-muted"
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {canManage && (
@@ -138,7 +132,7 @@ export default function WorkspaceMembersDialog({
               value={role}
               onChange={(e) => setRole(e.target.value as 'member' | 'admin')}
               aria-label="Role"
-              className="ui-input pr-8 h-9 w-auto"
+              className="ui-input w-auto"
             >
               <option value="member">Member</option>
               <option value="admin">Admin</option>
@@ -151,7 +145,7 @@ export default function WorkspaceMembersDialog({
 
         {message && (
           <div
-            className="border-b bg-ui-accent-soft px-5 py-2 text-sm text-blue-900"
+            className="border-b bg-ui-accent-soft px-5 py-2 text-sm text-ui-accent"
             data-testid="invite-result"
           >
             {message.text}
@@ -174,7 +168,11 @@ export default function WorkspaceMembersDialog({
             )}
           </div>
         )}
-        {error && <div className="border-b bg-red-50 px-5 py-2 text-sm text-red-700">{error}</div>}
+        {error && (
+          <div className="border-b bg-ui-danger/[0.07] px-5 py-2 text-sm text-ui-danger">
+            {error}
+          </div>
+        )}
 
         <ul className="max-h-80 overflow-y-auto px-5 py-2" aria-label="Members">
           {members.map((m) => (
@@ -183,7 +181,7 @@ export default function WorkspaceMembersDialog({
               className="flex items-center gap-3 py-2"
               data-testid="workspace-member"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ui-accent-soft text-xs font-semibold text-ui-accent">
                 {m.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
@@ -206,7 +204,7 @@ export default function WorkspaceMembersDialog({
                         ),
                       )
                     }
-                    className="rounded border border-ui-border-strong px-1 py-0.5 text-xs"
+                    className="ui-input h-7 w-auto rounded-md pl-2 text-xs"
                   >
                     <option value="member">Member</option>
                     <option value="admin">Admin</option>
@@ -214,7 +212,7 @@ export default function WorkspaceMembersDialog({
                   </select>
                   <button
                     type="button"
-                    className="text-xs text-ui-subtle hover:text-red-600"
+                    className="text-xs text-ui-subtle hover:text-ui-danger"
                     onClick={() => void act(() => apiRemoveWorkspaceMember(workspace.id, m.userId))}
                   >
                     Remove
@@ -249,7 +247,7 @@ export default function WorkspaceMembersDialog({
               </button>
               <button
                 type="button"
-                className="text-xs text-ui-subtle hover:text-red-600"
+                className="text-xs text-ui-subtle hover:text-ui-danger"
                 onClick={() => void act(() => apiRevokeWorkspaceInvite(workspace.id, i.id))}
               >
                 Revoke
@@ -262,7 +260,7 @@ export default function WorkspaceMembersDialog({
           <span>Members can edit every project in the workspace; admins can manage it.</span>
           <button
             type="button"
-            className="text-red-500 hover:underline"
+            className="text-ui-danger hover:underline"
             onClick={() => {
               if (me && confirm(`Leave ${workspace.name}?`)) {
                 void act(() => apiRemoveWorkspaceMember(workspace.id, me)).then(onClose);

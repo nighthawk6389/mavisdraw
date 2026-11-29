@@ -12,10 +12,10 @@ export default function PresenceAvatars() {
 
   const statusColor =
     connectionStatus === 'connected'
-      ? 'bg-green-500'
+      ? 'bg-ui-success'
       : connectionStatus === 'connecting' || connectionStatus === 'syncing'
-        ? 'bg-yellow-500 animate-pulse'
-        : 'bg-gray-400';
+        ? 'bg-ui-warning animate-pulse'
+        : 'bg-ui-subtle';
 
   const statusText =
     connectionStatus === 'connected'

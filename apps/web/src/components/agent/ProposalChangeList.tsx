@@ -32,11 +32,11 @@ function changeLabel(change: ProposedChange, names?: Map<string, string>): strin
 function changeColor(change: ProposedChange): string {
   switch (change.action) {
     case 'add':
-      return 'text-green-700';
+      return 'text-ui-success';
     case 'modify':
-      return 'text-yellow-700';
+      return 'text-ui-warning';
     case 'delete':
-      return 'text-red-700';
+      return 'text-ui-danger';
   }
 }
 

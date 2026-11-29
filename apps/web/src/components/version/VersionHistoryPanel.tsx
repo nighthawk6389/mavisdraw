@@ -7,6 +7,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { getCanvasController } from '../canvas/canvasController';
 import { highlightBounds, type ElementChange } from '../../versions/diff';
 import { useCompareDiff } from './useCompareDiff';
+import { PanelHeader } from '../ui/Panel';
 
 function formatDate(timestamp: number): string {
   const d = new Date(timestamp);
@@ -28,9 +29,9 @@ function formatDate(timestamp: number): string {
 }
 
 const KIND_STYLE: Record<ElementChange['kind'], string> = {
-  added: 'bg-green-100 text-green-800',
-  changed: 'bg-amber-100 text-amber-800',
-  removed: 'bg-red-100 text-red-700',
+  added: 'bg-ui-success/15 text-ui-success',
+  changed: 'bg-ui-warning/15 text-ui-warning',
+  removed: 'bg-ui-danger/10 text-ui-danger',
 };
 
 /** Jump to a change: select it if it still exists, otherwise center on its ghost. */
@@ -88,22 +89,16 @@ export default function VersionHistoryPanel() {
   if (!showVersionHistory) return null;
 
   return (
-    <div
-      className="w-64 border-l bg-ui-surface flex flex-col overflow-hidden"
+    <aside
+      aria-label="Version history"
+      className="ui-side-panel w-64 border-l"
       data-testid="version-history"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b">
-        <h3 className="text-xs font-semibold text-ui-fg uppercase tracking-wide">
-          Version History
-        </h3>
-        <button
-          onClick={toggleVersionHistory}
-          className="text-ui-subtle hover:text-ui-muted text-sm"
-        >
-          &times;
-        </button>
-      </div>
+      <PanelHeader
+        title="Version history"
+        closeLabel="Close version history"
+        onClose={toggleVersionHistory}
+      />
 
       {/* Save new version */}
       {canEditProject && (
@@ -133,14 +128,14 @@ export default function VersionHistoryPanel() {
       {/* What changed since the version being compared */}
       {compare && diff && (
         <div
-          className="max-h-[45%] overflow-y-auto border-b bg-amber-50/40"
+          className="max-h-[45%] overflow-y-auto border-b bg-ui-warning/5"
           data-testid="diff-list"
         >
-          <div className="sticky top-0 flex items-center justify-between bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-900">
+          <div className="sticky top-0 flex items-center justify-between bg-ui-warning/10 px-3 py-1.5 text-[11px] font-medium text-ui-fg">
             <span className="truncate">Since “{compare.title}”</span>
             <button
               type="button"
-              className="text-amber-700 hover:underline"
+              className="text-ui-warning hover:underline"
               onClick={() => useVersionStore.getState().stopCompare()}
             >
               Done
@@ -157,7 +152,7 @@ export default function VersionHistoryPanel() {
                 <button
                   type="button"
                   data-testid="diff-item"
-                  className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-amber-100/60"
+                  className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-ui-warning/10"
                   onClick={() => focusChange(c)}
                 >
                   <span
@@ -221,7 +216,7 @@ export default function VersionHistoryPanel() {
                   }
                   className={`text-[10px] px-1.5 py-0.5 rounded ${
                     compare?.snapshotId === snapshot.id
-                      ? 'bg-amber-200 text-amber-900'
+                      ? 'bg-ui-warning/20 text-ui-warning'
                       : 'bg-ui-hover text-ui-fg hover:bg-ui-hover'
                   }`}
                   title="Show what changed since this version"
@@ -243,6 +238,6 @@ export default function VersionHistoryPanel() {
           </div>
         ))}
       </div>
-    </div>
+    </aside>
   );
 }

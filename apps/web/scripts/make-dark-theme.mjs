@@ -1,9 +1,25 @@
 // Writes src/styles/dark.css: the dark theme, as overrides of the colour
 // utilities the app uses (each mapped on its own, so `text-blue-700` can turn
-// light while `bg-blue-700` stays a dark button). Run after adding colours:
+// light while `bg-blue-700` stays a dark button). Most of the app uses the
+// `ui-*` tokens, which switch by themselves; this covers what's left. Only
+// utilities that appear in src/ are written. Run after adding colours:
 //   node scripts/make-dark-theme.mjs
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const SRC = fileURLToPath(new URL('../src', import.meta.url));
+const filesIn = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? filesIn(join(dir, d.name)) : [join(dir, d.name)],
+  );
+const source = filesIn(SRC)
+  .filter((f) => /\.(tsx?|css)$/.test(f) && !f.endsWith('dark.css') && !f.includes('__tests__'))
+  .map((f) => readFileSync(f, 'utf8'))
+  .join('\n');
+/** Whether a utility is used, alone or after a variant (`hover:bg-gray-100`) */
+const used = (cls) =>
+  new RegExp(`(?:^|[\\s'"\`:])${cls.replace(/[/.[\]]/g, '\\$&')}(?=$|[\\s'"\`])`, 'm').test(source);
 
 const surface = {
   page: '#121214',
@@ -102,7 +118,8 @@ const map = {
 
 const esc = (cls) => cls.replace(/[:/.[\]]/g, (c) => `\\${c}`);
 const rules = [];
-for (const [cls, [prop, value]] of Object.entries(map)) {
+const inUse = Object.entries(map).filter(([cls]) => used(cls));
+for (const [cls, [prop, value]] of inUse) {
   const decl = `${prop}: ${value}`;
   const isDivide = cls.startsWith('divide-');
   const base = isDivide
@@ -145,7 +162,7 @@ const css = `/*
   filter: invert(93%) hue-rotate(180deg);
 }
 
-/* The login and reset pages' backdrop */
+/* The connect and reset pages' backdrop */
 .dark .from-blue-50 {
   --tw-gradient-from: #0f172a var(--tw-gradient-from-position);
   --tw-gradient-to: rgb(15 23 42 / 0) var(--tw-gradient-to-position);
@@ -159,4 +176,4 @@ ${rules.join('\n')}
 `;
 
 writeFileSync(fileURLToPath(new URL('../src/styles/dark.css', import.meta.url)), css);
-console.log(`dark.css: ${Object.keys(map).length} utilities`);
+console.log(`dark.css: ${inUse.length} of ${Object.keys(map).length} utilities in use`);

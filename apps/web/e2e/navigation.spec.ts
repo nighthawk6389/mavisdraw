@@ -105,7 +105,7 @@ test.describe('Diagram Tree Sidebar', () => {
     const sidebar = page.getByTestId('diagram-tree-sidebar');
     await expect(sidebar).toBeVisible();
 
-    const closeBtn = sidebar.locator('button', { hasText: '×' });
+    const closeBtn = sidebar.getByRole('button', { name: 'Close the diagram tree' });
     await closeBtn.click();
     await expect(sidebar).not.toBeVisible();
   });

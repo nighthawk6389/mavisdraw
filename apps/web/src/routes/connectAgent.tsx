@@ -124,7 +124,7 @@ export default function ConnectAgentPage() {
         {phase.name === 'error' && (
           <>
             <h1 className="mb-4 text-xl font-bold text-ui-fg">Connect a coding agent</h1>
-            <p role="alert" className="mb-6 text-sm text-red-700">
+            <p role="alert" className="mb-6 text-sm text-ui-danger">
               {phase.message}
             </p>
             <button
@@ -166,7 +166,7 @@ export default function ConnectAgentPage() {
             <p className="mt-4 text-xs text-ui-subtle">
               <Destination redirect={phase.request.redirect} />
             </p>
-            <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+            <p className="mt-2 rounded-md border border-ui-warning/30 bg-ui-warning/10 p-2 text-xs text-ui-warning">
               Only approve if you just started connecting an agent yourself. If you didn't, cancel:
               someone may be trying to reach your maps.
             </p>

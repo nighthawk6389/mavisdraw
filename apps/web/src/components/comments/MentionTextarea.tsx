@@ -134,7 +134,7 @@ export default function MentionTextarea({
               role="option"
               aria-selected={i === highlight}
               className={`flex cursor-pointer items-center gap-2 px-2 py-1 ${
-                i === highlight ? 'bg-ui-accent-soft text-blue-900' : 'text-ui-fg'
+                i === highlight ? 'bg-ui-accent-soft text-ui-accent' : 'text-ui-fg'
               }`}
               onMouseDown={(e) => {
                 e.preventDefault();

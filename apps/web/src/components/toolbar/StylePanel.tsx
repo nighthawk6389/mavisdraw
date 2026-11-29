@@ -714,7 +714,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           {/* Font Family */}
           <Section label="Font">
             <select
-              className="ui-input h-7 rounded-md px-2 text-xs"
+              className="ui-input h-7 rounded-md pl-2 text-xs"
               value={
                 textTargets[0]?.fontFamily ?? 'hand-drawn'
               }

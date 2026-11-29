@@ -88,8 +88,8 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
     <section
       className={
         embedded
-          ? 'border-b border-gray-200 pb-3 text-sm'
-          : 'pointer-events-auto min-h-0 w-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-md'
+          ? 'border-b border-ui-border pb-3 text-sm'
+          : 'ui-island pointer-events-auto min-h-0 w-60 animate-slide-in-right overflow-y-auto p-3 text-sm'
       }
       data-testid="component-panel"
       aria-label="Component"
@@ -220,14 +220,14 @@ function ComponentDetails({
   };
 
   const field =
-    'w-full rounded border border-gray-200 px-2 py-1 text-sm focus:border-blue-400 focus:outline-none disabled:bg-gray-50';
+    'w-full rounded border border-ui-border px-2 py-1 text-sm focus:border-ui-accent focus:outline-none disabled:bg-ui-sunken';
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <select
           aria-label="Kind"
-          className="ui-input pr-8 h-9 w-auto bg-ui-sunken text-[11px] uppercase tracking-wide"
+          className="ui-input h-7 w-auto bg-ui-sunken pl-2 text-[11px] uppercase tracking-wide"
           value={component.kind}
           disabled={!canEdit}
           onChange={(e) => void save({ kind: e.target.value })}
@@ -264,7 +264,7 @@ function ComponentDetails({
 
       {linking && (
         <div
-          className="rounded border border-blue-100 bg-ui-accent-soft/50 p-2"
+          className="rounded border border-ui-accent/20 bg-ui-accent-soft/50 p-2"
           data-testid="link-component"
         >
           <input
@@ -340,7 +340,7 @@ function ComponentDetails({
 
       {twins.length > 0 && canEdit && (
         <div
-          className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"
+          className="rounded border border-ui-warning/30 bg-ui-warning/10 p-2 text-xs text-ui-fg"
           data-testid="possible-duplicate"
         >
           {twins.map((t) => (
@@ -416,7 +416,7 @@ function ComponentDetails({
                 <button
                   type="button"
                   aria-label={`Remove link ${l.label}`}
-                  className="text-ui-subtle hover:text-red-600"
+                  className="text-ui-subtle hover:text-ui-danger"
                   onClick={() => void save({ links: component.links.filter((_, j) => j !== i) })}
                 >
                   ×
@@ -607,7 +607,7 @@ function TagEditor({
             <button
               type="button"
               aria-label={`Remove tag ${tag}`}
-              className="text-ui-subtle hover:text-red-600"
+              className="text-ui-subtle hover:text-ui-danger"
               onClick={() => commit(shown.filter((t) => t !== tag))}
             >
               ×

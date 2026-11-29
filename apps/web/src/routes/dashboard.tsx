@@ -364,7 +364,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
           </div>
 
           {error && (
-            <div className="mb-4 animate-pop-in rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-ui-danger">
+            <div className="mb-4 animate-pop-in rounded-lg border border-ui-danger/20 bg-ui-danger/5 px-3 py-2 text-sm text-ui-danger">
               {error}
             </div>
           )}
@@ -536,7 +536,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                               </button>
                               <button
                                 type="button"
-                                className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-ui-subtle transition-colors hover:bg-red-500/10 hover:text-ui-danger"
+                                className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-ui-subtle transition-colors hover:bg-ui-danger/10 hover:text-ui-danger"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();

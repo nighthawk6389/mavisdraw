@@ -26,11 +26,11 @@ export default function ConfirmEmailBanner() {
   if (!mail) {
     return (
       <div
-        className="border-b border-amber-200 bg-amber-50"
+        className="border-b border-ui-warning/30 bg-ui-warning/10"
         role="status"
         data-testid="confirm-email-banner"
       >
-        <div className="mx-auto max-w-7xl px-4 py-2 text-sm text-amber-900 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl px-4 py-2 text-sm text-ui-fg sm:px-6 lg:px-8">
           Your email isn’t confirmed, and this server doesn’t send email: when someone shares a
           project or workspace with <strong>{user.email}</strong>, ask them for the invite link.
           Opening it confirms your address and adds you.
@@ -51,24 +51,24 @@ export default function ConfirmEmailBanner() {
 
   return (
     <div
-      className="border-b border-amber-200 bg-amber-50"
+      className="border-b border-ui-warning/30 bg-ui-warning/10"
       role="status"
       data-testid="confirm-email-banner"
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm text-amber-900 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm text-ui-fg sm:px-6 lg:px-8">
         <span>
           Confirm your email: we sent a link to <strong>{user.email}</strong>. Projects and
           workspaces shared with this address will appear once you do. An account that isn’t
           confirmed within 30 days, and has nothing in it, is removed.
         </span>
         {resent === 'sent' ? (
-          <span className="text-amber-700">Sent. Check your inbox.</span>
+          <span className="text-ui-warning">Sent. Check your inbox.</span>
         ) : (
           <button
             type="button"
             onClick={resend}
             disabled={resent === 'sending'}
-            className="font-medium text-amber-900 underline underline-offset-2 hover:text-amber-700 disabled:opacity-60"
+            className="font-medium text-ui-fg underline underline-offset-2 hover:text-ui-warning disabled:opacity-60"
           >
             {resent === 'failed' ? 'Couldn’t send. Try again' : 'Send it again'}
           </button>

@@ -64,7 +64,7 @@ export default function MermaidDialog({ onClose }: { onClose: () => void }) {
         <textarea
           ref={areaRef}
           aria-label="Mermaid flowchart"
-          className="mt-3 h-64 w-full resize-y rounded-md border border-ui-border-strong p-3 font-mono text-xs outline-none focus:border-ui-accent focus:ring-2 focus:ring-blue-100"
+          className="mt-3 h-64 w-full resize-y rounded-md border border-ui-border-strong p-3 font-mono text-xs outline-none focus:border-ui-accent focus:ring-2 focus:ring-ui-accent/15"
           placeholder={EXAMPLE}
           value={text}
           onChange={(e) => setText(e.target.value)}

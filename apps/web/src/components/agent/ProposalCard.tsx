@@ -56,7 +56,7 @@ export default function ProposalCard({ proposal }: { proposal: DiagramProposal }
         <span
           className={`text-xs font-medium px-2 py-1 rounded ${
             proposal.status === 'applied'
-              ? 'bg-green-100 text-green-700'
+              ? 'bg-ui-success/15 text-ui-success'
               : 'bg-ui-hover text-ui-subtle'
           }`}
         >
@@ -73,7 +73,7 @@ export default function ProposalCard({ proposal }: { proposal: DiagramProposal }
           </button>
           <button
             onClick={handleDismiss}
-            className="px-3 py-1 text-xs font-medium text-ui-muted bg-ui-border hover:bg-gray-300 rounded"
+            className="px-3 py-1 text-xs font-medium text-ui-muted bg-ui-border hover:bg-ui-border-strong rounded"
           >
             Dismiss
           </button>

@@ -5,6 +5,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import type { MavisElement } from '@mavisdraw/types';
 import { diffElementMaps } from '../../stores/history';
+import { PanelHeader } from '../ui/Panel';
 
 interface TreeNodeProps {
   node: DiagramTreeNode;
@@ -95,7 +96,7 @@ function TreeNode({
         {/* Title or edit input */}
         {isEditing ? (
           <input
-            className="flex-1 text-xs bg-white border border-blue-300 rounded px-1 py-0
+            className="flex-1 text-xs bg-ui-surface border border-ui-accent/40 rounded px-1 py-0
               outline-none min-w-0"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
@@ -121,12 +122,11 @@ function TreeNode({
         {/* Context menu */}
         {showContextMenu && (
           <div
-            className="absolute right-0 top-full mt-1 bg-white shadow-lg rounded-md border
-              border-gray-200 py-1 z-50 min-w-[120px]"
+            className="ui-popover absolute right-0 top-full z-50 mt-1 min-w-[140px] p-1"
             onClick={(e) => e.stopPropagation()}
           >
             <button
-              className="w-full text-left px-3 py-1 text-xs hover:bg-ui-hover"
+              className="ui-menu-item"
               onClick={() => {
                 setIsEditing(true);
                 setShowContextMenu(false);
@@ -135,7 +135,7 @@ function TreeNode({
               Rename
             </button>
             <button
-              className="w-full text-left px-3 py-1 text-xs hover:bg-ui-hover"
+              className="ui-menu-item"
               onClick={() => {
                 onCreateChild(node.diagram.id);
                 setShowContextMenu(false);
@@ -145,7 +145,7 @@ function TreeNode({
             </button>
             {node.diagram.parentDiagramId !== null && (
               <button
-                className="w-full text-left px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                className="ui-menu-item text-ui-danger hover:bg-ui-danger/10"
                 onClick={() => {
                   onDelete(node.diagram.id);
                   setShowContextMenu(false);
@@ -271,23 +271,14 @@ export default function DiagramTreeSidebar() {
   return (
     <aside
       aria-label="Diagrams"
-      className="w-52 bg-ui-surface border-r border-ui-border flex flex-col z-10 select-none"
+      className="ui-side-panel z-10 w-52 select-none border-r"
       data-testid="diagram-tree-sidebar"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between h-8 px-2 border-b border-ui-border">
-        <span className="text-xs font-semibold text-ui-muted uppercase tracking-wide">
-          Diagrams
-        </span>
-        <button
-          className="w-5 h-5 flex items-center justify-center text-gray-400
-            hover:text-gray-600 text-xs"
-          onClick={toggleDiagramTree}
-          title="Close diagram tree"
-        >
-          ×
-        </button>
-      </div>
+      <PanelHeader
+        title="Diagrams"
+        closeLabel="Close the diagram tree"
+        onClose={toggleDiagramTree}
+      />
 
       {/* Tree content */}
       <div className="flex-1 overflow-y-auto py-1">

@@ -167,7 +167,7 @@ export default function RepoBrowser({
             <select
               value={selectedRef}
               onChange={(e) => setSelectedRef(e.target.value)}
-              className="ui-input pr-8 h-7 px-2 text-xs w-auto"
+              className="ui-input h-7 w-auto pl-2 text-xs"
             >
               {branches.map((b) => (
                 <option key={b.name} value={b.name}>
@@ -184,7 +184,7 @@ export default function RepoBrowser({
         {/* Content area */}
         <div className="flex-1 overflow-y-auto">
           {error && (
-            <div className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div>
+            <div className="m-4 rounded-md bg-ui-danger/[0.07] p-3 text-sm text-ui-danger">{error}</div>
           )}
 
           {isLoading && (
@@ -268,7 +268,7 @@ export default function RepoBrowser({
                   className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-ui-hover"
                 >
                   {entry.type === 'tree' ? (
-                    <svg className="h-4 w-4 text-blue-500" viewBox="0 0 20 20" fill="currentColor">
+                    <svg className="h-4 w-4 text-ui-accent" viewBox="0 0 20 20" fill="currentColor">
                       <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
                     </svg>
                   ) : (
@@ -315,7 +315,7 @@ export default function RepoBrowser({
             </span>
             <button
               onClick={handleLinkCurrent}
-              className="rounded-md bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-800"
+              className="rounded-md bg-ui-fg px-4 py-2 text-sm text-ui-bg hover:opacity-90"
             >
               Link to Portal
             </button>

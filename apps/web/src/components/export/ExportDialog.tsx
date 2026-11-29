@@ -20,6 +20,7 @@ import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
 import { useModelStore } from '../../stores/modelStore';
 import type { ExportFormat } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'mavisdraw', label: 'MavisDraw (.mavisdraw)', ext: '.mavisdraw' },
@@ -278,13 +279,7 @@ export default function ExportDialog() {
       >
         <div className="flex items-center justify-between px-4 py-3 border-b">
           <h2 id="export-dialog-title" className="text-sm font-semibold text-ui-fg">Export</h2>
-          <button
-            aria-label="Close"
-            onClick={toggleExportDialog}
-            className="text-ui-subtle hover:text-ui-muted text-lg leading-none"
-          >
-            &times;
-          </button>
+          <CloseButton label="Close export" onClick={toggleExportDialog} />
         </div>
 
         <div className="p-4 space-y-4">
@@ -296,7 +291,7 @@ export default function ExportDialog() {
               aria-label="Format"
               value={format}
               onChange={(e) => setFormat(e.target.value as ExportFormat)}
-              className="ui-input pr-8 h-9 w-full"
+              className="ui-input"
             >
               {FORMAT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -336,7 +331,7 @@ export default function ExportDialog() {
                   aria-label="Scale"
                   value={scale}
                   onChange={(e) => setScale(Number(e.target.value))}
-                  className="ui-input pr-8 h-9 w-full"
+                  className="ui-input"
                 >
                   <option value={1}>1x</option>
                   <option value={2}>2x</option>

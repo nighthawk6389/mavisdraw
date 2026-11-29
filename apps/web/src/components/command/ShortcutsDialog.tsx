@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { useModalDialog } from '../ui/useModalDialog';
 import { shortcut } from '../../utils/platform';
 import { ALIGN_SHORTCUTS } from '../../editor/actions';
+import { CloseButton } from '../ui/Panel';
 
 type Row = [keys: string, what: string];
 
@@ -97,14 +98,7 @@ export default function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           <h2 id="shortcuts-title" className="text-base font-semibold text-ui-fg">
             Keyboard shortcuts
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded px-2 py-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
-          >
-            ×
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {GROUPS.map((group) => (

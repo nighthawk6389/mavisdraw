@@ -22,13 +22,15 @@
   --ui-accent-soft: 236 242 255;
   --ui-accent-fg: 255 255 255;
   --ui-danger: 220 38 38;
-  --ui-success: 22 163 74;
-  --ui-warning: 217 119 6;
+  --ui-success: 21 128 61;
+  --ui-warning: 180 83 9;
   --ui-shadow-float: 0 0 0 1px rgb(16 24 40 / 0.04), 0 1px 2px rgb(16 24 40 / 0.06),
     0 4px 12px -2px rgb(16 24 40 / 0.08);
   --ui-shadow-pop: 0 0 0 1px rgb(16 24 40 / 0.05), 0 4px 8px -2px rgb(16 24 40 / 0.08),
     0 16px 32px -6px rgb(16 24 40 / 0.16);
   --ui-shadow-dialog: 0 0 0 1px rgb(16 24 40 / 0.05), 0 24px 64px -12px rgb(16 24 40 / 0.28);
+  /* A select's chevron, in --ui-subtle (a data URL can't read a variable) */
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='rgb(112 117 130)' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
 }
 
 :root.dark {
@@ -51,6 +53,8 @@
   --ui-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.3), 0 4px 16px -2px rgb(0 0 0 / 0.5);
   --ui-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.35), 0 16px 40px -8px rgb(0 0 0 / 0.6);
   --ui-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 24px 64px -12px rgb(0 0 0 / 0.7);
+  /* A select's chevron, in --ui-subtle (a data URL can't read a variable) */
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='rgb(138 138 152)' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
 }
 
 * {
@@ -137,6 +141,13 @@ canvas:focus-visible {
   .ui-dialog {
     @apply animate-dialog-in rounded-2xl border border-ui-border bg-ui-surface text-ui-fg shadow-dialog;
   }
+  /* A panel docked beside the canvas (comments, versions, tour…) and its top */
+  .ui-side-panel {
+    @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface;
+  }
+  .ui-panel-head {
+    @apply flex h-11 shrink-0 items-center gap-1 border-b border-ui-border pl-3 pr-1.5;
+  }
   .ui-card {
     @apply rounded-xl border border-ui-border bg-ui-surface shadow-[0_1px_2px_rgb(16_24_40/0.04)];
   }
@@ -156,6 +167,13 @@ canvas:focus-visible {
   /* ── Fields ────────────────────────────────────────────────── */
   .ui-input {
     @apply h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-150 placeholder:text-ui-subtle hover:border-ui-border-strong focus:border-ui-accent focus:outline-none focus:ring-4 focus:ring-ui-accent/15;
+  }
+  /* A native select that looks like the other fields, with its own chevron */
+  select.ui-input {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-8 disabled:cursor-default disabled:opacity-60;
+    background-image: var(--ui-chevron);
+    background-position: right 0.5rem center;
+    background-size: 1rem 1rem;
   }
   .ui-kbd {
     @apply inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-ui-border bg-ui-sunken px-1 font-sans text-[11px] font-medium leading-none text-ui-subtle;

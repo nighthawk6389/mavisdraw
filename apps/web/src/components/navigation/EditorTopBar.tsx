@@ -60,7 +60,7 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
   if (pending > 0 && (!online || status === 'error')) {
     return (
       <span
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-ui-warning/10 px-2.5 py-1 text-xs font-medium text-ui-warning"
         data-testid="offline-indicator"
         title="Your changes are stored in this browser and will be saved when you're back online, even if you close the tab."
       >
@@ -254,7 +254,7 @@ export default function EditorTopBar({
       <div className="flex shrink-0 items-center gap-0.5">
         {!canEdit && (
           <span
-            className="mr-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+            className="mr-1 rounded-full bg-ui-warning/10 px-2 py-0.5 text-xs font-medium text-ui-warning"
             title="You have view access to this project"
             data-testid="view-only-badge"
           >
@@ -317,7 +317,7 @@ export default function EditorTopBar({
             />
             <IconButton
               icon={Sparkles}
-              label="AI Chat"
+              label="AI chat"
               pressed={agentOpen}
               onClick={() => useUIStore.getState().toggleAgentChat()}
             />

@@ -71,7 +71,7 @@ export default function GitHubConnectDialog() {
         {/* Body */}
         <div className="px-6 py-4">
           {error && (
-            <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">
+            <div className="mb-4 rounded-md bg-ui-danger/[0.07] p-3 text-sm text-ui-danger">
               {error}
               <button
                 onClick={clearError}
@@ -85,7 +85,7 @@ export default function GitHubConnectDialog() {
           {connections.length === 0 ? (
             <div className="py-8 text-center">
               <svg
-                className="mx-auto h-12 w-12 text-gray-300"
+                className="mx-auto h-12 w-12 text-ui-subtle/60"
                 viewBox="0 0 16 16"
                 fill="currentColor"
               >
@@ -106,7 +106,7 @@ export default function GitHubConnectDialog() {
                   className="flex items-center justify-between rounded-lg border p-3"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-900 text-white">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-ui-fg text-ui-bg">
                       <svg className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
                         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
                       </svg>
@@ -120,7 +120,7 @@ export default function GitHubConnectDialog() {
                   </div>
                   <button
                     onClick={() => disconnect(conn.id)}
-                    className="rounded-md px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                    className="rounded-md px-3 py-1 text-xs text-ui-danger hover:bg-ui-danger/10"
                     disabled={isLoading}
                   >
                     Disconnect
@@ -142,7 +142,7 @@ export default function GitHubConnectDialog() {
           <button
             onClick={() => connect()}
             disabled={isLoading}
-            className="rounded-md bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-800 disabled:opacity-50"
+            className="rounded-md bg-ui-fg px-4 py-2 text-sm text-ui-bg hover:opacity-90 disabled:opacity-50"
           >
             {isLoading ? 'Connecting...' : 'Connect GitHub Account'}
           </button>

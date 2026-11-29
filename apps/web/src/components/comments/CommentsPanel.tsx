@@ -3,6 +3,7 @@ import { useCommentsStore } from '../../stores/commentsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useToolStore } from '../../stores/toolStore';
 import { initials, relativeTime } from './commentUtils';
+import { PanelHeader } from '../ui/Panel';
 
 type Scope = 'level' | 'all';
 
@@ -42,23 +43,16 @@ export default function CommentsPanel() {
 
   return (
     <aside
-      className="flex w-72 flex-col overflow-hidden border-l bg-ui-surface"
+      className="ui-side-panel w-72 border-l"
       aria-label="Comments"
       data-testid="comments-panel"
     >
-      <div className="flex items-center justify-between border-b px-3 py-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-fg">
-          Comments <span className="font-normal text-ui-subtle">({openCount} open)</span>
-        </h3>
-        <button
-          type="button"
-          aria-label="Close comments"
-          className="text-sm text-ui-subtle hover:text-ui-muted"
-          onClick={() => useCommentsStore.getState().setPanelOpen(false)}
-        >
-          &times;
-        </button>
-      </div>
+      <PanelHeader
+        title="Comments"
+        meta={`(${openCount} open)`}
+        closeLabel="Close comments"
+        onClose={() => useCommentsStore.getState().setPanelOpen(false)}
+      />
 
       <div className="flex items-center gap-2 border-b bg-ui-sunken px-3 py-2 text-xs">
         <div className="flex overflow-hidden rounded border border-ui-border-strong" role="tablist">
@@ -114,13 +108,13 @@ export default function CommentsPanel() {
                 onClick={() => void useCommentsStore.getState().goToThread(t.id)}
               >
                 <div className="flex items-center gap-2 text-[11px] text-ui-subtle">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-semibold text-indigo-700">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ui-accent-soft text-[9px] font-semibold text-ui-accent">
                     {initials(first.author.name)}
                   </span>
                   <span className="font-medium text-ui-fg">{first.author.name}</span>
                   <span>{relativeTime(t.comments[t.comments.length - 1].createdAt)}</span>
                   {t.resolvedAt && (
-                    <span className="rounded bg-green-100 px-1 text-[10px] text-green-700">
+                    <span className="rounded bg-ui-success/15 px-1 text-[10px] text-ui-success">
                       resolved
                     </span>
                   )}

@@ -126,10 +126,7 @@ export default function PortalProperties() {
   const targetDiagram = hasTarget ? diagrams.get(selectedPortal.targetDiagramId) : null;
 
   return (
-    <div
-      className="bg-ui-surface border border-ui-border rounded-lg shadow-sm p-3 w-56"
-      data-testid="portal-properties"
-    >
+    <div className="ui-island w-60 animate-slide-in-right p-3" data-testid="portal-properties">
       <h3 className="text-xs font-semibold text-ui-subtle uppercase tracking-wide mb-2">
         Portal Properties
       </h3>
@@ -139,8 +136,8 @@ export default function PortalProperties() {
         <label className="text-xs text-ui-subtle block mb-1">Label</label>
         <input
           type="text"
-          className="w-full px-2 py-1 text-sm border border-gray-300 rounded
-            focus:outline-none focus:border-blue-400"
+          className="w-full px-2 py-1 text-sm border border-ui-border-strong rounded
+            focus:outline-none focus:border-ui-accent"
           value={selectedPortal.label}
           onChange={handleLabelChange}
           // Renamed everywhere it appears once you're done typing
@@ -154,7 +151,7 @@ export default function PortalProperties() {
       <div className="mb-3">
         <label className="text-xs text-ui-subtle block mb-1">Style</label>
         <select
-          className="ui-input pr-8 h-9 w-full border-gray-300 focus:border-blue-400 bg-white"
+          className="ui-input"
           value={selectedPortal.portalStyle}
           onChange={handleStyleChange}
         >
@@ -178,8 +175,8 @@ export default function PortalProperties() {
         {!hasTarget && (
           <>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-blue-50 text-blue-700
-                hover:bg-blue-100 rounded transition-colors"
+              className="w-full text-left px-2 py-1.5 text-xs bg-ui-accent-soft text-ui-accent
+                hover:bg-ui-accent/15 rounded transition-colors"
               onClick={handleCreateChildDiagram}
             >
               Create New Child Diagram
@@ -187,11 +184,7 @@ export default function PortalProperties() {
 
             <div>
               <label className="text-xs text-ui-subtle block mb-1">Link Existing</label>
-              <select
-                className="ui-input pr-8 h-7 px-2 text-xs w-full border-gray-300 focus:border-blue-400 bg-white"
-                value=""
-                onChange={handleLinkExisting}
-              >
+              <select className="ui-input h-7 pl-2 text-xs" value="" onChange={handleLinkExisting}>
                 <option value="">Select diagram...</option>
                 {availableDiagrams.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -206,16 +199,16 @@ export default function PortalProperties() {
         {hasTarget && (
           <>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-blue-50 text-blue-700
-                hover:bg-blue-100 rounded transition-colors"
+              className="w-full text-left px-2 py-1.5 text-xs bg-ui-accent-soft text-ui-accent
+                hover:bg-ui-accent/15 rounded transition-colors"
               onClick={handleEnterDiagram}
             >
               Enter Diagram
             </button>
 
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-gray-50 text-gray-600
-                hover:bg-gray-100 rounded transition-colors"
+              className="w-full text-left px-2 py-1.5 text-xs bg-ui-sunken text-ui-muted
+                hover:bg-ui-hover rounded transition-colors"
               onClick={handleDetach}
             >
               Detach
@@ -246,15 +239,15 @@ export default function PortalProperties() {
                 )}
             </div>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-gray-50 text-gray-600
-                hover:bg-gray-100 rounded transition-colors"
+              className="w-full text-left px-2 py-1.5 text-xs bg-ui-sunken text-ui-muted
+                hover:bg-ui-hover rounded transition-colors"
               onClick={() => setShowRepoBrowser(true)}
             >
               Browse Code
             </button>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs text-red-600
-                hover:bg-red-50 rounded transition-colors"
+              className="w-full text-left px-2 py-1.5 text-xs text-ui-danger
+                hover:bg-ui-danger/10 rounded transition-colors"
               onClick={handleUnlinkGitHub}
             >
               Unlink Repository
@@ -262,8 +255,8 @@ export default function PortalProperties() {
           </div>
         ) : connections.length > 0 ? (
           <button
-            className="w-full text-left px-2 py-1.5 text-xs bg-gray-900 text-white
-              hover:bg-gray-800 rounded transition-colors"
+            className="w-full text-left px-2 py-1.5 text-xs bg-ui-fg text-ui-bg
+              hover:opacity-90 rounded transition-colors"
             onClick={() => setShowRepoBrowser(true)}
           >
             Link Repository

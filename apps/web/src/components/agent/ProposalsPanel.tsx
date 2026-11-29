@@ -7,6 +7,7 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { useUIStore } from '../../stores/uiStore';
 import ProposalChangeList from './ProposalChangeList';
 import { timeAgo } from './mcpSetup';
+import { PanelHeader } from '../ui/Panel';
 
 /** Element id → the label people know it by (for "Rename X to Y"). */
 function labelsById(elements: Map<string, MavisElement>): Map<string, string> {
@@ -41,23 +42,16 @@ export default function ProposalsPanel() {
 
   return (
     <aside
-      className="flex w-80 flex-col overflow-hidden border-l bg-ui-surface"
+      className="ui-side-panel w-80 border-l"
       aria-label="Proposed map updates"
       data-testid="proposals-panel"
     >
-      <div className="flex items-center justify-between border-b px-3 py-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-fg">
-          Proposed updates <span className="font-normal text-ui-subtle">({proposals.length})</span>
-        </h3>
-        <button
-          type="button"
-          aria-label="Close proposals"
-          className="text-sm text-ui-subtle hover:text-ui-muted"
-          onClick={() => useProposalsStore.getState().setPanelOpen(false)}
-        >
-          &times;
-        </button>
-      </div>
+      <PanelHeader
+        title="Proposed updates"
+        meta={`(${proposals.length})`}
+        closeLabel="Close proposals"
+        onClose={() => useProposalsStore.getState().setPanelOpen(false)}
+      />
 
       <div className="flex-1 overflow-y-auto">
         {proposals.length === 0 ? (
@@ -130,7 +124,7 @@ export default function ProposalsPanel() {
                         type="button"
                         disabled={!!busyId}
                         onClick={() => void useProposalsStore.getState().dismiss(p.id)}
-                        className="rounded bg-ui-border px-3 py-1 text-xs font-medium text-ui-fg hover:bg-gray-300 disabled:opacity-50"
+                        className="rounded bg-ui-border px-3 py-1 text-xs font-medium text-ui-fg hover:bg-ui-border-strong disabled:opacity-50"
                       >
                         Dismiss
                       </button>

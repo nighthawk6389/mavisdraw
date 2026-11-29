@@ -46,7 +46,7 @@ export default function ResetPasswordPage() {
   };
 
   const field =
-    'w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
+    'w-full px-3 py-2 border border-ui-border-strong rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-ui-accent/30 focus:border-ui-accent';
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
@@ -58,7 +58,7 @@ export default function ResetPasswordPage() {
         {error && (
           <div
             role="alert"
-            className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="mb-4 rounded-md border border-ui-danger/25 bg-ui-danger/[0.07] p-3 text-sm text-ui-danger"
           >
             {error}
           </div>

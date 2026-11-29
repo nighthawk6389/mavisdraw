@@ -151,7 +151,7 @@ export default function InvestigationPanel({
               value={startFrom}
               onChange={(e) => setStartFrom(e.target.value)}
               aria-label="Start from"
-              className="ui-input pr-8 h-7 px-2 text-xs w-auto"
+              className="ui-input h-7 w-auto pl-2 text-xs"
             >
               {repos.map((r) => (
                 <option key={r} value={r}>
@@ -181,7 +181,7 @@ export default function InvestigationPanel({
         <div className="mb-2" data-testid="investigation-progress">
           <div className="mb-1 flex items-center gap-2 text-xs text-ui-fg">
             <span
-              className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-500"
+              className="inline-block h-2 w-2 animate-pulse rounded-full bg-ui-accent"
               aria-hidden="true"
             />
             <span className="flex-1">
@@ -206,7 +206,7 @@ export default function InvestigationPanel({
       )}
 
       {error && !running && (
-        <p className="mb-2 text-xs text-red-700" role="alert" data-testid="investigation-error">
+        <p className="mb-2 text-xs text-ui-danger" role="alert" data-testid="investigation-error">
           {error}
         </p>
       )}
@@ -267,9 +267,9 @@ export default function InvestigationPanel({
                 <span
                   className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase ${
                     f.confidence === 'high'
-                      ? 'bg-green-100 text-green-800'
+                      ? 'bg-ui-success/15 text-ui-success'
                       : f.confidence === 'medium'
-                        ? 'bg-amber-100 text-amber-800'
+                        ? 'bg-ui-warning/15 text-ui-warning'
                         : 'bg-ui-border text-ui-fg'
                   }`}
                   title="How sure the investigator is"
@@ -280,7 +280,7 @@ export default function InvestigationPanel({
               {canEdit && (
                 <div className="mt-1.5 flex items-center justify-end gap-2">
                   {f.status === 'accepted' ? (
-                    <span className="text-xs text-green-700">On the map ✓</span>
+                    <span className="text-xs text-ui-success">On the map ✓</span>
                   ) : (
                     <>
                       <button

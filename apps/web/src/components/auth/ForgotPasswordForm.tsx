@@ -63,7 +63,7 @@ export default function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
               />
             </div>
             {state === 'failed' && (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-ui-danger">
                 Couldn’t send it. Try again in a moment.
               </p>
             )}

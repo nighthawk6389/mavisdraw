@@ -117,7 +117,7 @@ export default function VerifyEmailPage() {
               </button>
             </div>
             {resent === 'failed' && (
-              <p className="mt-3 text-xs text-red-600">
+              <p className="mt-3 text-xs text-ui-danger">
                 Couldn’t send a new link. Try again later.
               </p>
             )}

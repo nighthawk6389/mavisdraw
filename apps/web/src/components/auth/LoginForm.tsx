@@ -29,9 +29,9 @@ export default function LoginForm({ onSwitchToSignup, onForgotPassword }: LoginF
         </h2>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+          <div className="mb-4 p-3 bg-ui-danger/[0.07] border border-ui-danger/25 rounded-md text-ui-danger text-sm">
             {error}
-            <button onClick={clearError} className="ml-2 text-red-500 hover:text-red-700">
+            <button onClick={clearError} className="ml-2 text-ui-danger hover:text-ui-danger">
               ×
             </button>
           </div>

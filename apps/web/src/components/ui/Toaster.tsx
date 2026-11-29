@@ -24,7 +24,7 @@ export default function Toaster() {
           key={t.id}
           data-testid="toast"
           className={`pointer-events-auto flex max-w-md animate-slide-up items-center gap-2.5 rounded-xl border bg-ui-surface py-2.5 pl-3.5 pr-2 text-[13px] text-ui-fg shadow-pop ${
-            t.kind === 'error' ? 'border-red-500/25' : 'border-ui-border'
+            t.kind === 'error' ? 'border-ui-danger/25' : 'border-ui-border'
           }`}
         >
           {KIND_ICON[t.kind]}

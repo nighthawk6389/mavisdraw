@@ -127,7 +127,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
           Preview ↗
         </a>
       </div>
-      <p className="mb-2 text-xs text-amber-700">
+      <p className="mb-2 text-xs text-ui-warning">
         Published: anyone with the link can view every level of this map.
       </p>
       <div
@@ -141,7 +141,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex-1 px-2 py-1 ${tab === t.id ? 'bg-gray-800 text-white' : 'bg-ui-surface text-ui-muted hover:bg-ui-hover'}`}
+            className={`flex-1 px-2 py-1 ${tab === t.id ? 'bg-ui-fg text-ui-bg' : 'bg-ui-surface text-ui-muted hover:bg-ui-hover'}`}
           >
             {t.label}
           </button>
@@ -175,7 +175,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
           type="button"
           disabled={busy}
           onClick={() => void unpublish()}
-          className="text-red-600 hover:text-red-800 disabled:opacity-50"
+          className="text-ui-danger hover:text-ui-danger disabled:opacity-50"
         >
           Unpublish
         </button>

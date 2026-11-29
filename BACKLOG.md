@@ -197,9 +197,9 @@ A map can cover several repositories or an organization's: each analyzed on its 
 
 ### Modern UI pass (2026-11-29) — what's still open
 
-- **Native `<select>`s** keep the platform's popup: a custom listbox would match the menus.
-- **Older panels still have their own headers** (comments, history, AI chat, proposals, investigation): the tokens and buttons are shared now, but their header rows (title, close button) could become one component.
-- **Some one-off colours remain** (about 50 `text-gray-300`, `bg-blue-500`… in `apps/web/src`): dark mode still covers them through `styles/dark.css`, which can go once they're tokens.
+- **A select's list is the platform's own**: the field looks like the others (`select.ui-input`, with its own chevron), but its popup doesn't match the menus. A custom listbox would.
+- **The investigation panel and the inspector panels** (`InvestigationPanel`, `ComponentPanel`, `PortalProperties`) start with their own title rows, not `PanelHeader` (`components/ui/Panel.tsx`): they sit inside other panels and have no close button of their own.
+- **`styles/dark.css` is nearly empty** (three utilities: code blocks, the comment pin's ring and its text; `make-dark-theme.mjs` now writes only those in use): once those are tokens it can go, apart from the canvas inversion.
 
 ### Pattern shapes (docs/patterns.md) — what's still open
 
@@ -227,6 +227,7 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 
 ### Testing / CI
 
+- **`Ctrl+S does not trigger browser save dialog`** (`apps/web/e2e/export-import.spec.ts`) checks that the version panel opens, not what its name says: its `browserSaveTriggered` flag is never set (eslint's `prefer-const` flags it; `e2e/` isn't in `pnpm run lint`). It could check that the key event was prevented.
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.
 
 ---

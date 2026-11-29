@@ -17,7 +17,7 @@ function ToolPart({
   const toolName = part.type.startsWith('tool-') ? part.type.slice(5) : (part.toolName ?? '');
 
   if (part.state === 'output-error') {
-    return <p className="text-xs text-red-600 py-1">{part.errorText ?? `${toolName} failed`}</p>;
+    return <p className="text-xs text-ui-danger py-1">{part.errorText ?? `${toolName} failed`}</p>;
   }
 
   if (toolName === 'propose_changes' && isDone(part.state)) {

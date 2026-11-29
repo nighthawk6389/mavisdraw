@@ -119,9 +119,9 @@ test.describe('Top bar', () => {
     // Each icon has a name and a tooltip, with its shortcut where it has one
     const exportButton = page.getByRole('button', { name: 'Export', exact: true });
     await expect(exportButton).toHaveAttribute('data-tip', /^Export {2}· {2}(Ctrl|⌘)/);
-    await expect(page.getByRole('button', { name: 'AI Chat' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: 'AI chat' })).toHaveAttribute(
       'data-tip',
-      'AI Chat',
+      'AI chat',
     );
     // Back to the projects
     await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
@@ -151,6 +151,54 @@ test.describe('Top bar', () => {
     await account.click();
     await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
     await expect(page.getByRole('dialog', { name: /Keyboard shortcuts/ })).toBeVisible();
+  });
+});
+
+test.describe('Panels and fields', () => {
+  test('each side panel has its title and a ✕ that says what it closes', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    for (const [button, name, closeLabel] of [
+      ['History', 'Version history', 'Close version history'],
+      ['AI chat', 'AI chat', 'Close AI chat'],
+    ] as const) {
+      await page.getByRole('button', { name: button, exact: true }).click();
+      const panel = page.getByRole('complementary', { name });
+      await expect(panel.getByRole('heading', { name })).toBeVisible();
+      const close = panel.getByRole('button', { name: closeLabel, exact: true });
+      // The same button everywhere: an icon, with its name as a tooltip
+      await expect(close).toHaveAttribute('data-tip', closeLabel);
+      await expect(close.locator('svg')).toHaveCount(1);
+      await close.click();
+      await expect(panel).toHaveCount(0);
+    }
+  });
+
+  test('a dropdown looks like the other fields, with a chevron in the theme’s colour', async ({
+    page,
+  }) => {
+    await mockAuthAndOpenEditor(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const format = page.getByTestId('export-format');
+    const look = () =>
+      format.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          appearance: s.appearance,
+          chevron: s.backgroundImage,
+          paddingRight: parseFloat(s.paddingRight),
+          radius: s.borderRadius,
+        };
+      });
+    const light = await look();
+    expect(light.appearance).toBe('none');
+    expect(light.chevron).toContain('svg');
+    // Room for the chevron, so the text never runs under it
+    expect(light.paddingRight).toBeGreaterThanOrEqual(28);
+    expect(light.radius).toBe('8px');
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    const dark = await look();
+    expect(dark.chevron).toContain('svg');
+    expect(dark.chevron).not.toBe(light.chevron);
   });
 });
 
