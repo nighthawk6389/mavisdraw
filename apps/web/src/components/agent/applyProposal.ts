@@ -9,10 +9,10 @@ import type {
 } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { useSelectionStore } from '../../stores/selectionStore';
 import { registerNewDiagram } from '../../services/diagramSync';
 import { computeLayout } from '../../layout/autoLayout';
 import { spotBeside } from '../../layout/placement';
+import { showChanges } from '../../editor/showChanges';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
 import { colourNewShape } from '../../editor/patternStyle';
 import { getCanvasController } from '../canvas/canvasController';
@@ -414,7 +414,12 @@ async function applyTo(
     result.recorded = saved.filter((s) => s.status === 'fulfilled').length;
     void useModelStore.getState().refresh();
   }
-  if (newShapes.length > 0) useSelectionStore.getState().selectMultiple(newShapes.map((s) => s.id));
+  // What it did, outlined for a moment and in view (nothing selected: the
+  // style panel would open over it)
+  showChanges(
+    diagramId,
+    Array.from(before.values()).filter((e) => e.diagramId === diagramId),
+  );
   getCanvasController()?.invalidate();
   return result;
 }

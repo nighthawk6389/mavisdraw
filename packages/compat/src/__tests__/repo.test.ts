@@ -92,6 +92,26 @@ describe('repo → nested map', () => {
     );
   });
 
+  it('a component with no folders of note says what it is, not "."', () => {
+    const { graph } = repoToGraph({
+      name: 'tool',
+      resources: [],
+      components: [
+        {
+          id: '.',
+          name: 'cli-tool',
+          path: '.',
+          kind: 'app',
+          description: null,
+          modules: [],
+          dependsOn: [],
+          uses: [],
+        },
+      ],
+    });
+    expect(graph.nodes.get(`${componentKey('.')}__about`)?.label).toBe('cli-tool');
+  });
+
   it('groups many libraries behind a "Shared packages" level', () => {
     const libs = ['a', 'b', 'c', 'd'].map((n) => ({
       id: `packages/${n}`,

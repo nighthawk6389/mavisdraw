@@ -28,6 +28,13 @@ test('AI chat proposes a change that applies as a laid-out, persistent diagram',
   await expect(page.getByText(/proposed a cache/)).toBeVisible();
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByTestId('toast')).toContainText('3 added, 2 connected');
+  // Applied once: the card says so and offers no second Apply
+  await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+  // What it added is outlined, in view, with nothing selected (no style panel over it)
+  const flash = page.getByTestId('change-flash');
+  await expect(flash.locator('[data-kind="added"]')).toHaveCount(5);
+  await expect(page.getByTestId('style-panel')).toHaveCount(0);
 
   const els = await getActiveElements(page);
   const labels = els

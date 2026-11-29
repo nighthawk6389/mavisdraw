@@ -22,6 +22,8 @@ export interface CanvasController {
   /** Pan so a canvas point is in the middle of the screen (zoom unchanged). */
   centerOn?: (point: Point) => void;
   getViewport?: () => Viewport;
+  /** Bring a canvas area into view if it isn't (panning, zooming out only if it must). */
+  reveal?: (bounds: { x: number; y: number; width: number; height: number }) => void;
   /** Animate the camera to a viewport (null: frame the diagram's content). */
   flyTo?: (target: Viewport | null, durationMs?: number) => Promise<void>;
 }

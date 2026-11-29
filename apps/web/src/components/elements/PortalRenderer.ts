@@ -115,6 +115,45 @@ function drawElementCountIndicator(
   ctx.restore();
 }
 
+/** What's inside a nested system, by name (set by the canvas) */
+let contentsOf: ((diagramId: string) => string[]) | null = null;
+
+/** Where portals find the names of what's inside them: their cards list them. */
+export function setPortalContents(provider: ((diagramId: string) => string[]) | null): void {
+  contentsOf = provider;
+}
+
+/**
+ * A card's body: the names of what's inside, a line each, as many as fit
+ * ("+3 more" when not all do). Readable at any zoom, unlike a thumbnail.
+ * Returns false when there's nothing named to list.
+ */
+function drawContents(
+  ctx: CanvasRenderingContext2D,
+  element: PortalElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): boolean {
+  const names = element.targetDiagramId ? (contentsOf?.(element.targetDiagramId) ?? []) : [];
+  if (names.length === 0) return false;
+  const lineHeight = 17;
+  const fits = Math.max(1, Math.floor(height / lineHeight));
+  const shown = names.length > fits ? names.slice(0, fits - 1) : names;
+  const lines = names.length > fits ? [...shown, `+${names.length - shown.length} more`] : shown;
+  lines.forEach((name, i) => {
+    const more = names.length > fits && i === lines.length - 1;
+    ctx.save();
+    ctx.globalAlpha = more ? 0.55 : 0.8;
+    const text = more ? name : `· ${name}`;
+    const lineY = y + lineHeight * i + lineHeight / 2;
+    drawLabel(ctx, text, x + 2, lineY, width - 4, 12, element.strokeColor);
+    ctx.restore();
+  });
+  return true;
+}
+
 // ─── Card style ───────────────────────────────────────────────────
 
 function renderCardClean(
@@ -182,7 +221,7 @@ function renderCardClean(
   const thumbW = width - PADDING * 2;
   const thumbH = height - TITLE_BAR_HEIGHT - PADDING * 2;
 
-  if (thumbW > 0 && thumbH > 0) {
+  if (thumbW > 0 && thumbH > 0 && !drawContents(ctx, element, thumbX, thumbY, thumbW, thumbH)) {
     if (thumbnailDataUrl) {
       const img = getCachedThumbnailImage(thumbnailDataUrl);
       if (img) {
@@ -260,7 +299,7 @@ function renderCardSketchy(
   const thumbW = width - PADDING * 2;
   const thumbH = height - TITLE_BAR_HEIGHT - PADDING * 2;
 
-  if (thumbW > 0 && thumbH > 0) {
+  if (thumbW > 0 && thumbH > 0 && !drawContents(ctx, element, thumbX, thumbY, thumbW, thumbH)) {
     if (thumbnailDataUrl) {
       const img = getCachedThumbnailImage(thumbnailDataUrl);
       if (img) {

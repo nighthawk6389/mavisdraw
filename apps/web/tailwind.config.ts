@@ -66,6 +66,12 @@ export default {
           to: { opacity: '1', transform: 'none' },
         },
         shimmer: { from: { backgroundPosition: '200% 0' }, to: { backgroundPosition: '-200% 0' } },
+        // What an apply just did: shown, then gone
+        'change-flash': {
+          '0%': { opacity: '0' },
+          '8%, 75%': { opacity: '1' },
+          '100%': { opacity: '0' },
+        },
       },
       animation: {
         'pop-in': 'pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1)',
@@ -74,6 +80,7 @@ export default {
         'slide-in-right': 'slide-in-right 220ms cubic-bezier(0.16, 1, 0.3, 1)',
         'slide-up': 'slide-up 240ms cubic-bezier(0.16, 1, 0.3, 1)',
         shimmer: 'shimmer 1.6s linear infinite',
+        'change-flash': 'change-flash 4s ease-out forwards',
       },
     },
   },

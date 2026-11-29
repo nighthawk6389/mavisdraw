@@ -98,7 +98,8 @@ export function repoToGraph(model: RepoModel): RepoGraph {
     if (c.modules.length === 0) {
       nodes.set(`${key}__about`, {
         id: `${key}__about`,
-        label: c.description ?? c.path,
+        // What it is; its folder only when that says something ("." doesn't)
+        label: c.description ?? (c.path && c.path !== '.' ? c.path : c.name),
         shape: 'round',
         subgraph: key,
       });

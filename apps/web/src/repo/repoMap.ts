@@ -35,6 +35,7 @@ import { importMermaidGraph } from '../import/mermaidImport';
 import { connectElements, makeLabel } from '../editor/elementFactory';
 import { colourNewShape } from '../editor/patternStyle';
 import { spotBeside } from '../layout/placement';
+import { showChanges } from '../editor/showChanges';
 import { loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { useRepoStore } from './repoStore';
@@ -475,11 +476,46 @@ export function findingResource(f: InvestigationFinding): RepoResource {
 }
 
 /**
+ * Add what an investigation found to the map (the arrow, or the resource and
+ * its arrow), and show what changed. Returns a message when it can't.
+ */
+export async function applyFinding(
+  f: InvestigationFinding,
+  /** The investigated repository, in a map of several. */
+  repo?: string,
+): Promise<string | null> {
+  return withChangesShown(() => applyFindingChange(f, repo));
+}
+
+/**
+ * Bring the map in line with one change in the code, and show what changed.
+ * Returns a message when it can't (e.g. the two components are on different
+ * levels).
+ */
+export async function applyDrift(change: DriftChange): Promise<string | null> {
+  return withChangesShown(() => applyDriftChange(change));
+}
+
+/** Outline what `apply` did, on the level it did it on, and bring it into view. */
+async function withChangesShown(apply: () => Promise<string | null>): Promise<string | null> {
+  const before = Array.from(useElementsStore.getState().elements.values());
+  const problem = await apply();
+  if (!problem) {
+    const level = useDiagramStore.getState().activeDiagramId;
+    showChanges(
+      level,
+      before.filter((e) => e.diagramId === level),
+    );
+  }
+  return problem;
+}
+
+/**
  * Draw what an investigation found, the way a drift fix would: the thing it
  * talks to (unless the map has it) and an arrow saying how. Returns a
  * message when it can't.
  */
-export async function applyFinding(
+async function applyFindingChange(
   f: InvestigationFinding,
   /** The investigated repository, in a map of several. */
   repo?: string,
@@ -509,7 +545,7 @@ export async function applyFinding(
     return null;
   }
   const resource = findingResource(f);
-  return applyDrift({
+  return applyDriftChange({
     kind: 'resource-added',
     from: { ...comp, links: [{ to: resource.id, how: f.relation, evidence: [] }] },
     resource,
@@ -520,7 +556,7 @@ export async function applyFinding(
  * Bring the map in line with one change in the code. Returns a message when
  * it can't (e.g. the two components are on different levels).
  */
-export async function applyDrift(change: DriftChange): Promise<string | null> {
+async function applyDriftChange(change: DriftChange): Promise<string | null> {
   const { source } = useRepoStore.getState();
   if (!source) return 'This map is not linked to a repository';
   await loadAllLevels();

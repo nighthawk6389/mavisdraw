@@ -36,6 +36,9 @@ import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
 import { elementWorldBounds } from './CanvasRenderer';
 import { ViewportManager, type FitFrame } from './ViewportManager';
+import ChangeFlash from './ChangeFlash';
+import { setPortalContents } from '../elements/PortalRenderer';
+import { portalContents } from '../../editor/portalContents';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -850,6 +853,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (initial.length > 0) fitBounds(initial);
     }
 
+    // Nested systems' cards list what's inside them
+    setPortalContents((id) => portalContents(useElementsStore.getState().elements, id));
     registerCanvasController({
       zoomIn: () => zoomAtCenter(1.2),
       zoomOut: () => zoomAtCenter(1 / 1.2),
@@ -900,6 +905,30 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           };
           requestAnimationFrame(step);
         }),
+      reveal: (bounds) => {
+        const { width: w, height: h } = containerSize();
+        const vp = renderer.getViewport().getViewport();
+        const frame = fitFrame(container, w);
+        const margin = 48;
+        // Already in view, clear of the tools and the inspector: leave it be
+        const left = bounds.x * vp.zoom + vp.scrollX;
+        const top = bounds.y * vp.zoom + vp.scrollY;
+        const right = left + bounds.width * vp.zoom;
+        const bottom = top + bounds.height * vp.zoom;
+        if (
+          left >= (frame.left ?? 0) + margin / 2 &&
+          right <= w - (frame.right ?? 0) - margin / 2 &&
+          top >= margin / 2 &&
+          bottom <= h - margin / 2
+        ) {
+          return;
+        }
+        // Into view, closer only if it was already that close
+        renderer
+          .getViewport()
+          .zoomToFit(bounds, w, h, margin, { ...frame, maxZoom: Math.min(1.5, vp.zoom) });
+        renderer.invalidateStatic();
+      },
       centerOn: (point: Point) => {
         const { width: w, height: h } = containerSize();
         const vp = renderer.getViewport().getViewport();
@@ -951,6 +980,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       window.removeEventListener('keydown', wake);
       window.removeEventListener('keyup', wake);
       registerCanvasController(null);
+      setPortalContents(null);
       renderer.onViewportChange = null;
       uninstallTestHooks();
       renderer.destroy();
@@ -1743,6 +1773,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           <DiffOverlay />
         </Suspense>
       )}
+      <ChangeFlash />
       <CanvasAnnouncer />
       <CommentLayer />
       <CursorOverlay />

@@ -112,6 +112,46 @@ test.describe('Living architecture map', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a nested system’s card lists what’s inside it', async ({ page }) => {
+    await pasteText(page, MERMAID);
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    await page.keyboard.press('Escape');
+    const portal = (await h.els(page)).find((e) => e.type === 'portal')!;
+    // Dark (text) pixels in the card's body, below its title bar, on the shapes' canvas
+    const inkInBody = (el: El) =>
+      page.evaluate((p) => {
+        type Vp = { zoom: number; scrollX: number; scrollY: number };
+        const hooks = (window as unknown as { __MAVISDRAW__: { getViewport: () => Vp } })
+          .__MAVISDRAW__;
+        const vp = hooks.getViewport();
+        const canvas = document.querySelector('canvas.mavis-canvas-layer') as HTMLCanvasElement;
+        const dpr = canvas.width / canvas.clientWidth;
+        const x = (p.x + 12) * vp.zoom + vp.scrollX;
+        const y = (p.y + 44) * vp.zoom + vp.scrollY;
+        const w = (p.width - 24) * vp.zoom;
+        const h = (p.height - 52) * vp.zoom;
+        const px = (v: number) => Math.round(v * dpr);
+        const data = canvas.getContext('2d')!.getImageData(px(x), px(y), px(w), px(h)).data;
+        let ink = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] > 200 && data[i] + data[i + 1] + data[i + 2] < 300) ink++;
+        }
+        return ink;
+      }, el);
+    await expect.poll(() => inkInBody(portal)).toBeGreaterThan(40);
+
+    // A nested system with nothing inside yet: an empty body
+    const box = (await page.locator('canvas').last().boundingBox())!;
+    await page.keyboard.press('o');
+    await page.mouse.move(box.x + 120, box.y + box.height - 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 340, box.y + box.height - 70, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    const empty = (await h.els(page)).find((e) => e.type === 'portal' && e.id !== portal.id)!;
+    expect(await inkInBody(empty)).toBeLessThan(10);
+  });
+
   test('a bad Mermaid paste explains what went wrong', async ({ page }) => {
     await pasteText(page, 'graph TD\n  subgraph Unclosed\n  A --> B');
     await expect(page.getByTestId('toast')).toContainText("Couldn't import Mermaid");
