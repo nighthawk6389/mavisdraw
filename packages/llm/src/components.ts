@@ -35,7 +35,8 @@ function codeOf(el: MavisElement): ComponentInfo['code'] {
   if (el.type !== 'portal') return undefined;
   const portal = el as PortalElement;
   const link = portal.githubLink;
-  const path = (portal.codePath ?? link?.path ?? '').replace(/^\/+|\/+$/g, '');
+  // "." is the repository root, as is ""
+  const path = (portal.codePath ?? link?.path ?? '').replace(/^\/+|\/+$/g, '').replace(/^\.$/, '');
   if (!path && !link) return undefined;
   return { repo: link ? `${link.owner}/${link.repo}` : undefined, path };
 }

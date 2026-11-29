@@ -212,6 +212,15 @@ describe('componentForPath', () => {
   it('does not match folders that only share a prefix', () => {
     expect(componentForPath(components, 'apps/api-gateway/index.ts')).toBeNull();
   });
+
+  it('a component at the repository root (".") owns files at the root', () => {
+    const root = indexComponents({
+      ...scene,
+      elements: [portal('svc', 'Service', 'svc-d', '.')],
+    } as MavisDrawScene);
+    expect(componentForPath(root, '.env.example')?.label).toBe('Service');
+    expect(componentForPath(root, 'src/index.ts')?.label).toBe('Service');
+  });
 });
 
 describe('describeComponent', () => {
