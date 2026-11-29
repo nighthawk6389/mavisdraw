@@ -7,6 +7,10 @@ import {
   resourceKey,
   resourceLabel,
   linkDrawing,
+  stitchRepos,
+  repoSetToGraph,
+  repoShortName,
+  isShareable,
   SHARED_GROUP,
   type DriftChange,
   type RepoComponent,
@@ -20,6 +24,7 @@ import {
   apiGetRepoSnapshot,
   apiSetProjectRepo,
   type InvestigationFinding,
+  type RepoRef,
   type RepoSourceData,
 } from '../services/api';
 import { useElementsStore } from '../stores/elementsStore';
@@ -70,6 +75,46 @@ export async function snapshotFromGitHub(
   };
 }
 
+/** Several repositories, a few at a time; `onRead` says how far it got. */
+export async function snapshotsFromGitHub(
+  connectionId: string,
+  repos: RepoRef[],
+  onRead?: (done: number, total: number) => void,
+): Promise<Array<{ repo: RepoRef; snapshot: RepoSnapshot; truncated: boolean }>> {
+  const out: Array<{ repo: RepoRef; snapshot: RepoSnapshot; truncated: boolean }> = [];
+  for (let i = 0; i < repos.length; i += 3) {
+    const batch = await Promise.all(
+      repos.slice(i, i + 3).map(async (r) => {
+        const read = await snapshotFromGitHub(connectionId, r.owner, r.repo, r.ref);
+        return {
+          repo: { ...r, ref: read.ref },
+          snapshot: read.snapshot,
+          truncated: read.truncated,
+        };
+      }),
+    );
+    out.push(...batch);
+    onRead?.(out.length, repos.length);
+  }
+  return out;
+}
+
+/** Each repository analyzed on its own, then stitched into one model. */
+export function analyzeRepoSet(
+  read: Array<{ repo: RepoRef; snapshot: RepoSnapshot }>,
+  name: string,
+): { model: RepoModel; repoModels: Record<string, RepoModel> } {
+  const repoModels: Record<string, RepoModel> = {};
+  for (const { repo, snapshot } of read) {
+    repoModels[`${repo.owner}/${repo.repo}`] = analyzeRepo({ ...snapshot, owner: repo.owner });
+  }
+  const model = stitchRepos(
+    Object.entries(repoModels).map(([repo, m]) => ({ repo, model: m })),
+    name,
+  );
+  return { model, repoModels };
+}
+
 // ── Generate ───────────────────────────────────────────────────────────
 
 export interface GenerateResult {
@@ -109,6 +154,59 @@ export async function generateMapFromRepo(
     diagrams: result.diagrams,
   };
 }
+
+/**
+ * A map of several repositories: a level per repository, the topics and
+ * services they share and how they call each other at the top; each
+ * repository's own map inside its level.
+ */
+export async function generateMapFromRepos(
+  connectionId: string,
+  repos: RepoRef[],
+  label: string,
+  onRead?: (done: number, total: number) => void,
+): Promise<GenerateResult & { repos: number; truncated: number }> {
+  const read = await snapshotsFromGitHub(connectionId, repos, onRead);
+  const { model, repoModels } = analyzeRepoSet(read, label);
+  const { graph, components, resources } = repoSetToGraph(model);
+  const refs = new Map(read.map((r) => [`${r.repo.owner}/${r.repo.repo}`, r.repo.ref]));
+  const result = await importMermaidGraph(graph, freeSpotOnActiveDiagram(), {
+    portalExtras: (sgId) => {
+      const c = components.get(sgId);
+      return c ? linkFields(c, githubSourceOf(c.repo!, refs.get(c.repo!))) : undefined;
+    },
+    nodeExtras: (nodeId) => {
+      const r = resources.get(nodeId);
+      return r ? resourceLook(r) : undefined;
+    },
+  });
+  const first = read[0].repo;
+  await saveBaseline(
+    {
+      kind: 'github',
+      label,
+      owner: first.owner,
+      repo: first.repo,
+      ref: first.ref,
+      connectionId,
+      repos: read.map((r) => r.repo),
+      repoModels,
+    },
+    model,
+  );
+  return {
+    repos: read.length,
+    truncated: read.filter((r) => r.truncated).length,
+    components: model.components.length,
+    resources: model.resources.length,
+    diagrams: result.diagrams,
+  };
+}
+
+const githubSourceOf = (repo: string, ref?: string) => {
+  const [owner, name] = repo.split('/');
+  return { kind: 'github' as const, owner, repo: name, ref };
+};
 
 function linkFields(
   c: RepoComponent,
@@ -154,6 +252,19 @@ function freeSpotOnActiveDiagram(): { x: number; y: number } {
 // ── Drift ──────────────────────────────────────────────────────────────
 
 /** Compare the code now with the map's baseline. */
+/** Check a map of several repositories against all of them (read again). */
+export async function checkRepoSetDrift(
+  onRead?: (done: number, total: number) => void,
+): Promise<DriftChange[]> {
+  const { source } = useRepoStore.getState();
+  if (!source?.repos?.length || !source.connectionId) return [];
+  const read = await snapshotsFromGitHub(source.connectionId, source.repos, onRead);
+  const { model: latest, repoModels } = analyzeRepoSet(read, source.label);
+  const drift = diffModels(source.model, latest);
+  useRepoStore.setState({ latest, latestRepoModels: repoModels, drift, applied: new Set() });
+  return drift;
+}
+
 export function checkDrift(snapshot: RepoSnapshot): DriftChange[] {
   const { source } = useRepoStore.getState();
   if (!source) return [];
@@ -165,21 +276,55 @@ export function checkDrift(snapshot: RepoSnapshot): DriftChange[] {
 
 /** Accept the latest analysis as the new baseline (the map is up to date). */
 export async function markUpToDate(): Promise<void> {
-  const { source, latest } = useRepoStore.getState();
+  const { source, latest, latestRepoModels } = useRepoStore.getState();
   if (!source || !latest) return;
-  const { model: _model, generatedAt: _a, generatedBy: _b, ...input } = source;
-  await saveBaseline(input, latest);
+  const {
+    model: _model,
+    generatedAt: _a,
+    generatedBy: _b,
+    host: _host,
+    verifiedAt: _v,
+    pushRepos: _p,
+    ...input
+  } = source;
+  await saveBaseline(latestRepoModels ? { ...input, repoModels: latestRepoModels } : input, latest);
 }
 
 const live = () =>
   Array.from(useElementsStore.getState().elements.values()).filter((e) => !e.isDeleted);
 
 /** The portal standing for a component, wherever it is in the map. */
-export function portalForPath(path: string): PortalElement | undefined {
-  return live().find(
-    (e): e is PortalElement => e.type === 'portal' && (e as PortalElement).codePath === path,
-  );
+export function portalForPath(path: string, repo?: string): PortalElement | undefined {
+  const wanted = repo?.toLowerCase();
+  return live().find((e): e is PortalElement => {
+    if (e.type !== 'portal' || (e as PortalElement).codePath !== path) return false;
+    const link = (e as PortalElement).githubLink;
+    // In a map of several repositories, paths repeat: the repository decides
+    return !wanted || (!!link && `${link.owner}/${link.repo}`.toLowerCase() === wanted);
+  });
 }
+
+/** The portal standing for a component (of its repository, in a map of several). */
+const portalOf = (c: { path: string; repo?: string }) => portalForPath(c.path, c.repo);
+
+/** The level a repository's components are drawn on, in a map of several. */
+function repoLevel(repo: string): string | undefined {
+  const wanted = repo.toLowerCase();
+  return live().find(
+    (e): e is PortalElement =>
+      e.type === 'portal' &&
+      !!(e as PortalElement).githubLink &&
+      `${(e as PortalElement).githubLink!.owner}/${(e as PortalElement).githubLink!.repo}`.toLowerCase() ===
+        wanted,
+  )?.diagramId;
+}
+
+/** The portal that opens a level (a repository's, in a map of several). */
+const portalInto = (diagramId: string) =>
+  live().find(
+    (e): e is PortalElement =>
+      e.type === 'portal' && (e as PortalElement).targetDiagramId === diagramId,
+  );
 
 function labelOf(el: MavisElement): string | undefined {
   const id = el.boundElements.find((b) => b.type === 'text')?.id;
@@ -217,6 +362,48 @@ function connect(from: MavisElement, to: MavisElement, label: string, dotted = f
   commit([a, b, arrow, text]);
 }
 
+/** An arrow between a component and a resource, drawn the way `how` says, unless there is one. */
+function connectOnce(
+  component: MavisElement,
+  resource: MavisElement,
+  how: { label: string; fromResource: boolean; dotted: boolean },
+): void {
+  if (arrowBetween(component.id, resource.id) || arrowBetween(resource.id, component.id)) return;
+  if (how.fromResource) connect(resource, component, how.label, how.dotted);
+  else connect(component, resource, how.label, how.dotted);
+}
+
+/**
+ * A call (or a library) from one repository's component to another's: a
+ * stand-in for the other on the caller's level, and an arrow between the
+ * two repositories at the top, as a map of several draws them.
+ */
+function connectAcrossRepos(
+  from: PortalElement,
+  fromComponent: RepoComponent,
+  toComponent: RepoComponent,
+  to: PortalElement,
+): string | null {
+  const label = fromComponent.links?.some((l) => l.to === toComponent.id && l.how === 'calls')
+    ? 'calls'
+    : 'uses';
+  const name =
+    toComponent.name.toLowerCase() === repoShortName(toComponent.repo!).toLowerCase()
+      ? toComponent.name
+      : `${repoShortName(toComponent.repo!)} › ${toComponent.name}`;
+  const standIn =
+    live().find(
+      (e) => e.diagramId === from.diagramId && e.type !== 'portal' && labelOf(e) === name,
+    ) ?? addResourceNode(from, { id: `found/${name.toLowerCase()}`, name, kind: 'external' });
+  if (!arrowBetween(from.id, standIn.id)) connect(from, standIn, label);
+  const fromRepo = portalInto(from.diagramId);
+  const toRepo = portalInto(to.diagramId);
+  if (fromRepo && toRepo && fromRepo.diagramId === toRepo.diagramId) {
+    if (!arrowBetween(fromRepo.id, toRepo.id)) connect(fromRepo, toRepo, label);
+  }
+  return null;
+}
+
 function arrowBetween(fromId: string, toId: string): MavisElement | undefined {
   return live().find(
     (e) =>
@@ -230,6 +417,8 @@ function arrowBetween(fromId: string, toId: string): MavisElement | undefined {
 /** Where a component's portal goes: inside "Shared packages" for a library, if the map has it. */
 function levelFor(c: RepoComponent): string {
   const root = useDiagramStore.getState().diagramPath[0];
+  // In a map of several repositories: with its repository's other components
+  if (c.repo) return repoLevel(c.repo) ?? root;
   if (c.kind !== 'library') return root;
   const group = live().find(
     (e): e is PortalElement =>
@@ -272,9 +461,16 @@ export function findingResource(f: InvestigationFinding): RepoResource {
  * talks to (unless the map has it) and an arrow saying how. Returns a
  * message when it can't.
  */
-export async function applyFinding(f: InvestigationFinding): Promise<string | null> {
+export async function applyFinding(
+  f: InvestigationFinding,
+  /** The investigated repository, in a map of several. */
+  repo?: string,
+): Promise<string | null> {
   const { source } = useRepoStore.getState();
-  const comp: RepoComponent = source?.model.components.find((c) => c.id === f.from) ?? {
+  const inSet = !!repo && !!source?.repos?.length;
+  const id = inSet ? `${repo}:${f.from}` : f.from;
+  const comp: RepoComponent = source?.model.components.find((c) => c.id === id) ?? {
+    ...(inSet ? { repo } : {}),
     id: f.from,
     name: f.fromName,
     path: f.from,
@@ -286,8 +482,8 @@ export async function applyFinding(f: InvestigationFinding): Promise<string | nu
   };
   // A call to another component of this repository: an arrow between their portals
   if (f.target.component) {
-    const from = portalForPath(comp.path);
-    const to = portalForPath(f.target.component);
+    const from = portalOf(comp);
+    const to = portalForPath(f.target.component, inSet ? repo : undefined);
     if (!from || !to) return `Add ${!from ? comp.name : f.target.name} to the map first`;
     if (from.diagramId !== to.diagramId)
       return `${comp.name} and ${f.target.name} are on different levels`;
@@ -325,21 +521,26 @@ export async function applyDrift(change: DriftChange): Promise<string | null> {
       await importMermaidGraph(graph, freeSpotOnActiveDiagram(), {
         portalExtras: (sgId) => {
           const c = components.get(sgId);
-          return c ? linkFields(c, source) : undefined;
+          if (!c) return undefined;
+          const ref = source.repos?.find((r) => `${r.owner}/${r.repo}` === c.repo)?.ref;
+          return linkFields(c, c.repo ? githubSourceOf(c.repo, ref) : source);
         },
       });
       return null;
     }
     case 'component-removed': {
-      const portal = portalForPath(change.component.path);
+      const portal = portalOf(change.component);
       if (!portal) return null; // already gone from the map
       useElementsStore.getState().deleteElements([portal.id]);
       return null;
     }
     case 'dependency-added': {
-      const from = portalForPath(change.from.path);
-      const to = portalForPath(change.to.path);
+      const from = portalOf(change.from);
+      const to = portalOf(change.to);
       if (!from || !to) return `Add ${!from ? change.from.name : change.to.name} to the map first`;
+      if (change.from.repo && change.to.repo && change.from.repo !== change.to.repo) {
+        return connectAcrossRepos(from, change.from, change.to, to);
+      }
       if (from.diagramId !== to.diagramId) {
         // Draw it at the level where both are visible: to the group that holds the target
         const holder = live().find(
@@ -356,27 +557,35 @@ export async function applyDrift(change: DriftChange): Promise<string | null> {
       return null;
     }
     case 'dependency-removed': {
-      const from = portalForPath(change.from.path);
-      const to = portalForPath(change.to.path);
+      const from = portalOf(change.from);
+      const to = portalOf(change.to);
       const arrow = from && to ? arrowBetween(from.id, to.id) : undefined;
       if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
       return null;
     }
     case 'resource-added': {
-      const from = portalForPath(change.from.path);
+      const from = portalOf(change.from);
       if (!from) return `Add ${change.from.name} to the map first`;
       const resource =
         resourceNode(from.diagramId, change.resource) ?? addResourceNode(from, change.resource);
       // "publishes", "reads/writes"...; a consumer's arrow comes from the topic
       const how = linkDrawing(change.from, change.resource);
-      if (!arrowBetween(from.id, resource.id) && !arrowBetween(resource.id, from.id)) {
-        if (how.fromResource) connect(resource, from, how.label, how.dotted);
-        else connect(from, resource, how.label, how.dotted);
+      connectOnce(from, resource, how);
+      // In a map of several repositories, where repositories meet shows at the top too
+      if (change.from.repo && isShareable(change.resource)) {
+        const repoPortal = portalInto(from.diagramId);
+        const shared =
+          repoPortal &&
+          (resourceNode(repoPortal.diagramId, change.resource) ??
+            (change.resource.kind === 'queue' || change.resource.kind === 'external'
+              ? addResourceNode(repoPortal, change.resource)
+              : undefined));
+        if (repoPortal && shared) connectOnce(repoPortal, shared, how);
       }
       return null;
     }
     case 'resource-removed': {
-      const from = portalForPath(change.from.path);
+      const from = portalOf(change.from);
       const resource = from ? resourceNode(from.diagramId, change.resource) : undefined;
       const arrow =
         from && resource

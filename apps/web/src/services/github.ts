@@ -62,8 +62,9 @@ export async function apiGetGitHubStatus(): Promise<{ connections: GitHubConnect
 export async function apiListGitHubRepos(
   connectionId: string,
   page = 1,
+  perPage = 30,
 ): Promise<{ repos: GitHubRepo[] }> {
-  return apiFetch(`/api/github/repos?connectionId=${connectionId}&page=${page}`);
+  return apiFetch(`/api/github/repos?connectionId=${connectionId}&page=${page}&perPage=${perPage}`);
 }
 
 export async function apiGetRepoBranches(

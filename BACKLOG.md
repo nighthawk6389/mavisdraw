@@ -182,6 +182,19 @@ The analyzer now draws what each service talks to — databases (by name, from c
 - **A corner icon can touch a long label in a short shape** (`packages/export/src/library.ts` `iconPlacement`): labels are kept clear of a database's lid and a queue's ends (`labelInsets` in `apps/web/src/stores/elementBindings.ts`), but not of the icon in a rectangle's or queue's top-left corner; a one-line label in a 70-tall queue overlaps it by a few pixels.
 - **Snapshots read at most 200 manifests and configuration files** (PR checks 150), shallowest first (`githubService.ts` `SNAPSHOT_MAX_MANIFESTS`): a large monorepo with many Kubernetes manifests deep in the tree can lose some.
 
+### Maps of several repositories (docs/topology.md) — what's still open
+
+A map can cover several repositories or an organization's: each analyzed on its own, stitched by what they share (topics, queues, outside services, named databases), calls by host and in-house libraries; a level per repository at the top. Still open:
+
+- **Systems and domains**: the top level is one box per repository. Grouping them (by the investigator, with skills that say how a company is organized) is the next step.
+- **The set is the list picked**: a repository created in the organization later isn't added; drift could say "new repository in acme" and offer to add it.
+- **Every check reads every repository again** (`apps/web/src/repo/repoMap.ts` `checkRepoSetDrift`): fine for tens of repositories, wasteful for hundreds. Snapshots could be kept by commit and only changed repositories re-read, on the server.
+- **Host matching is by name**: a setting pointing at `ledger.internal.acme.io` is matched to the repository or service called `ledger` (`packages/compat/src/repo/stitch.ts`). Two services sharing a name across repositories would be ambiguous; the first wins.
+- **Infrastructure repositories** that deploy images built elsewhere are tied to their source only when compose names the image both places; Kubernetes workloads in a deploy repo show as services of their own.
+- **Repository boxes at the top have no code link** (only the components inside do), so they don't open on GitHub.
+- **Arrows at the top can pass behind other repositories' boxes**: routing avoids only the two shapes an arrow joins (see the elbow connector item below).
+- **Investigations start from one repository of the set** and record findings against it; one that follows a call across repositories records it from that repository's side only.
+
 ### Editor audit (2026-11-28) — what's still open
 
 Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/performance) made 68 findings, some overlapping. The fixes went in eight commits on `ccr-742d8f37-6avg4q` (connectors, big selections, text, keys/undo/paste, styles and the floating inspector, chrome and commands, collaboration, polish). Still open:

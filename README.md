@@ -239,8 +239,11 @@ same catalog. Icons are from [Lucide](https://lucide.dev) (ISC); there are no ve
 ### Map ⇄ code
 
 **Code** (or ⌘K → *Map a repository…*) turns a repository — a GitHub repo, or a folder on your
-computer — into a nested architecture map: a level per service and package, linked to its folder,
-its main folders inside, and what each one talks to — the databases it reads and writes, the
+computer — or several repositories, up to a whole organization, into a nested architecture map. With
+several, the top level shows each repository and where they meet (shared topics, databases, outside
+services, calls between them), and each opens to its own map. For one repository: a level per
+service and package, linked to its folder, its main folders inside, and what each one talks to —
+the databases it reads and writes, the
 Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
 it calls. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle,
 Cargo, .NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config —

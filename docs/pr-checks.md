@@ -56,6 +56,12 @@ the map's components and links to it; people need MavisDraw access to open it. M
 these rules existed are picked up again once an owner/admin re-links them (**Code → Check against
 the code → Mark map as up to date**).
 
+**Maps of several repositories** are checked on pull requests to any of their repositories that the
+linker can push to (each is verified on its own). The PR's repository is analyzed at its base and
+head among the others as the map last saw them, so the comment says "billing now consumes
+order-placed (Kafka topic)" when only billing changed, and the proposed update goes on that
+repository's level.
+
 ### Turning checks off for a map
 
 Project owners and admins can switch pull request checks off (and on again) for a map in the

@@ -772,8 +772,37 @@ export interface RepoSourceData {
   host?: string;
   verifiedAt?: string;
   model: import('@mavisdraw/compat').RepoModel;
+  /** A map of several repositories: all of them (owner/repo is the first), and each one's own model. */
+  repos?: RepoRef[];
+  repoModels?: Record<string, import('@mavisdraw/compat').RepoModel>;
+  /** Set by the server: those whose pull requests are checked. */
+  pushRepos?: string[];
   generatedAt: string;
   generatedBy: string;
+}
+
+export interface RepoRef {
+  owner: string;
+  repo: string;
+  ref?: string;
+}
+
+export interface OwnerRepoData {
+  name: string;
+  description: string | null;
+  archived: boolean;
+  fork: boolean;
+  defaultBranch: string | null;
+}
+
+/** An organization's (or a person's) repositories, as the connection sees them. */
+export function apiListOwnerRepos(
+  connectionId: string,
+  owner: string,
+): Promise<{ repos: OwnerRepoData[] }> {
+  return apiFetch(
+    `/api/github/owners/${encodeURIComponent(owner)}/repos?connectionId=${encodeURIComponent(connectionId)}`,
+  );
 }
 
 export function apiSetProjectRepo(
@@ -868,6 +897,8 @@ export async function apiRunInvestigation(
   crossRepo: boolean,
   onEvent: (e: InvestigationEvent) => void,
   signal: AbortSignal,
+  /** In a map of several repositories: which one to start from. */
+  repository?: string,
 ): Promise<void> {
   const token = await getFreshAccessToken();
   const response = await fetch(`${API_BASE}/api/projects/${projectId}/investigations`, {
@@ -877,7 +908,7 @@ export async function apiRunInvestigation(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     credentials: 'include',
-    body: JSON.stringify({ crossRepo }),
+    body: JSON.stringify({ crossRepo, ...(repository ? { repository } : {}) }),
     signal,
   });
   if (!response.ok || !response.body) {

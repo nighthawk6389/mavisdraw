@@ -11,6 +11,8 @@ interface RepoState {
   source: RepoSourceData | null;
   /** Latest analysis from a drift check (not yet accepted as the baseline). */
   latest: RepoModel | null;
+  /** For a map of several repositories: each one's latest model, by "owner/name". */
+  latestRepoModels: Record<string, RepoModel> | null;
   drift: DriftChange[] | null;
   applied: Set<number>;
   dialogOpen: boolean;
@@ -21,9 +23,11 @@ interface RepoState {
 export const useRepoStore = create<RepoState>((set) => ({
   source: null,
   latest: null,
+  latestRepoModels: null,
   drift: null,
   applied: new Set(),
   dialogOpen: false,
-  setSource: (source) => set({ source, latest: null, drift: null, applied: new Set() }),
+  setSource: (source) =>
+    set({ source, latest: null, latestRepoModels: null, drift: null, applied: new Set() }),
   setDialogOpen: (dialogOpen) => set({ dialogOpen }),
 }));

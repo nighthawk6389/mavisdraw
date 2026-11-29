@@ -96,6 +96,7 @@ describe('the investigation in the editor', () => {
       true,
       expect.any(Function),
       expect.any(AbortSignal),
+      undefined,
     );
 
     send({ type: 'progress', text: 'Reading acme/shop’s build and deployment files' });
@@ -121,6 +122,20 @@ describe('the investigation in the editor', () => {
       expect(useInvestigationStore.getState().investigation?.summary).toBe('kept'),
     );
     expect(useInvestigationStore.getState().running).toBe(false);
+  });
+
+  it('in a map of several repositories, starts from the one picked', async () => {
+    api.apiRunInvestigation.mockResolvedValueOnce(undefined);
+    api.apiLatestInvestigation.mockResolvedValue({ investigation: null });
+    await useInvestigationStore.getState().start('p1', false, 'acme/billing');
+    expect(api.apiRunInvestigation).toHaveBeenCalledWith(
+      'p1',
+      false,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      'acme/billing',
+    );
+    expect(useInvestigationStore.getState().repository).toBe('acme/billing');
   });
 
   it('says why it couldn’t start, and stops when asked', async () => {

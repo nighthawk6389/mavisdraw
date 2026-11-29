@@ -196,6 +196,7 @@ const server = http.createServer(async (req, res) => {
         push = true,
         defaultBranch = 'main',
         description = null,
+        archived = false,
       } = await readBody(req);
       repos.set(repo.toLowerCase(), {
         name: repo,
@@ -205,6 +206,7 @@ const server = http.createServer(async (req, res) => {
         push,
         defaultBranch,
         description,
+        archived,
         comments: {},
         checkRuns: [],
         opened: [],
@@ -282,7 +284,13 @@ const server = http.createServer(async (req, res) => {
       const page = Number(url.searchParams.get('page') ?? 1);
       const list = [...repos.values()]
         .filter((x) => x.name.split('/')[0].toLowerCase() === owner)
-        .map((x) => ({ name: x.name.split('/')[1], description: x.description }));
+        .map((x) => ({
+          name: x.name.split('/')[1],
+          description: x.description,
+          archived: x.archived,
+          fork: false,
+          default_branch: x.defaultBranch,
+        }));
       if (list.length === 0) return send(res, 404, { message: 'Not Found' });
       return send(res, 200, page === 1 ? list : []);
     }

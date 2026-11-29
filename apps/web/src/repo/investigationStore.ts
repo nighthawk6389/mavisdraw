@@ -15,6 +15,8 @@ import {
 interface InvestigationState {
   projectId: string | null;
   investigation: InvestigationData | null;
+  /** The repository the running one started from (a map of several has a choice). */
+  repository: string | null;
   running: boolean;
   /** What it's doing, latest last ("Reading acme/ledger/README.md"). */
   progress: string[];
@@ -22,7 +24,7 @@ interface InvestigationState {
   error: string | null;
   controller: AbortController | null;
   load: (projectId: string) => Promise<void>;
-  start: (projectId: string, crossRepo: boolean) => Promise<void>;
+  start: (projectId: string, crossRepo: boolean, repository?: string) => Promise<void>;
   stop: () => void;
   setFindingStatus: (index: number, status: InvestigationFinding['status']) => Promise<void>;
 }
@@ -32,6 +34,7 @@ const MAX_PROGRESS = 8;
 export const useInvestigationStore = create<InvestigationState>((set, get) => ({
   projectId: null,
   investigation: null,
+  repository: null,
   running: false,
   progress: [],
   error: null,
@@ -48,11 +51,12 @@ export const useInvestigationStore = create<InvestigationState>((set, get) => ({
     if (get().projectId === projectId && !get().running) set({ investigation });
   },
 
-  start: async (projectId, crossRepo) => {
+  start: async (projectId, crossRepo, repository) => {
     if (get().running) return;
     const controller = new AbortController();
     set({
       projectId,
+      repository: repository ?? null,
       running: true,
       controller,
       progress: [],
@@ -74,7 +78,7 @@ export const useInvestigationStore = create<InvestigationState>((set, get) => ({
               set({
                 investigation: {
                   id: e.id,
-                  repository: '',
+                  repository: repository ?? '',
                   crossRepo,
                   status: 'running',
                   findings: [],
@@ -110,6 +114,7 @@ export const useInvestigationStore = create<InvestigationState>((set, get) => ({
           }
         },
         controller.signal,
+        repository,
       );
     } catch (err) {
       if (!controller.signal.aborted) {

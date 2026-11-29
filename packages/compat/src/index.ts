@@ -31,6 +31,7 @@ export {
   reposOf,
   qualifiedId,
   repoShortName,
+  isShareable,
   repoSetToGraph,
   repoKey,
 } from './repo';

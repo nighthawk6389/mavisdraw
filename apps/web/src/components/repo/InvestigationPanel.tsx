@@ -30,11 +30,14 @@ export default function InvestigationPanel({
   owner,
   repo,
   host,
+  repos,
 }: {
   owner: string;
   repo: string;
   /** GitHub's web origin, for links to the evidence. */
   host: string;
+  /** A map of several repositories: which one to start from is a choice. */
+  repos?: string[];
 }) {
   const projectId = useDiagramStore((s) => s.diagrams.get(s.activeDiagramId)?.projectId ?? null);
   const role = usePermissionStore((s) => s.role);
@@ -44,6 +47,9 @@ export default function InvestigationPanel({
   const progress = useInvestigationStore((s) => s.progress);
   const error = useInvestigationStore((s) => s.error);
   const [crossRepo, setCrossRepo] = useState(true);
+  const [startFrom, setStartFrom] = useState(repos?.[0] ?? `${owner}/${repo}`);
+  // The repository the findings are about
+  const investigated = investigation?.repository || startFrom;
   const [prUrl, setPrUrl] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
 
@@ -66,7 +72,7 @@ export default function InvestigationPanel({
   };
 
   const accept = async (f: InvestigationFinding, i: number) => {
-    const problem = await applyFinding(f);
+    const problem = await applyFinding(f, repos?.length ? investigated : undefined);
     if (problem) {
       toast(problem, 'info');
       return;
@@ -132,11 +138,28 @@ export default function InvestigationPanel({
             type="button"
             className="rounded-md bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700"
             onClick={() =>
-              projectId && void useInvestigationStore.getState().start(projectId, crossRepo)
+              projectId &&
+              void useInvestigationStore
+                .getState()
+                .start(projectId, crossRepo, repos?.length ? startFrom : undefined)
             }
           >
             {investigation ? 'Investigate again' : 'Investigate'}
           </button>
+          {repos && repos.length > 1 && (
+            <select
+              value={startFrom}
+              onChange={(e) => setStartFrom(e.target.value)}
+              aria-label="Start from"
+              className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+            >
+              {repos.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          )}
           <label className="flex items-center gap-1.5 text-xs text-gray-700">
             <input
               type="checkbox"
@@ -232,7 +255,7 @@ export default function InvestigationPanel({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          {e.repository === `${owner}/${repo}` ? '' : `${e.repository}/`}
+                          {e.repository === investigated ? '' : `${e.repository}/`}
                           {e.path}
                           {e.line ? `:${e.line}` : ''}
                         </a>

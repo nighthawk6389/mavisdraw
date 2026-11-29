@@ -8,8 +8,10 @@ import {
 import {
   applyDrift,
   checkDrift,
+  checkRepoSetDrift,
   focusElement,
   generateMapFromRepo,
+  generateMapFromRepos,
   markUpToDate,
   portalForPath,
   snapshotFromFolder,
@@ -25,6 +27,8 @@ import {
 import { toast } from '../../stores/toastStore';
 import PullRequestChecks from './PullRequestChecks';
 import InvestigationPanel from './InvestigationPanel';
+import RepoSetPicker from './RepoSetPicker';
+import type { RepoRef } from '../../services/api';
 import { useModalDialog } from '../ui/useModalDialog';
 
 const timeAgo = (iso: string) => {
@@ -79,6 +83,9 @@ export default function RepoMapDialog() {
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [repoChoice, setRepoChoice] = useState('');
   const [ref, setRef] = useState('');
+  const [several, setSeveral] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const reading = (done: number, total: number) => setProgress(`Reading ${done} of ${total}…`);
 
   // GitHub, if connected: offer its repositories
   useEffect(() => {
@@ -152,6 +159,22 @@ export default function RepoMapDialog() {
       setOpen(false);
     });
 
+  const generateFromRepos = (picked: RepoRef[], label: string) =>
+    run(async () => {
+      const conn = connections[0];
+      if (!conn) return;
+      try {
+        const r = await generateMapFromRepos(conn.id, picked, label, reading);
+        toast(
+          `Mapped ${label}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${r.truncated ? ` (${r.truncated} large: partly analysed)` : ''}`,
+          'success',
+        );
+        setOpen(false);
+      } finally {
+        setProgress(null);
+      }
+    });
+
   const checkFolder = (files: FileList) =>
     run(async () => {
       const snapshot = await snapshotFromFolder(files);
@@ -162,6 +185,16 @@ export default function RepoMapDialog() {
 
   const checkGitHub = () =>
     run(async () => {
+      // A map of several repositories: all of them, read again
+      if (source?.repos?.length) {
+        try {
+          const changes = await checkRepoSetDrift(reading);
+          if (changes.length === 0) toast('The map matches the code.', 'success');
+        } finally {
+          setProgress(null);
+        }
+        return;
+      }
       if (!source?.connectionId || !source.owner || !source.repo) return;
       const { snapshot } = await snapshotFromGitHub(
         source.connectionId,
@@ -193,8 +226,8 @@ export default function RepoMapDialog() {
           ? 'Connect'
           : 'Disconnect';
 
-  const subjectPath = (c: DriftChange) =>
-    c.kind === 'component-added' || c.kind === 'component-removed' ? c.component.path : c.from.path;
+  const subjectOf = (c: DriftChange) =>
+    c.kind === 'component-added' || c.kind === 'component-removed' ? c.component : c.from;
 
   return (
     <div
@@ -244,11 +277,39 @@ export default function RepoMapDialog() {
               </p>
             </div>
             <div>
-              <div className="mb-2 font-medium text-gray-900">From GitHub</div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-medium text-gray-900">From GitHub</span>
+                {connections.length > 0 && (
+                  <span
+                    className="flex rounded-md border border-gray-200 text-xs"
+                    role="group"
+                    aria-label="How many repositories"
+                  >
+                    {(['One repository', 'Several'] as const).map((label, i) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={several === (i === 1)}
+                        className={`px-2 py-0.5 ${several === (i === 1) ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'} ${i === 0 ? 'rounded-l-md' : 'rounded-r-md'}`}
+                        onClick={() => setSeveral(i === 1)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </div>
               {connections.length === 0 ? (
                 <p className="text-xs text-gray-500">
                   Connect GitHub (header → GitHub) to map a repository there.
                 </p>
+              ) : several ? (
+                <RepoSetPicker
+                  connectionId={connections[0].id}
+                  busy={busy}
+                  progress={progress}
+                  onMap={(picked, label) => void generateFromRepos(picked, label)}
+                />
               ) : (
                 <div className="flex gap-2">
                   <select
@@ -297,7 +358,7 @@ export default function RepoMapDialog() {
                   className="rounded-md bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                   onClick={() => void checkGitHub()}
                 >
-                  {busy ? 'Checking…' : 'Check against the code'}
+                  {busy ? (progress ?? 'Checking…') : 'Check against the code'}
                 </button>
               ) : (
                 <FolderInput
@@ -308,13 +369,21 @@ export default function RepoMapDialog() {
             </div>
 
             {source.kind === 'github' && source.owner && source.repo && (
-              <PullRequestChecks repo={`${source.owner}/${source.repo}`} active={!!source.host} />
+              <PullRequestChecks
+                repo={
+                  source.repos?.length
+                    ? `these ${source.repos.length} repositories`
+                    : `${source.owner}/${source.repo}`
+                }
+                active={!!source.host}
+              />
             )}
             {source.kind === 'github' && source.owner && source.repo && (
               <InvestigationPanel
                 owner={source.owner}
                 repo={source.repo}
                 host={source.host ?? 'https://github.com'}
+                repos={source.repos?.map((r) => `${r.owner}/${r.repo}`)}
               />
             )}
 
@@ -327,7 +396,8 @@ export default function RepoMapDialog() {
                 <ul className="max-h-72 space-y-1 overflow-y-auto" data-testid="drift-list">
                   {drift.map((change, i) => {
                     const done = applied.has(i);
-                    const portal = portalForPath(subjectPath(change));
+                    const subject = subjectOf(change);
+                    const portal = portalForPath(subject.path, subject.repo);
                     return (
                       <li
                         key={i}

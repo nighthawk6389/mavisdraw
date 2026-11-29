@@ -102,6 +102,36 @@ read them from the pull request's branch. Rules that don't fit are skipped, and 
 which (a warning when you map or check a repository). Limits: 200 technologies or components, 50
 patterns each.
 
+## Maps of several repositories
+
+Architecture at the top is usually cross-cutting: services in different repositories meeting at
+topics, shared databases and each other's APIs. In **Code → From GitHub → Several**, pick
+repositories from those your GitHub account sees, or list an organization's (archived repositories
+and forks are left unpicked) and map them together.
+
+Each repository is analyzed on its own, as above, then stitched:
+
+- **What they share is one thing.** A topic or queue with the same name, an outside service
+  (Stripe), and a database more than one opens by name are single nodes. A generic database name
+  (`app`, `postgres`, `db`…) stays each service's own.
+- **Calls between repositories.** A setting pointing at a host another repository deploys (a
+  compose service, a Kubernetes workload or Service, or the repository's own name) is a call to it.
+- **Shared libraries.** A dependency on an in-house library another repository publishes ties the
+  two together. Mark libraries `internal` when their names don't say whose they are.
+
+The map has three levels before the code:
+
+| Level        | Shows                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Top          | One box per repository; the topics, queues and outside services they meet at; databases more than one opens; arrows between repositories |
+| A repository | Its own map, as it would be on its own, plus stand-ins for the shared things and the other repositories' services it talks to            |
+| A component  | Its main folders                                                                                                                         |
+
+**Check against the code** reads every repository again; drift names the repository
+("ledger › ledger-api now consumes order-placed (Kafka topic)"), and fixing it draws on the
+repository's level and, where repositories meet, at the top. Pull request checks work on any of the
+repositories (see [pr-checks.md](pr-checks.md)), and an investigation can start from any of them.
+
 ## Investigate with AI
 
 The rules recognise what they describe. What no rule describes, an investigation works out by
@@ -173,6 +203,9 @@ They're hints, not rules: they can point it somewhere, but they can't change wha
 - Helm charts (templates aren't YAML until rendered); Terraform.
 - Investigations need a map linked to GitHub (a folder's code stays on your computer), and
   GitHub code search only covers default branches.
+- A map of several repositories is the list you picked: a repository added to the organization
+  later isn't added on its own (map again, or add it to the map by hand). Grouping repositories into
+  systems or domains at the top level is still to come.
 
 For those, teach it with `.mavisdraw/topology.yml`, investigate, or draw them on the map: drift
 checks only ever propose changes for what they can see.
