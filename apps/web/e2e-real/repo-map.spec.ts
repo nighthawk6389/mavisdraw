@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import {
   API_URL,
   apiCreateProject,
+  apiGetDiagram,
+  apiListDiagrams,
   getActiveElements,
   openProject,
   registerUser,
@@ -28,6 +30,39 @@ async function openCodeDialog(page: Page) {
   await page.getByRole('button', { name: /^Code/ }).click();
   await expect(page.getByTestId('repo-dialog')).toBeVisible();
 }
+
+test('a generated map is saved at once: a quick reload finds nothing to recover', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Quick Reloader');
+  const project = await apiCreateProject(context.request, user, 'Quick Map');
+  await openProject(page, 'Quick Map');
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v1'));
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toBeVisible();
+
+  // Every level is on the server within a second (not after the autosave pause)
+  await expect
+    .poll(
+      async () => {
+        const levels = await apiListDiagrams(context.request, user, project.id);
+        const counts = await Promise.all(
+          levels.map(
+            async (d) =>
+              ((await apiGetDiagram(context.request, user, d.id)).diagram?.elements ?? []).length,
+          ),
+        );
+        return levels.length > 1 && counts.every((n) => n > 0);
+      },
+      { timeout: 1000, intervals: [100] },
+    )
+    .toBe(true);
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('toast').filter({ hasText: 'Recovered' })).toHaveCount(0);
+});
 
 test('a repository becomes a nested map, and the map is kept in line with the code', async ({
   page,

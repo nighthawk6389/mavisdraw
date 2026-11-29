@@ -21,9 +21,12 @@ test.describe('Persistence against the real backend', () => {
     await page.getByRole('button', { name: 'New Project' }).click();
     await page.getByPlaceholder('Project name').fill('Payments Platform');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page.getByText('Payments Platform', { exact: true })).toBeVisible();
-
-    await openProject(page, 'Payments Platform');
+    // It opens, its top level called what the project is
+    await expect(page).toHaveURL(/\/p\//);
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Where you are' })).toContainText(
+      'Payments Platform',
+    );
 
     // Draw a rectangle
     await page.keyboard.press('r');

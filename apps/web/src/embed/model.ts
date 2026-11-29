@@ -14,9 +14,11 @@ export interface EmbedOptions {
   /** Diagram to start on (default: the top-level map). */
   diagramId: string | null;
   theme: 'light' | 'dark' | 'auto';
+  /** Clean, as the editor shows a map unless someone chose hand-drawn (`&style=sketchy`) */
+  style: 'clean' | 'sketchy';
 }
 
-/** `?t=<token>&d=<diagram>&theme=dark` → options, or null without a token. */
+/** `?t=<token>&d=<diagram>&theme=dark&style=sketchy` → options, or null without a token. */
 export function parseEmbedUrl(search: string): EmbedOptions | null {
   const params = new URLSearchParams(search);
   const token = params.get('t');
@@ -26,6 +28,7 @@ export function parseEmbedUrl(search: string): EmbedOptions | null {
     token,
     diagramId: params.get('d'),
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
+    style: params.get('style') === 'sketchy' ? 'sketchy' : 'clean',
   };
 }
 

@@ -131,6 +131,13 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
     [projects, space],
   );
 
+  /** Closing the new-project panel forgets what was half chosen in it */
+  const closeCreate = () => {
+    setShowCreateDialog(false);
+    setNewProjectName('');
+    setNewTemplate(BLANK);
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProjectName.trim() || isCreating) return;
@@ -143,12 +150,10 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
       );
       setNewProjectName('');
       setShowCreateDialog(false);
-      if (newTemplate !== BLANK) {
-        // Open it and lay the template out (see templates/startup.ts)
-        navigate(`${projectPath(response.project.id)}?template=${newTemplate}`);
-        return;
-      }
-      setProjects((prev) => [{ ...response.project, role: 'owner' }, ...prev]);
+      setNewTemplate(BLANK);
+      // Open it (with the template laid out: see templates/startup.ts)
+      const query = newTemplate !== BLANK ? `?template=${newTemplate}` : '';
+      navigate(`${projectPath(response.project.id)}${query}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create project');
     } finally {
@@ -370,7 +375,16 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
           )}
 
           {showCreateDialog && (
-            <div className="ui-card mb-6 animate-pop-in p-4">
+            <div
+              className="ui-card mb-6 animate-pop-in p-4"
+              role="group"
+              aria-label="New project"
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return;
+                e.stopPropagation();
+                closeCreate();
+              }}
+            >
               <form onSubmit={handleCreateProject} className="flex items-center gap-3">
                 <input
                   type="text"
@@ -387,15 +401,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                 >
                   {isCreating ? 'Creating...' : 'Create'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateDialog(false);
-                    setNewProjectName('');
-                    setNewTemplate(BLANK);
-                  }}
-                  className="ui-btn ui-btn-ghost h-9"
-                >
+                <button type="button" onClick={closeCreate} className="ui-btn ui-btn-ghost h-9">
                   Cancel
                 </button>
               </form>

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { nanoid } from 'nanoid';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { projects } from '../db/schema.js';
+import { diagrams, projects } from '../db/schema.js';
 import { checkProjectAccess, createDiagram } from '../services/diagramService.js';
 import { getWorkspaceRole } from '../services/workspaceService.js';
 import { listAccessibleProjects } from '../services/projectService.js';
@@ -99,9 +99,10 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       .returning();
 
     // Create root diagram
+    // Its top level is called what the project is called (breadcrumbs, exports, PR comments)
     const rootDiagram = await createDiagram({
       projectId,
-      title: 'Root Diagram',
+      title: parsed.data.name,
       userId,
     });
 
@@ -216,6 +217,18 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       })
       .where(eq(projects.id, id))
       .returning();
+    // Renamed: so is its top level, unless that was given a name of its own
+    if (ownerFields.name && ownerFields.name !== project.name && project.rootDiagramId) {
+      await db
+        .update(diagrams)
+        .set({ title: ownerFields.name, updatedAt: new Date() })
+        .where(
+          and(
+            eq(diagrams.id, project.rootDiagramId),
+            inArray(diagrams.title, [project.name, 'Root Diagram']),
+          ),
+        );
+    }
     // Workspace members or public viewers may have just lost (or gained) access
     if (updated.workspaceId !== project.workspaceId || updated.isPublic !== project.isPublic) {
       await reapplyProjectAccess(app.hocuspocus, id);

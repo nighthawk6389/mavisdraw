@@ -13,6 +13,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { registerNewDiagram } from '../services/diagramSync';
+import { flushPendingSaves } from '../services/saveTracker';
 import { layoutGraph, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
@@ -447,6 +448,9 @@ export async function importMermaidGraph(
     registerNewDiagram(useDiagramStore.getState().diagrams.get(diagram.id) ?? diagram);
   }
   useSelectionStore.getState().selectMultiple(rootIds);
+  // Levels made in bulk (a map from code, a template) are saved now, not
+  // after the usual pause: the open level syncs live, the rest wait for it
+  flushPendingSaves().catch(() => {});
 
   return { elements: created.length, diagrams: createdDiagrams.length, portals: new Map(portalIdFor) };
 }

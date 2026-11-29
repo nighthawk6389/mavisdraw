@@ -73,6 +73,11 @@ test.describe('Embeds', () => {
     const body = await svg.text();
     for (const label of ['Web App', 'Platform', 'HTTPS']) expect(body).toContain(label);
     expect(body).not.toContain('Orders DB'); // nested inside Platform
+    // Drawn clean, as the editor shows it (a box is a box, not hand-drawn strokes)…
+    expect(body).toMatch(/<rect [^>]*width="/);
+    // …unless the image asks for the hand-drawn look
+    const sketchy = await (await anon.request.get(`${imageUrl}?style=sketchy`)).text();
+    expect(sketchy.length).toBeGreaterThan(body.length);
     const again = await anon.request.get(imageUrl, {
       headers: { 'If-None-Match': svg.headers()['etag'] },
     });

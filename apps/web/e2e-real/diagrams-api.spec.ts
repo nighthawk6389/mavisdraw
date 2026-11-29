@@ -53,6 +53,26 @@ async function versionsOf(api: APIRequestContext, who: Person, diagramId: string
 }
 
 test.describe('Diagrams over REST', () => {
+  test('a project’s top level is called what the project is, and renamed with it', async ({
+    request,
+  }) => {
+    const owner = await signUp(request, 'Namer');
+    const project = await createProject(request, owner, 'Payments Platform');
+    const title = async () =>
+      (
+        await expectJson<{ diagram: { title: string } }>(
+          as(request, owner).get(`/api/diagrams/${project.rootDiagramId}`),
+          200,
+        )
+      ).diagram.title;
+    expect(await title()).toBe('Payments Platform');
+    await expectJson(
+      as(request, owner).put(`/api/projects/${project.id}`, { name: 'Payments' }),
+      200,
+    );
+    expect(await title()).toBe('Payments');
+  });
+
   test('versions are listed newest first, page, and refuse nonsense paging', async ({
     request,
   }) => {

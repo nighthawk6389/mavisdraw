@@ -10,7 +10,11 @@ describe('embed viewer', () => {
       token: TOKEN,
       diagramId: 'child',
       theme: 'dark',
+      // Drawn clean, as the editor shows it, unless asked otherwise
+      style: 'clean',
     });
+    expect(parseEmbedUrl(`?t=${TOKEN}&style=sketchy`)?.style).toBe('sketchy');
+    expect(parseEmbedUrl(`?t=${TOKEN}&style=wobbly`)?.style).toBe('clean');
     expect(parseEmbedUrl(`?t=${TOKEN}&theme=purple`)?.theme).toBe('auto');
     expect(parseEmbedUrl('?t=short')).toBeNull();
     expect(parseEmbedUrl('?t=<script>alert(1)</script>xxxxxxxx')).toBeNull();

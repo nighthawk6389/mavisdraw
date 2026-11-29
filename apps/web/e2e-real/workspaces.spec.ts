@@ -36,6 +36,13 @@ test.describe('Workspaces, invites and folders', () => {
     await a.getByRole('button', { name: 'New Project' }).click();
     await a.getByPlaceholder('Project name').fill('Team Map');
     await a.getByRole('button', { name: 'Create', exact: true }).click();
+    // It opens; back on the dashboard, it's in the workspace
+    await expect(a.locator('canvas').first()).toBeVisible();
+    await a.getByRole('button', { name: 'Projects', exact: true }).click();
+    await a
+      .getByRole('navigation', { name: 'Spaces' })
+      .getByRole('button', { name: /Acme/ })
+      .click();
     await expect(a.getByTestId('project-card').filter({ hasText: 'Team Map' })).toBeVisible();
 
     // …is Bob's to open and edit, without sharing it separately

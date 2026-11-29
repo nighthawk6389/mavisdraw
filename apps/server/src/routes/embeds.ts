@@ -169,8 +169,9 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     const found = await embeddedDiagram(token, query.data.d);
     if (!found) return gone(reply);
     const theme = query.data.theme ?? 'light';
-    const style =
-      query.data.style ?? (found.diagram.renderMode === 'sketchy' ? 'sketchy' : 'clean');
+    // Clean, as the editor shows a map (its hand-drawn look is each person's
+    // own setting, not the diagram's), unless the image asks for sketchy
+    const style = query.data.style ?? 'clean';
     // Known before drawing anything, so revalidations (GitHub's image proxy,
     // CDNs) and repeat fetches cost no rendering
     const key = [RENDERER_ID, found.diagram.id, found.version, theme, style].join('|');

@@ -130,7 +130,8 @@ describe('Project workflow', () => {
     });
     expect(res.status).toBe(201);
     expect(res.data.project.name).toBe('Test Project');
-    expect(res.data.rootDiagram.title).toBe('Root Diagram');
+    // Its top level is called what the project is
+    expect(res.data.rootDiagram.title).toBe('Test Project');
     projectId = res.data.project.id;
   });
 
@@ -211,7 +212,7 @@ describe('Diagram workflow', () => {
       { accessToken },
     );
     expect(res.status).toBe(200);
-    expect(res.data.diagram.title).toBe('Root Diagram');
+    expect(res.data.diagram.title).toBe('Diagram Test Project');
   });
 
   it('creates a nested child diagram', async () => {

@@ -17,8 +17,9 @@ the token (old embeds and images stop working); **Unpublish** withdraws it every
 ## Options
 
 - Viewer: `&d=<diagramId>` opens a nested diagram first; `&theme=light|dark` (default: the reader's
-  system setting).
-- Image: `?d=<diagramId>`, `?theme=dark`, `?style=clean|sketchy` (default: the diagram's own style).
+  system setting); `&style=sketchy` for the hand-drawn look (default: clean, as the editor shows a
+  map).
+- Image: `?d=<diagramId>`, `?theme=dark`, `?style=clean|sketchy` (default: clean).
 
 ## Details
 

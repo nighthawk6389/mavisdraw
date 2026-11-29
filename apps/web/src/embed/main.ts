@@ -87,7 +87,7 @@ async function start() {
     return;
   }
   const theme = applyTheme(options.theme);
-  const { token } = options;
+  const { token, style } = options;
 
   let project: EmbedProject;
   try {
@@ -215,7 +215,8 @@ async function start() {
 
   const draw = (data: DiagramData, refit: boolean) => {
     const markup = renderSvgMarkup(data.elements, {
-      renderMode: data.renderMode === 'sketchy' ? 'sketchy' : 'clean',
+      // As the editor draws it, unless the embed asked for hand-drawn
+      renderMode: style,
       theme,
       background: false,
       portalHooks: true,

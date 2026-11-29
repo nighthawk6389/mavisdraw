@@ -53,7 +53,6 @@ test.describe('One address for the app and the API', () => {
 
     await page.getByRole('button', { name: 'New Project' }).click();
     await page.getByPlaceholder('Project name').fill('One Site');
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
     // Every socket the editor opens is on this address, and none is left
     // open unused (each is either live or closed)
     const sockets: Array<{ url: string; received: number; closed: boolean }> = [];
@@ -63,7 +62,8 @@ test.describe('One address for the app and the API', () => {
       ws.on('framereceived', () => (socket.received += 1));
       ws.on('close', () => (socket.closed = true));
     });
-    await page.getByText('One Site', { exact: true }).click();
+    // Created, it opens
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page.locator('canvas').first()).toBeVisible();
     await expect.poll(() => sockets.some((ws) => ws.received > 0)).toBe(true);
     expect(sockets.map((ws) => ws.url)).toEqual(
