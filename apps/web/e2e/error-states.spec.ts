@@ -31,6 +31,40 @@ async function addShape(page: Page) {
 }
 
 test.describe('Error states', () => {
+  test('a panel whose code can’t be fetched (the connection dropped) says so; the editor carries on', async ({
+    page,
+  }) => {
+    // The details panel's code never arrives, in development (a module) or a build (a chunk)
+    await page.route(/ComponentPanel[^/]*\.(tsx|js)(\?.*)?$/, (route) =>
+      route.abort('internetdisconnected'),
+    );
+    await mockAuthAndOpenEditor(page);
+    const box = (await page.locator('canvas').last().boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.click(box.x + 400, box.y + 300);
+    // Selected: the inspector would show the details panel
+    await expect(toast(page, /The details panel needs a connection/)).toBeVisible();
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    // Everything else still works: the style panel, the tools, drawing
+    await expect(page.getByTestId('style-panel')).toBeVisible();
+    await page.keyboard.press('e');
+    await page.mouse.click(box.x + 650, box.y + 300);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as { __MAVISDRAW__: { getActiveElements: () => { type: string }[] } }
+          ).__MAVISDRAW__
+            .getActiveElements()
+            .map((e) => e.type)
+            .sort(),
+        ),
+      )
+      .toEqual(['ellipse', 'rectangle']);
+    // Said once, not on every selection
+    await expect(toast(page, /The details panel needs a connection/)).toHaveCount(1);
+  });
+
   test('the dashboard says why projects did not load', async ({ page }) => {
     await mockSignedIn(page);
     await page.route('**/api/projects', (route) =>

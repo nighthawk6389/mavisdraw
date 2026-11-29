@@ -62,7 +62,9 @@
 html, body, #root {
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  /* clip, not hidden: nothing (focus, find-in-page, a tooltip past the edge)
+     can scroll the app out of place */
+  overflow: clip;
 }
 
 body {
@@ -183,6 +185,14 @@ canvas:focus-visible {
   [data-tip-side='right']:hover::after,
   [data-tip-side='right']:focus-visible::after {
     @apply translate-x-0 -translate-y-1/2;
+  }
+  /* At the right edge: under the button, its right edges lined up */
+  [data-tip-align='end']::after {
+    @apply left-auto right-0 translate-x-0;
+  }
+  [data-tip-align='end']:hover::after,
+  [data-tip-align='end']:focus-visible::after {
+    @apply translate-x-0;
   }
   [data-tip][aria-expanded='true']::after {
     @apply hidden;

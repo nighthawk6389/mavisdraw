@@ -355,7 +355,7 @@ export default function ContextMenu({
   // Focus the first item, for keyboard users (highlighted only when the menu
   // was opened from the keyboard: focus-visible); close on outside click / Escape
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus({ preventScroll: true });
     const onPointerDown = (e: PointerEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) onClose();
     };
@@ -383,7 +383,7 @@ export default function ContextMenu({
     );
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next = e.key === 'ArrowDown' ? index + 1 : index - 1;
-    buttons[(next + buttons.length) % buttons.length]?.focus();
+    buttons[(next + buttons.length) % buttons.length]?.focus({ preventScroll: true });
   };
 
   // Drop leading/trailing/double separators produced by conditional sections
@@ -402,7 +402,7 @@ export default function ContextMenu({
       onKeyDown={onMenuKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       // No entrance animation (see BACKLOG: with one, a click after "Send to back" picked the shape behind)
-      className="absolute z-50 min-w-[230px] rounded-xl border border-ui-border bg-ui-surface p-1 shadow-pop"
+      className="ui-popover absolute z-50 min-w-[230px] p-1"
       style={{ left: position.left, top: position.top }}
     >
       {visible.map((item) =>

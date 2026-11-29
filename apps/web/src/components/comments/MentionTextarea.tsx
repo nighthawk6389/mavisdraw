@@ -44,7 +44,7 @@ export default function MentionTextarea({
   // mousedown would otherwise move focus away right after mounting
   useEffect(() => {
     if (!autoFocus) return;
-    const id = requestAnimationFrame(() => ref.current?.focus());
+    const id = requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(id);
   }, [autoFocus]);
 
@@ -66,7 +66,7 @@ export default function MentionTextarea({
     pendingCaret.current = next.caret;
     setCaret(next.caret);
     onChange(next.text);
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

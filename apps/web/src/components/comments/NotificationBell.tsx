@@ -52,6 +52,7 @@ export default function NotificationBell() {
         type="button"
         className="ui-icon-btn"
         data-tip="Notifications"
+        data-tip-align="end"
         aria-label={unreadCount ? `Notifications (${unreadCount} unread)` : 'Notifications'}
         aria-haspopup="true"
         aria-expanded={open}

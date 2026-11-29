@@ -1,20 +1,21 @@
-import React, { useRef, useMemo, useEffect, useState, useCallback, lazy, Suspense } from 'react';
+import React, { useRef, useMemo, useEffect, useState, useCallback, Suspense } from 'react';
 import Canvas from './components/canvas/Canvas';
+import { lazyPanel, prefetchPanels } from './utils/lazyPanel';
 
 // Heavy, rarely-open panels load on first use
-const ExportDialog = lazy(() => import('./components/export/ExportDialog'));
-const ComponentPanel = lazy(() => import('./components/model/ComponentPanel'));
-const AgentPanel = lazy(() => import('./components/agent/AgentPanel'));
-const LibraryPanel = lazy(() => import('./components/library/LibraryPanel'));
-const VersionHistoryPanel = lazy(() => import('./components/version/VersionHistoryPanel'));
-const TourPanel = lazy(() => import('./components/present/TourPanel'));
-const RepoMapDialog = lazy(() => import('./components/repo/RepoMapDialog'));
-const PresentationOverlay = lazy(() => import('./components/present/PresentationOverlay'));
-const CommandPalette = lazy(() => import('./components/command/CommandPalette'));
-const MermaidDialog = lazy(() => import('./components/command/MermaidDialog'));
-const ProposalsPanel = lazy(() => import('./components/agent/ProposalsPanel'));
-const AgentAccessDialog = lazy(() => import('./components/agent/AgentAccessDialog'));
-const TemplateDialog = lazy(() => import('./components/templates/TemplateDialog'));
+const ExportDialog = lazyPanel(() => import('./components/export/ExportDialog'), 'Export');
+const ComponentPanel = lazyPanel(() => import('./components/model/ComponentPanel'), 'The details panel');
+const AgentPanel = lazyPanel(() => import('./components/agent/AgentPanel'), 'AI Chat');
+const LibraryPanel = lazyPanel(() => import('./components/library/LibraryPanel'), 'The shape library');
+const VersionHistoryPanel = lazyPanel(() => import('./components/version/VersionHistoryPanel'), 'Version history');
+const TourPanel = lazyPanel(() => import('./components/present/TourPanel'), 'Presenting');
+const RepoMapDialog = lazyPanel(() => import('./components/repo/RepoMapDialog'), 'Code');
+const PresentationOverlay = lazyPanel(() => import('./components/present/PresentationOverlay'), 'Presenting');
+const CommandPalette = lazyPanel(() => import('./components/command/CommandPalette'), 'Search');
+const MermaidDialog = lazyPanel(() => import('./components/command/MermaidDialog'), 'Mermaid import');
+const ProposalsPanel = lazyPanel(() => import('./components/agent/ProposalsPanel'), 'Proposals');
+const AgentAccessDialog = lazyPanel(() => import('./components/agent/AgentAccessDialog'), 'Connecting a coding agent');
+const TemplateDialog = lazyPanel(() => import('./components/templates/TemplateDialog'), 'Templates');
 import Toolbar from './components/toolbar/Toolbar';
 import PaletteLoading from './components/command/PaletteLoading';
 import ShortcutsDialog from './components/command/ShortcutsDialog';
@@ -91,10 +92,11 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   useKeyboard(interactionManagerRef);
   useClipboard();
   useEffect(() => installDiagramAsCodePaste(), []);
-  // Warm the ⌘K palette once the editor is idle (until then, what's typed
-  // into it waits in its loading search box)
+  // Warm every panel's code once the editor is idle (the ⌘K palette first:
+  // until then, what's typed into it waits in its loading search box), so a
+  // connection that drops later doesn't leave any of them unopenable
   useEffect(() => {
-    const load = () => void import('./components/command/CommandPalette');
+    const load = () => prefetchPanels();
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(load, { timeout: 1500 });
       return () => window.cancelIdleCallback(id);
@@ -224,11 +226,11 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       )}
 
       {/* Main content area */}
-      <div className="flex flex-1 min-h-0">
+      <div className="flex min-h-0 flex-1 overflow-clip">
         {!inPresentation && <DiagramTreeSidebar />}
 
         {/* Canvas area with optional portal properties panel */}
-        <div className="flex flex-1 relative">
+        <div className="relative flex flex-1 overflow-clip">
           <Canvas interactionManagerRef={interactionManagerRef} />
           {/* The tools, floating over the canvas's left side */}
           {!inPresentation && (

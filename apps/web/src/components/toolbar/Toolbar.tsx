@@ -65,7 +65,7 @@ function moveFocusWithArrows(event: React.KeyboardEvent<HTMLElement>) {
       : event.key === 'End'
         ? buttons.length - 1
         : (at + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-  buttons[next].focus();
+  buttons[next].focus({ preventScroll: true });
 }
 
 const Divider = () => <div className="my-1 h-px w-6 shrink-0 bg-ui-border" aria-hidden="true" />;

@@ -105,7 +105,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
 
   useEffect(() => {
     if (!open) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')?.focus({ preventScroll: true });
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
@@ -115,7 +115,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setAnchor(null);
-      buttonRef.current?.focus();
+      buttonRef.current?.focus({ preventScroll: true });
     };
     const onBlur = () => setAnchor(null);
     window.addEventListener('pointerdown', onPointerDown, true);
@@ -143,7 +143,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
         : e.key === 'End'
           ? items.length - 1
           : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
+    items[next]?.focus({ preventScroll: true });
   };
 
   return (

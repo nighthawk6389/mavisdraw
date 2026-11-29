@@ -1,4 +1,5 @@
-import React, { useRef, useEffect, useCallback, useMemo, useState, lazy, Suspense } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo, useState, Suspense } from 'react';
+import { lazyPanel } from '../../utils/lazyPanel';
 import { CanvasRenderer } from './CanvasRenderer';
 import type { RenderState, RemoteSelectionInfo } from './CanvasRenderer';
 import { InteractionManager } from './InteractionManager';
@@ -18,7 +19,7 @@ import CommentLayer from '../comments/CommentLayer';
 import { useVersionStore } from '../../stores/versionStore';
 
 // Only needed while comparing with a version
-const DiffOverlay = lazy(() => import('../version/DiffOverlay'));
+const DiffOverlay = lazyPanel(() => import('../version/DiffOverlay'), 'Comparing versions');
 import { useCommentsStore } from '../../stores/commentsStore';
 import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
@@ -276,7 +277,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        editor.focus();
+        editor.focus({ preventScroll: true });
         const selection = window.getSelection();
         if (selection && !editor.contains(selection.anchorNode)) {
           const range = document.createRange();
@@ -385,7 +386,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     // Escape, clicking elsewhere) are never ignored.
     const elapsed = Date.now() - textEditStartTimeRef.current;
     if (reason === 'blur' && elapsed < 150) {
-      requestAnimationFrame(() => textEditorRef.current?.focus());
+      requestAnimationFrame(() => textEditorRef.current?.focus({ preventScroll: true }));
       return;
     }
 
@@ -1168,7 +1169,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       }
 
       // Focus and select all
-      editor.focus();
+      editor.focus({ preventScroll: true });
       const typedAhead = typeaheadRef.current?.text ?? '';
       typeaheadRef.current = null;
       const selection = window.getSelection();
@@ -1692,7 +1693,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     <div
       ref={containerRef}
       data-canvas-container
-      className={`relative flex-1 overflow-hidden ${getCursorClass()}`}
+      // clip, not hidden: nothing (a focused menu or editor near the edge)
+      // can scroll the canvas out from under the pointer
+      className={`relative flex-1 overflow-clip ${getCursorClass()}`}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >

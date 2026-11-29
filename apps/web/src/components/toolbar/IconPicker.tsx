@@ -42,7 +42,7 @@ export default function IconPicker({
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setOpen(false);
-      buttonRef.current?.focus();
+      buttonRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey, true);
@@ -56,7 +56,7 @@ export default function IconPicker({
     onChange(icon);
     setOpen(false);
     setQuery('');
-    buttonRef.current?.focus();
+    buttonRef.current?.focus({ preventScroll: true });
   };
 
   // Arrow keys move through the grid (five to a row)
@@ -67,7 +67,7 @@ export default function IconPicker({
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     if (at === -1) return;
     e.preventDefault();
-    items[Math.max(0, Math.min(items.length - 1, at + step))]?.focus();
+    items[Math.max(0, Math.min(items.length - 1, at + step))]?.focus({ preventScroll: true });
   };
 
   return (

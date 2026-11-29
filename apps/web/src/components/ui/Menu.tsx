@@ -48,7 +48,7 @@ export default function Menu({
 
   useEffect(() => {
     if (!open) return;
-    rootRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    rootRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const onPointerDown = (e: PointerEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -56,7 +56,7 @@ export default function Menu({
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setOpen(false);
-      buttonRef.current?.focus();
+      buttonRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey, true);
@@ -74,7 +74,7 @@ export default function Menu({
     );
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-    buttons[next]?.focus();
+    buttons[next]?.focus({ preventScroll: true });
   };
 
   return (
@@ -87,6 +87,7 @@ export default function Menu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-tip={tip}
+        data-tip-align={align === 'end' ? 'end' : undefined}
         onClick={() => setOpen((o) => !o)}
         className={triggerClassName}
       >

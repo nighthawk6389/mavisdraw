@@ -318,6 +318,51 @@ test.describe('Context menu', () => {
     await mockAuthAndOpenEditor(page);
   });
 
+  test('nothing can scroll the canvas out from under the pointer: not a menu, a label, or the browser', async ({
+    page,
+  }) => {
+    const before = await canvasBox(page);
+    // Whatever asks (focus, find-in-page, scrollIntoView), the canvas's
+    // containers don't scroll: they clip
+    const scrolled = () =>
+      page.evaluate(() => {
+        let total = 0;
+        for (let el = document.querySelector('canvas')?.parentElement; el; el = el.parentElement) {
+          total += el.scrollLeft + el.scrollTop;
+        }
+        return total;
+      });
+    expect(
+      await page.evaluate(() => {
+        for (let el = document.querySelector('canvas')?.parentElement; el; el = el.parentElement) {
+          el.scrollLeft = 60;
+          el.scrollTop = 60;
+        }
+        return 0;
+      }),
+    ).toBe(0);
+    expect(await scrolled()).toBe(0);
+    expect(await canvasBox(page)).toEqual(before);
+
+    // On a shape: the long menu, moved to fit, animating in
+    await drawBox(page, 230, 210);
+    await page.mouse.click(before.x + 290, before.y + 240, { button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Canvas actions' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.waitForTimeout(250);
+    expect(await scrolled()).toBe(0);
+    expect(await canvasBox(page)).toEqual(before);
+    await page.keyboard.press('Escape');
+
+    // A label typed at the right edge
+    await drawBox(page, before.width - 140, 200);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('A label at the very edge of the canvas');
+    expect(await scrolled()).toBe(0);
+    expect(await canvasBox(page)).toEqual(before);
+  });
+
   test('Shift+F10 opens it from the keyboard, on the selection', async ({ page }) => {
     await drawBox(page, 200, 200);
     await page.keyboard.press('Shift+F10');

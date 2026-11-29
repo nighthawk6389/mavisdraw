@@ -116,7 +116,7 @@ export default function PatternPicker({
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setOpen(false);
-      buttonRef.current?.focus();
+      buttonRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey, true);
@@ -130,7 +130,7 @@ export default function PatternPicker({
     onChange(choice);
     setOpen(false);
     setQuery('');
-    buttonRef.current?.focus();
+    buttonRef.current?.focus({ preventScroll: true });
   };
 
   // Arrow keys move through the tiles (three to a row)
@@ -141,7 +141,7 @@ export default function PatternPicker({
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     if (at === -1) return;
     e.preventDefault();
-    items[Math.max(0, Math.min(items.length - 1, at + step))]?.focus();
+    items[Math.max(0, Math.min(items.length - 1, at + step))]?.focus({ preventScroll: true });
   };
 
   return (
