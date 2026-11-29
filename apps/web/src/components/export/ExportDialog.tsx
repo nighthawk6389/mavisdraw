@@ -14,6 +14,7 @@ import { sortByStacking } from '../../stores/elementsStore';
 import {
   exportToExcalidraw,
   exportToDrawio,
+  exportToMermaid,
   exportToMiro,
 } from '@mavisdraw/compat';
 import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
@@ -33,6 +34,7 @@ const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'miro', label: 'Miro JSON', ext: '.json' },
   { value: 'llm-text', label: 'LLM-Readable Text (.md)', ext: '.md' },
   { value: 'structurizr', label: 'Structurizr DSL — C4 model (.dsl)', ext: '.dsl' },
+  { value: 'mermaid', label: 'Mermaid flowchart (.mmd)', ext: '.mmd' },
 ];
 
 const SCALES = [
@@ -172,6 +174,24 @@ export default function ExportDialog() {
           const markdown = serializeScene(scene, diagramTitle);
           const blob = new Blob([markdown], { type: 'text/markdown' });
           downloadBlob(blob, `${filename}.md`);
+          break;
+        }
+
+        case 'mermaid': {
+          // From this level down (the whole map from the top), nested systems as subgraphs
+          const elementsByDiagram = new Map<string, typeof allElements>();
+          for (const el of allElements) {
+            const arr = elementsByDiagram.get(el.diagramId) ?? [];
+            arr.push(el);
+            elementsByDiagram.set(el.diagramId, arr);
+          }
+          if (!includeNested) {
+            for (const id of elementsByDiagram.keys()) {
+              if (id !== activeDiagramId) elementsByDiagram.delete(id);
+            }
+          }
+          const text = exportToMermaid(activeDiagramId, elementsByDiagram);
+          downloadBlob(new Blob([text], { type: 'text/plain' }), `${filename}.mmd`);
           break;
         }
 

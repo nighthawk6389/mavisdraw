@@ -3,6 +3,7 @@ import type {
   Diagram,
   RectangleElement,
   LinearElement,
+  PortalElement,
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
@@ -17,9 +18,11 @@ export function exportToDrawio(
 ): string {
   const diagramXmls: string[] = [];
 
+  // A nested system links to its own page, when that's in the file too
+  const pages = new Set(diagrams.map((d) => d.id));
   for (const diagram of diagrams) {
     const elements = (elementsByDiagram.get(diagram.id) ?? []).filter((el) => !el.isDeleted);
-    const xml = buildDiagramXml(diagram, elements);
+    const xml = buildDiagramXml(diagram, elements, pages);
     diagramXmls.push(xml);
   }
 
@@ -31,7 +34,7 @@ export function exportToDrawio(
   ].join('\n');
 }
 
-function buildDiagramXml(diagram: Diagram, elements: MavisElement[]): string {
+function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<string>): string {
   const lines: string[] = [];
 
   lines.push(
@@ -61,8 +64,12 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[]): string {
   for (const el of elements) {
     // Skip bound text elements — they're merged into parent's value
     if (el.type === 'text' && (el as TextElement).containerId) continue;
-    // Skip portals — no draw.io equivalent
-    if (el.type === 'portal') continue;
+    // A nested system: a box with its name that opens its page (draw.io's
+    // page links), so the connectors to it have an end
+    if (el.type === 'portal') {
+      lines.push(portalToMxCell(el as PortalElement, pages));
+      continue;
+    }
     // Skip images — draw.io handles them differently
     if (el.type === 'image') continue;
 
@@ -157,6 +164,38 @@ function shapeToMxCell(
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
   );
+}
+
+function portalToMxCell(el: PortalElement, pages: Set<string>): string {
+  const styles = new Map<string, string>([
+    ['rounded', '1'],
+    ['arcSize', '8'],
+    ['whiteSpace', 'wrap'],
+    ['html', '1'],
+    ['verticalAlign', 'top'],
+    ['fontStyle', '1'],
+    ['spacingTop', '6'],
+    ['fillColor', el.backgroundColor !== 'transparent' ? el.backgroundColor : '#f8f9fb'],
+    ['strokeColor', el.strokeColor],
+    ['strokeWidth', String(el.strokeWidth)],
+  ]);
+  const geometry =
+    `<mxGeometry x="${el.x}" y="${el.y}" ` +
+    `width="${el.width}" height="${el.height}" as="geometry" />`;
+  const cell = (id: string, value: string) =>
+    `<mxCell ${id}${value}style="${buildDrawioStyle(styles)}" vertex="1" parent="1">\n` +
+    `            ${geometry}\n` +
+    `          </mxCell>`;
+  const label = escapeXml(el.label || 'Nested diagram');
+  if (el.targetDiagramId && pages.has(el.targetDiagramId)) {
+    return (
+      `        <UserObject id="${el.id}" label="${label}" ` +
+      `link="data:page/id,${escapeXml(el.targetDiagramId)}">\n` +
+      `          ${cell('', '')}\n` +
+      `        </UserObject>`
+    );
+  }
+  return `        ${cell(`id="${el.id}" `, `value="${label}" `)}`;
 }
 
 function textToMxCell(el: TextElement): string {

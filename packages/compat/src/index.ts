@@ -2,7 +2,12 @@ export { importFromExcalidraw, exportToExcalidraw } from './excalidraw';
 export type { ExcalidrawFile } from './excalidraw';
 export { importFromDrawio, exportToDrawio } from './drawio';
 export { exportToMiro } from './miro';
-export { parseMermaidFlowchart, isMermaidFlowchart, MermaidParseError } from './mermaid';
+export {
+  parseMermaidFlowchart,
+  isMermaidFlowchart,
+  MermaidParseError,
+  exportToMermaid,
+} from './mermaid';
 export type {
   MermaidGraph,
   MermaidNode,

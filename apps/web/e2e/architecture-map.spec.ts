@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
+import { choose } from './helpers/select';
 
 type El = {
   id: string;
@@ -150,6 +152,67 @@ test.describe('Living architecture map', () => {
     await page.keyboard.press('Escape');
     const empty = (await h.els(page)).find((e) => e.type === 'portal' && e.id !== portal.id)!;
     expect(await inkInBody(empty)).toBeLessThan(10);
+  });
+
+  test('a map exports as Mermaid that pastes back as the same map', async ({ page }) => {
+    await pasteText(page, MERMAID);
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+E');
+    await choose(page.getByTestId('export-format'), 'Mermaid flowchart (.mmd)');
+    const downloading = page.waitForEvent('download');
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
+    const file = await downloading;
+    expect(file.suggestedFilename()).toMatch(/\.mmd$/);
+    const text = fs.readFileSync((await file.path())!, 'utf8');
+    expect(text.startsWith('flowchart LR')).toBe(true);
+    // The nested level is a subgraph holding its own shapes and links
+    expect(text).toContain('subgraph checkout_backend ["Checkout Backend"]');
+    expect(text).toMatch(/orders_db\[\("Orders DB"\)\]/);
+    expect(text).toMatch(/customer -->\|"HTTPS"\| web_app/);
+    expect(text).toMatch(/api_gateway -->\|"gRPC"\| orders_service/);
+
+    // Pasted into an empty project, it builds the same levels
+    if (await page.getByRole('dialog', { name: 'Export' }).isVisible()) {
+      await page.keyboard.press('Escape');
+    }
+    await expect(page.getByRole('dialog', { name: 'Export' })).toHaveCount(0);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    expect(await h.els(page)).toEqual([]);
+    await pasteText(page, text);
+    await expect.poll(async () => (await h.els(page)).length).toBeGreaterThan(0);
+    const top = await h.els(page);
+    const portals = top.filter((e) => e.type === 'portal').map((e) => e.label);
+    expect(portals).toEqual(['Checkout Backend']);
+    expect(labels(top)).toEqual(['Customer', 'HTTPS', 'Web App']);
+  });
+
+  test('a draw.io export keeps nested systems: a box that opens its page', async ({ page }) => {
+    await pasteText(page, MERMAID);
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+E');
+    await choose(page.getByTestId('export-format'), 'draw.io (.drawio)');
+    const downloading = page.waitForEvent('download');
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
+    const xml = fs.readFileSync((await (await downloading).path())!, 'utf8');
+    const portal = (await h.els(page)).find((e) => e.type === 'portal')!;
+    const link = `link="data:page/id,${portal.targetDiagramId}"`;
+    expect(xml).toContain(`<UserObject id="${portal.id}" label="Checkout Backend" ${link}>`);
+    // No connector on any page points at something that isn't there
+    for (const page of xml.split('</diagram>').slice(0, -1)) {
+      const ids = new Set([...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+      for (const m of page.matchAll(/ (?:source|target)="([^"]+)"/g)) {
+        expect(ids.has(m[1])).toBe(true);
+      }
+    }
   });
 
   test('a bad Mermaid paste explains what went wrong', async ({ page }) => {

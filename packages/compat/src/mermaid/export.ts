@@ -1,0 +1,166 @@
+import type {
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  RectangleElement,
+  TextElement,
+} from '@mavisdraw/types';
+
+export interface MermaidExportOptions {
+  /** Flow direction; by default, the way the top level's connectors mostly run. */
+  direction?: 'LR' | 'TB';
+}
+
+const SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+
+/** A label in Mermaid's quoted form: quotes, angle brackets and line breaks escaped. */
+function quoted(text: string): string {
+  return `"${text
+    .replace(/&/g, '#amp;')
+    .replace(/"/g, '#quot;')
+    .replace(/</g, '#lt;')
+    .replace(/>/g, '#gt;')
+    .replace(/\r?\n/g, '<br>')}"`;
+}
+
+/** An edge label: as a node's, and never a `|`, which would end it. */
+const edgeLabel = (text: string) => quoted(text.replace(/\|/g, '/'));
+
+/** How a shape is written in Mermaid: its delimiters around the label. */
+function node(el: MavisElement, label: string): string {
+  const q = quoted(label);
+  switch (el.type) {
+    case 'ellipse':
+      return `((${q}))`;
+    case 'diamond':
+      return `{${q}}`;
+    case 'cylinder':
+    case 'queue':
+      return `[(${q})]`;
+    case 'rectangle': {
+      const rect = el as RectangleElement;
+      // An outside system reads as one
+      if (rect.stencil === 'external-system') return `([${q}])`;
+      return rect.roundness > 0 && !rect.stencil ? `(${q})` : `[${q}]`;
+    }
+    default:
+      return `[${q}]`;
+  }
+}
+
+/** The arrow between two ids: solid, dotted or thick, with its heads and label. */
+function link(a: LinearElement, label: string | null): string {
+  const thick = a.strokeWidth >= 3.5;
+  const dotted = !thick && a.strokeStyle !== 'solid';
+  const end = a.endArrowhead && a.endArrowhead !== 'none';
+  const start = a.startArrowhead && a.startArrowhead !== 'none';
+  const body = thick ? '==' : dotted ? '-.-' : '--';
+  let op: string;
+  if (end) op = `${start ? '<' : ''}${body}>`;
+  else op = thick ? '===' : dotted ? '-.-' : '---';
+  return label ? `${op}|${edgeLabel(label)}|` : op;
+}
+
+/**
+ * A map as a Mermaid flowchart, to keep in a README or a pull request: its
+ * shapes as nodes, its connectors as edges, and each nested system a
+ * subgraph holding its own level (and theirs, all the way down). Pasted back
+ * into MavisDraw, it's the same map. Free text, drawings and images aren't
+ * part of it.
+ */
+export function exportToMermaid(
+  rootDiagramId: string,
+  elementsByDiagram: Map<string, MavisElement[]>,
+  options: MermaidExportOptions = {},
+): string {
+  const live = (diagramId: string) =>
+    (elementsByDiagram.get(diagramId) ?? []).filter((el) => !el.isDeleted);
+
+  // Readable ids from names, unique across the whole file
+  const used = new Set<string>();
+  const idOf = new Map<string, string>();
+  const idFor = (el: MavisElement, name: string) => {
+    let base =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32) || el.type;
+    if (/^\d/.test(base)) base = `n_${base}`;
+    // Words Mermaid reads as its own
+    if (['end', 'subgraph', 'graph', 'flowchart', 'style', 'class', 'click'].includes(base)) {
+      base = `${base}_`;
+    }
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+    used.add(id);
+    idOf.set(el.id, id);
+    return id;
+  };
+
+  const lines: string[] = [];
+  const edges: string[] = [];
+  const visited = new Set<string>();
+
+  const writeLevel = (diagramId: string, indent: string) => {
+    visited.add(diagramId);
+    const elements = live(diagramId);
+    const labels = new Map<string, string>();
+    for (const el of elements) {
+      if (el.type === 'text' && (el as TextElement).containerId) {
+        labels.set((el as TextElement).containerId!, (el as TextElement).text.trim());
+      }
+    }
+    // Top to bottom, left to right: the order a reader would list them
+    const shapes = elements
+      .filter((el) => SHAPES.has(el.type) || el.type === 'portal')
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const el of shapes) {
+      if (el.type === 'portal') {
+        const portal = el as PortalElement;
+        const title = portal.label || 'Nested diagram';
+        const id = idFor(el, title);
+        lines.push(`${indent}subgraph ${id} [${quoted(title)}]`);
+        if (portal.targetDiagramId && !visited.has(portal.targetDiagramId)) {
+          writeLevel(portal.targetDiagramId, `${indent}  `);
+        }
+        lines.push(`${indent}end`);
+        continue;
+      }
+      const label = labels.get(el.id) ?? '';
+      const id = idFor(el, label || el.type);
+      lines.push(`${indent}${id}${node(el, label || ' ')}`);
+    }
+    for (const el of elements) {
+      if (el.type !== 'arrow' && el.type !== 'line') continue;
+      const a = el as LinearElement;
+      const from = a.startBinding && idOf.get(a.startBinding.elementId);
+      const to = a.endBinding && idOf.get(a.endBinding.elementId);
+      if (!from || !to || from === to) continue;
+      edges.push(`  ${from} ${link(a, labels.get(a.id) || null)} ${to}`);
+    }
+  };
+
+  writeLevel(rootDiagramId, '  ');
+  const direction = options.direction ?? directionOf(live(rootDiagramId));
+  return [`flowchart ${direction}`, ...lines, ...edges, ''].join('\n');
+}
+
+/** Left to right, unless the top level's connectors mostly run up and down. */
+function directionOf(elements: MavisElement[]): 'LR' | 'TB' {
+  const byId = new Map(elements.map((el) => [el.id, el]));
+  let across = 0;
+  let down = 0;
+  for (const el of elements) {
+    if (el.type !== 'arrow') continue;
+    const a = el as LinearElement;
+    const from = a.startBinding && byId.get(a.startBinding.elementId);
+    const to = a.endBinding && byId.get(a.endBinding.elementId);
+    if (!from || !to) continue;
+    const dx = Math.abs(to.x + to.width / 2 - (from.x + from.width / 2));
+    const dy = Math.abs(to.y + to.height / 2 - (from.y + from.height / 2));
+    if (dx >= dy) across++;
+    else down++;
+  }
+  return down > across ? 'TB' : 'LR';
+}

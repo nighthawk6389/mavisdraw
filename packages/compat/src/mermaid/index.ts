@@ -11,3 +11,5 @@ export type {
   MermaidShape,
   MermaidDirection,
 } from './parse';
+export { exportToMermaid } from './export';
+export type { MermaidExportOptions } from './export';

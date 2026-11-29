@@ -42,7 +42,8 @@ export type ExportFormat =
   | 'miro'
   | 'llm-text'
   /** The architecture model as a Structurizr DSL workspace (C4). */
-  | 'structurizr';
+  | 'structurizr'
+  | 'mermaid';
 
 export interface ExportOptions {
   format: ExportFormat;

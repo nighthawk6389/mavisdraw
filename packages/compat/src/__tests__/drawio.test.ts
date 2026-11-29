@@ -7,7 +7,7 @@ import {
   inferRoutingMode,
   mapArrowhead,
 } from '../drawio/mapping';
-import type { RectangleElement, LinearElement, Diagram } from '@mavisdraw/types';
+import type { MavisElement, RectangleElement, LinearElement, Diagram } from '@mavisdraw/types';
 
 describe('parseDrawioStyle', () => {
   it('parses key=value pairs', () => {
@@ -202,6 +202,99 @@ describe('importFromDrawio', () => {
 });
 
 describe('exportToDrawio', () => {
+  it('a nested system is a box that opens its page, so connectors to it have an end', () => {
+    const page = (id: string, title: string, parent: string | null): Diagram => ({
+      id,
+      projectId: 'proj',
+      parentDiagramId: parent,
+      parentPortalId: parent ? 'billing' : null,
+      title,
+      viewBackgroundColor: '#ffffff',
+      gridEnabled: true,
+      gridSize: 10,
+      renderMode: 'clean',
+      layers: [],
+      createdBy: 'test',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const base = {
+      diagramId: 'root',
+      angle: 0,
+      opacity: 100,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'none',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 0,
+      seed: 1,
+      renderMode: 'clean',
+      layerId: 'default',
+      groupIds: [],
+      isLocked: false,
+      isDeleted: false,
+      boundElements: [],
+      version: 1,
+      updatedAt: 1,
+    };
+    const api = {
+      ...base,
+      id: 'api',
+      type: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 60,
+      roundness: 0,
+    };
+    const billing = {
+      ...base,
+      id: 'billing',
+      type: 'portal',
+      x: 300,
+      y: 0,
+      width: 220,
+      height: 130,
+      label: 'Billing',
+      targetDiagramId: 'child',
+      portalStyle: 'card',
+      thumbnailDataUrl: null,
+    };
+    const arrow = {
+      ...base,
+      id: 'charges',
+      type: 'arrow',
+      x: 120,
+      y: 30,
+      width: 180,
+      height: 0,
+      points: [
+        [0, 0],
+        [180, 0],
+      ],
+      startBinding: { elementId: 'api', gap: 4 },
+      endBinding: { elementId: 'billing', gap: 4 },
+      routingMode: 'straight',
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+    };
+    const xml = exportToDrawio(
+      [page('root', 'Shop', null), page('child', 'Billing', 'root')],
+      new Map([
+        ['root', [api, billing, arrow] as unknown as MavisElement[]],
+        ['child', []],
+      ]),
+    );
+    expect(xml).toContain('<UserObject id="billing" label="Billing" link="data:page/id,child">');
+    // Every connector's ends are on its page
+    const first = xml.slice(0, xml.indexOf('</diagram>'));
+    const ids = new Set([...first.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+    const ends = [...first.matchAll(/ (?:source|target)="([^"]+)"/g)].map((m) => m[1]);
+    expect(ends.sort()).toEqual(['api', 'billing']);
+    for (const end of ends) expect(ids.has(end)).toBe(true);
+  });
+
   it('exports a rectangle as mxCell', () => {
     const diagram: Diagram = {
       id: 'diag-1',

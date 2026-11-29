@@ -110,4 +110,6 @@ space beside a person's head or outside a hexagon doesn't select the shape.
 - **The AI's view of a map** ([llm-markdown-syntax.md](llm-markdown-syntax.md)) names it:
   `- [rectangle] "order-placed" (pattern: topic)`.
 - **Exports**: PNG, SVG, PDF and README embeds draw the pattern. Mermaid, draw.io, Excalidraw and
-  Miro files get a plain box with the label.
+  Miro files get a plain box with the label (an outside system is a stadium in Mermaid). A Mermaid
+  export keeps nested systems as subgraphs, so pasted back it's the same map; in a draw.io export a
+  nested system is a box that opens its own page.
