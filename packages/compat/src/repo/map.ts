@@ -1,5 +1,6 @@
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, MermaidEdge } from '../mermaid';
 import type { LinkHow, RepoComponent, RepoLink, RepoModel, RepoResource } from './analyze';
+import { isShareable, repoShortName } from './stitch.js';
 
 /** Subgraph id used for a component (stable, so drift can find it again). */
 export const componentKey = (id: string) => `c_${id.replace(/[^A-Za-z0-9]/g, '_') || 'root'}`;
@@ -157,6 +158,139 @@ export function repoToGraph(model: RepoModel): RepoGraph {
   return { graph: { direction: 'LR', nodes, edges, subgraphs }, components };
 }
 
+export interface RepoSetGraph extends RepoGraph {
+  /** Subgraph id → the repository it stands for ("owner/name"). */
+  repos: Map<string, string>;
+  /** Node id → the resource it draws (to give it its shape and icon). */
+  resources: Map<string, RepoResource>;
+}
+
+const slug = (s: string) => s.replace(/[^A-Za-z0-9]/g, '_');
+/** Subgraph id of a repository in a map of several. */
+export const repoKey = (repo: string) => `repo_${slug(repo)}`;
+
+/**
+ * A map of several repositories (from stitchRepos): the top level has one
+ * level per repository, the databases, topics and services they share, and
+ * how they call each other; inside each repository, its own map as it would
+ * be on its own, with the shared things and the other repositories' services
+ * it talks to.
+ */
+export function repoSetToGraph(model: RepoModel): RepoSetGraph {
+  const repoList = Array.from(
+    new Set(model.components.map((c) => c.repo).filter((r): r is string => !!r)),
+  );
+  const nodes = new Map<string, MermaidNode>();
+  const subgraphs = new Map<string, MermaidSubgraph>();
+  const edges: MermaidEdge[] = [];
+  const components = new Map<string, RepoComponent>();
+  const repos = new Map<string, string>();
+  const resources = new Map<string, RepoResource>();
+  const resourceById = new Map(model.resources.map((r) => [r.id, r]));
+  const componentById = new Map(model.components.map((c) => [c.id, c]));
+  // At the top: topics and queues (where repositories meet), outside services,
+  // and databases more than one repository opens
+  const usersOf = new Map<string, Set<string>>();
+  for (const c of model.components) {
+    for (const u of c.uses) usersOf.set(u, (usersOf.get(u) ?? new Set()).add(c.repo ?? ''));
+  }
+  const atTop = (r: RepoResource) =>
+    isShareable(r) &&
+    (r.kind === 'external' || r.kind === 'queue' || (usersOf.get(r.id)?.size ?? 0) > 1);
+  const topEdges = new Map<string, MermaidEdge>();
+  const topEdge = (from: string, to: string, label: string, dotted: boolean, arrow = true) => {
+    const k = `${from}→${to}→${label}`;
+    if (!topEdges.has(k)) {
+      topEdges.set(k, {
+        from,
+        to,
+        label,
+        style: dotted ? 'dotted' : 'solid',
+        arrowStart: false,
+        arrowEnd: arrow,
+      });
+    }
+  };
+
+  for (const repo of repoList) {
+    const rk = repoKey(repo);
+    repos.set(rk, repo);
+    subgraphs.set(rk, { id: rk, title: repoShortName(repo), parent: null, direction: 'LR' });
+    const mine = model.components.filter((c) => c.repo === repo);
+    const usedHere = new Set(mine.flatMap((c) => c.uses));
+    const slice: RepoModel = {
+      name: repo,
+      components: mine,
+      resources: model.resources.filter(
+        (r) => usedHere.has(r.id) || (!r.on && r.id.startsWith(`${repo}:`)),
+      ),
+    };
+    // Its own map, inside its level (every id prefixed: shared things appear in several)
+    const inner = repoToGraph(slice);
+    const p = (id: string) => `${rk}__${id}`;
+    for (const sg of inner.graph.subgraphs.values()) {
+      subgraphs.set(p(sg.id), { ...sg, id: p(sg.id), parent: sg.parent ? p(sg.parent) : rk });
+    }
+    for (const n of inner.graph.nodes.values()) {
+      nodes.set(p(n.id), { ...n, id: p(n.id), subgraph: n.subgraph ? p(n.subgraph) : rk });
+    }
+    for (const e of inner.graph.edges) edges.push({ ...e, from: p(e.from), to: p(e.to) });
+    for (const [key, c] of inner.components) components.set(p(key), c);
+    for (const r of slice.resources) resources.set(p(resourceKey(r.id)), r);
+
+    for (const c of mine) {
+      for (const l of c.links ?? []) {
+        // A shared resource: at the top level too, between the repository and it
+        const r = resourceById.get(l.to);
+        if (r && atTop(r)) {
+          const top = `shared_${resourceKey(r.id)}`;
+          if (!nodes.has(top)) {
+            nodes.set(top, {
+              id: top,
+              label: resourceLabel(r),
+              shape: resourceShape(r),
+              subgraph: null,
+            });
+            resources.set(top, r);
+          }
+          const consumed = l.how === 'consumes';
+          topEdge(
+            consumed ? top : rk,
+            consumed ? rk : top,
+            LABEL[l.how],
+            r.kind === 'external',
+            l.how !== 'uses',
+          );
+          continue;
+        }
+        // Another repository's component: a stand-in inside this level, and
+        // an arrow between the two repositories at the top
+        const target = componentById.get(l.to);
+        if (!target?.repo || target.repo === repo) continue;
+        const proxy = p(`x_${slug(target.id)}`);
+        if (!nodes.has(proxy)) {
+          const name =
+            target.name.toLowerCase() === repoShortName(target.repo).toLowerCase()
+              ? target.name
+              : `${repoShortName(target.repo)} › ${target.name}`;
+          nodes.set(proxy, { id: proxy, label: name, shape: 'stadium', subgraph: rk });
+        }
+        edges.push({
+          from: p(componentKey(c.id)),
+          to: proxy,
+          label: LABEL[l.how],
+          style: 'solid',
+          arrowStart: false,
+          arrowEnd: true,
+        });
+        topEdge(rk, repoKey(target.repo), LABEL[l.how], false);
+      }
+    }
+  }
+  edges.push(...topEdges.values());
+  return { graph: { direction: 'LR', nodes, edges, subgraphs }, components, repos, resources };
+}
+
 // ── Drift ─────────────────────────────────────────────────────────────
 
 export type DriftChange =
@@ -202,7 +336,14 @@ export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
     for (const u of prev.uses) {
       if (!c.uses.includes(u)) {
         // Named in more detail now (its databases or topics): not a removal
-        if (c.uses.some((v) => newR.get(v)?.on === u)) continue;
+        // (in a map of several repositories, the technology is the repository's own)
+        if (
+          c.uses.some((v) => {
+            const on = newR.get(v)?.on;
+            return !!on && (on === u || u.endsWith(`:${on}`));
+          })
+        )
+          continue;
         // As it was: how it used what it no longer does
         changes.push({
           kind: 'resource-removed',
@@ -229,20 +370,33 @@ function verb(c: RepoComponent, r: RepoResource): string {
   return VERB[c.links?.find((l) => l.to === r.id)?.how ?? 'uses'];
 }
 
+/** A component as drift lists name it: with its repository, in a map of several. */
+function nameOf(c: RepoComponent): string {
+  if (!c.repo) return c.name;
+  const repo = repoShortName(c.repo);
+  return c.name.toLowerCase() === repo.toLowerCase() ? c.name : `${repo} › ${c.name}`;
+}
+
+/** Where a component is: its folder, and its repository in a map of several. */
+const whereOf = (c: RepoComponent) =>
+  c.repo ? (c.path === '.' ? c.repo : `${c.repo}: ${c.path}`) : c.path;
+
 /** One line per change, as a person would say it. */
 export function describeDrift(change: DriftChange): string {
   switch (change.kind) {
     case 'component-added':
-      return `New ${change.component.kind === 'app' ? 'app' : 'package'} in the code: ${change.component.name} (${change.component.path})`;
+      return `New ${change.component.kind === 'app' ? 'app' : 'package'} in the code: ${nameOf(change.component)} (${whereOf(change.component)})`;
     case 'component-removed':
-      return `${change.component.name} is gone from the code (${change.component.path})`;
-    case 'dependency-added':
-      return `${change.from.name} now depends on ${change.to.name}`;
+      return `${nameOf(change.component)} is gone from the code (${whereOf(change.component)})`;
+    case 'dependency-added': {
+      const calls = change.from.links?.some((l) => l.to === change.to.id && l.how === 'calls');
+      return `${nameOf(change.from)} now ${calls ? 'calls' : 'depends on'} ${nameOf(change.to)}`;
+    }
     case 'dependency-removed':
-      return `${change.from.name} no longer depends on ${change.to.name}`;
+      return `${nameOf(change.from)} no longer depends on ${nameOf(change.to)}`;
     case 'resource-added':
-      return `${change.from.name} now ${verb(change.from, change.resource)} ${resourceLabel(change.resource)}`;
+      return `${nameOf(change.from)} now ${verb(change.from, change.resource)} ${resourceLabel(change.resource)}`;
     case 'resource-removed':
-      return `${change.from.name} no longer ${verb(change.from, change.resource)} ${resourceLabel(change.resource)}`;
+      return `${nameOf(change.from)} no longer ${verb(change.from, change.resource)} ${resourceLabel(change.resource)}`;
   }
 }

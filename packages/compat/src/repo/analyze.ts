@@ -99,6 +99,8 @@ export interface RepoComponent {
   uses: string[];
   /** What it uses and how, with the evidence (absent in models made before links). */
   links?: RepoLink[];
+  /** In a map of several repositories: the repository it's in ("owner/name"). */
+  repo?: string;
 }
 
 export interface RepoResource {
@@ -117,6 +119,26 @@ export interface RepoModel {
   name: string;
   components: RepoComponent[];
   resources: RepoResource[];
+  /** What other repositories can know this one by (maps of several repositories). */
+  provides?: RepoInterface;
+  /** What it points at but doesn't explain: perhaps another repository's. */
+  refers?: RepoReferences;
+}
+
+/** The names a repository's components go by, outside it. */
+export interface RepoInterface {
+  /** Libraries and modules they publish ("@acme/ledger-client", "com.acme:ledger"). */
+  packages: Array<{ name: string; component: string }>;
+  /** Host names its services answer to (compose services, Kubernetes workloads and Services). */
+  hosts: Array<{ name: string; component: string }>;
+  /** Images its services are built as (compose `build` with `image`, without the tag). */
+  images: Array<{ name: string; component: string }>;
+}
+
+/** Hosts and in-house libraries a repository's components use that it doesn't explain. */
+export interface RepoReferences {
+  hosts: Array<{ host: string; component: string; setting: string; where: string; image?: string }>;
+  packages: Array<{ name: string; component: string; where: string }>;
 }
 
 /** Example .env files (never `.env` itself: that's where secrets live). */
@@ -523,6 +545,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   };
 
   const components: RepoComponent[] = [];
+  const provides: RepoInterface = { packages: [], hosts: [], images: [] };
   for (const c of found.values()) {
     const internal = new Set<string>();
     deps.set(c.path, internal);
@@ -558,6 +581,15 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
         }
       }
     }
+    // The names it's published under, for other repositories to depend on
+    const published = new Set([pkg?.name, c.goModule, c.cargoName].filter((n): n is string => !!n));
+    for (const file of c.buildFiles.filter((f) => f.endsWith('pom.xml'))) {
+      const text = readManifest(snapshot, file) ?? '';
+      const group = groupIn(text);
+      const artifact = nameIn('pom.xml', text);
+      if (group && artifact) published.add(`${group}:${artifact}`.toLowerCase());
+    }
+    for (const name of published) provides.packages.push({ name, component: c.path });
     components.push({
       id: c.path,
       name:
@@ -647,7 +679,14 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     comp.kind = 'app';
     workloadOwner.set(w, comp);
     for (const h of hosts) hostToComponent.set(h, comp.id);
+    if (w.build && w.image) {
+      provides.images.push({
+        name: w.image.replace(/[:@].*$/, '').toLowerCase(),
+        component: comp.id,
+      });
+    }
   }
+  for (const [name, component] of hostToComponent) provides.hosts.push({ name, component });
 
   // ── Settings: what each component's configuration points at
   const queueTechsOf = (compId: string) =>
@@ -781,6 +820,21 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
           (!r.on && !Array.from(resources.values()).some((o) => o.on === r.id && used.has(o.id))),
       )
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+    provides,
+    refers: {
+      hosts: Array.from(leads.values())
+        .filter((l) => l.kind === 'address' && l.component && l.host)
+        .map((l) => ({
+          host: l.host!,
+          component: l.component!,
+          setting: l.subject,
+          where: l.where,
+          ...(l.image ? { image: l.image } : {}),
+        })),
+      packages: Array.from(leads.values())
+        .filter((l) => l.kind === 'library' && l.component)
+        .map((l) => ({ name: l.subject, component: l.component!, where: l.where })),
+    },
   };
   return {
     model,

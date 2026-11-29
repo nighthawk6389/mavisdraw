@@ -16,6 +16,8 @@ export type {
   LinkHow,
   RepoLink,
   RepoLead,
+  RepoInterface,
+  RepoReferences,
 } from './analyze.js';
 export {
   BUILTIN_RULES,
@@ -35,6 +37,10 @@ export {
   resourceKey,
   resourceLabel,
   linkDrawing,
+  repoSetToGraph,
+  repoKey,
   SHARED_GROUP,
 } from './map.js';
-export type { RepoGraph, DriftChange } from './map.js';
+export type { RepoGraph, RepoSetGraph, DriftChange } from './map.js';
+export { stitchRepos, reposOf, qualifiedId, repoShortName, isShareable } from './stitch.js';
+export type { RepoSetEntry } from './stitch.js';

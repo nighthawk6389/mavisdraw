@@ -27,6 +27,12 @@ export {
   ruleId,
   RULES_FILE,
   SHARED_GROUP,
+  stitchRepos,
+  reposOf,
+  qualifiedId,
+  repoShortName,
+  repoSetToGraph,
+  repoKey,
 } from './repo';
 export type {
   RepoSnapshot,
@@ -37,4 +43,6 @@ export type {
   DriftChange,
   LinkHow,
   TechnologyRule,
+  RepoSetEntry,
+  RepoSetGraph,
 } from './repo';
