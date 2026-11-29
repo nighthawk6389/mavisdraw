@@ -21,6 +21,7 @@ import { useModelStore } from '../../stores/modelStore';
 import type { ExportFormat } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
+import Select from '../ui/Select';
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'mavisdraw', label: 'MavisDraw (.mavisdraw)', ext: '.mavisdraw' },
@@ -32,6 +33,12 @@ const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'miro', label: 'Miro JSON', ext: '.json' },
   { value: 'llm-text', label: 'LLM-Readable Text (.md)', ext: '.md' },
   { value: 'structurizr', label: 'Structurizr DSL — C4 model (.dsl)', ext: '.dsl' },
+];
+
+const SCALES = [
+  { value: '1', label: '1x' },
+  { value: '2', label: '2x' },
+  { value: '3', label: '3x' },
 ];
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -286,19 +293,13 @@ export default function ExportDialog() {
           {/* Format selector */}
           <div>
             <label className="block text-xs font-medium text-ui-muted mb-1">Format</label>
-            <select
+            <Select
               data-testid="export-format"
-              aria-label="Format"
+              label="Format"
               value={format}
-              onChange={(e) => setFormat(e.target.value as ExportFormat)}
-              className="ui-input"
-            >
-              {FORMAT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              options={FORMAT_OPTIONS}
+              onChange={setFormat}
+            />
           </div>
 
           {preview && (
@@ -327,16 +328,12 @@ export default function ExportDialog() {
             <>
               <div>
                 <label className="block text-xs font-medium text-ui-muted mb-1">Scale</label>
-                <select
-                  aria-label="Scale"
-                  value={scale}
-                  onChange={(e) => setScale(Number(e.target.value))}
-                  className="ui-input"
-                >
-                  <option value={1}>1x</option>
-                  <option value={2}>2x</option>
-                  <option value={3}>3x</option>
-                </select>
+                <Select
+                  label="Scale"
+                  value={String(scale)}
+                  options={SCALES}
+                  onChange={(v) => setScale(Number(v))}
+                />
               </div>
               <label className="flex items-center gap-2 text-sm text-ui-fg">
                 <input

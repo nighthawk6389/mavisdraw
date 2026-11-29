@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mockAuthAndOpenEditor, TEST_PROJECT } from './helpers/auth';
+import { choose } from './helpers/select';
 
 test.describe('Collaboration UI', () => {
   test.beforeEach(async ({ page }) => {
@@ -43,16 +44,11 @@ test.describe('Collaboration UI', () => {
 
     await page.getByRole('button', { name: 'Share' }).click();
     await expect(page.getByRole('heading', { name: 'Share Project' })).toBeVisible();
-    await page
-      // The share-link role (the other select is the email invite's role)
-      .locator('select:not([aria-label="Invite role"])', {
-        has: page.locator('option', { hasText: 'Can edit' }),
-      })
-      .selectOption('editor');
+    await choose(page.getByRole('combobox', { name: 'Link role' }), 'Can edit');
     // Links last a month unless chosen otherwise
-    const lifetime = page.getByLabel('Link expires');
-    await expect(lifetime).toHaveValue('30');
-    await lifetime.selectOption({ label: 'Expires in 7 days' });
+    const lifetime = page.getByRole('combobox', { name: 'Link expires' });
+    await expect(lifetime).toHaveText('Expires in 30 days');
+    await choose(lifetime, 'Expires in 7 days');
     await page.getByRole('button', { name: 'Create Link' }).click();
 
     const origin = new URL(page.url()).origin;

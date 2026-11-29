@@ -34,7 +34,7 @@ The type is Inter (`@fontsource-variable/inter`); icons are Lucide (`lucide-reac
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `ui-btn` + `ui-btn-primary` / `-secondary` / `-ghost` / `-danger` (`ui-btn-sm`) | buttons                                                    |
 | `ui-icon-btn`                                                                   | a square icon button (`aria-pressed` shows it on)          |
-| `ui-input`                                                                      | text fields and selects                                    |
+| `ui-input`                                                                      | text fields (and the `Select` button)                      |
 | `ui-island`                                                                     | a floating island over the canvas (tools, zoom, inspector) |
 | `ui-popover`, `ui-menu-item`, `ui-menu-separator`                               | menus                                                      |
 | `ui-dialog`, `ui-backdrop`                                                      | modal dialogs                                              |
@@ -49,3 +49,13 @@ block of its `position: fixed` children (tooltips, menus) and clip them.
 `components/ui/IconButton.tsx` (an icon button with its name, tooltip, shortcut and a count
 badge), `Menu.tsx` (a dropdown: focus, arrow keys, Escape back to its button), `Logo.tsx`
 (the mark, the name, avatars), `AccountMenu.tsx`.
+
+- **`Select.tsx`**: every dropdown. Its list is the menus' popover, drawn over everything (a dialog
+  that scrolls can't clip it), with a native select's keys: arrows, Home/End, Page Up/Down,
+  typing to jump, Enter or Space to pick, Escape to close (before a dialog hears it). Don't use a
+  native `<select>`. In e2e tests, `choose(select, 'Option')` (`e2e/helpers/select.ts`) picks
+  one.
+- **`Panel.tsx`**: `PanelHeader` (a side panel's title, count, actions and close button),
+  `CloseButton` (the ✕ every panel and dialog closes with, named for what it closes),
+  `SectionTitle` (an inspector's or a section's title, with actions on the right) and `Field`
+  (a control with its name above it).

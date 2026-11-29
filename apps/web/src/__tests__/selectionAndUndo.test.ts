@@ -104,6 +104,10 @@ describe('which keys the shortcuts leave alone', () => {
     expect(shortcutsStandAside(key('ArrowDown', item))).toBe(true);
     expect(shortcutsStandAside(key('Enter', item))).toBe(true);
     expect(shortcutsStandAside(key('r', document.createElement('select')))).toBe(true);
+    // The app's own dropdowns: letters jump to an option, not to a tool
+    const dropdown = document.createElement('button');
+    dropdown.setAttribute('role', 'combobox');
+    expect(shortcutsStandAside(key('r', dropdown))).toBe(true);
   });
 
   it('Enter and Space on a focused button, but not letter shortcuts', () => {

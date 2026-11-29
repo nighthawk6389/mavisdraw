@@ -6,6 +6,8 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { toast } from '../../stores/toastStore';
 import { useInvestigationStore } from '../../repo/investigationStore';
 import { applyFinding, findingResource } from '../../repo/repoMap';
+import Select from '../ui/Select';
+import { SectionTitle } from '../ui/Panel';
 
 const VERB: Record<InvestigationFinding['relation'], string> = {
   calls: 'calls',
@@ -121,12 +123,12 @@ export default function InvestigationPanel({
 
   return (
     <section
-      className="mb-4 rounded-md border border-ui-border px-3 py-2"
+      className="ui-card mb-4 px-3 py-2.5"
       aria-label="Investigate with AI"
       data-testid="investigation"
     >
-      <h3 className="mb-1 font-medium text-ui-fg">Investigate with AI</h3>
-      <p className="mb-2 text-xs text-ui-muted">
+      <SectionTitle>Investigate with AI</SectionTitle>
+      <p className="mb-2 mt-1 text-xs text-ui-muted">
         AI reads the code for what settings and known libraries don’t show: in-house libraries,
         other teams’ services, topics named in code. Every finding cites the code it came from, for
         you to add to the map or dismiss.
@@ -147,18 +149,14 @@ export default function InvestigationPanel({
             {investigation ? 'Investigate again' : 'Investigate'}
           </button>
           {repos && repos.length > 1 && (
-            <select
+            <Select
+              label="Start from"
+              size="sm"
+              className="w-auto"
               value={startFrom}
-              onChange={(e) => setStartFrom(e.target.value)}
-              aria-label="Start from"
-              className="ui-input h-7 w-auto pl-2 text-xs"
-            >
-              {repos.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+              options={repos.map((r) => ({ value: r, label: r }))}
+              onChange={setStartFrom}
+            />
           )}
           <label className="flex items-center gap-1.5 text-xs text-ui-fg">
             <input

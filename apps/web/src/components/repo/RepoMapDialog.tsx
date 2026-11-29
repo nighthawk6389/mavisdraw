@@ -31,6 +31,7 @@ import RepoSetPicker from './RepoSetPicker';
 import type { RepoRef } from '../../services/api';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
+import Select from '../ui/Select';
 
 const timeAgo = (iso: string) => {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -306,19 +307,14 @@ export default function RepoMapDialog() {
                 />
               ) : (
                 <div className="flex gap-2">
-                  <select
+                  <Select
+                    label="Repository"
+                    className="min-w-0 flex-1"
                     value={repoChoice}
-                    onChange={(e) => setRepoChoice(e.target.value)}
-                    aria-label="Repository"
-                    className="ui-input min-w-0 flex-1"
-                  >
-                    <option value="">Choose a repository…</option>
-                    {repos.map((r) => (
-                      <option key={r.full_name} value={r.full_name}>
-                        {r.full_name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Choose a repository…"
+                    options={repos.map((r) => ({ value: r.full_name, label: r.full_name }))}
+                    onChange={setRepoChoice}
+                  />
                   <input
                     value={ref}
                     onChange={(e) => setRef(e.target.value)}

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
+import { choose } from './helpers/select';
 
 type El = {
   id: string;
@@ -272,7 +273,7 @@ test.describe('Phase 1 editing', () => {
   test('exports a PNG that the browser downloads', async ({ page }) => {
     await drawRect(page, 200, 200, 320, 280);
     await page.getByRole('button', { name: 'Export' }).click();
-    await page.getByTestId('export-format').selectOption('png');
+    await choose(page.getByTestId('export-format'), 'PNG Image');
     const downloadPromise = page.waitForEvent('download');
     await page
       .getByRole('button', { name: /^Export$/ })

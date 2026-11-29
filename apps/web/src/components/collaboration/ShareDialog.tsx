@@ -16,6 +16,7 @@ import { toast } from '../../stores/toastStore';
 import EmbedSection from './EmbedSection';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
+import Select from '../ui/Select';
 
 interface ShareDialogProps {
   projectId: string;
@@ -175,16 +176,17 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                 aria-label="Email to invite"
                 className="flex-1 px-3 py-2 border border-ui-border-strong rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ui-accent/30"
               />
-              <select
+              <Select
+                label="Invite role"
+                className="w-auto"
                 value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as 'viewer' | 'editor' | 'admin')}
-                aria-label="Invite role"
-                className="ui-input w-auto"
-              >
-                <option value="viewer">Can view</option>
-                <option value="editor">Can edit</option>
-                {isOwner && <option value="admin">Admin</option>}
-              </select>
+                options={[
+                  { value: 'viewer', label: 'Can view' },
+                  { value: 'editor', label: 'Can edit' },
+                  ...(isOwner ? [{ value: 'admin' as const, label: 'Admin' }] : []),
+                ]}
+                onChange={setInviteRole}
+              />
               <button
                 type="submit"
                 className="ui-btn ui-btn-primary"
@@ -255,28 +257,26 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
           <div>
             <h4 className="text-sm font-medium text-ui-fg mb-2">Create share link</h4>
             <div className="flex items-center gap-2">
-              <select
+              <Select
+                label="Link role"
+                className="w-auto"
                 value={shareRole}
-                onChange={(e) => setShareRole(e.target.value as 'viewer' | 'editor')}
-                className="ui-input w-auto"
-              >
-                <option value="viewer">Can view</option>
-                <option value="editor">Can edit</option>
-              </select>
-              <select
-                value={shareLifetime ?? 'never'}
-                onChange={(e) =>
-                  setShareLifetime(e.target.value === 'never' ? null : Number(e.target.value))
-                }
-                aria-label="Link expires"
-                className="ui-input w-auto"
-              >
-                {LINK_LIFETIMES.map((l) => (
-                  <option key={l.label} value={l.days ?? 'never'}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: 'viewer', label: 'Can view' },
+                  { value: 'editor', label: 'Can edit' },
+                ]}
+                onChange={setShareRole}
+              />
+              <Select
+                label="Link expires"
+                className="w-auto"
+                value={shareLifetime == null ? 'never' : String(shareLifetime)}
+                options={LINK_LIFETIMES.map((l) => ({
+                  value: l.days == null ? 'never' : String(l.days),
+                  label: l.label,
+                }))}
+                onChange={(v) => setShareLifetime(v === 'never' ? null : Number(v))}
+              />
               <button
                 onClick={handleCreateLink}
                 disabled={isLoading}

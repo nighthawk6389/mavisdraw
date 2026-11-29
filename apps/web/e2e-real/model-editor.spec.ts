@@ -10,6 +10,7 @@ import {
   screenCenterOf,
   waitForSaved,
 } from './helpers';
+import { choose } from '../e2e/helpers/select';
 
 /**
  * The model in the editor (docs/model-layer.md): copies across levels are the
@@ -73,7 +74,7 @@ test.describe('The model in the editor', () => {
     await click(page, 'Platform');
     const panel = page.getByTestId('component-panel');
     await expect(panel.getByLabel('Component name')).toHaveValue('Platform');
-    await expect(panel.getByLabel('Kind')).toHaveValue('system');
+    await expect(panel.getByRole('combobox', { name: 'Kind' })).toHaveText('System');
     await expect(panel).toContainText('Opens into its own diagram');
     // Platform depends on what's inside it depends on (here: nothing outside)
     await expect(panel.getByTestId('component-dependents')).toContainText('Web App');
@@ -212,7 +213,7 @@ test.describe('The model in the editor', () => {
     // system with Worker inside, and the one Redis is shared
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Export' }).click();
-    await page.getByTestId('export-format').selectOption('structurizr');
+    await choose(page.getByTestId('export-format'), 'Structurizr DSL — C4 model (.dsl)');
     const downloadPromise = page.waitForEvent('download');
     await page
       .getByRole('button', { name: /^Export$/ })

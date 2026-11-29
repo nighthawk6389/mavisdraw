@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
+import Select from '../ui/Select';
 
 /** Who's in a workspace; invite by email; change roles. */
 export default function WorkspaceMembersDialog({
@@ -128,15 +129,16 @@ export default function WorkspaceMembersDialog({
               aria-label="Email to invite"
               className="flex-1 rounded-md border border-ui-border-strong px-3 py-1.5 text-sm focus:border-ui-accent focus:outline-none"
             />
-            <select
+            <Select
+              label="Role"
+              className="w-auto"
               value={role}
-              onChange={(e) => setRole(e.target.value as 'member' | 'admin')}
-              aria-label="Role"
-              className="ui-input w-auto"
-            >
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
-            </select>
+              options={[
+                { value: 'member', label: 'Member' },
+                { value: 'admin', label: 'Admin' },
+              ]}
+              onChange={setRole}
+            />
             <button type="submit" className="ui-btn ui-btn-primary">
               Invite
             </button>
@@ -192,24 +194,20 @@ export default function WorkspaceMembersDialog({
               </div>
               {canManage && m.userId !== me && (myRole === 'owner' || m.role !== 'owner') ? (
                 <>
-                  <select
+                  <Select<WorkspaceRole>
+                    label={`${m.name}'s role`}
+                    size="sm"
+                    className="w-auto"
                     value={m.role}
-                    aria-label={`${m.name}'s role`}
-                    onChange={(e) =>
-                      void act(() =>
-                        apiSetWorkspaceRole(
-                          workspace.id,
-                          m.userId,
-                          e.target.value as WorkspaceRole,
-                        ),
-                      )
+                    options={[
+                      { value: 'member', label: 'Member' },
+                      { value: 'admin', label: 'Admin' },
+                      ...(myRole === 'owner' ? [{ value: 'owner' as const, label: 'Owner' }] : []),
+                    ]}
+                    onChange={(next) =>
+                      void act(() => apiSetWorkspaceRole(workspace.id, m.userId, next))
                     }
-                    className="ui-input h-7 w-auto rounded-md pl-2 text-xs"
-                  >
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
-                    {myRole === 'owner' && <option value="owner">Owner</option>}
-                  </select>
+                  />
                   <button
                     type="button"
                     className="text-xs text-ui-subtle hover:text-ui-danger"

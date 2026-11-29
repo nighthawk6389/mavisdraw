@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { choose } from './helpers/select';
 
 function toolButton(page: Page, titlePrefix: string) {
   return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
@@ -58,7 +59,11 @@ test.describe('Export Dialog', () => {
     await expect(select).toBeVisible();
 
     // Check that key format options exist
-    const options = await select.locator('option').allTextContents();
+    await select.click();
+    const options = await page
+      .getByRole('listbox', { name: 'Format' })
+      .getByRole('option')
+      .allTextContents();
     expect(options).toContain('MavisDraw (.mavisdraw)');
     expect(options).toContain('SVG Image');
     expect(options).toContain('PNG Image');
@@ -70,18 +75,18 @@ test.describe('Export Dialog', () => {
     await drawRectangle(page);
     await page.keyboard.press('Control+Shift+E');
     const select = page.getByTestId('export-format');
-    await expect(select).toHaveValue('png');
+    await expect(select).toHaveText('PNG Image');
     const preview = page.getByTestId('export-preview');
     await expect(preview).toBeVisible();
     expect(await preview.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(
       0,
     );
     // Not a picture: no preview
-    await select.selectOption('drawio');
+    await choose(select, 'draw.io (.drawio)');
     await expect(preview).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+Shift+E');
-    await expect(page.getByTestId('export-format')).toHaveValue('drawio');
+    await expect(page.getByTestId('export-format')).toHaveText('draw.io (.drawio)');
   });
 
   test('exports .mavisdraw file', async ({ page }) => {
@@ -94,7 +99,7 @@ test.describe('Export Dialog', () => {
 
     // Pick the MavisDraw format (the dialog starts on PNG)
     const select = page.getByTestId('export-format');
-    await select.selectOption('mavisdraw');
+    await choose(select, 'MavisDraw (.mavisdraw)');
 
     // Trigger download
     const downloadPromise = page.waitForEvent('download');
@@ -122,7 +127,7 @@ test.describe('Export Dialog', () => {
 
     await page.keyboard.press('Control+Shift+E');
     const select = page.getByTestId('export-format');
-    await select.selectOption('svg');
+    await choose(select, 'SVG Image');
 
     const downloadPromise = page.waitForEvent('download');
     await page

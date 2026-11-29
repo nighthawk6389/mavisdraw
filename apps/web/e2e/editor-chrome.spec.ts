@@ -173,32 +173,41 @@ test.describe('Panels and fields', () => {
     }
   });
 
-  test('a dropdown looks like the other fields, with a chevron in the theme’s colour', async ({
+  test('a dropdown opens a list like the menus, over the dialog; Escape closes only the list', async ({
     page,
   }) => {
     await mockAuthAndOpenEditor(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
-    const format = page.getByTestId('export-format');
-    const look = () =>
-      format.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return {
-          appearance: s.appearance,
-          chevron: s.backgroundImage,
-          paddingRight: parseFloat(s.paddingRight),
-          radius: s.borderRadius,
-        };
-      });
-    const light = await look();
-    expect(light.appearance).toBe('none');
-    expect(light.chevron).toContain('svg');
-    // Room for the chevron, so the text never runs under it
-    expect(light.paddingRight).toBeGreaterThanOrEqual(28);
-    expect(light.radius).toBe('8px');
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
-    const dark = await look();
-    expect(dark.chevron).toContain('svg');
-    expect(dark.chevron).not.toBe(light.chevron);
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    const format = dialog.getByRole('combobox', { name: 'Format' });
+    await expect(format).toHaveText('PNG Image');
+
+    await format.click();
+    const list = page.getByRole('listbox', { name: 'Format' });
+    await expect(list.getByRole('option', { selected: true })).toHaveText('PNG Image');
+    // The menus' surface, all of it on screen (the dialog scrolls, but can't clip it)
+    expect(await list.evaluate((el) => el.classList.contains('ui-popover'))).toBe(true);
+    const box = (await list.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    const options = await list.getByRole('option').count();
+    for (let i = 0; i < options; i++)
+      await expect(list.getByRole('option').nth(i)).toBeInViewport();
+
+    // Escape closes the list; the dialog stays, the dropdown keeps focus
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(format).toBeFocused();
+
+    // From the keyboard: arrows and Enter, and typing a name
+    await page.keyboard.press('ArrowDown');
+    await expect(list).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(format).toHaveText('SVG Image');
+    await page.keyboard.press('d');
+    await page.keyboard.press('Enter');
+    await expect(format).toHaveText('draw.io (.drawio)');
   });
 });
 

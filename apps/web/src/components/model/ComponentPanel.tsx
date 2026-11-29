@@ -21,6 +21,8 @@ import {
   showAppearance,
   unlinkComponent,
 } from '../../services/modelSync';
+import Select from '../ui/Select';
+import { SectionTitle } from '../ui/Panel';
 
 /** A model fetched this recently is current enough for the panel. */
 const MODEL_FRESH_MS = 2000;
@@ -105,9 +107,7 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
         />
       ) : (
         <>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-ui-subtle">
-            Component
-          </div>
+          <SectionTitle>Component</SectionTitle>
           <div className="mt-1 font-medium text-ui-fg">{label}</div>
           <p className="mt-2 text-xs text-ui-subtle">
             Details, other appearances and dependencies show up once the map is saved.
@@ -224,43 +224,43 @@ function ComponentDetails({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <select
-          aria-label="Kind"
-          className="ui-input h-7 w-auto bg-ui-sunken pl-2 text-[11px] uppercase tracking-wide"
-          value={component.kind}
-          disabled={!canEdit}
-          onChange={(e) => void save({ kind: e.target.value })}
-        >
-          {MODEL_COMPONENT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABELS[k]}
-            </option>
-          ))}
-        </select>
-        {canEdit && (
-          <div className="flex gap-2 text-xs">
-            {elsewhere.length > 0 && (
+      <SectionTitle
+        actions={
+          canEdit && (
+            <div className="flex gap-2 text-xs">
+              {elsewhere.length > 0 && (
+                <button
+                  type="button"
+                  className="text-ui-subtle hover:text-ui-fg"
+                  title="Make this shape its own component"
+                  onClick={() => unlinkComponent(element.id)}
+                >
+                  Unlink
+                </button>
+              )}
               <button
                 type="button"
-                className="text-ui-subtle hover:text-ui-fg"
-                title="Make this shape its own component"
-                onClick={() => unlinkComponent(element.id)}
+                className="text-ui-accent hover:text-ui-accent-hover"
+                onClick={() => setLinking((v) => !v)}
+                aria-expanded={linking}
               >
-                Unlink
+                Link to…
               </button>
-            )}
-            <button
-              type="button"
-              className="text-ui-accent hover:text-ui-accent-hover"
-              onClick={() => setLinking((v) => !v)}
-              aria-expanded={linking}
-            >
-              Link to…
-            </button>
-          </div>
-        )}
-      </div>
+            </div>
+          )
+        }
+      >
+        Component
+      </SectionTitle>
+      <Select
+        label="Kind"
+        size="sm"
+        className="w-auto"
+        value={component.kind}
+        disabled={!canEdit}
+        options={MODEL_COMPONENT_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+        onChange={(kind) => void save({ kind })}
+      />
 
       {linking && (
         <div

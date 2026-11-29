@@ -7,6 +7,8 @@ import { useDiagramStore } from '../../stores/diagramStore';
 import { useGitHubStore } from '../../stores/githubStore';
 import RepoBrowser from '../github/RepoBrowser';
 import type { PortalElement, PortalStyle, GitHubLink } from '@mavisdraw/types';
+import Select from '../ui/Select';
+import { Field, SectionTitle } from '../ui/Panel';
 
 const PORTAL_STYLES: { value: PortalStyle; label: string }[] = [
   { value: 'card', label: 'Card' },
@@ -54,10 +56,10 @@ export default function PortalProperties() {
   );
 
   const handleStyleChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
+    (portalStyle: PortalStyle) => {
       if (!selectedPortal) return;
       updateElement(selectedPortal.id, {
-        portalStyle: e.target.value as PortalStyle,
+        portalStyle,
       } as Partial<PortalElement>);
     },
     [selectedPortal, updateElement],
@@ -77,9 +79,8 @@ export default function PortalProperties() {
   }, [selectedPortal, activeDiagramId, createDiagram, updateElement]);
 
   const handleLinkExisting = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
+    (diagramId: string) => {
       if (!selectedPortal) return;
-      const diagramId = e.target.value;
       if (diagramId) {
         updateElement(selectedPortal.id, {
           targetDiagramId: diagramId,
@@ -125,19 +126,20 @@ export default function PortalProperties() {
   const hasTarget = selectedPortal.targetDiagramId !== '';
   const targetDiagram = hasTarget ? diagrams.get(selectedPortal.targetDiagramId) : null;
 
+  const action = 'ui-btn ui-btn-sm w-full justify-start';
   return (
-    <div className="ui-island w-60 animate-slide-in-right p-3" data-testid="portal-properties">
-      <h3 className="text-xs font-semibold text-ui-subtle uppercase tracking-wide mb-2">
-        Portal Properties
-      </h3>
+    <div
+      className="ui-island flex w-60 animate-slide-in-right flex-col gap-3 p-3"
+      data-testid="portal-properties"
+      role="group"
+      aria-label="Portal"
+    >
+      <SectionTitle>Portal</SectionTitle>
 
-      {/* Label */}
-      <div className="mb-3">
-        <label className="text-xs text-ui-subtle block mb-1">Label</label>
+      <Field label="Label">
         <input
           type="text"
-          className="w-full px-2 py-1 text-sm border border-ui-border-strong rounded
-            focus:outline-none focus:border-ui-accent"
+          className="ui-input h-8 px-2.5"
           value={selectedPortal.label}
           onChange={handleLabelChange}
           // Renamed everywhere it appears once you're done typing
@@ -145,87 +147,66 @@ export default function PortalProperties() {
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           placeholder="Portal label"
         />
-      </div>
+      </Field>
 
-      {/* Portal style */}
-      <div className="mb-3">
-        <label className="text-xs text-ui-subtle block mb-1">Style</label>
-        <select
-          className="ui-input"
+      <Field label="Style">
+        <Select
+          label="Style"
+          size="sm"
           value={selectedPortal.portalStyle}
+          options={PORTAL_STYLES}
           onChange={handleStyleChange}
-        >
-          {PORTAL_STYLES.map((style) => (
-            <option key={style.value} value={style.value}>
-              {style.label}
-            </option>
-          ))}
-        </select>
-      </div>
+        />
+      </Field>
 
-      {/* Target info */}
       {hasTarget && targetDiagram && (
-        <div className="mb-3 px-2 py-1.5 bg-ui-accent-soft rounded text-xs text-ui-accent">
-          Linked to: <strong>{targetDiagram.title}</strong>
+        <div className="rounded-md bg-ui-accent-soft px-2 py-1.5 text-xs text-ui-accent">
+          Opens into <strong>{targetDiagram.title}</strong>
         </div>
       )}
 
-      {/* Actions */}
-      <div className="space-y-1.5">
-        {!hasTarget && (
+      <div className="flex flex-col gap-1.5">
+        {hasTarget ? (
           <>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-ui-accent-soft text-ui-accent
-                hover:bg-ui-accent/15 rounded transition-colors"
-              onClick={handleCreateChildDiagram}
-            >
-              Create New Child Diagram
-            </button>
-
-            <div>
-              <label className="text-xs text-ui-subtle block mb-1">Link Existing</label>
-              <select className="ui-input h-7 pl-2 text-xs" value="" onChange={handleLinkExisting}>
-                <option value="">Select diagram...</option>
-                {availableDiagrams.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </>
-        )}
-
-        {hasTarget && (
-          <>
-            <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-ui-accent-soft text-ui-accent
-                hover:bg-ui-accent/15 rounded transition-colors"
+              type="button"
+              className={`${action} ui-btn-secondary`}
               onClick={handleEnterDiagram}
             >
-              Enter Diagram
+              Open the diagram
             </button>
-
-            <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-ui-sunken text-ui-muted
-                hover:bg-ui-hover rounded transition-colors"
-              onClick={handleDetach}
-            >
+            <button type="button" className={`${action} ui-btn-ghost`} onClick={handleDetach}>
               Detach
             </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`${action} ui-btn-secondary`}
+              onClick={handleCreateChildDiagram}
+            >
+              Create a child diagram
+            </button>
+            <Field label="Or open into one that exists">
+              <Select
+                label="Link an existing diagram"
+                size="sm"
+                value=""
+                placeholder="Choose a diagram…"
+                options={availableDiagrams.map((d) => ({ value: d.id, label: d.title }))}
+                onChange={handleLinkExisting}
+              />
+            </Field>
           </>
         )}
       </div>
 
-      {/* GitHub Link */}
-      <div className="mt-3 border-t pt-3">
-        <h4 className="text-xs font-semibold text-ui-subtle uppercase tracking-wide mb-2">
-          GitHub Link
-        </h4>
-
+      <div className="flex flex-col gap-1.5 border-t border-ui-border pt-3">
+        <SectionTitle as="h4">GitHub</SectionTitle>
         {selectedPortal.githubLink ? (
-          <div className="space-y-1.5">
-            <div className="px-2 py-1.5 bg-ui-sunken rounded text-xs text-ui-fg">
+          <>
+            <div className="rounded-md bg-ui-sunken px-2 py-1.5 text-xs text-ui-fg">
               <span className="font-medium">
                 {selectedPortal.githubLink.owner}/{selectedPortal.githubLink.repo}
               </span>
@@ -239,31 +220,31 @@ export default function PortalProperties() {
                 )}
             </div>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs bg-ui-sunken text-ui-muted
-                hover:bg-ui-hover rounded transition-colors"
+              type="button"
+              className={`${action} ui-btn-secondary`}
               onClick={() => setShowRepoBrowser(true)}
             >
-              Browse Code
+              Browse the code
             </button>
             <button
-              className="w-full text-left px-2 py-1.5 text-xs text-ui-danger
-                hover:bg-ui-danger/10 rounded transition-colors"
+              type="button"
+              className={`${action} ui-btn-ghost text-ui-danger hover:bg-ui-danger/10 hover:text-ui-danger`}
               onClick={handleUnlinkGitHub}
             >
-              Unlink Repository
+              Unlink the repository
             </button>
-          </div>
+          </>
         ) : connections.length > 0 ? (
           <button
-            className="w-full text-left px-2 py-1.5 text-xs bg-ui-fg text-ui-bg
-              hover:opacity-90 rounded transition-colors"
+            type="button"
+            className={`${action} ui-btn-secondary`}
             onClick={() => setShowRepoBrowser(true)}
           >
-            Link Repository
+            Link a repository
           </button>
         ) : (
           <p className="text-xs text-ui-subtle">
-            Connect a GitHub account first via the GitHub button in the toolbar.
+            Connect a GitHub account first: GitHub, in the top bar.
           </p>
         )}
       </div>

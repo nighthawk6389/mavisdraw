@@ -52,3 +52,34 @@ export function PanelHeader({
     </div>
   );
 }
+
+/**
+ * The title of an inspector (style, component, portal) or of a part of one:
+ * the small label the panels share, with room on the right for actions.
+ */
+export function SectionTitle({
+  children,
+  actions,
+  as: Heading = 'h3',
+}: {
+  children: ReactNode;
+  actions?: ReactNode;
+  as?: 'h3' | 'h4';
+}) {
+  return (
+    <div className="flex min-h-6 items-center justify-between gap-2">
+      <Heading className="ui-label">{children}</Heading>
+      {actions}
+    </div>
+  );
+}
+
+/** A control with its name above it, in an inspector. */
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[11px] font-medium text-ui-subtle">{label}</span>
+      {children}
+    </label>
+  );
+}

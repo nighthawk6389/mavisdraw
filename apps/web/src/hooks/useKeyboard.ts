@@ -98,6 +98,7 @@ export function shortcutsStandAside(event: KeyboardEvent): boolean {
     target.tagName === 'INPUT' ||
     target.tagName === 'TEXTAREA' ||
     target.tagName === 'SELECT' ||
+    target.getAttribute('role') === 'combobox' ||
     target.isContentEditable
   ) {
     return true;

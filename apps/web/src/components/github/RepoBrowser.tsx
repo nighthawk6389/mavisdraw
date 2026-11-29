@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useGitHubStore } from '../../stores/githubStore';
 import type { GitHubLink } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
+import Select from '../ui/Select';
 
 interface RepoBrowserProps {
   connectionId: string;
@@ -164,17 +165,14 @@ export default function RepoBrowser({
         {step === 'tree' && branches.length > 0 && (
           <div className="flex items-center gap-2 border-b px-4 py-2">
             <label className="text-xs text-ui-subtle">Branch:</label>
-            <select
+            <Select
+              label="Branch"
+              size="sm"
+              className="w-auto"
               value={selectedRef}
-              onChange={(e) => setSelectedRef(e.target.value)}
-              className="ui-input h-7 w-auto pl-2 text-xs"
-            >
-              {branches.map((b) => (
-                <option key={b.name} value={b.name}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+              options={branches.map((b) => ({ value: b.name, label: b.name }))}
+              onChange={setSelectedRef}
+            />
             {currentPath && (
               <span className="text-xs text-ui-subtle">/ {currentPath}</span>
             )}

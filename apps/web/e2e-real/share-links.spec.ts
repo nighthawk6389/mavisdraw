@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { API_URL, apiCreateProject, openProject, registerUser, runSql } from './helpers';
+import { choose } from '../e2e/helpers/select';
 
 test('a share link can expire: the dialog says when, and past it nobody new joins', async ({
   browser,
@@ -11,7 +12,7 @@ test('a share link can expire: the dialog says when, and past it nobody new join
   await openProject(page, 'Expiring Links');
 
   await page.getByRole('button', { name: 'Share' }).click();
-  await page.getByLabel('Link expires').selectOption({ label: 'Expires in 7 days' });
+  await choose(page.getByRole('combobox', { name: 'Link expires' }), 'Expires in 7 days');
   await page.getByRole('button', { name: 'Create Link' }).click();
   const link = await page.locator('input[readonly]').inputValue();
   const token = link.split('/share/')[1];

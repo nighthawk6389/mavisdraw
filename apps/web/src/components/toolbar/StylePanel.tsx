@@ -23,6 +23,8 @@ import type {
   ElementType,
   RectangleElement,
 } from '@mavisdraw/types';
+import Select from '../ui/Select';
+import { SectionTitle } from '../ui/Panel';
 
 type Swatch = { value: string; name: string };
 
@@ -452,7 +454,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 overflow-y-auto p-3 [scrollbar-width:thin]"
     >
       {header}
-      <h3 className="ui-label">Style</h3>
+      <SectionTitle>Style</SectionTitle>
       {preview && (
         <p data-testid="next-shape-style" className="-mt-2 text-xs text-ui-subtle">
           For the next {preview.type === 'freedraw' ? 'drawing' : preview.type} you draw
@@ -713,19 +715,13 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
 
           {/* Font Family */}
           <Section label="Font">
-            <select
-              className="ui-input h-7 rounded-md pl-2 text-xs"
-              value={
-                textTargets[0]?.fontFamily ?? 'hand-drawn'
-              }
-              onChange={(e) => applyToText({ fontFamily: e.target.value as FontFamily })}
-            >
-              {FONT_FAMILIES.map((ff) => (
-                <option key={ff.value} value={ff.value}>
-                  {ff.label}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Font"
+              size="sm"
+              value={textTargets[0]?.fontFamily ?? 'hand-drawn'}
+              options={FONT_FAMILIES}
+              onChange={(fontFamily: FontFamily) => applyToText({ fontFamily })}
+            />
           </Section>
 
           {/* Font Size */}

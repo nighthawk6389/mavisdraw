@@ -29,8 +29,6 @@
   --ui-shadow-pop: 0 0 0 1px rgb(16 24 40 / 0.05), 0 4px 8px -2px rgb(16 24 40 / 0.08),
     0 16px 32px -6px rgb(16 24 40 / 0.16);
   --ui-shadow-dialog: 0 0 0 1px rgb(16 24 40 / 0.05), 0 24px 64px -12px rgb(16 24 40 / 0.28);
-  /* A select's chevron, in --ui-subtle (a data URL can't read a variable) */
-  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='rgb(112 117 130)' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
 }
 
 :root.dark {
@@ -53,8 +51,6 @@
   --ui-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.3), 0 4px 16px -2px rgb(0 0 0 / 0.5);
   --ui-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.35), 0 16px 40px -8px rgb(0 0 0 / 0.6);
   --ui-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 24px 64px -12px rgb(0 0 0 / 0.7);
-  /* A select's chevron, in --ui-subtle (a data URL can't read a variable) */
-  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='rgb(138 138 152)' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
 }
 
 * {
@@ -168,12 +164,9 @@ canvas:focus-visible {
   .ui-input {
     @apply h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-150 placeholder:text-ui-subtle hover:border-ui-border-strong focus:border-ui-accent focus:outline-none focus:ring-4 focus:ring-ui-accent/15;
   }
-  /* A native select that looks like the other fields, with its own chevron */
-  select.ui-input {
-    @apply cursor-pointer appearance-none bg-no-repeat pr-8 disabled:cursor-default disabled:opacity-60;
-    background-image: var(--ui-chevron);
-    background-position: right 0.5rem center;
-    background-size: 1rem 1rem;
+  /* The Select's button (components/ui/Select.tsx): a field with a chevron */
+  .ui-select {
+    @apply inline-flex cursor-pointer items-center gap-1.5 text-left disabled:cursor-default disabled:opacity-60;
   }
   .ui-kbd {
     @apply inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-ui-border bg-ui-sunken px-1 font-sans text-[11px] font-medium leading-none text-ui-subtle;
