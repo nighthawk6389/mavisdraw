@@ -11,6 +11,17 @@ import type { Point, Viewport, Bounds } from '@mavisdraw/types';
  *   screenX = canvasX * zoom + scrollX
  *   screenY = canvasY * zoom + scrollY
  */
+/** Where content may be framed on the canvas (screen pixels), and how close. */
+export interface FitFrame {
+  /** Covered on the left (the tools) */
+  left?: number;
+  /** Covered on the right (the inspector) */
+  right?: number;
+  top?: number;
+  /** Never closer than this */
+  maxZoom?: number;
+}
+
 export class ViewportManager {
   private scrollX = 0;
   private scrollY = 0;
@@ -113,21 +124,29 @@ export class ViewportManager {
 
   /**
    * Adjust the viewport so that the given bounds are fully visible
-   * and centered, with optional padding (in screen pixels).
+   * and centered, with optional padding (in screen pixels). `frame` keeps it
+   * clear of what floats over the canvas (the tools on the left, the
+   * inspector on the right) and caps the zoom, so a level with one box isn't
+   * shown at 700%.
    */
   zoomToFit(
     bounds: Bounds,
     viewportWidth: number,
     viewportHeight: number,
     padding = 40,
+    frame: FitFrame = {},
   ): void {
     if (bounds.width === 0 && bounds.height === 0) {
       this.reset();
       return;
     }
 
-    const availableWidth = viewportWidth - padding * 2;
-    const availableHeight = viewportHeight - padding * 2;
+    const left = frame.left ?? 0;
+    const top = frame.top ?? 0;
+    const areaWidth = viewportWidth - left - (frame.right ?? 0);
+    const areaHeight = viewportHeight - top;
+    const availableWidth = areaWidth - padding * 2;
+    const availableHeight = areaHeight - padding * 2;
 
     if (availableWidth <= 0 || availableHeight <= 0) {
       this.reset();
@@ -135,20 +154,20 @@ export class ViewportManager {
     }
 
     // Compute the zoom that fits the bounds into the available area
-    const zoomX = availableWidth / bounds.width;
-    const zoomY = availableHeight / bounds.height;
+    const zoomX = availableWidth / Math.max(bounds.width, 1);
+    const zoomY = availableHeight / Math.max(bounds.height, 1);
     const newZoom = Math.max(
       this.MIN_ZOOM,
-      Math.min(this.MAX_ZOOM, Math.min(zoomX, zoomY)),
+      Math.min(frame.maxZoom ?? this.MAX_ZOOM, this.MAX_ZOOM, Math.min(zoomX, zoomY)),
     );
 
-    // Center the bounds in the viewport
+    // Center the bounds in the area
     const centerX = bounds.x + bounds.width / 2;
     const centerY = bounds.y + bounds.height / 2;
 
     this.zoom = newZoom;
-    this.scrollX = viewportWidth / 2 - centerX * newZoom;
-    this.scrollY = viewportHeight / 2 - centerY * newZoom;
+    this.scrollX = left + areaWidth / 2 - centerX * newZoom;
+    this.scrollY = top + areaHeight / 2 - centerY * newZoom;
     this.onChange?.();
   }
 

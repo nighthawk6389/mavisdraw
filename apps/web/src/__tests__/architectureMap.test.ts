@@ -15,6 +15,7 @@ import { findDirtyDiagrams, recordSaved, resetSaveTracking } from '../services/s
 import { computeLayout, tidyUpDiagram } from '../layout/autoLayout';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { applyProposal } from '../components/agent/applyProposal';
+import { segmentCrossesRect } from '@mavisdraw/math';
 
 // Creating nested diagrams also creates them on the server; not under test here
 const saveRelationship = vi.hoisted(() => vi.fn(async () => ({})));
@@ -217,6 +218,88 @@ describe('Mermaid import', () => {
     expect(rootArrows).toHaveLength(2); // + User → Web
   });
 
+  it('no connector runs through a shape it doesn’t join, and no label sits on one', async () => {
+    // The services map a new user generated, where lines crossed boxes
+    const graph = parseMermaidFlowchart(`flowchart LR
+      orders[orders] -->|calls| stripe[Stripe]
+      orders -->|publishes| op[order-placed]
+      orders -->|calls| ledger[ledger]
+      op -->|consumed by| billing[billing]
+      op -->|consumed by| notifications[notifications]
+      billing -->|uses| ledger
+      billing -->|publishes| ii[invoice-issued]
+      ii -->|consumed by| notifications
+      notifications -->|calls| sendgrid[SendGrid]`);
+    await importMermaidGraph(graph, { x: 0, y: 0 });
+    const shapes = all().filter((e) => e.type === 'rectangle');
+    expect(shapes).toHaveLength(8);
+    const arrows = all().filter((e) => e.type === 'arrow') as LinearElement[];
+    for (const arrow of arrows) {
+      const joins = [arrow.startBinding?.elementId, arrow.endBinding?.elementId];
+      const others = shapes.filter((s) => !joins.includes(s.id));
+      for (let i = 1; i < arrow.points.length; i++) {
+        const p = { x: arrow.x + arrow.points[i - 1][0], y: arrow.y + arrow.points[i - 1][1] };
+        const q = { x: arrow.x + arrow.points[i][0], y: arrow.y + arrow.points[i][1] };
+        for (const s of others) {
+          expect(segmentCrossesRect(p, q, s), `${arrow.id} × ${s.id}`).toBe(false);
+        }
+      }
+    }
+    const labels = all().filter(
+      (e) => e.type === 'text' && arrows.some((a) => a.id === (e as TextElement).containerId),
+    );
+    expect(labels).toHaveLength(9);
+    for (const label of labels) {
+      for (const s of shapes) {
+        const overlaps =
+          label.x < s.x + s.width &&
+          label.x + label.width > s.x &&
+          label.y < s.y + s.height &&
+          label.y + label.height > s.y;
+        expect(overlaps, `${textOf(label)} on a shape`).toBe(false);
+      }
+    }
+    // …or on another label
+    for (const [i, l] of labels.entries()) {
+      for (const m of labels.slice(i + 1)) {
+        const clash =
+          l.x < m.x + m.width &&
+          l.x + l.width > m.x &&
+          l.y < m.y + m.height &&
+          l.y + l.height > m.y;
+        expect(clash, `${textOf(l)} on ${textOf(m)}`).toBe(false);
+      }
+    }
+  });
+
+  it('a connector whose straight line would cut through shapes bends around them', async () => {
+    await importMermaidGraph(
+      parseMermaidFlowchart(`flowchart TB
+        a[A] --> b[B] --> c[C] --> d[D]
+        a --> d`),
+      { x: 0, y: 0 },
+    );
+    const root = labelled(ROOT);
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((n) => root.get(n)!);
+    const arrows = all().filter((e) => e.type === 'arrow') as LinearElement[];
+    const skip = arrows.find(
+      (x) => x.startBinding?.elementId === a.id && x.endBinding?.elementId === d.id,
+    )!;
+    expect(skip.routingMode).toBe('curved');
+    expect(skip.points.length).toBeGreaterThan(2);
+    for (let i = 1; i < skip.points.length; i++) {
+      const p = { x: skip.x + skip.points[i - 1][0], y: skip.y + skip.points[i - 1][1] };
+      const q = { x: skip.x + skip.points[i][0], y: skip.y + skip.points[i][1] };
+      expect(segmentCrossesRect(p, q, b)).toBe(false);
+      expect(segmentCrossesRect(p, q, c)).toBe(false);
+    }
+    // Its ends leave towards its first and last bends, still on the shapes they join
+    expect(skip.startBinding?.elementId).toBe(a.id);
+    expect(skip.endBinding?.elementId).toBe(d.id);
+    // Neighbours stay straight
+    expect(arrows.filter((x) => x !== skip).every((x) => x.points.length === 2)).toBe(true);
+  });
+
   it('gives a database or a queue room for its label inside its lid and ends', async () => {
     const graph = parseMermaidFlowchart(`flowchart LR
       svc[Orders] --> db[orders PostgreSQL database]
@@ -314,8 +397,14 @@ describe('applying AI proposals', () => {
     const cache = store().elements.get(arrow.endBinding!.elementId)!;
     expect(cache.diagramId).toBe(ROOT);
     expect(cache.id).not.toBe(elsewhere.id);
-    // Placed beside the existing content
-    expect(cache.x).toBeGreaterThan(api.x + api.width);
+    // Beside the API it connects to, not on it
+    const apart =
+      cache.x >= api.x + api.width ||
+      cache.x + cache.width <= api.x ||
+      cache.y >= api.y + api.height ||
+      cache.y + cache.height <= api.y;
+    expect(apart).toBe(true);
+    expect(Math.hypot(cache.x - api.x, cache.y - api.y)).toBeLessThan(400);
   });
 
   it('uses a shape the diagram already has, not a second one with the same name', async () => {

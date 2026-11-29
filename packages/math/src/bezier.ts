@@ -359,3 +359,38 @@ function lerpPoint(a: Point, b: Point, t: number): Point {
     y: a.y + (b.y - a.y) * t,
   };
 }
+
+/**
+ * Smooth cubic segments through an ordered list of points (Catmull-Rom-style
+ * tangents): a curved connector with bends, drawn the same on the canvas and
+ * in exports. Each segment runs from the previous end (the first from
+ * `points[0]`) to `end`.
+ */
+export function smoothCurveSegments(
+  points: Point[],
+  tension = 0.35,
+): { cp1: Point; cp2: Point; end: Point }[] {
+  const n = points.length;
+  if (n < 2) return [];
+  const tangent = (i: number): Point => {
+    if (i === 0) return { x: points[1].x - points[0].x, y: points[1].y - points[0].y };
+    if (i === n - 1) {
+      return { x: points[n - 1].x - points[n - 2].x, y: points[n - 1].y - points[n - 2].y };
+    }
+    return {
+      x: (points[i + 1].x - points[i - 1].x) / 2,
+      y: (points[i + 1].y - points[i - 1].y) / 2,
+    };
+  };
+  const segments: { cp1: Point; cp2: Point; end: Point }[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const t0 = tangent(i);
+    const t1 = tangent(i + 1);
+    segments.push({
+      cp1: { x: points[i].x + t0.x * tension, y: points[i].y + t0.y * tension },
+      cp2: { x: points[i + 1].x - t1.x * tension, y: points[i + 1].y - t1.y * tension },
+      end: points[i + 1],
+    });
+  }
+  return segments;
+}

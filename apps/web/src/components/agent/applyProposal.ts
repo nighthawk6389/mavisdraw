@@ -12,6 +12,7 @@ import { useDiagramStore } from '../../stores/diagramStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { registerNewDiagram } from '../../services/diagramSync';
 import { computeLayout } from '../../layout/autoLayout';
+import { spotBeside } from '../../layout/placement';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
 import { colourNewShape } from '../../editor/patternStyle';
 import { getCanvasController } from '../canvas/canvasController';
@@ -243,9 +244,35 @@ async function applyTo(
       'LR',
     );
 
+    // One new shape joined to one that's here: beside it, clear of the rest
+    const alone = newShapes.length === 1 ? newShapes[0] : null;
+    const partners = alone
+      ? connections
+          .filter((c) => c.from.id === alone.id || c.to.id === alone.id)
+          .map((c) => (c.from.id === alone.id ? c.to : c.from))
+          .filter((el) => !newIds.has(el.id))
+      : [];
+    const beside =
+      alone && partners.length === 1
+        ? spotBeside(
+            partners[0],
+            alone,
+            existing.concat(
+              Array.from(elements.values()).filter(
+                (e) => e.diagramId === diagramId && !e.isDeleted && e.type === 'text',
+              ),
+            ),
+            new Set([partners[0].id]),
+          )
+        : null;
+
     let originX: number;
     let originY: number;
-    if (existing.length > 0) {
+    if (beside) {
+      // (the cluster is this one shape, at 0,0 of its layout)
+      originX = beside.x - positions.get(alone!.id)!.x;
+      originY = beside.y - positions.get(alone!.id)!.y;
+    } else if (existing.length > 0) {
       const maxX = Math.max(...existing.map((e) => e.x + e.width));
       // Line up with the existing shapes the new ones connect to, if any
       const anchors = connections

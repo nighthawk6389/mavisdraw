@@ -30,9 +30,11 @@ import {
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useCommentsStore } from '../stores/commentsStore';
+import { useSelectionStore } from '../stores/selectionStore';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { connectElements, makeLabel } from '../editor/elementFactory';
 import { colourNewShape } from '../editor/patternStyle';
+import { spotBeside } from '../layout/placement';
 import { loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { useRepoStore } from './repoStore';
@@ -121,6 +123,16 @@ export function analyzeRepoSet(
 
 // ── Generate ───────────────────────────────────────────────────────────
 
+/**
+ * A map that's just been drawn: all of it in view, with nothing selected
+ * (a selection would open the style panel over it).
+ */
+function showWholeMap(): void {
+  useSelectionStore.getState().clearSelection();
+  getCanvasController()?.invalidate();
+  getCanvasController()?.zoomToFit();
+}
+
 export interface GenerateResult {
   components: number;
   resources: number;
@@ -152,6 +164,7 @@ export async function generateMapFromRepo(
     },
   });
   await saveBaseline(source, model);
+  showWholeMap();
   return {
     components: model.components.length,
     resources: model.resources.length,
@@ -198,6 +211,7 @@ export async function generateMapFromRepos(
     },
     model,
   );
+  showWholeMap();
   return {
     repos: read.length,
     truncated: read.filter((r) => r.truncated).length,
@@ -614,14 +628,14 @@ function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
   const store = useElementsStore.getState();
   const look = resourceLook(r);
   const own = stencilById(look.stencil)?.size;
-  const shape = store.createElement(
-    look.type,
-    near.diagramId,
-    near.x,
-    near.y + near.height + 160,
-    own?.width ?? 180,
-    own?.height ?? (look.type === 'cylinder' ? 110 : 70),
-  );
+  const size = {
+    width: own?.width ?? 180,
+    height: own?.height ?? (look.type === 'cylinder' ? 110 : 70),
+  };
+  // Beside what uses it, clear of everything else, its connector too
+  const onLevel = Array.from(store.elements.values()).filter((e) => e.diagramId === near.diagramId);
+  const at = spotBeside(near, size, onLevel, new Set([near.id]));
+  const shape = store.createElement(look.type, near.diagramId, at.x, at.y, size.width, size.height);
   if (look.icon) shape.icon = look.icon;
   colourNewShape(shape, { type: look.type, stencil: look.stencil });
   if (shape.type === 'rectangle') {

@@ -7,7 +7,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { routeElbow } from '@mavisdraw/math';
+import { routeElbow, smoothCurveSegments } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
 import {
   cylinderPaths,
@@ -376,6 +376,32 @@ function linear(el: LinearElement, ctx: Ctx): string {
           el,
         )
       : `<path d="M ${sx} ${sy} Q ${num(cx)} ${num(cy)} ${ex} ${ey}" fill="none" ${strokeAttrs(el, ctx)} />`;
+  } else if (el.routingMode === 'curved') {
+    // Through its bends, as the canvas draws it
+    const segments = smoothCurveSegments(pts.map(([x, y]) => ({ x, y })));
+    body = ctx.sketchy
+      ? roughPaths(
+          ctx,
+          (g, o) =>
+            g.curve(
+              [
+                pts[0],
+                ...segments.flatMap((s) => [
+                  [s.cp1.x, s.cp1.y] as [number, number],
+                  [s.cp2.x, s.cp2.y] as [number, number],
+                  [s.end.x, s.end.y] as [number, number],
+                ]),
+              ],
+              o,
+            ),
+          el,
+        )
+      : `<path d="M ${pts[0].join(' ')} ${segments
+          .map(
+            (s) =>
+              `C ${num(s.cp1.x)} ${num(s.cp1.y)} ${num(s.cp2.x)} ${num(s.cp2.y)} ${num(s.end.x)} ${num(s.end.y)}`,
+          )
+          .join(' ')}" fill="none" ${strokeAttrs(el, ctx)} />`;
   } else {
     body = ctx.sketchy
       ? roughPaths(ctx, (g, o) => g.linearPath(pts, o), el)

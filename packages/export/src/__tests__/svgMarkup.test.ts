@@ -83,6 +83,22 @@ describe('renderSvgMarkup', () => {
     expect(svg).toContain(`font-family="'Architects Daughter', 'Segoe Print'`);
   });
 
+  it('a curved connector with bends is a smooth curve through them, as on the canvas', () => {
+    const curved = {
+      ...arrow,
+      routingMode: 'curved',
+      points: [
+        [0, 0],
+        [40, -40],
+        [80, 0],
+      ],
+    } as MavisElement;
+    const svg = renderSvgMarkup([curved]);
+    // Cubic segments ending on each bend, not straight lines between them
+    expect(svg).toMatch(/<path d="M 0 0 C [^"]* 40 -40 C [^"]* 80 0"/);
+    expect(svg).not.toContain('L 40 -40');
+  });
+
   it('centres connector labels on the route, on a backdrop the line does not cross', () => {
     const onArrow = { ...arrow, boundElements: [{ id: 'al', type: 'text' }] } as MavisElement;
     const arrowLabel = el({

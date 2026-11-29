@@ -352,3 +352,41 @@ test.describe('Combined Zoom and Pan', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// ─── Zoom to fit ─────────────────────────────────────────────────
+
+test.describe('Zoom to fit', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+  });
+
+  test('frames what’s drawn clear of the tools, never closer than 150%', async ({ page }) => {
+    const box = (await getCanvasBox(page))!;
+    // One small box, drawn far to the left
+    await page.keyboard.press('r');
+    await page.mouse.move(box.x + 90, box.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 170, box.y + 340, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(box.x + box.width - 200, box.y + 120);
+
+    await page.keyboard.press('Shift+1');
+    const vp = await getViewport(page);
+    // A small box isn't blown up to fill the screen
+    expect(vp.zoom).toBeLessThanOrEqual(1.5);
+    // …and it sits beside the tools, not under them
+    const shape = await page.evaluate(
+      () =>
+        (window as any).__MAVISDRAW__
+          .getActiveElements()
+          .find((e: { type: string }) => e.type === 'rectangle') as {
+          x: number;
+          width: number;
+        },
+    );
+    const tools = (await page.getByTestId('toolbar').boundingBox())!;
+    const left = box.x + shape.x * vp.zoom + vp.scrollX;
+    expect(left).toBeGreaterThan(tools.x + tools.width);
+  });
+});

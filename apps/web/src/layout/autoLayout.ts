@@ -14,6 +14,19 @@ export interface LayoutEdge {
   to: string;
   /** Labelled edges get more room between ranks. */
   labelled?: boolean;
+  /** The label's size, when known: the layout leaves that much room for it. */
+  label?: { width: number; height: number };
+}
+
+export interface LayoutResult {
+  /** Top-left of each node, the layout's bounding box starting at (0, 0). */
+  positions: Map<string, Point>;
+  /**
+   * Each edge's route (by index in `edges`), from one node's outline to the
+   * other's, in the same coordinates; an edge spanning several ranks bends
+   * around the nodes in between. Null for an edge that wasn't laid out.
+   */
+  routes: Array<Point[] | null>;
 }
 
 /**
@@ -26,19 +39,32 @@ export async function computeLayout(
   edges: LayoutEdge[],
   direction: LayoutDirection = 'TB',
 ): Promise<Map<string, Point>> {
+  return (await layoutGraph(nodes, edges, direction)).positions;
+}
+
+/** `computeLayout`, with the route each edge takes. */
+export async function layoutGraph(
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  direction: LayoutDirection = 'TB',
+): Promise<LayoutResult> {
   const result = new Map<string, Point>();
-  if (nodes.length === 0) return result;
+  const routes: Array<Point[] | null> = edges.map(() => null);
+  if (nodes.length === 0) return { positions: result, routes };
 
   const dagreModule = await import('@dagrejs/dagre');
   const dagre = (dagreModule as unknown as { default?: typeof dagreModule }).default ?? dagreModule;
 
+  // Labels whose size is known get their own room (dagre places them on a
+  // rank of their own between the nodes); otherwise ranks are just further apart
+  const sized = edges.some((e) => e.label);
   const anyLabels = edges.some((e) => e.labelled);
   const g = new dagre.graphlib.Graph({ multigraph: true });
   g.setGraph({
     rankdir: direction,
     nodesep: 60,
-    ranksep: anyLabels ? 110 : 80,
-    edgesep: 20,
+    ranksep: sized ? 70 : anyLabels ? 110 : 80,
+    edgesep: 30,
     marginx: 0,
     marginy: 0,
   });
@@ -47,7 +73,13 @@ export async function computeLayout(
   const ids = new Set(nodes.map((n) => n.id));
   for (const n of nodes) g.setNode(n.id, { width: n.width, height: n.height });
   edges.forEach((e, i) => {
-    if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to) g.setEdge(e.from, e.to, {}, `e${i}`);
+    if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) return;
+    g.setEdge(
+      e.from,
+      e.to,
+      e.label ? { width: e.label.width, height: e.label.height, labelpos: 'c' } : {},
+      `e${i}`,
+    );
   });
 
   dagre.layout(g);
@@ -63,7 +95,16 @@ export async function computeLayout(
     minY = Math.min(minY, y);
   }
   for (const [id, p] of result) result.set(id, { x: p.x - minX, y: p.y - minY });
-  return result;
+  edges.forEach((e, i) => {
+    if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) return;
+    const laid = g.edge({ v: e.from, w: e.to, name: `e${i}` }) as
+      | { points?: { x: number; y: number }[] }
+      | undefined;
+    if (laid?.points?.length) {
+      routes[i] = laid.points.map((p) => ({ x: p.x - minX, y: p.y - minY }));
+    }
+  });
+  return { positions: result, routes };
 }
 
 const NODE_TYPES = new Set([

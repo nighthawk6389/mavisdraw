@@ -39,7 +39,7 @@ import {
 } from '@mavisdraw/export/library';
 
 import type { Viewport } from '@mavisdraw/types';
-import { getCubicControlPoints } from '@mavisdraw/math';
+import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
 
 /** A hex colour at an opacity (rough.js fills take one colour). */
@@ -1253,7 +1253,7 @@ export class CanvasRenderer {
 
     // Multiple points: render piecewise smooth cubic bezier through all points
     const pts: Point[] = points.map(([px, py]) => ({ x: px, y: py }));
-    const segments = this.computeSmoothCurveSegments(pts);
+    const segments = smoothCurveSegments(pts);
 
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () => {
@@ -1277,48 +1277,6 @@ export class CanvasRenderer {
       }
       ctx.stroke();
     }
-  }
-
-  /**
-   * Compute smooth cubic bezier segments through an ordered list of points
-   * using Catmull-Rom-style tangent estimation.
-   */
-  private computeSmoothCurveSegments(
-    pts: Point[],
-  ): { cp1: Point; cp2: Point; end: Point }[] {
-    const n = pts.length;
-    if (n < 2) return [];
-
-    const tension = 0.35;
-    const tangents: Point[] = [];
-    for (let i = 0; i < n; i++) {
-      if (i === 0) {
-        tangents.push({ x: pts[1].x - pts[0].x, y: pts[1].y - pts[0].y });
-      } else if (i === n - 1) {
-        tangents.push({ x: pts[n - 1].x - pts[n - 2].x, y: pts[n - 1].y - pts[n - 2].y });
-      } else {
-        tangents.push({
-          x: (pts[i + 1].x - pts[i - 1].x) / 2,
-          y: (pts[i + 1].y - pts[i - 1].y) / 2,
-        });
-      }
-    }
-
-    const segments: { cp1: Point; cp2: Point; end: Point }[] = [];
-    for (let i = 0; i < n - 1; i++) {
-      segments.push({
-        cp1: {
-          x: pts[i].x + tangents[i].x * tension,
-          y: pts[i].y + tangents[i].y * tension,
-        },
-        cp2: {
-          x: pts[i + 1].x - tangents[i + 1].x * tension,
-          y: pts[i + 1].y - tangents[i + 1].y * tension,
-        },
-        end: pts[i + 1],
-      });
-    }
-    return segments;
   }
 
   private renderElbowLine(
@@ -1463,7 +1421,7 @@ export class CanvasRenderer {
           this.drawArrowhead(ctx, pts[0].x, pts[0].y, angle, arrowLength, arrowAngle, startArrowhead);
         }
       } else {
-        const segments = this.computeSmoothCurveSegments(pts);
+        const segments = smoothCurveSegments(pts);
         if (endArrowhead !== 'none' && segments.length > 0) {
           const lastSeg = segments[segments.length - 1];
           const angle = Math.atan2(lastSeg.end.y - lastSeg.cp2.y, lastSeg.end.x - lastSeg.cp2.x);

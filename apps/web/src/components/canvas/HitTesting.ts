@@ -5,6 +5,7 @@ import {
   cubicPoint,
   getSegmentOrientation,
   routeElbow,
+  smoothCurveSegments,
 } from '@mavisdraw/math';
 
 const HANDLE_SIZE = 8;
@@ -164,7 +165,7 @@ function hitTestCurvedLine(canvasPoint: Point, linear: LinearElement, tolerance:
   }
 
   // Multi-point curved line: test each smooth segment
-  const segments = computeSmoothCurveSegments(pts);
+  const segments = smoothCurveSegments(pts);
   const SAMPLES = 12;
   for (let s = 0; s < segments.length; s++) {
     const seg = segments[s];
@@ -179,48 +180,6 @@ function hitTestCurvedLine(canvasPoint: Point, linear: LinearElement, tolerance:
     }
   }
   return false;
-}
-
-/**
- * Compute smooth cubic bezier segments through ordered points (Catmull-Rom tangents).
- * Shared logic for hit testing - mirrors CanvasRenderer.computeSmoothCurveSegments.
- */
-function computeSmoothCurveSegments(
-  pts: Point[],
-): { cp1: Point; cp2: Point; end: Point }[] {
-  const n = pts.length;
-  if (n < 2) return [];
-
-  const tension = 0.35;
-  const tangents: Point[] = [];
-  for (let i = 0; i < n; i++) {
-    if (i === 0) {
-      tangents.push({ x: pts[1].x - pts[0].x, y: pts[1].y - pts[0].y });
-    } else if (i === n - 1) {
-      tangents.push({ x: pts[n - 1].x - pts[n - 2].x, y: pts[n - 1].y - pts[n - 2].y });
-    } else {
-      tangents.push({
-        x: (pts[i + 1].x - pts[i - 1].x) / 2,
-        y: (pts[i + 1].y - pts[i - 1].y) / 2,
-      });
-    }
-  }
-
-  const segments: { cp1: Point; cp2: Point; end: Point }[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    segments.push({
-      cp1: {
-        x: pts[i].x + tangents[i].x * tension,
-        y: pts[i].y + tangents[i].y * tension,
-      },
-      cp2: {
-        x: pts[i + 1].x - tangents[i + 1].x * tension,
-        y: pts[i + 1].y - tangents[i + 1].y * tension,
-      },
-      end: pts[i + 1],
-    });
-  }
-  return segments;
 }
 
 function hitTestElbowLine(

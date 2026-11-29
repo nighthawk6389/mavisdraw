@@ -35,7 +35,7 @@ import { WheelInterpreter } from './wheel';
 import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
 import { elementWorldBounds } from './CanvasRenderer';
-import { ViewportManager } from './ViewportManager';
+import { ViewportManager, type FitFrame } from './ViewportManager';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -581,7 +581,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             }
             if (childElements.length > 0) {
               const bounds = getContentBounds(childElements);
-              viewport.zoomToFit(bounds, containerW, containerH);
+              viewport.zoomToFit(
+                bounds,
+                containerW,
+                containerH,
+                64,
+                fitFrame(container, containerW),
+              );
             } else {
               viewport.reset();
             }
@@ -674,7 +680,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const els = Array.from(useElementsStore.getState().elements.values()).filter(
         (el) => el.diagramId === activeDiagramId && !el.isDeleted,
       );
-      if (els.length > 0) probe.zoomToFit(getContentBounds(els), w, h, 64);
+      if (els.length > 0) probe.zoomToFit(getContentBounds(els), w, h, 64, fitFrame(container, w));
       return probe.getViewport();
     })();
 
@@ -815,10 +821,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       renderer.invalidateStatic();
     };
     const fitBounds = (els: MavisElement[]) => {
-      const { width, height: h } = containerSize();
-      // With something selected, the style panel floats over the right side:
-      // frame the content beside it, not under it
-      const w = Math.max(width / 2, width - inspectorInset());
+      const { width: w, height: h } = containerSize();
       if (els.length === 0) {
         renderer.getViewport().reset();
       } else {
@@ -835,10 +838,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           w,
           h,
           64,
+          fitFrame(container, w),
         );
-        // Never blow tiny content up past 200%
-        const vp = renderer.getViewport().getViewport();
-        if (vp.zoom > 2) renderer.getViewport().zoomAt(w / 2, h / 2, 2 / vp.zoom);
       }
       renderer.invalidateStatic();
     };
@@ -1785,6 +1786,23 @@ const fadedCopies = new WeakMap<MavisElement, MavisElement>();
 const INSPECTOR_INSET = 224 + 24;
 
 /** How much of the canvas's right side the style panel covers (it shows for a selection). */
+/**
+ * Where content is framed when the canvas fits it: clear of the tools on the
+ * left and the inspector on the right (with something selected it floats
+ * there), and never closer than 150%, so a level with one box isn't shown huge.
+ */
+function fitFrame(container: HTMLElement, width: number): FitFrame {
+  const box = container.getBoundingClientRect();
+  const tools = document.querySelector('[data-testid="toolbar"]')?.getBoundingClientRect();
+  const left =
+    tools && tools.width > 0 && tools.left < box.left + box.width / 2
+      ? Math.max(0, tools.right - box.left)
+      : 0;
+  // Never squeezed into less than half the canvas
+  const right = Math.min(inspectorInset(), width / 2);
+  return { left: Math.min(left, width / 4), right, maxZoom: 1.5 };
+}
+
 function inspectorInset(): number {
   const panelShows =
     usePermissionStore.getState().canEdit &&

@@ -208,3 +208,20 @@ export function rectOverlapsRect(a: Bounds, b: Bounds): boolean {
     a.y + a.height > b.y
   );
 }
+
+/**
+ * Whether the segment `a`–`b` runs through the box (grown by `pad` on every
+ * side): it starts or ends inside it, or crosses its outline.
+ */
+export function segmentCrossesRect(a: Point, b: Point, rect: Bounds, pad = 0): boolean {
+  const r = {
+    x: rect.x - pad,
+    y: rect.y - pad,
+    width: rect.width + pad * 2,
+    height: rect.height + pad * 2,
+  };
+  const inside = (p: Point) =>
+    p.x > r.x && p.x < r.x + r.width && p.y > r.y && p.y < r.y + r.height;
+  if (inside(a) || inside(b)) return true;
+  return lineRectIntersection(a, b, r).length > 0;
+}
