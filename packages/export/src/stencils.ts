@@ -12,11 +12,20 @@ import type { StencilId } from '@mavisdraw/types';
 export type { StencilId };
 export type StencilCategory = 'Messaging' | 'Data' | 'Systems';
 
+/** What a pattern is, by colour: a glance tells a topic from a store from a client. */
+export type PatternTone = 'messaging' | 'data' | 'compute' | 'client' | 'external' | 'failure';
+
 export interface StencilPaths {
   /** The outline: filled and stroked (subpaths allowed). */
   body: string;
   /** Lines drawn over it: stroked only. */
   details: string[];
+  /**
+   * Faces filled a shade darker than the body, under its outline: a lid, an
+   * end cap, a title bar, the chip behind a glyph. They give the shape its
+   * volume.
+   */
+  shade?: string[];
 }
 
 export interface Insets {
@@ -35,6 +44,8 @@ export interface StencilDefinition {
   description: string;
   /** Size of a new one. */
   size: { width: number; height: number };
+  /** Its colours when new (see `PATTERN_TONES`). */
+  tone: PatternTone;
   /** Other words for it (search). */
   keywords: string;
   paths: (w: number, h: number) => StencilPaths;
@@ -81,8 +92,21 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): strin
   ].join(' ');
 }
 
-const circle = (cx: number, cy: number, r: number) =>
-  `M ${f(cx - r)} ${f(cy)} A ${f(r)} ${f(r)} 0 1 0 ${f(cx + r)} ${f(cy)} A ${f(r)} ${f(r)} 0 1 0 ${f(cx - r)} ${f(cy)} Z`;
+const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
+  `M ${f(cx - rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)} Z`;
+const circle = (cx: number, cy: number, r: number) => ellipse(cx, cy, r, r);
+
+/** The band across the top of a box (`depth` deep), its top corners rounded `r`. */
+function topBand(w: number, depth: number, r: number): string {
+  const rr = clamp(r, 0, Math.min(w / 2, depth));
+  return `M 0 ${f(depth)} L 0 ${f(rr)} A ${f(rr)} ${f(rr)} 0 0 1 ${f(rr)} 0 L ${f(w - rr)} 0 A ${f(rr)} ${f(rr)} 0 0 1 ${f(w)} ${f(rr)} L ${f(w)} ${f(depth)} Z`;
+}
+
+/** The band across the bottom of a box from `y` down, its bottom corners rounded `r`. */
+function bottomBand(w: number, h: number, y: number, r: number): string {
+  const rr = clamp(r, 0, Math.min(w / 2, h - y));
+  return `M 0 ${f(y)} L ${f(w)} ${f(y)} L ${f(w)} ${f(h - rr)} A ${f(rr)} ${f(rr)} 0 0 1 ${f(w - rr)} ${f(h)} L ${f(rr)} ${f(h)} A ${f(rr)} ${f(rr)} 0 0 1 0 ${f(h - rr)} Z`;
+}
 
 /** An open arrowhead at (x, y), pointing along (dx, dy). */
 function head(x: number, y: number, dx: number, dy: number, size: number): string {
@@ -113,6 +137,16 @@ function pipe(w: number, h: number) {
     rx,
     body: `M ${f(rx)} 0 L ${f(w - rx)} 0 A ${f(rx)} ${f(ry)} 0 0 1 ${f(w - rx)} ${f(h)} L ${f(rx)} ${f(h)} A ${f(rx)} ${f(ry)} 0 0 1 ${f(rx)} 0 Z`,
     rim: `M ${f(w - rx)} 0 A ${f(rx)} ${f(ry)} 0 0 0 ${f(w - rx)} ${f(h)}`,
+    /** The end facing you */
+    cap: ellipse(w - rx, ry, rx, ry),
+  };
+}
+
+/** A cylinder standing up: its outline, and its lid (the face you see). */
+function drum(w: number, h: number, ry: number) {
+  return {
+    body: `M 0 ${f(ry)} L 0 ${f(h - ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
+    lid: ellipse(w / 2, ry, w / 2, ry),
   };
 }
 
@@ -132,7 +166,13 @@ function glyphBox(w: number, h: number, cy = h / 2) {
   return { x: pad, y: cy - g / 2, g, cy, inset: pad + g + pad * 0.6 };
 }
 
-/** A box with a glyph on its left (the processing patterns). */
+/** The tinted chip a glyph sits on. */
+function chip(b: { x: number; y: number; g: number }): string {
+  const p = b.g * 0.2;
+  return roundRect(b.x - p, b.y - p, b.g + p * 2, b.g + p * 2, b.g * 0.22);
+}
+
+/** A box with a glyph on its left, on a chip (the processing patterns). */
 function glyphShape(
   glyph: (x: number, y: number, g: number, cy: number) => string[],
 ): Pick<StencilDefinition, 'paths' | 'insets'> {
@@ -142,6 +182,7 @@ function glyphShape(
       return {
         body: roundRect(0, 0, w, h, Math.min(10, h * 0.2)),
         details: glyph(b.x, b.y, b.g, b.cy),
+        shade: [chip(b)],
       };
     },
     insets: (w, h) => ({ ...NO_INSETS, left: glyphBox(w, h).inset }),
@@ -158,6 +199,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'Publish-subscribe channel: every subscriber gets its own copy of each message (SNS, Pub/Sub, NATS subjects).',
+    tone: 'messaging',
     size: { width: 210, height: 64 },
     keywords: 'topic publish subscribe pubsub pub-sub broadcast fan-out sns channel',
     paths: (w, h) => {
@@ -169,6 +211,7 @@ export const STENCILS: StencilDefinition[] = [
       const spread = Math.min(h * 0.34, fan);
       return {
         body: p.body,
+        shade: [p.cap],
         details: [
           p.rim,
           arrow(x0, h / 2, w - 1, h / 2 - spread, tip),
@@ -189,6 +232,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'An ordered, retained log of events that each consumer reads at its own pace (Kafka, Kinesis, Event Hubs).',
+    tone: 'messaging',
     size: { width: 190, height: 84 },
     keywords: 'event stream log kafka kinesis pulsar redpanda partition append',
     paths: (w, h) => {
@@ -201,6 +245,7 @@ export const STENCILS: StencilDefinition[] = [
       const cx = w - cw / 2;
       return {
         body: roundRect(0, 0, w, h, 6),
+        shade: [bottomBand(w, h, y, 6)],
         details: [
           line(0, y, w, y),
           ...cells,
@@ -220,6 +265,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'Dead-letter channel: where messages go when they can’t be delivered or processed, to be looked at later.',
+    tone: 'failure',
     size: { width: 230, height: 72 },
     keywords: 'dead letter dlq poison failed retry parking',
     paths: (w, h) => {
@@ -230,6 +276,7 @@ export const STENCILS: StencilDefinition[] = [
       const d = r * 0.5;
       return {
         body: p.body,
+        shade: [p.cap, circle(cx, cy, r)],
         details: [
           p.rim,
           circle(cx, cy, r),
@@ -248,12 +295,23 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Message',
     category: 'Messaging',
     description: 'A message, command or event, as it travels between services.',
+    tone: 'messaging',
     size: { width: 130, height: 76 },
     keywords: 'message event command envelope payload',
     paths: (w, h) => {
       const d = clamp(h * 0.36, 8, 28);
       return {
         body: roundRect(0, 0, w, h, 4),
+        shade: [
+          poly(
+            [
+              [2, 2],
+              [w / 2, d],
+              [w - 2, 2],
+            ],
+            true,
+          ),
+        ],
         details: [
           poly([
             [2, 2],
@@ -271,6 +329,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'A shared backbone services publish to and subscribe from, so they needn’t know each other (event bus, ESB).',
+    tone: 'messaging',
     size: { width: 260, height: 76 },
     keywords: 'message bus event bus esb eventbridge event grid backbone',
     paths: (w, h) => {
@@ -299,6 +358,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'Content-based router: sends each message to one of several destinations, by what it contains.',
+    tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'router content-based routing switch dispatch',
     ...glyphShape((x, _y, g, cy) => {
@@ -328,6 +388,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'Breaks one message into several, one per item, for each to be handled on its own.',
+    tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'splitter split fan-out batch items',
     ...glyphShape((x, _y, g, cy) => {
@@ -347,6 +408,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Aggregator',
     category: 'Messaging',
     description: 'Collects related messages and combines them into one.',
+    tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'aggregator aggregate combine join collect batch',
     ...glyphShape((x, _y, g, cy) => {
@@ -366,6 +428,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Translator',
     category: 'Messaging',
     description: 'Message translator: converts a message from one format or schema to another.',
+    tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'translator transformer transform convert mapper adapter schema',
     ...glyphShape((x, _y, g, cy) => {
@@ -382,6 +445,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Filter',
     category: 'Messaging',
     description: 'Message filter: lets only the messages that match through, and drops the rest.',
+    tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'filter predicate drop select',
     ...glyphShape((x, _y, g, cy) => [
@@ -404,6 +468,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Messaging',
     description:
       'One entry point in front of other services: an API gateway, or a messaging gateway.',
+    tone: 'compute',
     size: { width: 190, height: 70 },
     keywords: 'gateway api gateway ingress edge proxy entry',
     ...glyphShape((x, _y, g, cy) => [
@@ -421,6 +486,7 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Data',
     description:
       'Fast, short-lived copies of data in memory, in front of a slower store (Redis, Memcached).',
+    tone: 'data',
     size: { width: 160, height: 96 },
     keywords: 'cache redis memcached valkey in-memory',
     paths: (w, h) => {
@@ -428,23 +494,16 @@ export const STENCILS: StencilDefinition[] = [
       const b = glyphBox(w, h, (2 * ry + h - ry) / 2);
       const g = Math.min(b.g, (h - 3 * ry) * 0.8);
       const at = (u: number, v: number): [number, number] => [b.x + u * g, b.cy - g / 2 + v * g];
+      const d = drum(w, h, ry);
+      // A lightning bolt
+      const bolt = poly(
+        [at(0.58, 0), at(0.18, 0.56), at(0.46, 0.56), at(0.36, 1), at(0.82, 0.4), at(0.54, 0.4)],
+        true,
+      );
       return {
-        body: `M 0 ${f(ry)} L 0 ${f(h - ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
-        details: [
-          `M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`,
-          // A lightning bolt
-          poly(
-            [
-              at(0.58, 0),
-              at(0.18, 0.56),
-              at(0.46, 0.56),
-              at(0.36, 1),
-              at(0.82, 0.4),
-              at(0.54, 0.4),
-            ],
-            true,
-          ),
-        ],
+        body: d.body,
+        shade: [d.lid, bolt],
+        details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`, bolt],
       };
     },
     insets: (w, h) => {
@@ -457,6 +516,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Object storage',
     category: 'Data',
     description: 'Files and blobs, kept by key in buckets (S3, Cloud Storage, Blob Storage).',
+    tone: 'data',
     size: { width: 160, height: 110 },
     keywords: 'object storage bucket blob s3 gcs files',
     paths: (w, h) => {
@@ -464,6 +524,8 @@ export const STENCILS: StencilDefinition[] = [
       const t = w * 0.1;
       return {
         body: `M 0 ${f(ry)} L ${f(t)} ${f(h - ry)} A ${f(w / 2 - t)} ${f(ry)} 0 0 0 ${f(w - t)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
+        // Looking into the bucket
+        shade: [ellipse(w / 2, ry, w / 2, ry)],
         details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`],
       };
     },
@@ -477,6 +539,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Search index',
     category: 'Data',
     description: 'Documents indexed for full-text and faceted search (Elasticsearch, OpenSearch).',
+    tone: 'data',
     size: { width: 160, height: 84 },
     keywords: 'search index elasticsearch opensearch solr meilisearch typesense full-text',
     paths: (w, h) => {
@@ -496,6 +559,17 @@ export const STENCILS: StencilDefinition[] = [
           ],
           true,
         ),
+        shade: [
+          poly(
+            [
+              [w - fold, 0],
+              [w - fold, fold],
+              [w, fold],
+            ],
+            true,
+          ),
+          circle(cx, cy, r),
+        ],
         details: [
           poly([
             [w - fold, 0],
@@ -515,14 +589,17 @@ export const STENCILS: StencilDefinition[] = [
     category: 'Data',
     description:
       'Data gathered from many sources for analytics and reporting (Snowflake, BigQuery, Redshift).',
+    tone: 'data',
     size: { width: 180, height: 130 },
     keywords: 'data warehouse lake lakehouse analytics snowflake bigquery redshift databricks olap',
     paths: (w, h) => {
       const ry = lidDepth(w, h);
       const gap = warehouseBand(h);
       const disk = (y: number) => `M 0 ${f(y)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(y)}`;
+      const d = drum(w, h, ry);
       return {
-        body: `M 0 ${f(ry)} L 0 ${f(h - ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
+        body: d.body,
+        shade: [d.lid],
         details: [disk(ry), disk(ry + gap), disk(ry + gap * 2)],
       };
     },
@@ -540,6 +617,7 @@ export const STENCILS: StencilDefinition[] = [
     description:
       'A system outside yours that yours depends on: a SaaS API, a partner, another company.',
     takesIcon: true,
+    tone: 'external',
     size: { width: 170, height: 80 },
     keywords: 'external system saas third-party partner api vendor',
     paths: (w, h) => ({
@@ -553,6 +631,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Person',
     category: 'Systems',
     description: 'Someone who uses the system: a customer, an operator, an admin.',
+    tone: 'client',
     size: { width: 110, height: 120 },
     keywords: 'person user actor customer human operator admin',
     paths: (w, h) => {
@@ -560,6 +639,7 @@ export const STENCILS: StencilDefinition[] = [
       const top = r * 2 + 4;
       return {
         body: `${circle(w / 2, r + 1, r)} ${roundRect(0, top, w, h - top, Math.min(w * 0.22, (h - top) * 0.45))}`,
+        shade: [circle(w / 2, r + 1, r)],
         details: [],
       };
     },
@@ -573,6 +653,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Web app',
     category: 'Systems',
     description: 'An app running in the browser (a single-page app, a website).',
+    tone: 'client',
     size: { width: 170, height: 110 },
     keywords: 'web app browser frontend spa website react vue angular client',
     paths: (w, h) => {
@@ -580,6 +661,7 @@ export const STENCILS: StencilDefinition[] = [
       const dot = bar * 0.16;
       return {
         body: roundRect(0, 0, w, h, 8),
+        shade: [topBand(w, bar, 8)],
         details: [
           line(0, bar, w, bar),
           circle(bar * 0.6, bar / 2, dot),
@@ -595,6 +677,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Mobile app',
     category: 'Systems',
     description: 'An app on a phone or tablet (iOS, Android).',
+    tone: 'client',
     size: { width: 96, height: 160 },
     keywords: 'mobile app ios android phone tablet react-native flutter client',
     paths: (w, h) => ({
@@ -611,6 +694,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Function',
     category: 'Systems',
     description: 'Code that runs on demand, per request or event (Lambda, Cloud Functions).',
+    tone: 'compute',
     size: { width: 160, height: 70 },
     keywords: 'function serverless lambda faas cloud functions handler',
     paths: (w, h) => {
@@ -640,6 +724,7 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Scheduled job',
     category: 'Systems',
     description: 'Work that runs on a schedule (cron jobs, nightly batches).',
+    tone: 'compute',
     size: { width: 190, height: 70 },
     keywords: 'scheduled job cron batch nightly timer periodic',
     ...glyphShape((x, _y, g, cy) => {
@@ -649,6 +734,55 @@ export const STENCILS: StencilDefinition[] = [
     }),
   },
 ];
+
+/**
+ * Each tone's colours: the outline from the style panel's swatches, the fill
+ * a light tint of it (dark mode turns both into dark tints of the same hue).
+ */
+export const PATTERN_TONES: Record<PatternTone, { strokeColor: string; backgroundColor: string }> =
+  {
+    messaging: { strokeColor: '#f08c00', backgroundColor: '#fff4e6' },
+    data: { strokeColor: '#1971c2', backgroundColor: '#e7f5ff' },
+    compute: { strokeColor: '#2f9e44', backgroundColor: '#ebfbee' },
+    client: { strokeColor: '#7048e8', backgroundColor: '#f3f0ff' },
+    external: { strokeColor: '#868e96', backgroundColor: '#f8f9fa' },
+    failure: { strokeColor: '#e03131', backgroundColor: '#fff5f5' },
+  };
+
+/** What each kind of component is, by colour, when it has no pattern of its own. */
+const KIND_TONE: Partial<Record<string, PatternTone>> = {
+  service: 'compute',
+  datastore: 'data',
+  queue: 'messaging',
+  external: 'external',
+  person: 'client',
+};
+
+/**
+ * The colours a new shape gets: its pattern's tone, else a database's (data)
+ * or a queue's (messaging), else its kind's (a catalog entry's: a service is
+ * compute). Null for a plain shape.
+ */
+export function patternColors(look: {
+  stencil?: string | null;
+  type?: string;
+  kind?: string;
+}): { strokeColor: string; backgroundColor: string } | null {
+  const tone =
+    stencilById(look.stencil)?.tone ??
+    (look.type === 'cylinder' ? 'data' : look.type === 'queue' ? 'messaging' : undefined) ??
+    (look.kind ? KIND_TONE[look.kind] : undefined);
+  return tone ? PATTERN_TONES[tone] : null;
+}
+
+/** Whether a shape wears one of the tones (so picking another pattern may recolour it). */
+export function hasPatternTone(el: { strokeColor: string; backgroundColor: string }): boolean {
+  return Object.values(PATTERN_TONES).some(
+    (t) =>
+      t.strokeColor === el.strokeColor.toLowerCase() &&
+      t.backgroundColor === el.backgroundColor.toLowerCase(),
+  );
+}
 
 const BY_ID = new Map(STENCILS.map((s) => [s.id, s]));
 

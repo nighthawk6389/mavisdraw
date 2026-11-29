@@ -6,6 +6,8 @@ interface El {
   type: string;
   stencil?: string | null;
   icon?: string;
+  strokeColor: string;
+  backgroundColor: string;
   x: number;
   y: number;
   width: number;
@@ -57,6 +59,8 @@ test.describe('Pattern shapes', () => {
     await expect.poll(async () => (await shapes(page)).length).toBe(1);
     const [shape] = await shapes(page);
     expect(shape).toMatchObject({ type: 'rectangle', stencil: 'topic', width: 210, height: 64 });
+    // In messaging's colours
+    expect(shape).toMatchObject({ strokeColor: '#f08c00', backgroundColor: '#fff4e6' });
     expect(await labelOf(page, shape.id)).toBe('Topic');
 
     // Searching everything: the patterns that match come first, and Enter adds the first
@@ -105,6 +109,8 @@ test.describe('Pattern shapes', () => {
     expect(cache.height).toBeGreaterThanOrEqual(96);
     expect(cache.x + cache.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
     await expect(picker).toHaveAccessibleName('Drawn as: Cache');
+    // A plain box takes the cache's colours
+    expect(cache).toMatchObject({ strokeColor: '#1971c2', backgroundColor: '#e7f5ff' });
 
     // A database is a shape of its own
     await picker.click();

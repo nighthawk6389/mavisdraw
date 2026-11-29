@@ -9,7 +9,16 @@ import type {
 } from '@mavisdraw/types';
 import { routeElbow } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
-import { cylinderPaths, iconById, iconPlacement, queuePaths, stencilById } from './library.js';
+import {
+  cylinderPaths,
+  detailWidth,
+  iconById,
+  iconPlacement,
+  queuePaths,
+  shadeOf,
+  stencilById,
+  type StencilPaths,
+} from './library.js';
 
 /**
  * A diagram as an SVG string, without a DOM: used by the server for README
@@ -205,6 +214,55 @@ function roughPaths(
     .join('');
 }
 
+/**
+ * A shape drawn from paths (patterns, databases, queues): its fill, the
+ * faces a shade darker, its outline over them, then its inner lines,
+ * lighter, and whole even when the outline is dashed.
+ */
+function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: StencilPaths): string {
+  const detail = {
+    ...el,
+    strokeStyle: 'solid',
+    strokeWidth: detailWidth(num(el.strokeWidth)),
+  } as MavisElement;
+  const tone = shadeOf({
+    backgroundColor: fillOf(el) ?? 'transparent',
+    fillStyle: el.fillStyle,
+    strokeColor: strokeOf(el, ctx),
+  });
+  if (ctx.sketchy) {
+    const faces = shade
+      .map((d) =>
+        roughPaths(ctx, (g, o) => g.path(d, { ...o, stroke: 'none' }), {
+          ...el,
+          backgroundColor: tone.color,
+          fillStyle: el.fillStyle === 'none' ? 'hachure' : el.fillStyle,
+        }),
+      )
+      .join('');
+    return (
+      roughPaths(ctx, (g, o) => g.path(body, o), el) +
+      (faces && tone.opacity < 1 ? `<g opacity="0.45">${faces}</g>` : faces) +
+      details
+        .map((d) =>
+          roughPaths(ctx, (g, o) => g.path(d, { ...o, fill: undefined }), {
+            ...detail,
+            fillStyle: 'none',
+          }),
+        )
+        .join('')
+    );
+  }
+  const fill = fillOf(el);
+  const opacity = tone.opacity < 1 ? ` fill-opacity="${num(tone.opacity)}"` : '';
+  return (
+    (fill ? `<path d="${body}" fill="${fill}" stroke="none" />` : '') +
+    shade.map((d) => `<path d="${d}" fill="${tone.color}"${opacity} stroke="none" />`).join('') +
+    `<path d="${body}" fill="none" ${strokeAttrs(el, ctx)} />` +
+    details.map((d) => `<path d="${d}" fill="none" ${strokeAttrs(detail, ctx)} />`).join('')
+  );
+}
+
 function shape(el: MavisElement, ctx: Ctx): string {
   const w = num(el.width);
   const h = num(el.height);
@@ -212,38 +270,9 @@ function shape(el: MavisElement, ctx: Ctx): string {
   const fillAttr = `fill="${fill ?? 'none'}"`;
   switch (el.type) {
     case 'rectangle': {
-      // A pattern shape: its outline, then its details over it
+      // A pattern shape
       const stencil = stencilById((el as RectangleElement).stencil);
-      if (stencil) {
-        const { body, details } = stencil.paths(w, h);
-        if (ctx.sketchy) {
-          return (
-            roughPaths(ctx, (g, o) => g.path(body, o), el) +
-            details
-              .map((d) =>
-                roughPaths(ctx, (g, o) => g.path(d, { ...o, fill: undefined }), {
-                  ...el,
-                  fillStyle: 'none',
-                }),
-              )
-              .join('')
-          );
-        }
-        return (
-          `<path d="${body}" ${fillAttr} ${strokeAttrs(el, ctx)} />` +
-          details
-            // Details are drawn whole even when the outline is dashed
-            .map((d) => {
-              const detail = {
-                ...el,
-                strokeStyle: 'solid',
-                strokeWidth: Math.min(num(el.strokeWidth), 2),
-              };
-              return `<path d="${d}" fill="none" ${strokeAttrs(detail as MavisElement, ctx)} />`;
-            })
-            .join('')
-        );
-      }
+      if (stencil) return pattern(el, ctx, stencil.paths(w, h));
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, o), el);
       const r = num((el as RectangleElement).roundness);
       return `<rect width="${w}" height="${h}"${r > 0 ? ` rx="${r}"` : ''} ${fillAttr} ${strokeAttrs(el, ctx)} />`;
@@ -270,22 +299,13 @@ function shape(el: MavisElement, ctx: Ctx): string {
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.polygon(pts, o), el);
       return `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     }
-    case 'cylinder':
+    case 'cylinder': {
+      const { body, rim, lid } = cylinderPaths(w, h);
+      return pattern(el, ctx, { body, details: [rim], shade: [lid] });
+    }
     case 'queue': {
-      const { body, rim } = el.type === 'cylinder' ? cylinderPaths(w, h) : queuePaths(w, h);
-      if (ctx.sketchy) {
-        return (
-          roughPaths(ctx, (g, o) => g.path(body, o), el) +
-          roughPaths(ctx, (g, o) => g.path(rim, { ...o, fill: undefined }), {
-            ...el,
-            fillStyle: 'none',
-          })
-        );
-      }
-      return (
-        `<path d="${body}" ${fillAttr} ${strokeAttrs(el, ctx)} />` +
-        `<path d="${rim}" fill="none" ${strokeAttrs(el, ctx)} />`
-      );
+      const { body, rim, cap } = queuePaths(w, h);
+      return pattern(el, ctx, { body, details: [rim], shade: [cap] });
     }
     case 'line':
     case 'arrow':

@@ -38,6 +38,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useCommentsStore } from '../stores/commentsStore';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { connectElements, makeLabel } from '../editor/elementFactory';
+import { colourNewShape } from '../editor/patternStyle';
 import { loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { useRepoStore } from './repoStore';
@@ -668,6 +669,7 @@ function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
     own?.height ?? (look.type === 'cylinder' ? 110 : 70),
   );
   if (look.icon) shape.icon = look.icon;
+  colourNewShape(shape, { type: look.type, stencil: look.stencil });
   if (shape.type === 'rectangle') {
     const rect = shape as RectangleElement;
     rect.roundness = r.kind === 'external' ? 35 : 16;

@@ -63,25 +63,76 @@ export function iconPlacement(el: {
  * A cylinder (datastore) as SVG path data: the outline to fill and stroke,
  * and the front of the top rim, stroked over it.
  */
-export function cylinderPaths(w: number, h: number): { body: string; rim: string; ry: number } {
+export function cylinderPaths(
+  w: number,
+  h: number,
+): { body: string; rim: string; lid: string; ry: number } {
   const ry = Math.max(2, Math.min(h * 0.12, w * 0.25, 18));
   const rx = w / 2;
   const body = `M 0 ${ry} L 0 ${h - ry} A ${rx} ${ry} 0 0 0 ${w} ${h - ry} L ${w} ${ry} A ${rx} ${ry} 0 0 0 0 ${ry} Z`;
   const rim = `M 0 ${ry} A ${rx} ${ry} 0 0 0 ${w} ${ry}`;
-  return { body, rim, ry };
+  // The lid, whole: shaded, it gives the drum its depth
+  const lid = `M 0 ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 0 ${ry} Z`;
+  return { body, rim, lid, ry };
 }
 
 /**
  * A queue (a cylinder on its side) as SVG path data: the outline, and the
  * visible face of its right end.
  */
-export function queuePaths(w: number, h: number): { body: string; rim: string; rx: number } {
+export function queuePaths(
+  w: number,
+  h: number,
+): { body: string; rim: string; cap: string; rx: number } {
   const rx = Math.max(2, Math.min(w * 0.12, h * 0.25, 18));
   const ry = h / 2;
   const body = `M ${rx} 0 L ${w - rx} 0 A ${rx} ${ry} 0 0 1 ${w - rx} ${h} L ${rx} ${h} A ${rx} ${ry} 0 0 1 ${rx} 0 Z`;
   const rim = `M ${w - rx} 0 A ${rx} ${ry} 0 0 0 ${w - rx} ${h}`;
-  return { body, rim, rx };
+  // The end facing you, whole: shaded
+  const cap = `M ${w - 2 * rx} ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 ${w - 2 * rx} ${ry} Z`;
+  return { body, rim, cap, rx };
 }
+
+/** The colour of a shape's shaded faces: its fill, darkened towards its outline. */
+export function shadeOf(el: { backgroundColor: string; fillStyle: string; strokeColor: string }): {
+  color: string;
+  opacity: number;
+} {
+  const fill = el.fillStyle === 'none' ? null : hexRgb(el.backgroundColor);
+  const ink = hexRgb(el.strokeColor) ?? [30, 30, 30];
+  // Unfilled: a wash of the outline's colour
+  if (!fill) return { color: rgbHex(ink), opacity: 0.12 };
+  const t = 0.16;
+  return { color: rgbHex(fill.map((c, i) => c + (ink[i] - c) * t) as Rgb), opacity: 1 };
+}
+
+/** Inner lines (a rim, a glyph) are lighter than the outline, so it reads first. */
+export const detailWidth = (strokeWidth: number) => Math.max(1, strokeWidth * 0.75);
+
+/** A light tint of a colour (a provider's, for its services' fill). */
+export function tintOf(color: string, amount = 0.9): string | null {
+  const rgb = hexRgb(color);
+  return rgb ? rgbHex(rgb.map((c) => c + (255 - c) * amount) as Rgb) : null;
+}
+
+type Rgb = [number, number, number];
+
+function hexRgb(color: string): Rgb | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color?.trim() ?? '');
+  if (!m) return null;
+  const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+  return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+}
+
+const rgbHex = (rgb: Rgb) =>
+  '#' +
+  rgb
+    .map((c) =>
+      Math.round(Math.max(0, Math.min(255, c)))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('');
 
 // ── The catalog ──────────────────────────────────────────────
 

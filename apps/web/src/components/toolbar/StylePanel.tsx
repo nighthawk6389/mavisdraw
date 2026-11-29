@@ -7,6 +7,7 @@ import { useStylePrefs } from '../../stores/stylePrefsStore';
 import * as actions from '../../editor/actions';
 import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
+import { recolourFor } from '../../editor/patternStyle';
 import { stencilById } from '@mavisdraw/export/library';
 import type {
   MavisElement,
@@ -347,7 +348,11 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       applyEach(
         targets,
         (el) => {
-          const changes: Record<string, unknown> = { type: choice.type };
+          // Plain or toned shapes take the new one's colours; picked ones stay
+          const changes: Record<string, unknown> = {
+            type: choice.type,
+            ...recolourFor(el, choice),
+          };
           if (choice.stencil || (el as RectangleElement).stencil) changes.stencil = choice.stencil;
           if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
             changes.roundness = 8;

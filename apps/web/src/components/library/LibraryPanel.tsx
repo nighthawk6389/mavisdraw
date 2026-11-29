@@ -25,7 +25,12 @@ function ShapeHint({ entry }: { entry: CatalogEntry }) {
   if (entry.stencil) {
     return (
       <span className="text-gray-400" title="Drawn as this pattern">
-        <StencilPreview id={entry.stencil} width={28} height={18} />
+        <StencilPreview
+          id={entry.stencil}
+          width={28}
+          height={18}
+          color={entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color}
+        />
       </span>
     );
   }

@@ -29,14 +29,24 @@ import type { Drawable } from 'roughjs/bin/core';
 import { changedSince, liveSpan, type LivePlan } from './staticLayerPlan';
 import {
   cylinderPaths,
+  detailWidth,
   iconById,
   iconPlacement,
   queuePaths,
+  shadeOf,
   stencilById,
+  type StencilPaths,
 } from '@mavisdraw/export/library';
+
 import type { Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
+
+/** A hex colour at an opacity (rough.js fills take one colour). */
+function withAlpha(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 
 /** How long the layer bitmaps outlive the last frame that used them. */
 const LAYER_KEEP_MS = 5000;
@@ -1071,75 +1081,81 @@ export class CanvasRenderer {
     }
   }
 
-  /** A pattern shape: its outline filled and stroked, then its details stroked over it. */
+  /**
+   * A shape drawn from paths (patterns, databases, queues): its fill, the
+   * faces a shade darker (a lid, an end cap, a glyph's chip) for depth, its
+   * outline over them, then its inner lines, lighter, and whole even when
+   * the outline is dashed.
+   */
   private renderStencil(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
-    { body, details }: { body: string; details: string[] },
+    { body, details, shade = [] }: StencilPaths,
     renderMode: RenderMode,
   ): void {
     const { strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const tone = shadeOf(element);
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () =>
         this.roughCanvas.generator.path(body, this.buildRoughOptions(element)),
       );
+      for (const d of shade) {
+        this.drawRoughShape(ctx, () => {
+          const options = this.buildRoughOptions(element);
+          options.stroke = 'none';
+          options.fill = tone.color;
+          options.fillStyle = fillStyle === 'none' ? 'hachure' : fillStyle;
+          // A light hatch where the shape has no fill
+          if (tone.opacity < 1) options.fill = withAlpha(tone.color, 0.45);
+          return this.roughCanvas.generator.path(d, options);
+        });
+      }
       for (const d of details) {
         this.drawRoughShape(ctx, () => {
           const options = this.buildRoughOptions(element);
           delete options.fill;
           delete options.fillStyle;
+          delete options.strokeLineDash;
+          options.strokeWidth = detailWidth(strokeWidth);
           return this.roughCanvas.generator.path(d, options);
         });
       }
       return;
     }
-    this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
     const outline = new Path2D(body);
     if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
       ctx.fillStyle = backgroundColor;
       ctx.fill(outline);
     }
+    if (shade.length > 0) {
+      ctx.save();
+      ctx.globalAlpha *= tone.opacity;
+      ctx.fillStyle = tone.color;
+      for (const d of shade) ctx.fill(new Path2D(d));
+      ctx.restore();
+    }
     if (strokeWidth > 0) {
+      this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
       ctx.stroke(outline);
-      // Details are drawn whole even when the outline is dashed
       ctx.setLineDash([]);
-      ctx.lineWidth = Math.min(strokeWidth, 2);
+      ctx.lineWidth = detailWidth(strokeWidth);
       for (const d of details) ctx.stroke(new Path2D(d));
     }
   }
 
-  /** Datastores (cylinder) and queues (a cylinder on its side): outline, then the visible rim. */
+  /** Datastores (cylinder) and queues (a cylinder on its side): outline, shaded end, rim. */
   private renderCurvedEnds(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } =
-      element;
-    const { body, rim } =
-      element.type === 'cylinder' ? cylinderPaths(width, height) : queuePaths(width, height);
-
-    if (renderMode === 'sketchy') {
-      this.drawRoughShape(ctx, () =>
-        this.roughCanvas.generator.path(body, this.buildRoughOptions(element)),
-      );
-      this.drawRoughShape(ctx, () => {
-        const options = this.buildRoughOptions(element);
-        delete options.fill;
-        delete options.fillStyle;
-        return this.roughCanvas.generator.path(rim, options);
-      });
-      return;
-    }
-    this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-    const outline = new Path2D(body);
-    if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-      ctx.fillStyle = backgroundColor;
-      ctx.fill(outline);
-    }
-    if (strokeWidth > 0) {
-      ctx.stroke(outline);
-      ctx.stroke(new Path2D(rim));
+    const { width, height } = element;
+    if (element.type === 'cylinder') {
+      const { body, rim, lid } = cylinderPaths(width, height);
+      this.renderStencil(ctx, element, { body, details: [rim], shade: [lid] }, renderMode);
+    } else {
+      const { body, rim, cap } = queuePaths(width, height);
+      this.renderStencil(ctx, element, { body, details: [rim], shade: [cap] }, renderMode);
     }
   }
 

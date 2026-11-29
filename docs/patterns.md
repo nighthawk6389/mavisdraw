@@ -63,6 +63,27 @@ the Datastore tool (B); both are in _Drawn as_ too.
 The shapes are MavisDraw's own drawings. The messaging ones follow the vocabulary of _Enterprise
 Integration Patterns_ (Hohpe and Woolf) without copying its icons.
 
+## Colour and depth
+
+A new pattern is coloured by what it is, so a map reads at a glance:
+
+| Tone      | Patterns                                                                                             | Outline   | Fill      |
+| --------- | ---------------------------------------------------------------------------------------------------- | --------- | --------- |
+| Messaging | topic, event stream, message, message bus, router, splitter, aggregator, translator, filter; a queue | `#f08c00` | `#fff4e6` |
+| Data      | cache, object storage, search index, warehouse; a database                                           | `#1971c2` | `#e7f5ff` |
+| Compute   | gateway, function, scheduled job; a service from the library                                         | `#2f9e44` | `#ebfbee` |
+| Clients   | person, web app, mobile app                                                                          | `#7048e8` | `#f3f0ff` |
+| External  | external system                                                                                      | `#868e96` | `#f8f9fa` |
+| Failure   | dead-letter queue                                                                                    | `#e03131` | `#fff5f5` |
+
+A cloud service from the library keeps its provider's colour, on a light tint of it. _Drawn as_
+recolours a shape only if it was plain or wore one of these tones: colours you picked stay. Dark
+mode shows each as a dark tint of the same hue.
+
+The faces you'd see are shaded a little darker than the fill (a database's lid, a queue's or
+topic's end, a browser's title bar, an event stream's records, the chip behind a router's glyph),
+and inner lines are lighter than the outline, so the shape reads first and its detail second.
+
 ## Drawn for you
 
 - **Maps from code** ([topology.md](topology.md)): a Kafka topic is an event stream, a topic on

@@ -13,6 +13,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { registerNewDiagram } from '../../services/diagramSync';
 import { computeLayout } from '../../layout/autoLayout';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
+import { colourNewShape } from '../../editor/patternStyle';
 import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
 import { useModelStore } from '../../stores/modelStore';
@@ -158,6 +159,8 @@ async function applyTo(
       shape.width = Math.max(shape.width, stencil.size.width);
       shape.height = Math.max(shape.height, stencil.size.height);
     }
+    // Datastores, queues and patterns in their colours
+    if (type !== 'portal') colourNewShape(shape, { type, stencil: stencil?.id });
 
     if (type === 'portal') {
       const portal = shape as PortalElement;

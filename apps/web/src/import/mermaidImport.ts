@@ -16,6 +16,7 @@ import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { labelInsets } from '../stores/elementBindings';
+import { colourNewShape } from '../editor/patternStyle';
 
 /**
  * Turn a Mermaid flowchart into MavisDraw content inside the active diagram.
@@ -267,6 +268,8 @@ async function buildLevel(
       | 'queue';
     const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
     if (extras?.icon) shape.icon = extras.icon;
+    // A map's datastores, topics and outside systems in their colours
+    if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
     if (type === 'rectangle') {
       const rounded = entity.shape === 'round' || entity.shape === 'stadium';
       (shape as RectangleElement).roundness = rounded ? 16 : 0;

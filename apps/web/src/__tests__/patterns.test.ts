@@ -6,6 +6,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { resourceLook } from '../repo/repoMap';
 import { insertFromLibrary, insertPattern } from '../editor/insertFromLibrary';
+import { colourNewShape, recolourFor } from '../editor/patternStyle';
 
 describe('what a repository’s resources are drawn as', () => {
   it('a topic as a topic, a log as a log, a queue as a queue', () => {
@@ -112,5 +113,76 @@ describe('putting a pattern on the canvas', () => {
     expect(payments).toMatchObject({ stencil: 'external-system', icon: 'credit-card' });
     // Two in a row don't land on top of each other
     expect(payments.x !== cache.x || payments.y !== cache.y).toBe(true);
+  });
+});
+
+describe('what colour a shape is', () => {
+  const shape = (over: Partial<MavisElement> = {}) =>
+    ({
+      type: 'rectangle',
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'none',
+      ...over,
+    }) as MavisElement;
+
+  it('a new one by what it is; a cloud service in its provider’s colour, on a tint', () => {
+    const topic = shape();
+    colourNewShape(topic, { stencil: 'topic' });
+    expect(topic).toMatchObject({
+      strokeColor: '#f08c00',
+      backgroundColor: '#fff4e6',
+      fillStyle: 'solid',
+    });
+    const s3 = shape();
+    colourNewShape(s3, { stencil: 'object-store', providerColor: '#c2410c' });
+    expect(s3.strokeColor).toBe('#c2410c');
+    expect(s3.backgroundColor).toMatch(/^#f[0-9a-f]{5}$/);
+    const plain = shape();
+    colourNewShape(plain, { type: 'rectangle' });
+    expect(plain).toMatchObject({ strokeColor: '#1e1e1e', backgroundColor: 'transparent' });
+  });
+
+  it('turned into another: a plain or toned one takes its colours, a coloured one keeps its own', () => {
+    expect(recolourFor(shape(), { type: 'rectangle', stencil: 'cache' })).toEqual({
+      strokeColor: '#1971c2',
+      backgroundColor: '#e7f5ff',
+      fillStyle: 'solid',
+    });
+    // From a cache's blue to a topic's orange
+    const cache = shape({ strokeColor: '#1971c2', backgroundColor: '#e7f5ff' });
+    expect(recolourFor(cache, { type: 'rectangle', stencil: 'topic' })).toMatchObject({
+      strokeColor: '#f08c00',
+    });
+    // Back to a box: plain again
+    expect(recolourFor(cache, { type: 'rectangle', stencil: null })).toEqual({
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+    });
+    // Someone picked red: it stays red
+    const red = shape({ strokeColor: '#e03131', backgroundColor: '#ffc9c9' });
+    expect(recolourFor(red, { type: 'rectangle', stencil: 'cache' })).toEqual({});
+    expect(recolourFor(shape(), { type: 'rectangle', stencil: null })).toEqual({});
+  });
+
+  it('from the library and on a map, in its colours', () => {
+    useElementsStore.setState({ elements: new Map(), history: [], historyIndex: -1 });
+    useDiagramStore.setState({
+      diagrams: new Map([
+        ['root', { id: 'root', title: 'Root', layers: [] } as unknown as Diagram],
+      ]),
+      activeDiagramId: 'root',
+      diagramPath: ['root'],
+    });
+    const id = insertPattern(stencilById('dead-letter')!, { x: 0, y: 0 });
+    expect(useElementsStore.getState().elements.get(id)).toMatchObject({
+      strokeColor: '#e03131',
+      fillStyle: 'solid',
+    });
+    const db = insertFromLibrary(catalogFor('postgres')!, { x: 0, y: 0 });
+    expect(useElementsStore.getState().elements.get(db)).toMatchObject({
+      type: 'cylinder',
+      strokeColor: '#1971c2',
+    });
   });
 });

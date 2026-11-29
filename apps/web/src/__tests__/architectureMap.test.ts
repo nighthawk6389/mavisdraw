@@ -258,6 +258,11 @@ describe('Mermaid import', () => {
       (e) => e.type === 'rectangle' && (e as RectangleElement).stencil === 'dead-letter',
     )!;
     expect(dlq.width).toBeGreaterThanOrEqual(230);
+    // In its colours: what couldn't be delivered is red
+    expect(dlq.strokeColor).toBe('#e03131');
+    // The service it's next to is left as it was
+    const svc = all().find((e) => e.type === 'rectangle' && e.id !== dlq.id)!;
+    expect(svc.strokeColor).toBe('#1e1e1e');
     expect(dlq.height).toBeGreaterThanOrEqual(72);
     const text = all().find(
       (e) => e.type === 'text' && (e as TextElement).containerId === dlq.id,

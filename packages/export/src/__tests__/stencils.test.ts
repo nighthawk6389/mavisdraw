@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
-import { STENCILS, searchStencils, stencilById, stencilInsets } from '../stencils';
-import { CATALOG, iconPlacement } from '../library';
+import {
+  hasPatternTone,
+  PATTERN_TONES,
+  patternColors,
+  STENCILS,
+  searchStencils,
+  stencilById,
+  stencilInsets,
+} from '../stencils';
+import { CATALOG, cylinderPaths, iconPlacement, queuePaths, shadeOf, tintOf } from '../library';
 import { renderSvgMarkup } from '../svgMarkup';
 
 /** Every point a path visits (moves, lines, arc ends). */
@@ -57,8 +65,8 @@ describe('pattern shapes', () => {
         [80, 200],
         [30, 30],
       ]) {
-        const { body, details } = s.paths(w, h);
-        for (const d of [body, ...details]) {
+        const { body, details, shade = [] } = s.paths(w, h);
+        for (const d of [body, ...details, ...shade]) {
           for (const [x, y] of points(d)) {
             expect(Number.isFinite(x) && Number.isFinite(y), `${s.id} ${d}`).toBe(true);
             expect(x, `${s.id} at ${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
@@ -155,9 +163,72 @@ describe('pattern shapes', () => {
       diagramId: 'd',
     } as unknown as MavisElement;
     const clean = renderSvgMarkup([el], { renderMode: 'clean' });
-    // The pipe and its rim, and three arrows fanning out
-    expect(clean.match(/<path /g)?.length).toBe(5);
+    // Its fill, its end cap shaded, its outline over them, the rim and three arrows fanning out
+    expect(clean.match(/<path /g)?.length).toBe(7);
     const sketchy = renderSvgMarkup([el], { renderMode: 'sketchy' });
     expect(sketchy.match(/<path /g)!.length).toBeGreaterThan(5);
+  });
+
+  it('show their volume: the faces you’d see are shaded', () => {
+    const withFaces = STENCILS.filter(
+      (s) => (s.paths(s.size.width, s.size.height).shade ?? []).length,
+    );
+    expect(withFaces.map((s) => s.id)).toEqual(
+      expect.arrayContaining(['topic', 'cache', 'warehouse', 'web-client', 'router', 'event-log']),
+    );
+    // A database's lid and a queue's end, too
+    expect(cylinderPaths(100, 80).lid).toMatch(/Z$/);
+    expect(queuePaths(160, 60).cap).toMatch(/Z$/);
+  });
+});
+
+describe('pattern colours', () => {
+  it('each pattern has a tone, by what it is', () => {
+    const tone = (id: string) => stencilById(id)!.tone;
+    expect(['topic', 'event-log', 'router'].map(tone)).toEqual([
+      'messaging',
+      'messaging',
+      'messaging',
+    ]);
+    expect(['cache', 'warehouse'].map(tone)).toEqual(['data', 'data']);
+    expect(tone('dead-letter')).toBe('failure');
+    expect(tone('external-system')).toBe('external');
+    expect(tone('person')).toBe('client');
+    expect(tone('function')).toBe('compute');
+  });
+
+  it('a new shape takes its pattern’s, a database’s or queue’s, else its kind’s colours', () => {
+    expect(patternColors({ stencil: 'cache' })).toEqual(PATTERN_TONES.data);
+    expect(patternColors({ type: 'cylinder' })).toEqual(PATTERN_TONES.data);
+    expect(patternColors({ type: 'queue' })).toEqual(PATTERN_TONES.messaging);
+    expect(patternColors({ type: 'rectangle', kind: 'service' })).toEqual(PATTERN_TONES.compute);
+    expect(patternColors({ type: 'rectangle' })).toBeNull();
+    expect(patternColors({ stencil: 'nope', type: 'rectangle' })).toBeNull();
+  });
+
+  it('knows a toned shape from one someone coloured', () => {
+    expect(hasPatternTone(PATTERN_TONES.messaging)).toBe(true);
+    expect(hasPatternTone({ strokeColor: '#F08C00', backgroundColor: '#FFF4E6' })).toBe(true);
+    expect(hasPatternTone({ strokeColor: '#f08c00', backgroundColor: '#ffffff' })).toBe(false);
+  });
+
+  it('shades a face darker than the fill, towards the outline; a wash where there’s no fill', () => {
+    expect(
+      shadeOf({ backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: '#000000' }),
+    ).toEqual({ color: '#d6d6d6', opacity: 1 });
+    expect(
+      shadeOf({ backgroundColor: 'transparent', fillStyle: 'solid', strokeColor: '#1971c2' }),
+    ).toEqual({ color: '#1971c2', opacity: 0.12 });
+    expect(
+      shadeOf({ backgroundColor: '#e7f5ff', fillStyle: 'none', strokeColor: '#1971c2' }).opacity,
+    ).toBe(0.12);
+    // Not a colour we can mix: the default ink's wash
+    expect(shadeOf({ backgroundColor: 'red', fillStyle: 'solid', strokeColor: 'blue' })).toEqual({
+      color: '#1e1e1e',
+      opacity: 0.12,
+    });
+    expect(tintOf('#000000', 0.9)).toBe('#e6e6e6');
+    expect(tintOf('#abc')).toBe('#f7f8fa');
+    expect(tintOf('rebeccapurple')).toBeNull();
   });
 });

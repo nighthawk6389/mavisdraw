@@ -13,12 +13,16 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { makeLabel } from './elementFactory';
+import { colourNewShape } from './patternStyle';
 
 interface NewShape {
   type: LibraryShape;
   stencil?: StencilId;
   icon?: string;
-  strokeColor?: string;
+  /** A cloud provider's colour, for its services */
+  providerColor?: string;
+  /** What it is (a catalog entry's kind), for its colour */
+  kind?: string;
   label: string;
 }
 
@@ -34,7 +38,8 @@ export function insertFromLibrary(entry: CatalogEntry, at?: { x: number; y: numb
       type: look.shape,
       stencil: look.stencil,
       icon: look.icon,
-      strokeColor: entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color,
+      providerColor: entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color,
+      kind: entry.kind,
       label: entry.name,
     },
     at,
@@ -69,7 +74,7 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
     height,
   ) as MavisElement;
   if (spec.icon) shape.icon = spec.icon;
-  if (spec.strokeColor) shape.strokeColor = spec.strokeColor;
+  colourNewShape(shape, spec);
   if (shape.type === 'rectangle') {
     const rect = shape as RectangleElement;
     rect.roundness = 8;

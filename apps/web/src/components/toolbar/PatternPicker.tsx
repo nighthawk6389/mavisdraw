@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { searchStencils, STENCILS, type StencilDefinition } from '@mavisdraw/export/library';
+import {
+  PATTERN_TONES,
+  searchStencils,
+  STENCILS,
+  type StencilDefinition,
+} from '@mavisdraw/export/library';
 import { StencilPreview } from '../library/StencilPreview';
 
 /** What a shape is drawn as: a plain shape, or a pattern (a box with a stencil). */
@@ -9,7 +14,13 @@ export type PatternChoice =
   | { type: 'queue'; stencil: null }
   | { type: 'rectangle'; stencil: StencilDefinition['id'] };
 
-const PLAIN: Array<{ key: string; label: string; choice: PatternChoice; outline: string }> = [
+const PLAIN: Array<{
+  key: string;
+  label: string;
+  choice: PatternChoice;
+  outline: string;
+  color?: string;
+}> = [
   {
     key: 'box',
     label: 'Box',
@@ -21,12 +32,14 @@ const PLAIN: Array<{ key: string; label: string; choice: PatternChoice; outline:
     label: 'Database',
     choice: { type: 'cylinder', stencil: null },
     outline: 'M 18 8 A 14 4 0 0 1 46 8 V 32 A 14 4 0 0 1 18 32 Z M 18 8 A 14 4 0 0 0 46 8',
+    color: PATTERN_TONES.data.strokeColor,
   },
   {
     key: 'queue',
     label: 'Queue',
     choice: { type: 'queue', stencil: null },
     outline: 'M 10 10 H 52 A 4 10 0 0 1 52 30 H 10 A 4 10 0 0 1 10 10 Z M 52 10 A 4 10 0 0 0 52 30',
+    color: PATTERN_TONES.messaging.strokeColor,
   },
 ];
 
@@ -193,8 +206,9 @@ export default function PatternPicker({
                     <svg viewBox="0 0 64 40" width={44} height={28} aria-hidden="true">
                       <path
                         d={p.outline}
-                        fill="none"
-                        stroke="currentColor"
+                        fill={p.color ?? 'none'}
+                        fillOpacity={0.1}
+                        stroke={p.color ?? 'currentColor'}
                         strokeWidth={1.5}
                         vectorEffect="non-scaling-stroke"
                       />
