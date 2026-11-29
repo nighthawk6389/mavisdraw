@@ -1,5 +1,8 @@
-import type { ModelComponentKind } from '@mavisdraw/types';
+import type { ModelComponentKind, StencilId } from '@mavisdraw/types';
 import { ICONS, type IconDefinition } from './iconData.js';
+import { stencilById } from './stencils.js';
+
+export * from './stencils.js';
 
 /**
  * Architecture shapes and icons, shared by the editor's canvas, SVG exports,
@@ -22,12 +25,20 @@ export function iconPlacement(el: {
   type: string;
   width: number;
   height: number;
+  stencil?: string | null;
 }): { x: number; y: number; size: number } | null {
   const w = Math.abs(el.width);
   const h = Math.abs(el.height);
   if (w < 24 || h < 24) return null;
   const size = Math.round(Math.max(14, Math.min(28, Math.min(w, h) * 0.28)));
   const pad = Math.round(Math.max(6, size * 0.35));
+  // A pattern shape: top right, inside its drawing (its glyph, if any, is on the left)
+  const stencil = el.type === 'rectangle' ? stencilById(el.stencil) : null;
+  if (stencil) {
+    const inset = stencil.insets(w, h);
+    const small = Math.round(Math.max(12, Math.min(20, size * 0.8)));
+    return { x: w - inset.right - small - pad / 2, y: inset.top + pad / 2, size: small };
+  }
   switch (el.type) {
     case 'ellipse':
       return { x: (w - size) / 2, y: h * 0.12, size };
@@ -93,6 +104,8 @@ export interface CatalogEntry {
   /** Shown in the library and used as the new shape's label. */
   name: string;
   shape: LibraryShape;
+  /** The pattern shape it's drawn as (a box with this stencil), if any. */
+  stencil?: StencilId;
   icon: string;
   kind: ModelComponentKind;
   /** Other names for it (technologies, products) for search and repo maps. */
@@ -145,13 +158,8 @@ const ROWS: Record<Provider, Row[]> = {
       'snowflake bigquery redshift clickhouse databricks',
     ],
     ['Object storage', 'rectangle', 'archive', 'datastore', 's3 gcs blob minio r2 bucket storage'],
-    [
-      'Queue',
-      'queue',
-      'list-ordered',
-      'queue',
-      'rabbitmq amqp sqs celery bullmq sidekiq nats activemq',
-    ],
+    ['Queue', 'queue', 'list-ordered', 'queue', 'rabbitmq amqp sqs celery bullmq sidekiq activemq'],
+    ['Topic', 'rectangle', 'radio', 'queue', 'sns pubsub pub-sub nats broadcast fan-out'],
     ['Event stream', 'queue', 'radio', 'queue', 'kafka kinesis pulsar redpanda event-hubs'],
     ['Function', 'rectangle', 'zap', 'service', 'lambda serverless faas'],
     ['Worker', 'rectangle', 'cog', 'service', 'job background consumer'],
@@ -285,16 +293,69 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+/** Entries drawn as a pattern shape (by provider and name). */
+const STENCIL_OF: Record<string, StencilId> = {
+  'generic:Web app': 'web-client',
+  'generic:Mobile app': 'mobile-client',
+  'generic:Browser': 'web-client',
+  'generic:User': 'person',
+  'generic:Users': 'person',
+  'generic:Cache': 'cache',
+  'generic:Search index': 'search-index',
+  'generic:Data warehouse': 'warehouse',
+  'generic:Object storage': 'object-store',
+  'generic:Topic': 'topic',
+  'generic:Event stream': 'event-log',
+  'generic:Function': 'function',
+  'generic:Scheduler': 'scheduled-job',
+  'generic:API gateway': 'gateway',
+  'generic:CDN': 'external-system',
+  'generic:Identity provider': 'external-system',
+  'generic:Payments': 'external-system',
+  'generic:Email': 'external-system',
+  'generic:Notifications': 'external-system',
+  'generic:Monitoring': 'external-system',
+  'generic:Analytics': 'external-system',
+  'generic:AI model': 'external-system',
+  'aws:Lambda': 'function',
+  'aws:S3': 'object-store',
+  'aws:ElastiCache': 'cache',
+  'aws:SNS': 'topic',
+  'aws:EventBridge': 'message-bus',
+  'aws:Kinesis': 'event-log',
+  'aws:API Gateway': 'gateway',
+  'aws:Redshift': 'warehouse',
+  'gcp:Cloud Functions': 'function',
+  'gcp:Cloud Storage': 'object-store',
+  'gcp:Memorystore': 'cache',
+  'gcp:BigQuery': 'warehouse',
+  'gcp:Pub/Sub': 'topic',
+  'gcp:API Gateway': 'gateway',
+  'gcp:Cloud Scheduler': 'scheduled-job',
+  'azure:Functions': 'function',
+  'azure:Blob Storage': 'object-store',
+  'azure:Cache for Redis': 'cache',
+  'azure:Event Hubs': 'event-log',
+  'azure:Event Grid': 'message-bus',
+  'azure:API Management': 'gateway',
+  'azure:Synapse': 'warehouse',
+  'kubernetes:CronJob': 'scheduled-job',
+};
+
 export const CATALOG: CatalogEntry[] = (Object.keys(ROWS) as Provider[]).flatMap((provider) =>
-  ROWS[provider].map(([name, shape, icon, kind, keywords]) => ({
-    id: `${provider}-${slug(name)}`,
-    provider,
-    name,
-    shape,
-    icon,
-    kind,
-    keywords: (keywords ?? '').split(/\s+/).filter(Boolean),
-  })),
+  ROWS[provider].map(([name, shape, icon, kind, keywords]) => {
+    const stencil = STENCIL_OF[`${provider}:${name}`];
+    return {
+      id: `${provider}-${slug(name)}`,
+      provider,
+      name,
+      shape: stencil ? ('rectangle' as const) : shape,
+      ...(stencil ? { stencil } : {}),
+      icon,
+      kind,
+      keywords: (keywords ?? '').split(/\s+/).filter(Boolean),
+    };
+  }),
 );
 
 const normalize = (s: string) =>
@@ -333,6 +394,23 @@ export function searchCatalog(query: string): CatalogEntry[] {
  * "Stripe", "aws s3"), used to draw repo maps and proposals with the right
  * shape and icon. Generic entries win unless a provider is named.
  */
+/**
+ * How a catalog entry is drawn: its shape, its pattern, and its icon unless
+ * the pattern already says it (a cache's bolt, a person's silhouette).
+ */
+export function entryLook(entry: CatalogEntry): {
+  shape: LibraryShape;
+  stencil?: StencilId;
+  icon?: string;
+} {
+  if (!entry.stencil) return { shape: entry.shape, icon: entry.icon };
+  return {
+    shape: 'rectangle',
+    stencil: entry.stencil,
+    ...(stencilById(entry.stencil)?.takesIcon ? { icon: entry.icon } : {}),
+  };
+}
+
 export function catalogFor(name: string): CatalogEntry | null {
   const q = normalize(name);
   if (!q) return null;
@@ -341,9 +419,11 @@ export function catalogFor(name: string): CatalogEntry | null {
     (p) => p !== 'generic' && (words.includes(p) || q.includes(normalize(PROVIDERS[p].label))),
   );
   const pool = CATALOG.filter((e) => (named ? e.provider === named : e.provider === 'generic'));
-  const matches = (e: CatalogEntry) =>
-    words.some((w) => e.keywords.includes(w)) ||
-    words.includes(normalize(e.name)) ||
-    q.includes(normalize(e.name));
-  return pool.find((e) => normalize(e.name) === q) ?? pool.find(matches) ?? null;
+  // A technology it names ("kafka") says more than a word of its own ("topic")
+  const byKeyword = (e: CatalogEntry) => words.some((w) => e.keywords.includes(w));
+  const byName = (e: CatalogEntry) =>
+    words.includes(normalize(e.name)) || q.includes(normalize(e.name));
+  return (
+    pool.find((e) => normalize(e.name) === q) ?? pool.find(byKeyword) ?? pool.find(byName) ?? null
+  );
 }

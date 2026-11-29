@@ -177,12 +177,12 @@ describe('MCP server', () => {
       sourceLabel: 'Claude Code (laptop)',
     });
     expect(created[0].proposal.changes).toEqual([
-      // Known by name: it gets the payments icon
+      // Known by name: an outside system, with the payments icon
       {
         action: 'add',
         elementType: 'rectangle',
         label: 'Payments',
-        properties: { icon: 'credit-card' },
+        properties: { stencil: 'external-system', icon: 'credit-card' },
       },
       { action: 'add', elementType: 'portal', label: 'Stripe' },
     ]);

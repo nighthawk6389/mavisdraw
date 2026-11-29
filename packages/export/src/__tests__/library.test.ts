@@ -60,13 +60,23 @@ describe('the catalog', () => {
 
   it('knows what a technology looks like', () => {
     expect(catalogFor('PostgreSQL')).toMatchObject({ id: 'generic-database', shape: 'cylinder' });
-    expect(catalogFor('redis')).toMatchObject({ id: 'generic-cache', shape: 'cylinder' });
-    expect(catalogFor('kafka')).toMatchObject({ shape: 'queue', kind: 'queue' });
+    // Drawn as their pattern shapes
+    expect(catalogFor('redis')).toMatchObject({
+      id: 'generic-cache',
+      shape: 'rectangle',
+      stencil: 'cache',
+    });
+    expect(catalogFor('kafka')).toMatchObject({ stencil: 'event-log', kind: 'queue' });
+    expect(catalogFor('aws sns')).toMatchObject({ id: 'aws-sns', stencil: 'topic' });
     expect(catalogFor('RabbitMQ')).toMatchObject({ id: 'generic-queue' });
     expect(catalogFor('Stripe')).toMatchObject({ id: 'generic-payments', kind: 'external' });
     expect(catalogFor('aws s3')).toMatchObject({ id: 'aws-s3', provider: 'aws' });
     expect(catalogFor('Google Cloud SQL')).toMatchObject({ id: 'gcp-cloud-sql' });
     expect(catalogFor('frobnicator')).toBeNull();
+    // A technology it names wins over a word of its own
+    expect(catalogFor('invoice-sent (Kafka topic)')).toMatchObject({ stencil: 'event-log' });
+    expect(catalogFor('SNS')).toMatchObject({ id: 'generic-topic', stencil: 'topic' });
+    expect(catalogFor('order events topic')).toMatchObject({ stencil: 'topic' });
   });
 
   it('searches by name, provider and keyword, best first', () => {

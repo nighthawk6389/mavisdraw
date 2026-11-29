@@ -203,6 +203,34 @@ describe('components', () => {
     ]);
   });
 
+  it('take their kind from the pattern they’re drawn as', () => {
+    const pattern = (id: string, stencil: string) => {
+      const [el, label] = shape(id, 'root', id);
+      return [{ ...el, stencil } as unknown as MavisElement, label];
+    };
+    const model = buildProjectModel({
+      rootDiagramId: 'root',
+      diagrams: [diagram('root', 'Shop')],
+      elements: [
+        ...pattern('order-placed', 'topic'),
+        ...pattern('sessions', 'cache'),
+        ...pattern('Customer', 'person'),
+        ...pattern('Stripe', 'external-system'),
+        ...pattern('nightly', 'scheduled-job'),
+        ...pattern('odd', 'not-a-pattern'),
+      ],
+    } as unknown as MavisDrawScene);
+    const kinds = Object.fromEntries(model.components.map((c) => [c.name, c.kind]));
+    expect(kinds).toEqual({
+      'order-placed': 'queue',
+      sessions: 'datastore',
+      Customer: 'person',
+      Stripe: 'external',
+      nightly: 'service',
+      odd: 'service',
+    });
+  });
+
   it('have a kind from their shape unless one was recorded', () => {
     expect(byName('API').kind).toBe('system'); // opens into a diagram
     expect(byName('Postgres').kind).toBe('datastore'); // drawn as a cylinder-ish ellipse

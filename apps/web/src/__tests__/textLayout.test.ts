@@ -50,6 +50,31 @@ describe('a label’s box inside its shape', () => {
     expect(boundTextBox(shape('queue'))).toEqual({ x: 28, y: 10, width: 126, height: 80 });
   });
 
+  it('a pattern’s keeps clear of its glyph, its lid or its fan', () => {
+    const pattern = (stencil: string, w = 200, h = 80) =>
+      ({ ...shape('rectangle', w, h), stencil }) as unknown as MavisElement;
+    // A router's glyph is on the left: the label starts after it
+    const router = boundTextBox(pattern('router'));
+    expect(router.x).toBeGreaterThan(40);
+    expect(router.x + router.width).toBe(190);
+    // A topic's arrows fan out on the right
+    const topic = boundTextBox(pattern('topic'));
+    expect(topic.x + topic.width).toBeLessThan(150);
+    // A warehouse's disks are on top
+    expect(boundTextBox(pattern('warehouse', 180, 130)).y).toBeGreaterThan(50);
+    // Unknown, or on another kind of shape: as if there were none
+    expect(boundTextBox(pattern('nope'))).toEqual(boundTextBox(shape('rectangle', 200, 80)));
+    expect(
+      boundTextBox({ ...shape('ellipse'), stencil: 'router' } as unknown as MavisElement),
+    ).toEqual(boundTextBox(shape('ellipse')));
+  });
+
+  it('a pattern grows to fit a taller label below its lid', () => {
+    const cache = { ...shape('rectangle', 160, 96), stencil: 'cache' } as unknown as MavisElement;
+    const height = containerHeightForLabel(cache, 120);
+    expect(boundTextBox({ ...cache, height } as MavisElement).height).toBeGreaterThanOrEqual(120);
+  });
+
   it('a database grows to fit a label below its lid', () => {
     // 150 tall + 2 × 10 padding + a lid (36) and base (18) at their deepest
     const height = containerHeightForLabel(shape('cylinder'), 150);

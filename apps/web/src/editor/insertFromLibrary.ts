@@ -1,5 +1,12 @@
-import { PROVIDERS, type CatalogEntry } from '@mavisdraw/export/library';
-import type { MavisElement, RectangleElement } from '@mavisdraw/types';
+import {
+  entryLook,
+  PROVIDERS,
+  stencilById,
+  type CatalogEntry,
+  type LibraryShape,
+  type StencilDefinition,
+} from '@mavisdraw/export/library';
+import type { MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -7,16 +14,46 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { makeLabel } from './elementFactory';
 
+interface NewShape {
+  type: LibraryShape;
+  stencil?: StencilId;
+  icon?: string;
+  strokeColor?: string;
+  label: string;
+}
+
 /**
  * Put a library entry on the canvas (at the centre of the view, or `at`):
- * its shape, with its icon and label, in its provider's colour. One undo
- * step; the new shape is selected. Returns its id.
+ * its shape or pattern, with its icon and label, in its provider's colour.
+ * One undo step; the new shape is selected. Returns its id.
  */
 export function insertFromLibrary(entry: CatalogEntry, at?: { x: number; y: number }): string {
+  const look = entryLook(entry);
+  return insertShape(
+    {
+      type: look.shape,
+      stencil: look.stencil,
+      icon: look.icon,
+      strokeColor: entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color,
+      label: entry.name,
+    },
+    at,
+  );
+}
+
+/** Put a pattern (a topic, a cache…) on the canvas, labelled with its short name. */
+export function insertPattern(stencil: StencilDefinition, at?: { x: number; y: number }): string {
+  return insertShape(
+    { type: 'rectangle', stencil: stencil.id, label: stencil.name.replace(/\s*\(.*\)$/, '') },
+    at,
+  );
+}
+
+function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
   const store = useElementsStore.getState();
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const center = at ?? getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
-  const { width, height } = defaultShapeSize(entry.shape);
+  const { width, height } = stencilById(spec.stencil)?.size ?? defaultShapeSize(spec.type);
   const spot = freeSpot(
     diagramId,
     { x: Math.round(center.x - width / 2), y: Math.round(center.y - height / 2) },
@@ -24,17 +61,21 @@ export function insertFromLibrary(entry: CatalogEntry, at?: { x: number; y: numb
     height,
   );
   const shape = store.createElement(
-    entry.shape,
+    spec.type,
     diagramId,
     spot.x,
     spot.y,
     width,
     height,
   ) as MavisElement;
-  shape.icon = entry.icon;
-  if (entry.provider !== 'generic') shape.strokeColor = PROVIDERS[entry.provider].color;
-  if (shape.type === 'rectangle') (shape as RectangleElement).roundness = 8;
-  const label = makeLabel(diagramId, shape, entry.name, 20);
+  if (spec.icon) shape.icon = spec.icon;
+  if (spec.strokeColor) shape.strokeColor = spec.strokeColor;
+  if (shape.type === 'rectangle') {
+    const rect = shape as RectangleElement;
+    rect.roundness = 8;
+    if (spec.stencil) rect.stencil = spec.stencil;
+  }
+  const label = makeLabel(diagramId, shape, spec.label, 20);
   shape.boundElements = [{ id: label.id, type: 'text' }];
 
   store.pushHistory();

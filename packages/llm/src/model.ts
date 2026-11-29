@@ -8,10 +8,12 @@ import type {
   ModelRelationship,
   PortalElement,
   ProjectModel,
+  RectangleElement,
   StoredComponent,
   StoredRelationship,
 } from '@mavisdraw/types';
 import { getBoundText, getGivenLabel } from './labels.js';
+import { isStencilId, STENCIL_KIND } from './stencils.js';
 
 /**
  * The project's architecture model, computed from its diagrams' elements
@@ -49,6 +51,8 @@ export function componentKeyOf(el: MavisElement, byId: Map<string, MavisElement>
 
 function defaultKind(el: MavisElement): ModelComponentKind {
   if (el.type === 'portal') return 'system';
+  const stencil = el.type === 'rectangle' ? (el as RectangleElement).stencil : null;
+  if (isStencilId(stencil)) return STENCIL_KIND[stencil];
   if (el.type === 'ellipse' || el.type === 'cylinder') return 'datastore';
   if (el.type === 'queue') return 'queue';
   return 'service';

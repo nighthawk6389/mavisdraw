@@ -27,3 +27,4 @@ export {
   type Dependency,
   type RenameEdits,
 } from './model.js';
+export { STENCIL_KIND, isStencilId } from './stencils.js';

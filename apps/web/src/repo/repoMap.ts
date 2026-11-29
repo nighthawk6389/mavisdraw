@@ -18,8 +18,14 @@ import {
   type RepoResource,
   type RepoSnapshot,
 } from '@mavisdraw/compat';
-import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
-import { catalogFor, type LibraryShape } from '@mavisdraw/export/library';
+import type {
+  MavisElement,
+  PortalElement,
+  RectangleElement,
+  StencilId,
+  TextElement,
+} from '@mavisdraw/types';
+import { catalogFor, entryLook, stencilById, type LibraryShape } from '@mavisdraw/export/library';
 import {
   apiGetRepoSnapshot,
   apiSetProjectRepo,
@@ -610,32 +616,62 @@ function resourceNode(diagramId: string, r: RepoResource): MavisElement | undefi
  * The shape and icon a resource is drawn with: the library's entry for its
  * technology (a Kafka topic looks like Kafka), or its kind's.
  */
-export function resourceLook(r: Pick<RepoResource, 'name' | 'kind' | 'technology'>): {
+export function resourceLook(r: Pick<RepoResource, 'name' | 'kind' | 'technology' | 'detail'>): {
   type: LibraryShape;
+  stencil?: StencilId;
   icon?: string;
 } {
+  // Where messages that couldn't be handled go, whatever it's on
+  if (r.kind === 'queue' && isDeadLetter(r.name))
+    return { type: 'rectangle', stencil: 'dead-letter' };
   const entry = catalogFor(r.technology ?? r.name);
-  if (entry) return { type: entry.shape, icon: entry.icon };
+  if (entry) {
+    const look = entryLook(entry);
+    // A topic on a broker drawn as a queue (RabbitMQ, NATS) fans out all the same
+    if (r.detail === 'topic' && look.shape === 'queue')
+      return { type: 'rectangle', stencil: 'topic' };
+    return {
+      type: look.shape,
+      ...(look.stencil ? { stencil: look.stencil } : {}),
+      ...(look.icon ? { icon: look.icon } : {}),
+    };
+  }
   if (r.kind === 'datastore') return { type: 'cylinder', icon: 'database' };
-  if (r.kind === 'cache') return { type: 'cylinder', icon: 'zap' };
-  if (r.kind === 'queue') return { type: 'queue', icon: 'list-ordered' };
+  if (r.kind === 'cache') return { type: 'rectangle', stencil: 'cache' };
+  if (r.kind === 'queue') {
+    return r.detail === 'topic'
+      ? { type: 'rectangle', stencil: 'topic' }
+      : { type: 'queue', icon: 'list-ordered' };
+  }
+  if (r.kind === 'external') return { type: 'rectangle', stencil: 'external-system' };
   return { type: 'rectangle' };
+}
+
+/** "orders-dlq", "orders.DLQ", "dead_letter_orders", "OrdersDeadLetter". */
+function isDeadLetter(name: string): boolean {
+  return (
+    /(?:^|[^a-z0-9])(?:dlq|dead[-_. ]?letters?)(?:$|[^a-z0-9])/i.test(name) ||
+    /DLQ|DeadLetter/.test(name)
+  );
 }
 
 function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
   const store = useElementsStore.getState();
   const look = resourceLook(r);
+  const own = stencilById(look.stencil)?.size;
   const shape = store.createElement(
     look.type,
     near.diagramId,
     near.x,
     near.y + near.height + 160,
-    180,
-    look.type === 'cylinder' ? 110 : 70,
+    own?.width ?? 180,
+    own?.height ?? (look.type === 'cylinder' ? 110 : 70),
   );
   if (look.icon) shape.icon = look.icon;
   if (shape.type === 'rectangle') {
-    (shape as { roundness?: number }).roundness = r.kind === 'external' ? 35 : 16;
+    const rect = shape as RectangleElement;
+    rect.roundness = r.kind === 'external' ? 35 : 16;
+    if (look.stencil) rect.stencil = look.stencil;
   }
   const text = makeLabel(near.diagramId, shape, resourceLabel(r), 20);
   shape.boundElements = [{ id: text.id, type: 'text' }];

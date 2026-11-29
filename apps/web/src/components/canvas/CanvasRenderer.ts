@@ -27,7 +27,13 @@ import type { SnapGuide } from './gestures/snapping';
 import { cssFont } from '../../utils/fonts';
 import type { Drawable } from 'roughjs/bin/core';
 import { changedSince, liveSpan, type LivePlan } from './staticLayerPlan';
-import { cylinderPaths, iconById, iconPlacement, queuePaths } from '@mavisdraw/export/library';
+import {
+  cylinderPaths,
+  iconById,
+  iconPlacement,
+  queuePaths,
+  stencilById,
+} from '@mavisdraw/export/library';
 import type { Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
@@ -919,6 +925,11 @@ export class CanvasRenderer {
   ): void {
     const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
     const roundness = (element as RectangleElement).roundness ?? 0;
+    const stencil = stencilById((element as RectangleElement).stencil);
+    if (stencil) {
+      this.renderStencil(ctx, element, stencil.paths(width, height), renderMode);
+      return;
+    }
 
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () => {
@@ -1057,6 +1068,43 @@ export class CanvasRenderer {
       if (strokeWidth > 0) {
         ctx.stroke();
       }
+    }
+  }
+
+  /** A pattern shape: its outline filled and stroked, then its details stroked over it. */
+  private renderStencil(
+    ctx: CanvasRenderingContext2D,
+    element: MavisElement,
+    { body, details }: { body: string; details: string[] },
+    renderMode: RenderMode,
+  ): void {
+    const { strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    if (renderMode === 'sketchy') {
+      this.drawRoughShape(ctx, () =>
+        this.roughCanvas.generator.path(body, this.buildRoughOptions(element)),
+      );
+      for (const d of details) {
+        this.drawRoughShape(ctx, () => {
+          const options = this.buildRoughOptions(element);
+          delete options.fill;
+          delete options.fillStyle;
+          return this.roughCanvas.generator.path(d, options);
+        });
+      }
+      return;
+    }
+    this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
+    const outline = new Path2D(body);
+    if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
+      ctx.fillStyle = backgroundColor;
+      ctx.fill(outline);
+    }
+    if (strokeWidth > 0) {
+      ctx.stroke(outline);
+      // Details are drawn whole even when the outline is dashed
+      ctx.setLineDash([]);
+      ctx.lineWidth = Math.min(strokeWidth, 2);
+      for (const d of details) ctx.stroke(new Path2D(d));
     }
   }
 

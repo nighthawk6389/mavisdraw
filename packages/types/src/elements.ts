@@ -90,9 +90,40 @@ export interface BaseElement {
   updatedAt: number;
 }
 
+/**
+ * A pattern shape a box can take: messaging (after Enterprise Integration
+ * Patterns), data stores and system notation. The geometry lives in
+ * @mavisdraw/export (stencils.ts); anything that doesn't know a stencil
+ * still has a box.
+ */
+export type StencilId =
+  | 'topic'
+  | 'event-log'
+  | 'dead-letter'
+  | 'message'
+  | 'message-bus'
+  | 'router'
+  | 'splitter'
+  | 'aggregator'
+  | 'translator'
+  | 'filter'
+  | 'gateway'
+  | 'cache'
+  | 'object-store'
+  | 'search-index'
+  | 'warehouse'
+  | 'external-system'
+  | 'person'
+  | 'web-client'
+  | 'mobile-client'
+  | 'function'
+  | 'scheduled-job';
+
 export interface RectangleElement extends BaseElement {
   type: 'rectangle';
   roundness: number;
+  /** Drawn as this pattern shape instead of a plain box. */
+  stencil?: StencilId | null;
 }
 
 export interface EllipseElement extends BaseElement {

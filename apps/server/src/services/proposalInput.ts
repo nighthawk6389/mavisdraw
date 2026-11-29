@@ -1,5 +1,5 @@
 import type { ComponentInfo } from '@mavisdraw/llm';
-import { catalogFor } from '@mavisdraw/export/library';
+import { catalogFor, entryLook } from '@mavisdraw/export/library';
 import type {
   ModelComponent,
   ProjectModel,
@@ -43,10 +43,16 @@ const ELEMENT_TYPE: Record<ComponentKind, string> = {
  * a database, "Stripe" takes payments (the shape library's catalog), else
  * by its kind.
  */
-function lookOf(name: string, kind: ComponentKind): { elementType: string; icon?: string } {
+function lookOf(
+  name: string,
+  kind: ComponentKind,
+): { elementType: string; stencil?: string; icon?: string } {
   if (kind === 'system') return { elementType: 'portal' };
   const entry = catalogFor(name);
-  if (entry) return { elementType: entry.shape, icon: entry.icon };
+  if (entry) {
+    const look = entryLook(entry);
+    return { elementType: look.shape, stencil: look.stencil, icon: look.icon };
+  }
   if (kind === 'datastore') return { elementType: ELEMENT_TYPE.datastore, icon: 'database' };
   if (kind === 'queue') return { elementType: ELEMENT_TYPE.queue, icon: 'list-ordered' };
   return { elementType: ELEMENT_TYPE.component };
@@ -164,9 +170,10 @@ export function buildProposal(
       if (other.appearances[0]) change.drawnOn = other.appearances[0].path.join(' › ');
       if (other.detailDiagramId) change.detailDiagramId = other.detailDiagramId;
     }
-    if (a.codePath || look.icon) {
+    if (a.codePath || look.icon || look.stencil) {
       change.properties = {
         ...(a.codePath ? { codePath: a.codePath } : {}),
+        ...(look.stencil ? { stencil: look.stencil } : {}),
         ...(look.icon ? { icon: look.icon } : {}),
       };
     }

@@ -1,6 +1,12 @@
-import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  Point,
+  RectangleElement,
+  TextElement,
+} from '@mavisdraw/types';
 import { anchorPoint, anchorSide, facingSides, sideMidpoint } from '@mavisdraw/math';
-import { cylinderPaths, queuePaths } from '@mavisdraw/export/library';
+import { cylinderPaths, queuePaths, stencilInsets } from '@mavisdraw/export/library';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -90,7 +96,7 @@ export function boundTextBox(
   // database or a queue clear of its lid and ends
   const k = labelBoxScale(container.type);
   const pad = labelPadding(container.type);
-  const caps = labelInsets(container.type, container.width, container.height);
+  const caps = labelInsets(container.type, container.width, container.height, stencilOf(container));
   const w = container.width * k - caps.left - caps.right;
   const h = container.height * k - caps.top - caps.bottom;
   return {
@@ -110,9 +116,12 @@ export function labelInsets(
   type: string,
   width: number,
   height: number,
+  stencil?: string | null,
 ): { top: number; right: number; bottom: number; left: number } {
   const w = Math.abs(width);
   const h = Math.abs(height);
+  // A pattern shape's glyph, lid or fan
+  if (type === 'rectangle' && stencil) return stencilInsets(stencil, w, h);
   if (type === 'cylinder') {
     const { ry } = cylinderPaths(w, h);
     return { top: ry * 2, right: 0, bottom: ry, left: 0 };
@@ -123,6 +132,9 @@ export function labelInsets(
   }
   return { top: 0, right: 0, bottom: 0, left: 0 };
 }
+
+const stencilOf = (el: MavisElement) =>
+  el.type === 'rectangle' ? (el as RectangleElement).stencil : undefined;
 
 /** The share of a shape's box (each way) its label can use. */
 function labelBoxScale(type: MavisElement['type']): number {
@@ -142,7 +154,12 @@ const labelPadding = (type: MavisElement['type']) =>
 export function containerHeightForLabel(container: MavisElement, labelHeight: number): number {
   const inside = (labelHeight + labelPadding(container.type) * 2) / labelBoxScale(container.type);
   // A taller cylinder has a deeper lid (up to a limit): size for the one it will have
-  const caps = labelInsets(container.type, container.width, Math.max(container.height, inside * 2));
+  const caps = labelInsets(
+    container.type,
+    container.width,
+    Math.max(container.height, inside * 2),
+    stencilOf(container),
+  );
   const needed = inside + caps.top + caps.bottom;
   return Math.max(container.height, Math.ceil(needed));
 }

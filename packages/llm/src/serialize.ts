@@ -1,7 +1,14 @@
 import type { Diagram } from '@mavisdraw/types';
-import type { MavisElement, PortalElement, LinearElement, GitHubLink } from '@mavisdraw/types';
+import type {
+  MavisElement,
+  PortalElement,
+  LinearElement,
+  GitHubLink,
+  RectangleElement,
+} from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { getBoundText, getElementLabel } from './labels.js';
+import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
 
@@ -90,6 +97,9 @@ function serializeDiagram(
       const label = getElementLabel(el, elementMap);
       const connectedTo = getConnections(el.id, connections, elementMap);
       let line = `- [${el.type}] "${label}"`;
+      // What it stands for: a topic, a cache, a dead-letter queue…
+      const pattern = el.type === 'rectangle' ? (el as RectangleElement).stencil : null;
+      if (isStencilId(pattern)) line += ` (pattern: ${pattern})`;
       if (el.icon && /^[\w-]+$/.test(el.icon)) line += ` (icon: ${el.icon})`;
       if (connectedTo.length > 0) {
         line += ` → connected to ${connectedTo.map((c) => `"${c}"`).join(', ')}`;

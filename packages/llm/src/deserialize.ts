@@ -6,8 +6,10 @@ import type {
   LinearElement,
   TextElement,
   GitHubLink,
+  StencilId,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
+import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
 
@@ -48,22 +50,23 @@ export function deserializeScene(markdown: string): MavisDrawScene {
       continue;
     }
 
-    // Element line: - [type] "label" (icon: name) ...
+    // Element line: - [type] "label" (pattern: name) (icon: name) ...
     const elementMatch = trimmed.match(
-      /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/,
+      /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/,
     );
     if (elementMatch) {
       const type = elementMatch[1];
       const label = elementMatch[2];
-      const icon = elementMatch[3];
-      const rest = elementMatch[4] ?? '';
+      const pattern = elementMatch[3];
+      const icon = elementMatch[4];
+      const rest = elementMatch[5] ?? '';
 
       if (type === 'portal') {
         const drillMatch = rest.match(/drills into "([^"]+)"/);
         ctx.addPortal(label, drillMatch?.[1] ?? null);
       } else {
         const connectedTo = parseConnectedTo(rest);
-        ctx.addShape(type, label, connectedTo, icon);
+        ctx.addShape(type, label, connectedTo, icon, pattern);
       }
       continue;
     }
@@ -118,6 +121,7 @@ interface ParsedShape {
   connectedTo: string[];
   diagramId: string;
   icon?: string;
+  stencil?: StencilId;
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
@@ -178,7 +182,13 @@ class ParseContext {
     this.currentDiagramId = id;
   }
 
-  addShape(type: string, label: string, connectedTo: string[], icon?: string): void {
+  addShape(
+    type: string,
+    label: string,
+    connectedTo: string[],
+    icon?: string,
+    pattern?: string,
+  ): void {
     this.shapes.push({
       id: genId(),
       type,
@@ -186,6 +196,8 @@ class ParseContext {
       connectedTo,
       diagramId: this.currentDiagramId,
       ...(icon ? { icon } : {}),
+      // Only a pattern there is, on a box
+      ...(type === 'rectangle' && isStencilId(pattern) ? { stencil: pattern } : {}),
     });
     this.lastPortalId = null;
   }
@@ -311,6 +323,7 @@ class ParseContext {
         height: s.type === 'cylinder' ? 110 : 80,
         ...(kept ? {} : { roundness: 8 }),
         ...(s.icon ? { icon: s.icon } : {}),
+        ...(s.stencil ? { stencil: s.stencil } : {}),
       } as RectangleElement;
       elements.push(el);
 

@@ -55,14 +55,18 @@ test('a repository becomes a nested map, and the map is kept in line with the co
     '⧉ storefront',
     '⧉ ui',
   ]);
-  // Datastores look like datastores, and each has its icon
+  // Each is drawn as what it is: a database, a cache, an outside system (with a card)
   const shapeOf = (label: string) => {
     const text = top.find((e) => e.type === 'text' && e.text === label)!;
     return top.find((e) => e.id === text.containerId)!;
   };
   expect(shapeOf('PostgreSQL')).toMatchObject({ type: 'cylinder', icon: 'database' });
-  expect(shapeOf('Redis')).toMatchObject({ type: 'cylinder', icon: 'memory-stick' });
-  expect(shapeOf('Stripe')).toMatchObject({ type: 'rectangle', icon: 'credit-card' });
+  expect(shapeOf('Redis')).toMatchObject({ type: 'rectangle', stencil: 'cache' });
+  expect(shapeOf('Stripe')).toMatchObject({
+    type: 'rectangle',
+    stencil: 'external-system',
+    icon: 'credit-card',
+  });
   const api = top.find((e) => e.type === 'portal' && e.label === 'api')!;
   expect(api.codePath).toBe('apps/api');
   const arrowLabels = top
@@ -182,16 +186,16 @@ test('services are drawn with the databases, caches, topics and queues they use'
     const text = els.find((e) => e.type === 'text' && e.text === label)!;
     return els.find((e) => e.id === text.containerId)!;
   };
-  // A Kafka topic looks like Kafka, a database like a database
+  // A Kafka topic is an event stream (Kafka keeps a log), a database a database
   expect(shapeOf(top, 'order-placed (Kafka topic)')).toMatchObject({
-    type: 'queue',
-    icon: 'radio',
+    type: 'rectangle',
+    stencil: 'event-log',
   });
   expect(shapeOf(top, 'orders (PostgreSQL database)')).toMatchObject({
     type: 'cylinder',
     icon: 'database',
   });
-  expect(shapeOf(top, 'Redis')).toMatchObject({ type: 'cylinder', icon: 'memory-stick' });
+  expect(shapeOf(top, 'Redis')).toMatchObject({ type: 'rectangle', stencil: 'cache' });
 
   // Arrows say what each service does with what it uses; a consumer's comes from the topic
   const portal = (els: El[], name: string) =>

@@ -137,6 +137,12 @@ test('a map of several repositories: where they meet at the top, each one inside
   // The top level: a level per repository, where they meet, how they call each other
   const top = await getActiveElements(page);
   expect(labels(top)).toEqual(['order-placed (Kafka topic)', '⧉ billing', '⧉ ledger', '⧉ orders']);
+  // Where they meet is drawn as what it is: Kafka keeps a log
+  const topicLabel = top.find((e) => e.type === 'text' && e.text === 'order-placed (Kafka topic)')!;
+  expect(top.find((e) => e.id === topicLabel.containerId)).toMatchObject({
+    type: 'rectangle',
+    stencil: 'event-log',
+  });
   expect(arrows(top)).toEqual([
     'order-placed (Kafka topic) -consumed by-> ⧉ billing',
     '⧉ billing -uses-> ⧉ ledger',

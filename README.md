@@ -227,14 +227,19 @@ shop, three levels deep), or start from a template. **New Project** offers the s
 C4, microservices, AWS web app, event-driven, data pipeline, SaaS platform — each a nested map you
 can drill into. On an empty map, the bar at the bottom (or ⌘K → *Insert a template…*) adds one.
 
-### Architecture shapes and icons
+### Architecture shapes, patterns and icons
 
-**Datastore** (B) and **Queue** (U) are tools of their own, and any shape can carry an icon (style
-panel → *Icon*). The **shape library** (▦ in the toolbar) has generic building blocks and the common
-services of AWS, Google Cloud, Azure and Kubernetes: search ("postgres", "s3", "pod") and click to
-add one with its icon and label. Maps generated from a repository, and updates proposed by coding
-agents and PR checks, draw Postgres as a database, Kafka as a stream and Stripe with a card, from the
-same catalog. Icons are from [Lucide](https://lucide.dev) (ISC); there are no vendor logos.
+**Datastore** (B) and **Queue** (U) are tools of their own, and there's a shape for each of the
+patterns programmers draw ([docs/patterns.md](docs/patterns.md)): topics, event streams, dead-letter
+queues, message buses, routers, splitters, aggregators, translators, filters and gateways; caches,
+object storage, search indexes and warehouses; outside systems, people, web and mobile apps,
+functions and scheduled jobs. The **shape library** (▦ in the toolbar) has them under **Patterns**,
+with what each one means, and the common services of AWS, Google Cloud, Azure and Kubernetes:
+search ("dlq", "postgres", "s3", "pod") and click to add one. **Drawn as** in the style panel turns
+any box into a pattern, and any shape can carry an icon (style panel → *Icon*). Maps generated from
+a repository, and updates proposed by coding agents and PR checks, draw a Kafka topic as an event
+stream, `orders-dlq` as a dead-letter queue, Redis as a cache and Stripe as an outside system, from
+the same catalog. Icons are from [Lucide](https://lucide.dev) (ISC); there are no vendor logos.
 
 ### Map ⇄ code
 

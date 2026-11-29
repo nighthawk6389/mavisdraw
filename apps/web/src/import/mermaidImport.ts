@@ -4,7 +4,9 @@ import type {
   Point,
   PortalElement,
   RectangleElement,
+  StencilId,
 } from '@mavisdraw/types';
+import { stencilById } from '@mavisdraw/export/library';
 import type { MermaidGraph, MermaidNode, MermaidShape } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -62,7 +64,11 @@ function elementTypeOf(node: { shape?: MermaidShape }, extras?: { type?: string 
   );
 }
 
-function nodeSize(node: MermaidNode, type: string): { width: number; height: number } {
+function nodeSize(
+  node: MermaidNode,
+  type: string,
+  stencil?: StencilId,
+): { width: number; height: number } {
   const text = measureText(node.label, LABEL_FONT, 'hand-drawn', 1.25);
   let width = Math.min(300, Math.max(140, text.width + 48));
   let height = Math.max(70, text.height + 36);
@@ -74,10 +80,16 @@ function nodeSize(node: MermaidNode, type: string): { width: number; height: num
     width = d;
     height = d;
   } else {
-    // Room for a database's lid and base, or a queue's ends, besides the label
-    const caps = labelInsets(type, width * 1.2, height * 1.5);
+    // Room for a database's lid and base, a queue's ends or a pattern's glyph, besides the label
+    const caps = labelInsets(type, width * 1.2, height * 1.5, stencil);
     width += caps.left + caps.right;
     height += caps.top + caps.bottom;
+    // A pattern shape is never smaller than it's drawn in the library
+    const own = type === 'rectangle' && stencilById(stencil)?.size;
+    if (own) {
+      width = Math.max(width, own.width);
+      height = Math.max(height, own.height);
+    }
   }
   return { width: Math.round(width), height: Math.round(height) };
 }
@@ -123,7 +135,7 @@ export interface MermaidImportOptions {
   /** The shape and icon for a node (e.g. a repo map's datastores). */
   nodeExtras?: (
     nodeId: string,
-  ) => { type?: 'rectangle' | 'cylinder' | 'queue'; icon?: string } | undefined;
+  ) => { type?: 'rectangle' | 'cylinder' | 'queue'; stencil?: StencilId; icon?: string } | undefined;
 }
 
 /** The things on each level of a Mermaid map, and the links between them. */
@@ -144,12 +156,13 @@ function collectLevels(
     add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...PORTAL_SIZE });
   }
   for (const node of graph.nodes.values()) {
+    const extras = options.nodeExtras?.(node.id);
     add(node.subgraph, {
       key: node.id,
       label: node.label,
       kind: 'node',
       shape: node.shape,
-      ...nodeSize(node, elementTypeOf(node, options.nodeExtras?.(node.id))),
+      ...nodeSize(node, elementTypeOf(node, extras), extras?.stencil),
     });
   }
 
@@ -257,6 +270,7 @@ async function buildLevel(
     if (type === 'rectangle') {
       const rounded = entity.shape === 'round' || entity.shape === 'stadium';
       (shape as RectangleElement).roundness = rounded ? 16 : 0;
+      if (extras?.stencil) (shape as RectangleElement).stencil = extras.stencil;
     }
     const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT);
     shape.boundElements = [{ id: label.id, type: 'text' }];

@@ -4,6 +4,7 @@ import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 interface El {
   id: string;
   type: string;
+  stencil?: string;
   icon?: string;
   strokeColor: string;
   text?: string;
@@ -51,7 +52,13 @@ test.describe('Shapes and icons for architecture', () => {
     await expect.poll(async () => (await elements(page)).length).toBe(2);
     const all = await elements(page);
     const shape = all.find((e) => e.type !== 'text')!;
-    expect(shape).toMatchObject({ type: 'rectangle', icon: 'archive', strokeColor: '#c2410c' });
+    // Drawn as object storage (a bucket says it all: no icon on top)
+    expect(shape).toMatchObject({
+      type: 'rectangle',
+      stencil: 'object-store',
+      strokeColor: '#c2410c',
+    });
+    expect(shape.icon).toBeUndefined();
     expect(all.find((e) => e.containerId === shape.id)?.text).toBe('S3');
 
     // A provider at a time; Enter adds the first match; Escape closes

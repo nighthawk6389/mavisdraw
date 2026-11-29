@@ -6,6 +6,8 @@ import { useToolStore, type Tool } from '../../stores/toolStore';
 import { useStylePrefs } from '../../stores/stylePrefsStore';
 import * as actions from '../../editor/actions';
 import IconPicker from './IconPicker';
+import PatternPicker, { type PatternChoice } from './PatternPicker';
+import { stencilById } from '@mavisdraw/export/library';
 import type {
   MavisElement,
   FillStyle,
@@ -18,6 +20,7 @@ import type {
   Arrowhead,
   VerticalAlign,
   ElementType,
+  RectangleElement,
 } from '@mavisdraw/types';
 
 type Swatch = { value: string; name: string };
@@ -62,6 +65,26 @@ const FILLABLE = new Set([
   'queue',
   'portal',
 ]);
+
+/** Shapes that can be drawn as another (a box, a database, a queue, a pattern). */
+const PATTERN_SHAPES = new Set(['rectangle', 'cylinder', 'queue']);
+
+/** What the selection is drawn as, if it's all the same. */
+function patternOf(targets: MavisElement[]): { type: string; stencil: string | null } | null {
+  const first = targets[0];
+  if (!first) return null;
+  const key = (el: MavisElement) => ({
+    type: el.type,
+    stencil: el.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null,
+  });
+  const a = key(first);
+  return targets.every((el) => {
+    const b = key(el);
+    return b.type === a.type && b.stencil === a.stencil;
+  })
+    ? a
+    : null;
+}
 
 /** What each drawing tool makes: with one active and nothing selected, the panel sets its style. */
 const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
@@ -316,6 +339,40 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     [applyEach, targets],
   );
 
+  // Drawn as another shape: a pattern is never smaller than its own size
+  // (its glyph and its label both fit), growing about the shape's centre
+  const setPattern = useCallback(
+    (choice: PatternChoice) => {
+      const def = stencilById(choice.stencil);
+      applyEach(
+        targets,
+        (el) => {
+          const changes: Record<string, unknown> = { type: choice.type };
+          if (choice.stencil || (el as RectangleElement).stencil) changes.stencil = choice.stencil;
+          if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
+            changes.roundness = 8;
+          }
+          if (def) {
+            const width = Math.max(el.width, def.size.width);
+            const height = Math.max(el.height, def.size.height);
+            Object.assign(changes, {
+              width,
+              height,
+              x: el.x - (width - el.width) / 2,
+              y: el.y - (height - el.height) / 2,
+            });
+          }
+          return changes as Partial<MavisElement>;
+        },
+        // Not remembered for the next shape drawn
+        {},
+        // Each switch is an undo step of its own
+        `pattern:${choice.type}:${choice.stencil ?? ''}`,
+      );
+    },
+    [applyEach, targets],
+  );
+
   // Text styling applies to selected text and to labels inside selected shapes
   const textTargets = useMemo(() => {
     const elements = useElementsStore.getState().elements;
@@ -368,6 +425,8 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
   const hasOutline = targets.some((el) => el.type !== 'text' && el.type !== 'image');
   const onlyText = targets.every((el) => el.type === 'text');
   const showRoughness = renderMode === 'sketchy' && hasOutline;
+  const canPattern =
+    !preview && targets.length > 0 && targets.every((el) => PATTERN_SHAPES.has(el.type));
 
   if (!showStylePanel) return null;
   if (!preview && (selectedElements.length === 0 || settledSelectedIds.size === 0)) return null;
@@ -426,6 +485,13 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
               </button>
             </div>
           )}
+        </Section>
+      )}
+
+      {/* What it is: a box, a database, a queue, a topic, a cache… */}
+      {canPattern && (
+        <Section label="Drawn as">
+          <PatternPicker value={patternOf(targets)} onChange={setPattern} />
         </Section>
       )}
 

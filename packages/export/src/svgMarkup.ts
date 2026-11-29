@@ -9,7 +9,7 @@ import type {
 } from '@mavisdraw/types';
 import { routeElbow } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
-import { cylinderPaths, iconById, iconPlacement, queuePaths } from './library.js';
+import { cylinderPaths, iconById, iconPlacement, queuePaths, stencilById } from './library.js';
 
 /**
  * A diagram as an SVG string, without a DOM: used by the server for README
@@ -212,6 +212,38 @@ function shape(el: MavisElement, ctx: Ctx): string {
   const fillAttr = `fill="${fill ?? 'none'}"`;
   switch (el.type) {
     case 'rectangle': {
+      // A pattern shape: its outline, then its details over it
+      const stencil = stencilById((el as RectangleElement).stencil);
+      if (stencil) {
+        const { body, details } = stencil.paths(w, h);
+        if (ctx.sketchy) {
+          return (
+            roughPaths(ctx, (g, o) => g.path(body, o), el) +
+            details
+              .map((d) =>
+                roughPaths(ctx, (g, o) => g.path(d, { ...o, fill: undefined }), {
+                  ...el,
+                  fillStyle: 'none',
+                }),
+              )
+              .join('')
+          );
+        }
+        return (
+          `<path d="${body}" ${fillAttr} ${strokeAttrs(el, ctx)} />` +
+          details
+            // Details are drawn whole even when the outline is dashed
+            .map((d) => {
+              const detail = {
+                ...el,
+                strokeStyle: 'solid',
+                strokeWidth: Math.min(num(el.strokeWidth), 2),
+              };
+              return `<path d="${d}" fill="none" ${strokeAttrs(detail as MavisElement, ctx)} />`;
+            })
+            .join('')
+        );
+      }
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, o), el);
       const r = num((el as RectangleElement).roundness);
       return `<rect width="${w}" height="${h}"${r > 0 ? ` rx="${r}"` : ''} ${fillAttr} ${strokeAttrs(el, ctx)} />`;
@@ -280,7 +312,14 @@ function shape(el: MavisElement, ctx: Ctx): string {
 /** The shape's icon, if it has one we know, in its stroke colour. */
 function icon(el: MavisElement, ctx: Ctx): string {
   const def = iconById(el.icon);
-  const at = def && iconPlacement({ type: el.type, width: num(el.width), height: num(el.height) });
+  const at =
+    def &&
+    iconPlacement({
+      type: el.type,
+      width: num(el.width),
+      height: num(el.height),
+      stencil: (el as RectangleElement).stencil,
+    });
   if (!def || !at) return '';
   const scale = num(at.size / 24);
   return (

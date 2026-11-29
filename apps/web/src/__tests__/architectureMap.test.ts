@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { Diagram, LinearElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type {
+  Diagram,
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  RectangleElement,
+  TextElement,
+} from '@mavisdraw/types';
 import { parseMermaidFlowchart } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -241,6 +248,25 @@ describe('Mermaid import', () => {
     inside(label(queue), 0, 15, 30);
   });
 
+  it('draws a node as a pattern, at least its own size, its label clear of the glyph', async () => {
+    const graph = parseMermaidFlowchart(`flowchart LR
+      svc[Orders] --> dlq[orders-dlq]`);
+    await importMermaidGraph(graph, { x: 0, y: 0 }, {
+      nodeExtras: (id) => (id === 'dlq' ? { type: 'rectangle', stencil: 'dead-letter' } : undefined),
+    });
+    const dlq = all().find(
+      (e) => e.type === 'rectangle' && (e as RectangleElement).stencil === 'dead-letter',
+    )!;
+    expect(dlq.width).toBeGreaterThanOrEqual(230);
+    expect(dlq.height).toBeGreaterThanOrEqual(72);
+    const text = all().find(
+      (e) => e.type === 'text' && (e as TextElement).containerId === dlq.id,
+    ) as TextElement;
+    expect(text.text).toBe('orders-dlq');
+    // Its ⊗ is on the left
+    expect(text.x).toBeGreaterThan(dlq.x + 40);
+  });
+
   it('is a single undo step', async () => {
     await importMermaidGraph(parseMermaidFlowchart(SOURCE), { x: 0, y: 0 });
     expect(all().length).toBeGreaterThan(5);
@@ -370,6 +396,27 @@ describe('applying AI proposals', () => {
     expect(store().elements).toBe(before.elements);
     expect(store().historyIndex).toBe(before.historyIndex);
     expect(useDiagramStore.getState().diagrams.size).toBe(diagramsBefore);
+  });
+
+  it('draws a pattern it was given, at least its own size, and no unknown one', async () => {
+    await applyProposal({
+      proposalId: 'p3',
+      description: 'Add the topic and the cache',
+      status: 'pending',
+      changes: [
+        { action: 'add', elementType: 'rectangle', label: 'Orders', properties: { stencil: 'topic' } },
+        { action: 'add', elementType: 'rectangle', label: 'Sessions', properties: { stencil: 'nope' } },
+        // Only a box is drawn as a pattern
+        { action: 'add', elementType: 'cylinder', label: 'Ledger', properties: { stencil: 'cache' } },
+      ],
+      connections: [],
+    });
+    const byLabel = labelled(ROOT);
+    const topic = byLabel.get('Orders') as RectangleElement;
+    expect(topic).toMatchObject({ type: 'rectangle', stencil: 'topic' });
+    expect(topic.width).toBeGreaterThanOrEqual(210);
+    expect((byLabel.get('Sessions') as RectangleElement).stencil).toBeUndefined();
+    expect(byLabel.get('Ledger')).not.toHaveProperty('stencil');
   });
 
   it('applies as one undo step and ignores unsafe property changes', async () => {

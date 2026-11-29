@@ -546,6 +546,40 @@ describe('deserializeScene', () => {
   });
 });
 
+describe('patterns', () => {
+  it('say what a box stands for, both ways, and only patterns there are', () => {
+    const text = [
+      '# Architecture: Shop',
+      '',
+      '## Elements',
+      '',
+      '- [rectangle] "order-placed" (pattern: topic) → connected to "orders-dlq"',
+      '- [rectangle] "orders-dlq" (pattern: dead-letter)',
+      '- [rectangle] "Stripe" (pattern: external-system) (icon: credit-card)',
+      '- [rectangle] "Odd" (pattern: not-a-pattern)',
+      '- [cylinder] "Ledger" (pattern: cache)',
+    ].join('\n');
+    const scene = deserializeScene(text);
+    const byLabel = (label: string) => {
+      const t = scene.elements.find(
+        (e) => e.type === 'text' && (e as { text: string }).text === label,
+      );
+      return scene.elements.find((e) => e.id === (t as { containerId: string }).containerId)!;
+    };
+    expect(byLabel('order-placed')).toMatchObject({ type: 'rectangle', stencil: 'topic' });
+    expect(byLabel('Stripe')).toMatchObject({ stencil: 'external-system', icon: 'credit-card' });
+    expect(byLabel('Odd')).not.toHaveProperty('stencil');
+    expect(byLabel('Ledger')).not.toHaveProperty('stencil');
+
+    const again = serializeScene(scene);
+    expect(again).toContain('- [rectangle] "order-placed" (pattern: topic)');
+    expect(again).toContain(
+      '- [rectangle] "Stripe" (pattern: external-system) (icon: credit-card)',
+    );
+    expect(again).toContain('- [rectangle] "Odd"\n');
+  });
+});
+
 describe('datastores, queues and icons', () => {
   it('keeps them through the text format, both ways', () => {
     const text = [

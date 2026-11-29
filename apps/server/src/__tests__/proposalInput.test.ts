@@ -19,13 +19,13 @@ describe('buildProposal', () => {
       ok: true,
       proposal: {
         description: 'Add a cache',
-        // A cache, by its name: drawn as a datastore with the cache icon
+        // A cache, by its name: drawn as the cache pattern
         changes: [
           {
             action: 'add',
-            elementType: 'cylinder',
+            elementType: 'rectangle',
             label: 'Redis',
-            properties: { icon: 'memory-stick' },
+            properties: { stencil: 'cache' },
           },
         ],
         connections: [{ fromLabel: 'API', toLabel: 'Redis', label: 'reads' }],
@@ -172,13 +172,15 @@ describe('how new components are drawn', () => {
       changes.map((c) => [
         c.action === 'add' && c.label,
         c.action === 'add' && c.elementType,
+        c.action === 'add' && c.properties?.stencil,
         c.action === 'add' && c.properties?.icon,
       ]),
     ).toEqual([
-      ['Ledger store', 'cylinder', 'database'],
-      ['Kafka', 'queue', 'radio'],
-      ['Jobs', 'queue', 'list-ordered'],
-      ['Billing', 'portal', undefined],
+      ['Ledger store', 'cylinder', undefined, 'database'],
+      // Kafka is an event stream, whatever kind it was said to be
+      ['Kafka', 'rectangle', 'event-log', undefined],
+      ['Jobs', 'queue', undefined, 'list-ordered'],
+      ['Billing', 'portal', undefined, undefined],
     ]);
   });
 });

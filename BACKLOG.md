@@ -195,6 +195,18 @@ A map can cover several repositories or an organization's: each analyzed on its 
 - **Arrows at the top can pass behind other repositories' boxes**: routing avoids only the two shapes an arrow joins (see the elbow connector item below).
 - **Investigations start from one repository of the set** and record findings against it; one that follows a call across repositories records it from that repository's side only.
 
+### Pattern shapes (docs/patterns.md) — what's still open
+
+Shapes for the messaging, data and systems patterns (`packages/export/src/stencils.ts`), drawn on the canvas, in exports and embeds, used by the library, *Drawn as*, repo maps and proposals. Still open:
+
+- **Arrows attach to a pattern's box, not its outline** (`apps/web/src/stores/elementBindings.ts` anchors): a person's arrows meet the corners of its box beside the head, a message bus's meet the air above its bar. Each stencil could give its own outline for anchoring.
+- **Hit testing uses the box** too: clicking just outside a function's hexagon, inside its box, selects it.
+- **Mermaid, draw.io, Excalidraw and Miro exports draw a box** (`packages/compat/src/*`). draw.io has shapes for some (`shape=mxgraph.…`), Mermaid for a few (`[/ /]`, `{{ }}` for the hexagon), Excalidraw none.
+- **No tools of their own**: only Datastore and Queue have keys (B, U). The most used patterns (topic, cache, external system) could have keys, or a "recent patterns" row in the toolbar.
+- **The model's kind is one per pattern** (`packages/llm/src/stencils.ts`): a gateway is a service, though some teams think of an API gateway as infrastructure.
+- **Proposals pick a shape by the label alone** (`apps/server/src/services/proposalInput.ts` `lookOf`): a topic on RabbitMQ or NATS ("orders (RabbitMQ topic)") is proposed as a plain queue, where a map from code draws a topic (`resourceLook` knows the resource's `detail`). PR drift could pass the resource itself.
+- **The deserializer** (`packages/llm/src/deserialize.ts`) lays a pattern out at the plain box's size (180×80), not its own: the llm package can't see the sizes in `@mavisdraw/export`.
+
 ### Editor audit (2026-11-28) — what's still open
 
 Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/performance) made 68 findings, some overlapping. The fixes went in eight commits on `ccr-742d8f37-6avg4q` (connectors, big selections, text, keys/undo/paste, styles and the floating inspector, chrome and commands, collaboration, polish). Still open:

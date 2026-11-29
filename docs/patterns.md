@@ -1,0 +1,84 @@
+# Pattern shapes
+
+A box says nothing about what it is. MavisDraw has a shape for each of the things programmers draw
+when they describe how systems talk: the channels and processing steps of enterprise integration
+(topics, dead-letter queues, routers, aggregators…), the kinds of data store, and what sits around a
+system. Each one is drawn the same way everywhere — on the canvas, hand-drawn or clean, in light or
+dark mode, in SVG exports and embeds — and means the same thing to the architecture model and to the
+AI.
+
+## Where to find them
+
+- **Shape library** (▦ in the toolbar) → **Patterns**: every pattern, by group, with what it means
+  on hover. Click one to add it, labelled with its name. Searching on **All** shows the patterns that
+  match first ("dlq", "fan-out", "cron"); Enter adds the first thing shown.
+- **Style panel → Drawn as**: turn any box, database or queue into a pattern, or back. A pattern is
+  never smaller than its own size (its glyph and label both fit); it grows about its centre. Each
+  switch is one undo step.
+- **Cloud services** in the library are drawn as their pattern: S3 is object storage, SNS and
+  Pub/Sub are topics, Kinesis and Event Hubs are event streams, Lambda is a function, Stripe is an
+  outside system with a card on it. A row in the library shows the pattern it becomes.
+
+## The patterns
+
+### Messaging
+
+| Shape             | Id            | Means                                                                                                     |
+| ----------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| Topic (pub-sub)   | `topic`       | Publish-subscribe channel: every subscriber gets its own copy of each message (SNS, Pub/Sub, NATS).       |
+| Event stream      | `event-log`   | An ordered, retained log of events that each consumer reads at its own pace (Kafka, Kinesis, Event Hubs). |
+| Dead-letter queue | `dead-letter` | Where messages go when they can't be delivered or processed, to be looked at later.                       |
+| Message           | `message`     | A message, command or event, as it travels between services.                                              |
+| Message bus       | `message-bus` | A shared backbone services publish to and subscribe from, so they needn't know each other.                |
+| Router            | `router`      | Sends each message to one of several destinations, by what it contains.                                   |
+| Splitter          | `splitter`    | Breaks one message into several, one per item.                                                            |
+| Aggregator        | `aggregator`  | Collects related messages and combines them into one.                                                     |
+| Translator        | `translator`  | Converts a message from one format or schema to another.                                                  |
+| Filter            | `filter`      | Lets only the messages that match through.                                                                |
+| Gateway           | `gateway`     | One entry point in front of other services: an API gateway, or a messaging gateway.                       |
+
+A point-to-point **queue** (each message to one consumer) is the Queue tool (U), and a **database**
+the Datastore tool (B); both are in _Drawn as_ too.
+
+### Data
+
+| Shape          | Id             | Means                                                                   |
+| -------------- | -------------- | ----------------------------------------------------------------------- |
+| Cache          | `cache`        | Fast, short-lived copies of data in memory, in front of a slower store. |
+| Object storage | `object-store` | Files and blobs, kept by key in buckets.                                |
+| Search index   | `search-index` | Documents indexed for full-text and faceted search.                     |
+| Data warehouse | `warehouse`    | Data gathered from many sources for analytics and reporting.            |
+
+### Systems
+
+| Shape           | Id                | Means                                                                 |
+| --------------- | ----------------- | --------------------------------------------------------------------- |
+| External system | `external-system` | A system outside yours that yours depends on (a SaaS API, a partner). |
+| Person          | `person`          | Someone who uses the system: a customer, an operator, an admin.       |
+| Web app         | `web-client`      | An app running in the browser.                                        |
+| Mobile app      | `mobile-client`   | An app on a phone or tablet.                                          |
+| Function        | `function`        | Code that runs on demand, per request or event.                       |
+| Scheduled job   | `scheduled-job`   | Work that runs on a schedule.                                         |
+
+The shapes are MavisDraw's own drawings. The messaging ones follow the vocabulary of _Enterprise
+Integration Patterns_ (Hohpe and Woolf) without copying its icons.
+
+## Drawn for you
+
+- **Maps from code** ([topology.md](topology.md)): a Kafka topic is an event stream, a topic on
+  RabbitMQ or NATS is a topic, a queue named like a dead-letter queue (`orders-dlq`, `orders.DLQ`,
+  `dead_letter_orders`) is a dead-letter queue, Redis is a cache, S3 is object storage,
+  Elasticsearch a search index, and an outside service (Stripe, an in-house API an investigation
+  found) an outside system. Databases and other queues keep their own shapes.
+- **Proposals** from the AI assistant, coding agents (MCP) and pull request checks use the same
+  catalog: proposing "Redis" adds a cache.
+
+## What it means for the model and the AI
+
+- **The architecture model** takes a pattern's kind from it: topics, streams, dead-letter queues and
+  message buses are queues; caches, object storage, search indexes and warehouses are datastores;
+  an outside system is external; a person is a person. A kind set by hand wins.
+- **The AI's view of a map** ([llm-markdown-syntax.md](llm-markdown-syntax.md)) names it:
+  `- [rectangle] "order-placed" (pattern: topic)`.
+- **Exports**: PNG, SVG, PDF and README embeds draw the pattern. Mermaid, draw.io, Excalidraw and
+  Miro files get a plain box with the label.

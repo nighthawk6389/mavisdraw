@@ -4,6 +4,7 @@ import type {
   ElementType,
   MavisElement,
   PortalElement,
+  RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
@@ -16,7 +17,7 @@ import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
 import { useModelStore } from '../../stores/modelStore';
 import { apiSaveRelationship, ApiError } from '../../services/api';
-import { iconById } from '@mavisdraw/export/library';
+import { iconById, stencilById } from '@mavisdraw/export/library';
 
 /**
  * A relationship to a shape this proposal just added: the server only knows
@@ -150,6 +151,13 @@ async function applyTo(
     if (change.componentId) shape.componentId = change.componentId;
     // Its icon (a datastore's, a payments provider's…), if it's one we have
     if (iconById(change.properties?.icon)) shape.icon = change.properties!.icon as string;
+    // Its pattern (a topic, a cache…), at least its own size
+    const stencil = type === 'rectangle' ? stencilById(change.properties?.stencil) : null;
+    if (stencil) {
+      (shape as RectangleElement).stencil = stencil.id;
+      shape.width = Math.max(shape.width, stencil.size.width);
+      shape.height = Math.max(shape.height, stencil.size.height);
+    }
 
     if (type === 'portal') {
       const portal = shape as PortalElement;

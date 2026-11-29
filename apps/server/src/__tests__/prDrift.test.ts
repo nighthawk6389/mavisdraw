@@ -206,7 +206,7 @@ describe('what it means for the map', () => {
           action: 'add',
           elementType: 'rectangle',
           label: 'Anthropic API',
-          properties: { icon: 'brain-circuit' },
+          properties: { stencil: 'external-system', icon: 'brain-circuit' },
         },
         { action: 'delete', elementId: 'client' },
       ]),
@@ -326,9 +326,13 @@ services:
       'billing now publishes to invoice-sent (Kafka topic)',
     ]);
     const built = result.proposal!.built;
-    // The topic on the map is reused; the new one is added as a queue
+    // The topic on the map is reused; the new one is added as an event stream
     expect(built.changes.filter((c) => c.action === 'add')).toEqual([
-      expect.objectContaining({ elementType: 'queue', label: 'invoice-sent (Kafka topic)' }),
+      expect.objectContaining({
+        elementType: 'rectangle',
+        label: 'invoice-sent (Kafka topic)',
+        properties: { stencil: 'event-log' },
+      }),
     ]);
     expect(built.connections).toEqual(
       expect.arrayContaining([

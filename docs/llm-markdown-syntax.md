@@ -69,15 +69,17 @@ This sub-heading marks the start of the element list for the current diagram.
 
 ```
 - [{type}] "{label}"
-- [{type}] "{label}" → connected to "{target1}", "{target2}"
+- [{type}] "{label}" (pattern: {pattern}) (icon: {icon}) → connected to "{target1}", "{target2}"
 ```
 
-**Supported types**: `rectangle`, `ellipse`, `diamond`, `triangle`
+**Supported types**: `rectangle`, `ellipse`, `diamond`, `triangle`, `cylinder` (a database), `queue`
 
 | Part | Required | Description |
 |------|----------|-------------|
 | `[{type}]` | Yes | Element type in square brackets |
 | `"{label}"` | Yes | Element name in double quotes |
+| `(pattern: {pattern})` | No | On a `rectangle`: the pattern it's drawn as, e.g. `topic`, `dead-letter`, `cache`, `external-system` (the ids in [patterns.md](patterns.md)). Unknown names are ignored. |
+| `(icon: {icon})` | No | Its icon, by id (`database`, `credit-card`…) |
 | `→ connected to ...` | No | Inline hint listing outgoing connections. Informational — the `Connections` section is authoritative. |
 
 #### Portal Elements

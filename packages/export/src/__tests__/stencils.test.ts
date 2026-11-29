@@ -1,0 +1,163 @@
+import { describe, it, expect } from 'vitest';
+import type { MavisElement } from '@mavisdraw/types';
+import { STENCILS, searchStencils, stencilById, stencilInsets } from '../stencils';
+import { CATALOG, iconPlacement } from '../library';
+import { renderSvgMarkup } from '../svgMarkup';
+
+/** Every point a path visits (moves, lines, arc ends). */
+function points(d: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const tokens = d.trim().split(/\s+/);
+  for (let i = 0; i < tokens.length; ) {
+    const cmd = tokens[i++];
+    if (cmd === 'M' || cmd === 'L') {
+      out.push([Number(tokens[i]), Number(tokens[i + 1])]);
+      i += 2;
+    } else if (cmd === 'A') {
+      // rx ry rotation large sweep x y
+      out.push([Number(tokens[i + 5]), Number(tokens[i + 6])]);
+      i += 7;
+    } else if (cmd === 'Z') {
+      continue;
+    } else {
+      throw new Error(`unexpected path command "${cmd}" in ${d}`);
+    }
+  }
+  return out;
+}
+
+describe('pattern shapes', () => {
+  it('each has its own id, a name, a meaning and a category', () => {
+    expect(new Set(STENCILS.map((s) => s.id)).size).toBe(STENCILS.length);
+    for (const s of STENCILS) {
+      expect(s.name).toBeTruthy();
+      expect(s.description.length).toBeGreaterThan(20);
+      expect(['Messaging', 'Data', 'Systems']).toContain(s.category);
+    }
+    expect(STENCILS.filter((s) => s.category === 'Messaging').map((s) => s.id)).toEqual([
+      'topic',
+      'event-log',
+      'dead-letter',
+      'message',
+      'message-bus',
+      'router',
+      'splitter',
+      'aggregator',
+      'translator',
+      'filter',
+      'gateway',
+    ]);
+  });
+
+  it('draws inside its box, at its own size and when stretched or squashed', () => {
+    for (const s of STENCILS) {
+      for (const [w, h] of [
+        [s.size.width, s.size.height],
+        [400, 60],
+        [80, 200],
+        [30, 30],
+      ]) {
+        const { body, details } = s.paths(w, h);
+        for (const d of [body, ...details]) {
+          for (const [x, y] of points(d)) {
+            expect(Number.isFinite(x) && Number.isFinite(y), `${s.id} ${d}`).toBe(true);
+            expect(x, `${s.id} at ${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
+            expect(x, `${s.id} at ${w}×${h}`).toBeLessThanOrEqual(w + 0.5);
+            expect(y, `${s.id} at ${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
+            expect(y, `${s.id} at ${w}×${h}`).toBeLessThanOrEqual(h + 0.5);
+          }
+        }
+      }
+    }
+  });
+
+  it('leaves room for a label at its own size', () => {
+    for (const s of STENCILS) {
+      const { width: w, height: h } = s.size;
+      const i = s.insets(w, h);
+      expect(w - i.left - i.right, s.id).toBeGreaterThan(w * 0.45);
+      expect(h - i.top - i.bottom, s.id).toBeGreaterThanOrEqual(24);
+    }
+    expect(stencilInsets('nope', 100, 100)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  });
+
+  it('fit their own name at the editor’s label size when new', () => {
+    // 20px labels, about 11px a character in the hand-drawn font, 10px padding
+    const charWidth = 11;
+    const lineHeight = 25;
+    for (const s of STENCILS) {
+      const { width: w, height: h } = s.size;
+      const i = s.insets(w, h);
+      const across = w - i.left - i.right - 20;
+      const down = h - i.top - i.bottom - 20;
+      const name = s.name.replace(/\s*\(.*\)$/, '');
+      const longestWord = Math.max(...name.split(' ').map((word) => word.length));
+      expect(longestWord * charWidth, s.id).toBeLessThanOrEqual(across);
+      const lines = Math.ceil((name.length * charWidth) / across);
+      expect(lines * lineHeight, s.id).toBeLessThanOrEqual(down);
+    }
+  });
+
+  it('are found by what they’re called and what they mean', () => {
+    expect(stencilById('topic')?.name).toBe('Topic (pub-sub)');
+    expect(stencilById('__proto__')).toBeNull();
+    expect(searchStencils('kafka').map((s) => s.id)).toEqual(['event-log']);
+    expect(searchStencils('dlq').map((s) => s.id)).toEqual(['dead-letter']);
+    expect(searchStencils('').length).toBe(STENCILS.length);
+  });
+
+  it('put an icon top right, clear of the glyph on the left', () => {
+    const at = iconPlacement({ type: 'rectangle', stencil: 'router', width: 170, height: 70 })!;
+    expect(at.x).toBeGreaterThan(170 / 2);
+    expect(at.x + at.size).toBeLessThanOrEqual(170);
+    // A box without one keeps its icon top left
+    expect(iconPlacement({ type: 'rectangle', width: 170, height: 70 })!.x).toBeLessThan(20);
+  });
+
+  it('are what the catalog draws its services as', () => {
+    const shapes = new Map(CATALOG.map((e) => [e.id, e.stencil]));
+    expect(shapes.get('aws-s3')).toBe('object-store');
+    expect(shapes.get('aws-sns')).toBe('topic');
+    expect(shapes.get('gcp-pub-sub')).toBe('topic');
+    expect(shapes.get('azure-event-hubs')).toBe('event-log');
+    expect(shapes.get('generic-user')).toBe('person');
+    expect(shapes.get('generic-payments')).toBe('external-system');
+    for (const e of CATALOG) if (e.stencil) expect(e.shape).toBe('rectangle');
+  });
+
+  it('render in SVG exports, clean and hand-drawn', () => {
+    const el = {
+      id: 'b',
+      type: 'rectangle',
+      stencil: 'topic',
+      x: 0,
+      y: 0,
+      width: 190,
+      height: 64,
+      angle: 0,
+      roundness: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: '#ffffff',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      seed: 1,
+      renderMode: 'clean',
+      layerId: 'default',
+      groupIds: [],
+      isLocked: false,
+      isDeleted: false,
+      boundElements: [],
+      version: 1,
+      updatedAt: 1,
+      diagramId: 'd',
+    } as unknown as MavisElement;
+    const clean = renderSvgMarkup([el], { renderMode: 'clean' });
+    // The pipe and its rim, and three arrows fanning out
+    expect(clean.match(/<path /g)?.length).toBe(5);
+    const sketchy = renderSvgMarkup([el], { renderMode: 'sketchy' });
+    expect(sketchy.match(/<path /g)!.length).toBeGreaterThan(5);
+  });
+});

@@ -1,0 +1,30 @@
+import type { ModelComponentKind, StencilId } from '@mavisdraw/types';
+
+/** What each pattern shape stands for in the model. */
+export const STENCIL_KIND: Record<StencilId, ModelComponentKind> = {
+  topic: 'queue',
+  'event-log': 'queue',
+  'dead-letter': 'queue',
+  message: 'other',
+  'message-bus': 'queue',
+  router: 'service',
+  splitter: 'service',
+  aggregator: 'service',
+  translator: 'service',
+  filter: 'service',
+  gateway: 'service',
+  cache: 'datastore',
+  'object-store': 'datastore',
+  'search-index': 'datastore',
+  warehouse: 'datastore',
+  'external-system': 'external',
+  person: 'person',
+  'web-client': 'service',
+  'mobile-client': 'service',
+  function: 'service',
+  'scheduled-job': 'service',
+};
+
+/** A pattern MavisDraw has (names from anywhere else are ignored). */
+export const isStencilId = (id: unknown): id is StencilId =>
+  typeof id === 'string' && Object.hasOwn(STENCIL_KIND, id);
