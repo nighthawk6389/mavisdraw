@@ -17,6 +17,7 @@ import { useCollaboration } from '../../hooks/useCollaboration';
 import CursorOverlay from '../collaboration/CursorOverlay';
 import CommentLayer from '../comments/CommentLayer';
 import { useVersionStore } from '../../stores/versionStore';
+import { usePresentStore } from '../../stores/presentStore';
 
 // Only needed while comparing with a version
 const DiffOverlay = lazyPanel(() => import('../version/DiffOverlay'), 'Comparing versions');
@@ -119,6 +120,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   const activeTool = useToolStore((s) => s.activeTool);
   const comparing = useVersionStore((s) => s.compare !== null);
+  // Presenting, or following a presenter: the map, without the editor's controls
+  const presenting = usePresentStore((s) => s.presenting || s.following);
   const isToolLocked = useToolStore((s) => s.isToolLocked);
   const resetToSelect = useToolStore((s) => s.resetToSelect);
 
@@ -1322,11 +1325,15 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       }
       if (activePointersRef.current.size > 1) return;
 
-      // Comment mode: a click drops a pin (on the shape under it, if any)
+      // Comment mode: a click drops a pin (on the shape under it, if any).
+      // On a shape, the pin goes on its top-right corner, clear of its label;
+      // on a connector or the canvas, where the click was
       if (useToolStore.getState().activeTool === 'comment' && e.button === 0) {
         activePointersRef.current.delete(e.pointerId);
-        const at = rendererRef.current!.getViewport().screenToCanvas(pos.x, pos.y);
+        const clicked = rendererRef.current!.getViewport().screenToCanvas(pos.x, pos.y);
         const hit = mgr.hitTestAt(pos.x, pos.y);
+        const onShape = !!hit && hit.type !== 'arrow' && hit.type !== 'line';
+        const at = onShape ? { x: hit.x + hit.width, y: hit.y } : clicked;
         useCommentsStore.getState().startDraft({
           diagramId: activeDiagramIdRef.current,
           x: at.x,
@@ -1777,12 +1784,17 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       <CanvasAnnouncer />
       <CommentLayer />
       <CursorOverlay />
-      <Minimap />
-      {/* Bottom right: undo and redo, then the zoom */}
-      <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-end gap-2">
-        <UndoRedoControls />
-        <ZoomControls />
-      </div>
+      {/* Editing controls; a presentation shows the map alone */}
+      {!presenting && (
+        <>
+          <Minimap />
+          {/* Bottom right: undo and redo, then the zoom */}
+          <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-end gap-2">
+            <UndoRedoControls />
+            <ZoomControls />
+          </div>
+        </>
+      )}
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />
       )}

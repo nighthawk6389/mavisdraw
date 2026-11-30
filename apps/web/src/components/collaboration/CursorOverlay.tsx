@@ -143,7 +143,8 @@ export default function CursorOverlay() {
       ref={canvasRef}
       aria-hidden="true"
       data-testid="remote-cursors"
-      className="pointer-events-none absolute inset-0 z-50"
+      // Over the drawing, under the editor's controls, menus and dialogs
+      className="pointer-events-none absolute inset-0 z-10"
     />
   );
 }

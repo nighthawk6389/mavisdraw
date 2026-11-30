@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useToastStore } from '../../stores/toastStore';
+import { usePresentStore } from '../../stores/presentStore';
 
 const KIND_ICON = {
   info: <Info size={16} className="shrink-0 text-ui-accent" aria-hidden="true" />,
@@ -8,14 +9,20 @@ const KIND_ICON = {
   error: <AlertCircle size={16} className="shrink-0 text-ui-danger" aria-hidden="true" />,
 } as const;
 
-/** Bottom-center notifications; announced to screen readers. */
+/**
+ * Bottom-center notifications; announced to screen readers. While presenting,
+ * at the top: the bottom is the presentation's stop card.
+ */
 export default function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
+  const presenting = usePresentStore((s) => s.presenting);
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex flex-col items-center gap-2"
+      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 ${
+        presenting ? 'top-16' : 'bottom-6'
+      }`}
       role="status"
       aria-live="polite"
     >

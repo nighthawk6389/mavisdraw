@@ -59,6 +59,10 @@ test.describe('Comments', () => {
 
     // Olivia sees the pin appear without reloading, and gets a mention notification
     await expect(pins(a)).toHaveCount(1);
+    // On the shape's top-right corner, clear of its label (not where Victor clicked)
+    const pin = await pinBox(b);
+    expect(pin.y + pin.height).toBeLessThan(center.y - 20);
+    expect(pin.x).toBeGreaterThan(center.x + 40);
     // Its number is dark on amber in the dark theme too
     const pinText = () =>
       pins(a)

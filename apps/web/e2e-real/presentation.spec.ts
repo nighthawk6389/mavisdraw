@@ -63,11 +63,27 @@ test('one click turns the map into a guided tour, and the audience follows acros
   await a.getByRole('button', { name: '▶ Present' }).click();
   await expect(a.getByTestId('presentation-title')).toContainText('overview');
   await expect(a.getByRole('button', { name: 'Share' })).toBeHidden();
+  // The map alone: no zoom, undo or overview map on it
+  for (const name of ['Zoom to fit', 'Undo', 'Overview map']) {
+    await expect(a.getByRole('button', { name, exact: true })).toBeHidden();
+  }
+  // A message while presenting stays clear of the stop card
+  await a.evaluate(async () => {
+    const m = await import('/src/stores/toastStore.ts');
+    m.useToastStore.getState().show('Saved a copy', 'info');
+  });
+  const toastBox = (await a
+    .getByTestId('toast')
+    .filter({ hasText: 'Saved a copy' })
+    .boundingBox())!;
+  const cardBox = (await a.getByTestId('presentation-title').boundingBox())!;
+  expect(toastBox.y + toastBox.height).toBeLessThan(cardBox.y);
 
   // Victor is invited to follow, and does
   await expect(b.getByTestId('presenter-banner')).toContainText('Olivia Owner is presenting');
   await b.getByTestId('presenter-banner').getByRole('button', { name: 'Follow' }).click();
   await expect(b.getByTestId('presentation')).toContainText('Following Olivia Owner');
+  await expect(b.getByRole('button', { name: 'Zoom to fit', exact: true })).toBeHidden();
 
   // → drills Olivia into Platform, and Victor with her
   await a.keyboard.press('ArrowRight');
@@ -92,6 +108,7 @@ test('one click turns the map into a guided tour, and the audience follows acros
   // Escape ends it for everyone; the editor comes back
   await a.keyboard.press('Escape');
   await expect(a.getByRole('button', { name: 'Share' })).toBeVisible();
+  await expect(a.getByRole('button', { name: 'Zoom to fit', exact: true })).toBeVisible();
   await expect(b.getByTestId('presentation')).toHaveCount(0, { timeout: 10_000 });
   await expect(b.getByTestId('presenter-banner')).toHaveCount(0);
 
