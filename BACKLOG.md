@@ -41,7 +41,7 @@ Still open:
 - **Version history is per diagram**: restoring a parent doesn't restore its nested levels; no preview before restore.
 - **Follow mode doesn't follow across nested diagrams**; there's no project-wide "who's where".
 - **Title/background/layers aren't live** (REST only, last writer wins for those fields).
-- **Off-screen undo**: undo after drilling into a child can change parent elements you can't see (Figma/tldraw scope or reveal it).
+- ~~**Off-screen undo**~~ — fixed: an undo or redo that changes nothing on the level on screen goes to the level it changes, and says so (`editor/revealUndo.ts`), as Figma does with pages.
 
 ### Architecture model follow-ups (docs/model-layer.md)
 

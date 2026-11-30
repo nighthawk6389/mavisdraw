@@ -355,4 +355,46 @@ test.describe('Living architecture map', () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+ArrowUp');
     await expect.poll(() => h.diagram(page)).toBe(rootId);
   });
+
+  test('undoing a change made on another level goes there to show it', async ({ page }) => {
+    await pasteText(page, MERMAID);
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    const rootId = await h.diagram(page);
+    const portal = (await h.els(page)).find((e) => e.type === 'portal')!;
+    await page.keyboard.press('Escape');
+    // A box drawn on the top level, below the map: the last step
+    const before = (await h.els(page)).length;
+    const area = (await page.locator('canvas').last().boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.move(area.x + 80, area.y + area.height - 140);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 200, area.y + area.height - 70, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await h.els(page)).length).toBe(before + 1);
+    await page.keyboard.press('Escape');
+
+    // Drill in (Enter on the selected system)
+    const vp = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
+          }
+        ).__MAVISDRAW__.getViewport(),
+    );
+    const box = (await page.locator('canvas').last().boundingBox())!;
+    await page.mouse.click(
+      box.x + (portal.x + 6) * vp.zoom + vp.scrollX,
+      box.y + (portal.y + 6) * vp.zoom + vp.scrollY,
+    );
+    await page.keyboard.press('Enter');
+    await expect.poll(() => h.diagram(page)).toBe(portal.targetDiagramId);
+    await page.keyboard.press('Escape');
+
+    // Undo takes the box back, on the top level: the editor goes there to show it
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => h.diagram(page)).toBe(rootId);
+    await expect(page.getByTestId('toast').filter({ hasText: 'where that change was' })).toBeVisible();
+    await expect.poll(async () => (await h.els(page)).length).toBe(before);
+  });
 });

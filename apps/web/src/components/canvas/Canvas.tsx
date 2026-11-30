@@ -45,6 +45,7 @@ import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
 import { portalContents } from '../../editor/portalContents';
 import { preloadNestedLevels } from '../../editor/preloadLevels';
+import { installUndoReveal } from '../../editor/revealUndo';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -753,6 +754,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     renderer.resize(width, height);
 
     // Expose editor state for e2e tests (dev builds only)
+    // Undoing a change made on another level goes there to show it
+    const uninstallUndoReveal = installUndoReveal();
     const uninstallTestHooks = installTestHooks({
       getViewport: () => renderer.getViewport().getViewport(),
       getActiveElements: () => {
@@ -991,6 +994,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       setPortalContents(null);
       renderer.onViewportChange = null;
       uninstallTestHooks();
+      uninstallUndoReveal();
       renderer.destroy();
       rendererRef.current = null;
     };
