@@ -264,7 +264,7 @@ Items noticed during PR #9 review (arrow improvements) that weren't fixed immedi
 
 - **Implicit `as Partial<LinearElement>` casts** throughout when calling `updateElement` with linear-specific fields like `points` or `routingMode`. A type-safe approach would use typed overloads or a generic `updateElement<T extends MavisElement>`.
 
-- **Server build compiles its tests into `dist/`** (`apps/server/tsconfig.json` includes `src/__tests__`), so the Docker images and Render deploy ship `dist/__tests__` (they import vitest, which isn't installed in production). Harmless today since nothing loads them, but a `tsconfig.build.json` excluding `__tests__` (like `packages/llm`) would keep the runtime output clean.
+- ~~**Server build compiles its tests into `dist/`**~~ — fixed: `npm run build` uses `tsconfig.build.json`, which leaves `src/__tests__` out.
 
 - ~~**The web image's nginx sends no security headers**~~: fixed: `X-Frame-Options`/`frame-ancestors 'self'` on the app (the embed viewer stays frameable), `nosniff` and a referrer policy (`nginx.conf.template`). A full CSP is still to do (see “No Content-Security-Policy beyond `frame-ancestors`”).
 
