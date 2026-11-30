@@ -252,9 +252,9 @@ Items noticed during PR #9 review (arrow improvements) that weren't fixed immedi
 
 ## Code Quality
 
-- **Duplicate `AnchorPosition` type** — `AnchorPosition` is defined in both `packages/types/src/elements.ts` and `apps/web/src/components/canvas/HitTesting.ts`. Consolidate into `@mavisdraw/types` and import from there.
+- ~~**Duplicate `AnchorPosition` type**~~ — fixed: `HitTesting.ts` re-exports the one in `@mavisdraw/types`.
 
-- **`hoveredAnchor` typed as `string | null`** — Should be `AnchorPosition | null` in `InteractionManager.ts` for type safety.
+- ~~**`hoveredAnchor` typed as `string | null`**~~ — fixed: `AnchorPosition | null` in the interaction manager and the renderer.
 
 - **Four hand-rolled menus** — the canvas context menu (`ContextMenu.tsx`), the toolbar's View menu (`toolbar/ViewMenu.tsx`), the top bar's More menu (`navigation/MoreMenu.tsx`) and the shape library popover each wire up their own outside-click, Escape and arrow-key handling. A shared `useMenu`/popover hook would keep them behaving the same (e.g. Home/End and type-ahead everywhere).
 

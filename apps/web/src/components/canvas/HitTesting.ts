@@ -1127,7 +1127,9 @@ export function getGroupElementIds(
 
 // ─── Anchor Points (Phase 3) ─────────────────────────────
 
-export type AnchorPosition = 'top' | 'right' | 'bottom' | 'left';
+/** Where a connection dot sits on a shape (one type for the app, in @mavisdraw/types). */
+export type { AnchorPosition } from '@mavisdraw/types';
+import type { AnchorPosition } from '@mavisdraw/types';
 
 /**
  * Compute the 4 anchor points (edge midpoints) of an element.

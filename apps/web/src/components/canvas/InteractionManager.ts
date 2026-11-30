@@ -328,7 +328,7 @@ export class InteractionManager {
 
   // Anchor / connection state (Phase 3)
   private anchorTarget: MavisElement | null = null;
-  private hoveredAnchor: string | null = null;
+  private hoveredAnchor: AnchorPosition | null = null;
   private anchorSourceElement: MavisElement | null = null;
   /** The connection dot a connector is being dragged out of. */
   private anchorSourceSide: AnchorPosition | null = null;
@@ -450,7 +450,7 @@ export class InteractionManager {
     return this.anchorTarget;
   }
 
-  getHoveredAnchor(): string | null {
+  getHoveredAnchor(): AnchorPosition | null {
     return this.hoveredAnchor;
   }
 

@@ -38,7 +38,7 @@ import {
   type StencilPaths,
 } from '@mavisdraw/export/library';
 
-import type { Viewport } from '@mavisdraw/types';
+import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
 
@@ -97,7 +97,7 @@ export interface RenderState {
   /** Map of targetDiagramId -> active user count for portal badges */
   portalActiveUsers?: Map<string, number>;
   anchorTarget?: MavisElement | null;
-  hoveredAnchor?: string | null;
+  hoveredAnchor?: AnchorPosition | null;
   rebindingPreview?: { element: LinearElement; endpoint: 'start' | 'end' } | null;
   snapTarget?: { element: MavisElement; anchor: string } | null;
   /** The eraser's recent path, canvas coordinates. */
@@ -2152,7 +2152,7 @@ export class CanvasRenderer {
   private renderAnchorPoints(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
-    hoveredAnchor: string | null,
+    hoveredAnchor: AnchorPosition | null,
   ): void {
     const zoom = this.viewport.getViewport().zoom;
     // Same dots the hit-test uses (turned with rotated shapes, just outside the outline)
