@@ -136,8 +136,25 @@ export async function updateDiagram(id: string, updates: UpdateDiagramInput) {
   return diagram;
 }
 
-export async function deleteDiagram(id: string) {
-  await db.delete(diagrams).where(eq(diagrams.id, id));
+/**
+ * Delete a diagram and every level nested in it (their contents, versions and
+ * comments go with them): a nested level means nothing without the one it's
+ * in. Returns how many diagrams were deleted.
+ */
+export async function deleteDiagram(id: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const doomed = [id];
+    for (let level = [id]; level.length > 0; ) {
+      const children = await tx
+        .select({ id: diagrams.id })
+        .from(diagrams)
+        .where(inArray(diagrams.parentDiagramId, level));
+      level = children.map((c) => c.id).filter((c) => !doomed.includes(c));
+      doomed.push(...level);
+    }
+    await tx.delete(diagrams).where(inArray(diagrams.id, doomed));
+    return doomed.length;
+  });
 }
 
 export async function createSnapshot(

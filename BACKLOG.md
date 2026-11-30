@@ -280,6 +280,6 @@ Items noticed during PR #9 review (arrow improvements) that weren't fixed immedi
 
 ## Data integrity (found while testing, not fixed)
 
-- **Deleting a nested diagram orphans its children** (`routes/diagrams.ts` DELETE): `diagrams.parent_diagram_id` has no foreign key, so the children (and their contents) stay in the database with a parent that no longer exists, and the portal that pointed at it is left dangling. The UI never deletes diagrams today (only the API can); decide whether a delete cascades to the subtree or is refused while it has children.
+- ~~**Deleting a nested diagram orphans its children**~~ — fixed: deleting a diagram deletes the levels nested in it, in one transaction (`diagramService.ts` `deleteDiagram`); the response says how many went. The portal that opened it is left as it was (the UI never deletes diagrams).
 - **Project admins can demote or remove other admins** (`PUT/DELETE /api/permissions/:id`): only the owner may *grant* admin now, but any admin can still take it away from another. Decide the policy (owner-only for admin rows?) and add it to `e2e-real/authorization.spec.ts`.
 - **Importing ignores the file's diagram settings** (`ImportHandler.tsx`): the file's top level merges into the diagram on screen, so its background/grid/render mode and layers are dropped; nested diagrams keep theirs.

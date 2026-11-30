@@ -287,8 +287,9 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: "A project's top-level diagram can't be deleted" });
     }
 
-    await deleteDiagram(id);
-    return reply.code(200).send({ message: 'Diagram deleted' });
+    // With the levels nested in it: they'd be orphans otherwise
+    const deleted = await deleteDiagram(id);
+    return reply.code(200).send({ message: 'Diagram deleted', deleted });
   });
 
   // Save diagram (creates snapshot)

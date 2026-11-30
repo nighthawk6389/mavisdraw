@@ -277,10 +277,30 @@ test.describe('Diagrams over REST', () => {
       400,
     );
 
-    // Nested levels can be deleted; the top-level diagram can't (the project
-    // would no longer open, and its history would go with it)
-    await expectJson(e.delete(`/api/diagrams/${id}`), 200);
+    // A level nested inside it, with something drawn
+    const inner = `inner${uniq()}`.slice(0, 32);
+    expect(
+      (
+        await e.post('/api/diagrams', {
+          id: inner,
+          projectId: project.id,
+          parentDiagramId: id,
+          title: 'Ledger',
+        })
+      ).status(),
+    ).toBe(201);
+    await expectJson(
+      e.put(`/api/diagrams/${inner}`, { elements: [box('b1', inner, 0)], baseVersions: {} }),
+      200,
+    );
+
+    // Nested levels can be deleted, with what's nested in them (no orphans);
+    // the top-level diagram can't (the project would no longer open, and its
+    // history would go with it)
+    const deleted = await expectJson<{ deleted: number }>(e.delete(`/api/diagrams/${id}`), 200);
+    expect(deleted.deleted).toBe(2);
     expect((await list()).map((d) => d.id)).toEqual([project.rootDiagramId]);
+    expect((await e.get(`/api/diagrams/${inner}`)).status()).toBe(404);
     for (const who of [editor, owner]) {
       expect(
         (await as(request, who).delete(`/api/diagrams/${project.rootDiagramId}`)).status(),
