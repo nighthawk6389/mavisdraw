@@ -152,5 +152,23 @@ test.describe('Nested diagrams persist', () => {
     await expect.poll(() => texts(project.rootDiagramId)).toEqual(['HTTPS', 'Mobile App']);
     await expect.poll(() => texts(platform.id)).toEqual(['Gateway', 'Orders']);
     await expect.poll(() => texts(storage.id)).toEqual(['Postgres']);
+
+    // Reopened later, the Platform card says what's inside without anyone
+    // opening it: its level loads in the background (one level down only)
+    await page.reload();
+    const contents = (id: string) =>
+      page.evaluate(async (diagramId) => {
+        const [{ useElementsStore }, { portalContents }] = await Promise.all([
+          import('/src/stores/elementsStore.ts'),
+          import('/src/editor/portalContents.ts'),
+        ]);
+        return portalContents(useElementsStore.getState().elements, diagramId).sort();
+      }, id);
+    await expect.poll(() => contents(platform.id), { timeout: 10_000 }).toEqual([
+      'Gateway',
+      'Orders',
+      'Storage',
+    ]);
+    expect(await contents(storage.id)).toEqual([]);
   });
 });

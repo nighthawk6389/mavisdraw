@@ -28,7 +28,11 @@ import { cssFont, measureText, whenFontsReady } from '../../utils/fonts';
 import { wrappedTextHeight } from '../../utils/textLayout';
 import { containerHeightForLabel, isLinear } from '../../stores/elementBindings';
 import { insertImageFile } from '../../utils/imageInsert';
-import { registerNewDiagram, ensureDiagramKnown } from '../../services/diagramSync';
+import {
+  registerNewDiagram,
+  ensureDiagramKnown,
+  loadDiagramElements,
+} from '../../services/diagramSync';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useViewportStore } from '../../stores/viewportStore';
 import { sortByStacking, withoutHistory } from '../../stores/elementsStore';
@@ -40,6 +44,7 @@ import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
 import { portalContents } from '../../editor/portalContents';
+import { preloadNestedLevels } from '../../editor/preloadLevels';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -990,6 +995,20 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       rendererRef.current = null;
     };
   }, []);
+
+  // The levels behind the nested systems on this diagram load in the
+  // background, so their cards say what's inside without opening them
+  useEffect(() => {
+    let left = false;
+    void loadDiagramElements(activeDiagramId)
+      .catch(() => undefined)
+      .then(() => {
+        if (!left) void preloadNestedLevels(activeDiagramId);
+      });
+    return () => {
+      left = true;
+    };
+  }, [activeDiagramId]);
 
   // Whatever re-rendered the canvas (selection, hover, collaborators,
   // settings) may change what's drawn: make sure the loop looks
