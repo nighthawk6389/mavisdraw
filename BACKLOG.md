@@ -238,6 +238,8 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 
 ### Testing / CI
 
+- **`two tabs offline each keep their own edits` is flaky** (`apps/web/e2e-real/offline.spec.ts`, about 1 run in 3 alone): taking the second tab offline, its live connection keeps reporting `connected` for the whole 5 s poll in `goOffline` after `dropSocket()` disconnects the provider. Seen on 2026-11-30; nothing that day touched the collaboration provider.
+
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.
 
 ---
