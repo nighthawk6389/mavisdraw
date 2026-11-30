@@ -203,6 +203,19 @@ test('a repository becomes a nested map, and the map is kept in line with the co
     ),
   ).toBe(true);
 
+  // The API's own level shows what it now uses and calls, as the same components
+  const apiCenter = await screenCenterOf(page, apiNow);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.mouse.dblclick(apiCenter.x, apiCenter.y);
+  await expect
+    .poll(async () => labels(await getActiveElements(page)))
+    .toEqual(expect.arrayContaining(['Anthropic API', 'billing', 'api']));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Alt+ArrowUp');
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v2'));
+  await expect(items).toHaveCount(4);
+
   // Accept: the map is the new baseline, nothing left to fix
   await page.getByRole('button', { name: 'Mark map as up to date' }).click();
   await expect(

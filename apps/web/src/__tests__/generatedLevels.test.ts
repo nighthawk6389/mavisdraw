@@ -9,7 +9,9 @@ import type {
 import { buildProjectModel } from '@mavisdraw/llm';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import { generateMapFromRepo } from '../repo/repoMap';
+import { applyDrift, generateMapFromRepo } from '../repo/repoMap';
+import { useRepoStore } from '../repo/repoStore';
+import { analyzeRepo, diffModels } from '@mavisdraw/compat';
 import { portalContents } from '../editor/portalContents';
 
 // Creating nested diagrams also creates them on the server; not under test here
@@ -152,5 +154,81 @@ describe('a generated component’s level', () => {
     const names = portalContents(useElementsStore.getState().elements, level);
     expect(names).not.toContain('api');
     expect(names).toEqual(expect.arrayContaining(['PostgreSQL', 'core']));
+  });
+});
+
+describe('a drift fix keeps a component’s own level in step', () => {
+  const NOW = {
+    ...SHOP,
+    'apps/api/package.json': JSON.stringify({
+      name: '@shop/api',
+      description: 'Orders and payments API',
+      scripts: { start: 'node .' },
+      dependencies: { fastify: '^5', pg: '^8', ioredis: '^5' },
+    }),
+  };
+  const model = (files: Record<string, string>) =>
+    analyzeRepo({ name: 'shop', files: Object.keys(files), read: (p) => files[p] });
+
+  async function setUp() {
+    const { api, level } = await generate();
+    const before = model(SHOP);
+    useRepoStore.setState({
+      source: {
+        kind: 'folder',
+        label: 'shop',
+        model: before,
+        generatedAt: '2026-11-30T00:00:00.000Z',
+        generatedBy: 'u1',
+      },
+    } as Partial<ReturnType<typeof useRepoStore.getState>>);
+    return { api, level, drift: diffModels(before, model(NOW)) };
+  }
+  const shapeNamed = (diagramId: string, label: string) => named(diagramId, label);
+  const connected = (a: MavisElement, b: MavisElement) =>
+    live().some(
+      (e) =>
+        e.type === 'arrow' &&
+        (e as LinearElement).startBinding?.elementId === a.id &&
+        (e as LinearElement).endBinding?.elementId === b.id,
+    );
+
+  it('a new cache: drawn above, and on the component’s level as the same component', async () => {
+    const { api, level, drift } = await setUp();
+    const caches = drift.find((d) => d.kind === 'resource-added')!;
+    expect(await applyDrift(caches)).toBeNull();
+    const top = shapeNamed(ROOT, 'Redis')!;
+    const inside = shapeNamed(level, 'Redis')!;
+    expect(inside.componentId ?? inside.id).toBe(top.componentId ?? top.id);
+    expect(connected(named(level, 'api')!, inside)).toBe(true);
+    expect(connected(api, top)).toBe(true);
+  });
+
+  it('a dependency dropped: gone from both components’ levels, stand-ins too', async () => {
+    const { level } = await setUp();
+    const core = live().find(
+      (e): e is PortalElement => e.type === 'portal' && (e as PortalElement).label === 'core',
+    )!;
+    expect(named(level, 'core')).toBeTruthy();
+    expect(named(core.targetDiagramId, 'api')).toBeTruthy();
+    const dropped = diffModels(model(SHOP), {
+      ...model(SHOP),
+      components: model(SHOP).components.map((c) =>
+        c.id === 'apps/api' ? { ...c, dependsOn: [] } : c,
+      ),
+    }).find((d) => d.kind === 'dependency-removed')!;
+    expect(await applyDrift(dropped)).toBeNull();
+    expect(named(level, 'core')).toBeUndefined();
+    expect(named(core.targetDiagramId, 'api')).toBeUndefined();
+    // …and back: drawn again on both
+    const added = diffModels(
+      { ...model(SHOP), components: model(SHOP).components.map((c) => ({ ...c, dependsOn: [] })) },
+      model(SHOP),
+    ).find((d) => d.kind === 'dependency-added')!;
+    expect(await applyDrift(added)).toBeNull();
+    expect(connected(named(level, 'api')!, named(level, 'core')!)).toBe(true);
+    expect(
+      connected(named(core.targetDiagramId, 'api')!, named(core.targetDiagramId, 'core')!),
+    ).toBe(true);
   });
 });

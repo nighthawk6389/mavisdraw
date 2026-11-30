@@ -19,7 +19,13 @@ import {
   type RepoResource,
   type RepoSnapshot,
 } from '@mavisdraw/compat';
-import type { MavisElement, PortalElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  RectangleElement,
+  TextElement,
+} from '@mavisdraw/types';
 import { nanoid } from 'nanoid';
 import { resourceLook, stencilById } from '@mavisdraw/export/library';
 import {
@@ -643,6 +649,21 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
         return null;
       }
       if (!arrowBetween(from.id, to.id)) connect(from, to, 'uses');
+      // On each one's own level too: what it uses, and who uses it
+      const fromSelf = selfOnLevel(from);
+      if (fromSelf) {
+        const other =
+          standInOn(fromSelf.diagramId, componentOf(to)) ??
+          addComponentStandIn(fromSelf, nameOf(to), componentOf(to));
+        if (!arrowBetween(fromSelf.id, other.id)) connect(fromSelf, other, 'uses');
+      }
+      const toSelf = selfOnLevel(to);
+      if (toSelf) {
+        const user =
+          standInOn(toSelf.diagramId, componentOf(from)) ??
+          addComponentStandIn(toSelf, nameOf(from), componentOf(from));
+        if (!arrowBetween(user.id, toSelf.id)) connect(user, toSelf, 'uses');
+      }
       return null;
     }
     case 'dependency-removed': {
@@ -650,6 +671,12 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
       const to = portalOf(change.to);
       const arrow = from && to ? arrowBetween(from.id, to.id) : undefined;
       if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
+      if (from && to) {
+        const fromSelf = selfOnLevel(from);
+        if (fromSelf) disconnectOnLevel(fromSelf, standInOn(fromSelf.diagramId, componentOf(to)));
+        const toSelf = selfOnLevel(to);
+        if (toSelf) disconnectOnLevel(toSelf, standInOn(toSelf.diagramId, componentOf(from)));
+      }
       return null;
     }
     case 'resource-added': {
@@ -660,6 +687,14 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
       // "publishes", "reads/writes"...; a consumer's arrow comes from the topic
       const how = linkDrawing(change.from, change.resource);
       connectOnce(from, resource, how);
+      // On the component's own level too, as the same database, topic or service
+      const self = selfOnLevel(from);
+      if (self) {
+        const inner =
+          standInOn(self.diagramId, componentOf(resource)) ??
+          addResourceNode(self, change.resource, componentOf(resource));
+        connectOnce(self, inner, how);
+      }
       // In a map of several repositories, where repositories meet shows at the top too
       if (change.from.repo && isShareable(change.resource)) {
         const repoPortal = portalInto(from.diagramId);
@@ -681,6 +716,10 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
           ? (arrowBetween(from.id, resource.id) ?? arrowBetween(resource.id, from.id))
           : undefined;
       if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
+      const self = from && selfOnLevel(from);
+      if (self && resource) {
+        disconnectOnLevel(self, standInOn(self.diagramId, componentOf(resource)));
+      }
       return null;
     }
   }
@@ -695,7 +734,7 @@ function resourceNode(diagramId: string, r: RepoResource): MavisElement | undefi
   );
 }
 
-function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
+function addResourceNode(near: MavisElement, r: RepoResource, componentId?: string): MavisElement {
   const store = useElementsStore.getState();
   const look = resourceLook(r);
   const own = stencilById(look.stencil)?.size;
@@ -714,8 +753,81 @@ function addResourceNode(near: MavisElement, r: RepoResource): MavisElement {
     rect.roundness = r.kind === 'external' ? 35 : 16;
     if (look.stencil) rect.stencil = look.stencil;
   }
+  if (componentId) shape.componentId = componentId;
   const text = makeLabel(near.diagramId, shape, resourceLabel(r), 20);
   shape.boundElements = [{ id: text.id, type: 'text' }];
   commit([shape, text]);
   return useElementsStore.getState().elements.get(shape.id)!;
 }
+
+// ── A component's own level, kept in step ─────────────────────────────
+
+const isWiring = (e: MavisElement) => e.type === 'text' || e.type === 'arrow' || e.type === 'line';
+/** The component a shape shows (for shapes from before ids, the shape's own id). */
+const componentOf = (e: MavisElement) => e.componentId ?? e.id;
+
+/**
+ * The component itself on its own level, as a map from code draws it there.
+ * Levels that show something else (folders, in maps made before) have none,
+ * and are left as they are.
+ */
+function selfOnLevel(portal: MavisElement): MavisElement | undefined {
+  if (portal.type !== 'portal' || !portal.componentId) return undefined;
+  const level = (portal as PortalElement).targetDiagramId;
+  return live().find(
+    (e) =>
+      e.diagramId === level &&
+      e.type !== 'portal' &&
+      !isWiring(e) &&
+      e.componentId === portal.componentId,
+  );
+}
+
+/** What stands for a component on a level (the same component as elsewhere), if anything does. */
+function standInOn(level: string, componentId: string): MavisElement | undefined {
+  return live().find(
+    (e) => e.diagramId === level && !isWiring(e) && componentOf(e) === componentId,
+  );
+}
+
+/** Another component, stood in for beside `near` on its level (the same component). */
+function addComponentStandIn(near: MavisElement, label: string, componentId: string): MavisElement {
+  const store = useElementsStore.getState();
+  const size = { width: 180, height: 70 };
+  const onLevel = Array.from(store.elements.values()).filter((e) => e.diagramId === near.diagramId);
+  const at = spotBeside(near, size, onLevel, new Set([near.id]));
+  const shape = store.createElement(
+    'rectangle',
+    near.diagramId,
+    at.x,
+    at.y,
+    size.width,
+    size.height,
+  );
+  (shape as RectangleElement).roundness = 16;
+  shape.componentId = componentId;
+  const text = makeLabel(near.diagramId, shape, label, 20);
+  shape.boundElements = [{ id: text.id, type: 'text' }];
+  commit([shape, text]);
+  return useElementsStore.getState().elements.get(shape.id)!;
+}
+
+/** Take away a connector on a component's level, and the stand-in if nothing else connects to it. */
+function disconnectOnLevel(self: MavisElement, standIn: MavisElement | undefined): void {
+  if (!standIn) return;
+  const arrow = arrowBetween(self.id, standIn.id) ?? arrowBetween(standIn.id, self.id);
+  if (!arrow) return;
+  const store = useElementsStore.getState();
+  store.deleteElements([arrow.id]);
+  const stillUsed = live().some(
+    (e) =>
+      (e.type === 'arrow' || e.type === 'line') &&
+      ((e as LinearElement).startBinding?.elementId === standIn.id ||
+        (e as LinearElement).endBinding?.elementId === standIn.id),
+  );
+  if (!stillUsed) store.deleteElements([standIn.id]);
+}
+
+/** A component's label, as its portal says it. */
+const nameOf = (e: MavisElement) =>
+  (e.type === 'portal' ? (e as PortalElement).label : labelOf(e)) ?? '';
