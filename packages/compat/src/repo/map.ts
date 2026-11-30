@@ -1,5 +1,6 @@
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, MermaidEdge } from '../mermaid';
 import type { LinkHow, RepoComponent, RepoLink, RepoModel, RepoResource } from './analyze';
+import type { RepoApi } from './describe';
 import { isShareable, repoShortName } from './stitch.js';
 
 /** Subgraph id used for a component (stable, so drift can find it again). */
@@ -15,7 +16,21 @@ export interface RepoGraph {
   graph: MermaidGraph;
   /** Subgraph id → component it stands for (to link portals to code). */
   components: Map<string, RepoComponent>;
+  /**
+   * Node or subgraph id → the thing it shows ("c:apps/api", "r:postgres/orders").
+   * Shapes showing the same thing on different levels are one component of the
+   * architecture model, not look-alikes.
+   */
+  parts: Map<string, string>;
+  /** Node id → the resource it draws (to give it its shape and icon). */
+  resources: Map<string, RepoResource>;
+  /** Nodes that are notes (free text beside what they're about), not shapes. */
+  notes: Set<string>;
 }
+
+/** What a shape stands for, the same on every level it's drawn on. */
+export const componentPart = (id: string) => `c:${id}`;
+export const resourcePart = (id: string) => `r:${id}`;
 
 const resourceShape = (r: RepoResource): MermaidNode['shape'] =>
   r.kind === 'external' ? 'stadium' : 'cylinder';
@@ -64,16 +79,64 @@ function linksOf(c: RepoComponent, resources: Map<string, RepoResource>): RepoLi
   });
 }
 
+/** An interface as its node says it: what it is, how much, and the first of them. */
+export function apiLabel(api: RepoApi): string {
+  const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
+  // The first few, and "…" when there are more than that (or than were kept)
+  const cut = api.count > api.operations.length;
+  const firsts = (items: string[], n: number) =>
+    items.slice(0, n).join(', ') + (items.length > n || cut ? ', …' : '');
+  switch (api.kind) {
+    case 'http': {
+      // Endpoints grouped by where they start: "/orders, /payments"
+      const groups = Array.from(
+        new Set(api.operations.map((op) => `/${op.split(' ')[1]?.split('/')[1] ?? ''}`)),
+      );
+      return `${api.name} (${many(api.count, 'endpoint', 'endpoints')})\n${firsts(groups, 4)}`;
+    }
+    case 'grpc':
+      return `gRPC ${api.name} (${many(api.count, 'call', 'calls')})\n${firsts(api.operations, 3)}`;
+    case 'graphql':
+      return `${api.name} (${many(api.count, 'operation', 'operations')})\n${firsts(
+        api.operations.map((op) => op.split(' ')[1] ?? op),
+        3,
+      )}`;
+  }
+}
+
+/** What a component is, at the top of its level: description, framework, folder, code. */
+function aboutNote(c: RepoComponent): string | null {
+  const built = [c.framework, c.path && c.path !== '.' ? c.path : null].filter(Boolean).join(' · ');
+  const code =
+    c.modules.length > 0
+      ? `Code: ${c.modules
+          .slice(0, 5)
+          .map((m) => `${m.name} (${m.files} ${m.files === 1 ? 'file' : 'files'})`)
+          .join(', ')}${c.modules.length > 5 ? ', …' : ''}`
+      : null;
+  const lines = [c.description, built, code].filter((l): l is string => !!l);
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+const MAX_TABLES_SHOWN = 12;
+
 /**
  * The repo as a nested map: apps (and the shared-packages group) at the top
- * with the datastores and services they use; each component is a level of
- * its own showing its main folders.
+ * with the datastores and services they use. Each component is a level of
+ * its own showing it in context: what it offers (HTTP endpoints, gRPC
+ * services, GraphQL), who uses it, what it uses (the same databases, topics
+ * and services as above, by name), its tables, and a note on what it is and
+ * where its code is. A shape for something drawn on several levels stands
+ * for the same component everywhere (`parts`).
  */
 export function repoToGraph(model: RepoModel): RepoGraph {
   const nodes = new Map<string, MermaidNode>();
   const subgraphs = new Map<string, MermaidSubgraph>();
   const edges: MermaidEdge[] = [];
   const components = new Map<string, RepoComponent>();
+  const parts = new Map<string, string>();
+  const resources = new Map<string, RepoResource>();
+  const notes = new Set<string>();
 
   const libraries = model.components.filter((c) => c.kind === 'library');
   const grouped = libraries.length > GROUP_LIBRARIES_ABOVE;
@@ -86,84 +149,146 @@ export function repoToGraph(model: RepoModel): RepoGraph {
     });
   }
 
+  const resourceById = new Map(model.resources.map((r) => [r.id, r]));
+  const componentById = new Map(model.components.map((c) => [c.id, c]));
+  const edge = (from: string, to: string, label: string | null, extra: Partial<MermaidEdge> = {}) =>
+    edges.push({
+      from,
+      to,
+      label,
+      style: 'solid',
+      arrowStart: false,
+      arrowEnd: true,
+      ...extra,
+    });
+
+  // ── The top level: components (as levels of their own) and resources
   for (const c of model.components) {
     const key = componentKey(c.id);
     components.set(key, c);
+    parts.set(key, componentPart(c.id));
     subgraphs.set(key, {
       id: key,
       title: c.name,
       parent: grouped && c.kind === 'library' ? SHARED_GROUP : null,
-      direction: 'TB',
+      direction: 'LR',
     });
-    if (c.modules.length === 0) {
-      nodes.set(`${key}__about`, {
-        id: `${key}__about`,
-        // What it is; its folder only when that says something ("." doesn't)
-        label: c.description ?? (c.path && c.path !== '.' ? c.path : c.name),
-        shape: 'round',
-        subgraph: key,
-      });
-    }
-    for (const m of c.modules) {
-      const id = `${key}__${m.name.replace(/[^A-Za-z0-9]/g, '_')}`;
-      nodes.set(id, {
-        id,
-        label: `${m.name} (${m.files} ${m.files === 1 ? 'file' : 'files'})`,
-        shape: 'rect',
-        subgraph: key,
-      });
-    }
   }
-
   for (const r of model.resources) {
-    nodes.set(resourceKey(r.id), {
-      id: resourceKey(r.id),
-      label: resourceLabel(r),
-      shape: resourceShape(r),
-      subgraph: null,
-    });
+    const id = resourceKey(r.id);
+    nodes.set(id, { id, label: resourceLabel(r), shape: resourceShape(r), subgraph: null });
+    parts.set(id, resourcePart(r.id));
+    resources.set(id, r);
   }
-
-  const resourceById = new Map(model.resources.map((r) => [r.id, r]));
-  const componentIds = new Set(model.components.map((c) => c.id));
   for (const c of model.components) {
     const mine = linksOf(c, resourceById);
     const calls = new Set(mine.filter((l) => l.how === 'calls').map((l) => l.to));
     for (const dep of c.dependsOn) {
-      if (!componentIds.has(dep)) continue;
-      edges.push({
-        from: componentKey(c.id),
-        to: componentKey(dep),
-        label: calls.has(dep) ? 'calls' : 'uses',
-        style: 'solid',
-        arrowStart: false,
-        arrowEnd: true,
-      });
+      if (!componentById.has(dep)) continue;
+      edge(componentKey(c.id), componentKey(dep), calls.has(dep) ? 'calls' : 'uses');
     }
     for (const l of mine) {
       const r = resourceById.get(l.to);
       if (!r) continue;
       // Messages flow from the topic to whoever consumes it
       const consumed = l.how === 'consumes';
-      edges.push({
-        from: consumed ? resourceKey(r.id) : componentKey(c.id),
-        to: consumed ? componentKey(c.id) : resourceKey(r.id),
-        label: LABEL[l.how],
-        style: r.kind === 'external' ? 'dotted' : 'solid',
-        arrowStart: false,
-        arrowEnd: l.how !== 'uses',
-      });
+      edge(
+        consumed ? resourceKey(r.id) : componentKey(c.id),
+        consumed ? componentKey(c.id) : resourceKey(r.id),
+        LABEL[l.how],
+        { style: r.kind === 'external' ? 'dotted' : 'solid', arrowEnd: l.how !== 'uses' },
+      );
     }
   }
 
-  return { graph: { direction: 'LR', nodes, edges, subgraphs }, components };
+  // ── Each component's own level: it, in context
+  const usedBy = new Map<string, RepoComponent[]>();
+  for (const c of model.components) {
+    for (const dep of c.dependsOn) usedBy.set(dep, [...(usedBy.get(dep) ?? []), c]);
+  }
+  for (const c of model.components) {
+    const key = componentKey(c.id);
+    const at = (id: string) => `${key}__${id}`;
+    const self = at('self');
+    nodes.set(self, { id: self, label: c.name, shape: 'round', subgraph: key });
+    parts.set(self, componentPart(c.id));
+
+    const about = aboutNote(c);
+    if (about) {
+      nodes.set(at('about'), { id: at('about'), label: about, shape: 'rect', subgraph: key });
+      notes.add(at('about'));
+      edge(at('about'), self, null, { layoutOnly: true });
+    }
+    // What it offers
+    for (const [i, api] of (c.apis ?? []).entries()) {
+      const id = at(`api_${i}`);
+      nodes.set(id, { id, label: apiLabel(api), shape: 'stadium', subgraph: key });
+      edge(id, self, null);
+    }
+    // Other components: who uses it, and what it uses
+    const standIn = (other: RepoComponent) => {
+      const id = at(`c_${other.id.replace(/[^A-Za-z0-9]/g, '_') || 'root'}`);
+      if (!nodes.has(id)) {
+        nodes.set(id, { id, label: other.name, shape: 'round', subgraph: key });
+        parts.set(id, componentPart(other.id));
+      }
+      return id;
+    };
+    for (const user of usedBy.get(c.id) ?? []) {
+      const calls = linksOf(user, resourceById).some((l) => l.how === 'calls' && l.to === c.id);
+      edge(standIn(user), self, calls ? 'calls' : 'uses');
+    }
+    const mine = linksOf(c, resourceById);
+    const calls = new Set(mine.filter((l) => l.how === 'calls').map((l) => l.to));
+    for (const dep of c.dependsOn) {
+      const other = componentById.get(dep);
+      if (other) edge(self, standIn(other), calls.has(dep) ? 'calls' : 'uses');
+    }
+    // The databases, caches, topics and services it uses, as on the level above
+    const databases: string[] = [];
+    for (const l of mine) {
+      const r = resourceById.get(l.to);
+      if (!r) continue;
+      const id = at(resourceKey(r.id));
+      if (!nodes.has(id)) {
+        nodes.set(id, { id, label: resourceLabel(r), shape: resourceShape(r), subgraph: key });
+        parts.set(id, resourcePart(r.id));
+        resources.set(id, r);
+        if (r.kind === 'datastore') databases.push(id);
+      }
+      const consumed = l.how === 'consumes';
+      edge(consumed ? id : self, consumed ? self : id, LABEL[l.how], {
+        style: r.kind === 'external' ? 'dotted' : 'solid',
+        arrowEnd: l.how !== 'uses',
+      });
+    }
+    // Its tables, beside the database they're in when there's just one
+    if (c.tables?.length) {
+      const shown = c.tables.slice(0, MAX_TABLES_SHOWN);
+      const more = c.tables.length - shown.length;
+      nodes.set(at('tables'), {
+        id: at('tables'),
+        label: `Tables: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
+        shape: 'rect',
+        subgraph: key,
+      });
+      notes.add(at('tables'));
+      edge(databases.length === 1 ? databases[0] : self, at('tables'), null, { layoutOnly: true });
+    }
+  }
+
+  return {
+    graph: { direction: 'LR', nodes, edges, subgraphs },
+    components,
+    parts,
+    resources,
+    notes,
+  };
 }
 
 export interface RepoSetGraph extends RepoGraph {
   /** Subgraph id → the repository it stands for ("owner/name"). */
   repos: Map<string, string>;
-  /** Node id → the resource it draws (to give it its shape and icon). */
-  resources: Map<string, RepoResource>;
 }
 
 const slug = (s: string) => s.replace(/[^A-Za-z0-9]/g, '_');
@@ -187,6 +312,8 @@ export function repoSetToGraph(model: RepoModel): RepoSetGraph {
   const components = new Map<string, RepoComponent>();
   const repos = new Map<string, string>();
   const resources = new Map<string, RepoResource>();
+  const parts = new Map<string, string>();
+  const notes = new Set<string>();
   const resourceById = new Map(model.resources.map((r) => [r.id, r]));
   const componentById = new Map(model.components.map((c) => [c.id, c]));
   // At the top: topics and queues (where repositories meet), outside services,
@@ -237,7 +364,9 @@ export function repoSetToGraph(model: RepoModel): RepoSetGraph {
     }
     for (const e of inner.graph.edges) edges.push({ ...e, from: p(e.from), to: p(e.to) });
     for (const [key, c] of inner.components) components.set(p(key), c);
-    for (const r of slice.resources) resources.set(p(resourceKey(r.id)), r);
+    for (const [id, r] of inner.resources) resources.set(p(id), r);
+    for (const [id, part] of inner.parts) parts.set(p(id), part);
+    for (const id of inner.notes) notes.add(p(id));
 
     for (const c of mine) {
       for (const l of c.links ?? []) {
@@ -253,6 +382,7 @@ export function repoSetToGraph(model: RepoModel): RepoSetGraph {
               subgraph: null,
             });
             resources.set(top, r);
+            parts.set(top, resourcePart(r.id));
           }
           const consumed = l.how === 'consumes';
           topEdge(
@@ -275,6 +405,7 @@ export function repoSetToGraph(model: RepoModel): RepoSetGraph {
               ? target.name
               : `${repoShortName(target.repo)} › ${target.name}`;
           nodes.set(proxy, { id: proxy, label: name, shape: 'stadium', subgraph: rk });
+          parts.set(proxy, componentPart(target.id));
         }
         edges.push({
           from: p(componentKey(c.id)),
@@ -289,7 +420,14 @@ export function repoSetToGraph(model: RepoModel): RepoSetGraph {
     }
   }
   edges.push(...topEdges.values());
-  return { graph: { direction: 'LR', nodes, edges, subgraphs }, components, repos, resources };
+  return {
+    graph: { direction: 'LR', nodes, edges, subgraphs },
+    components,
+    repos,
+    resources,
+    parts,
+    notes,
+  };
 }
 
 // ── Drift ─────────────────────────────────────────────────────────────

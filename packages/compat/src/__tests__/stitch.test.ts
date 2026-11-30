@@ -151,7 +151,7 @@ describe('stitching repositories into one map', () => {
 });
 
 describe('the map of several repositories', () => {
-  const { graph, repos } = repoSetToGraph(stitchRepos(org(), 'acme'));
+  const { graph, repos, parts, notes } = repoSetToGraph(stitchRepos(org(), 'acme'));
   /** The level a node or subgraph is on (null: the top). */
   const top = (id: string) =>
     graph.nodes.has(id) ? graph.nodes.get(id)!.subgraph : graph.subgraphs.get(id)?.parent;
@@ -204,8 +204,9 @@ describe('the map of several repositories', () => {
       'orders (PostgreSQL database)',
       'payments',
     ]);
+    // From its components, on its level (each component's own level has more)
     const ordersLevel = graph.edges
-      .filter((e) => e.from.startsWith(`${repoKey('acme/orders')}__`))
+      .filter((e) => graph.subgraphs.get(e.from)?.parent === repoKey('acme/orders'))
       .map((e) => `${graph.nodes.get(e.to)?.label} ${e.label}`)
       .sort();
     expect(ordersLevel).toEqual([
@@ -221,6 +222,19 @@ describe('the map of several repositories', () => {
         .map((s) => s.title)
         .sort(),
     ).toEqual(['ledger-api', 'ledger-client']);
+  });
+
+  it('a shared topic is one thing at the top, in its repository and on its users’ levels', () => {
+    const topic = Array.from(graph.nodes.values()).filter(
+      (n) => n.label === 'order-placed (Kafka topic)',
+    );
+    // At the top, inside each repository that uses it, and on each user's own level
+    expect(topic.length).toBeGreaterThan(2);
+    expect(new Set(topic.map((n) => parts.get(n.id)))).toEqual(new Set(['r:kafka/order-placed']));
+    // Another repository's service, stood in for, is still that service
+    const ledger = Array.from(graph.nodes.values()).find((n) => n.label === 'ledger › ledger-api')!;
+    expect(parts.get(ledger.id)).toMatch(/^c:/);
+    expect(Array.from(notes).every((id) => graph.nodes.has(id))).toBe(true);
   });
 });
 

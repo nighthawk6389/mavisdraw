@@ -28,6 +28,7 @@ import {
   type TopologyRules,
 } from './rules.js';
 import { dependenciesIn, groupIn, isDependencyFile, nameIn } from './ecosystems.js';
+import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
 import {
   composeWorkloads,
   databaseIn,
@@ -101,6 +102,12 @@ export interface RepoComponent {
   links?: RepoLink[];
   /** In a map of several repositories: the repository it's in ("owner/name"). */
   repo?: string;
+  /** The framework it's built on ("Fastify", "Spring Boot"), from its dependencies. */
+  framework?: string;
+  /** What it offers, from OpenAPI specs, .proto files and GraphQL schemas in its folder. */
+  apis?: RepoApi[];
+  /** Its tables, from migrations, schema dumps, Prisma and schema.rb in its folder. */
+  tables?: string[];
 }
 
 export interface RepoResource {
@@ -354,6 +361,10 @@ export function rulesProblems(snapshot: RepoSnapshot): string[] {
   );
 }
 
+/** Interfaces and tables kept per component. */
+const MAX_APIS = 20;
+const MAX_TABLES = 200;
+
 /** Leads of one investigation at most (the first of each kind come first). */
 const MAX_LEADS = 60;
 const LEAD_ORDER: RepoLead['kind'][] = ['library', 'address', 'image', 'unconnected'];
@@ -546,6 +557,8 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
 
   const components: RepoComponent[] = [];
   const provides: RepoInterface = { packages: [], hosts: [], images: [] };
+  /** Every library each component depends on (for its framework). */
+  const libraries = new Map<string, string[]>();
   for (const c of found.values()) {
     const internal = new Set<string>();
     deps.set(c.path, internal);
@@ -556,6 +569,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     for (const file of c.buildFiles) {
       const base = file.split('/').pop()!;
       const names = dependenciesIn(base, readManifest(snapshot, file) ?? '');
+      libraries.set(c.path, [...(libraries.get(c.path) ?? []), ...names]);
       if (base === 'package.json') names.push(...workspaceDev);
       for (const dep of names) {
         const internalPath = byPackageName.get(dep);
@@ -796,6 +810,32 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     comp.dependsOn = Array.from(deps.get(comp.id) ?? [])
       .filter((d) => d !== comp.id)
       .sort();
+  }
+
+  // ── What each component offers and keeps: its interfaces and tables, from
+  // the files in its folder that describe them (the innermost component owns
+  // a file), and the framework it's built on
+  const owners = components
+    .filter((c) => found.has(c.path))
+    .sort((a, b) => b.path.length - a.path.length);
+  const ownerOf = (file: string) =>
+    owners.find((c) => c.path === '.' || file.startsWith(`${c.path}/`));
+  const described = new Map<RepoComponent, Array<{ path: string; text: string }>>();
+  for (const f of files) {
+    if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === '.' ? '' : `${dirOf(f)}/`)) continue;
+    const owner = ownerOf(f);
+    const text = owner ? snapshot.read(f) : undefined;
+    if (!owner || text === undefined) continue;
+    described.set(owner, [...(described.get(owner) ?? []), { path: f, text }]);
+  }
+  for (const comp of components) {
+    const framework = frameworkOf(libraries.get(comp.path) ?? []);
+    if (framework) comp.framework = framework;
+    const mine = described.get(comp) ?? [];
+    const apis = mine.flatMap((d) => apisIn(d.path, d.text)).slice(0, MAX_APIS);
+    if (apis.length > 0) comp.apis = apis;
+    const tables = tablesIn(mine).slice(0, MAX_TABLES);
+    if (tables.length > 0) comp.tables = tables;
   }
 
   components.sort((a, b) =>

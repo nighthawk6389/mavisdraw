@@ -25,7 +25,9 @@ function changeLabel(change: ProposedChange, names?: Map<string, string>): strin
         : `Modify "${change.label ?? current ?? change.elementId}"`;
     }
     case 'delete':
-      return `Delete "${names?.get(change.elementId) ?? change.elementId}"`;
+      return change.everywhere
+        ? `Remove "${names?.get(change.elementId) ?? change.elementId}" everywhere it’s drawn`
+        : `Delete "${names?.get(change.elementId) ?? change.elementId}"`;
   }
 }
 

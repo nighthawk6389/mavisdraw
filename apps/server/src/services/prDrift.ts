@@ -294,7 +294,10 @@ export function impactOnProject(input: {
       }
       case 'component-removed': {
         const existing = find(d.component);
-        if (existing && onLevel(existing)) request.remove.push({ component: existing.label });
+        // Gone from the code: every shape of it goes (it stands in on other levels too)
+        if (existing && onLevel(existing)) {
+          request.remove.push({ component: existing.label, everywhere: true });
+        }
         return { text, removal, onMap: !existing };
       }
       case 'dependency-added': {

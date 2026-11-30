@@ -37,6 +37,8 @@ export interface MermaidEdge {
   style: 'solid' | 'dotted' | 'thick';
   arrowStart: boolean;
   arrowEnd: boolean;
+  /** Kept for the layout only, not drawn: a note placed beside what it's about. */
+  layoutOnly?: boolean;
 }
 
 export interface MermaidSubgraph {

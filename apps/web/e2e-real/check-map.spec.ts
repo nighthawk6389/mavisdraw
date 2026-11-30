@@ -135,6 +135,8 @@ test('a checkout is checked against its map, and the update it needs is proposed
     const card = page.getByTestId('proposal');
     await expect(card).toContainText('Invoicing moved into a billing package');
     await expect(card).toContainText('Claude Code (check-map) · code check of shop-v1');
+    // Gone from the code: it goes from storefront's level too, where it stands in
+    await expect(card).toContainText('Remove "api-client" everywhere it’s drawn');
     await card.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByTestId('toast').filter({ hasText: 'Applied' })).toBeVisible();
     await expect

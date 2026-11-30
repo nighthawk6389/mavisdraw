@@ -209,7 +209,8 @@ describe('what it means for the map', () => {
           label: 'Anthropic API',
           properties: { stencil: 'external-system', icon: 'brain-circuit' },
         },
-        { action: 'delete', elementId: 'client' },
+        // Gone from the code: removed everywhere it's drawn, not only here
+        { action: 'delete', elementId: 'client', everywhere: true },
       ]),
     );
     expect(proposal?.built.connections).toEqual(

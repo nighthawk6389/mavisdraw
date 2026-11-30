@@ -26,6 +26,7 @@ vi.mock('../services/api', async (importOriginal) => ({
 
 vi.mock('../services/diagramSync', () => ({
   registerNewDiagram: vi.fn(),
+  loadDiagramElements: vi.fn(async () => {}),
 }));
 
 const ROOT = 'root-diagram';
@@ -405,6 +406,41 @@ describe('applying AI proposals', () => {
       cache.y + cache.height <= api.y;
     expect(apart).toBe(true);
     expect(Math.hypot(cache.x - api.x, cache.y - api.y)).toBeLessThan(400);
+  });
+
+  it('removes a component gone from the code everywhere it is drawn, only when told to', async () => {
+    // "billing" here, and standing in on another component's level: one component
+    const shape = (diagramId: string) => {
+      const el = {
+        ...store().createElement('rectangle', diagramId, 0, 0, 140, 70),
+        componentId: 'c_billing',
+      };
+      store().addElement(el);
+      store().createBoundText(el.id, 'billing');
+      return el;
+    };
+    const proposal = (everywhere: boolean) => ({
+      proposalId: 'p-gone',
+      description: 'billing is gone from the code',
+      status: 'pending' as const,
+      changes: [
+        { action: 'delete' as const, elementId: here.id, ...(everywhere ? { everywhere } : {}) },
+      ],
+      connections: [],
+    });
+    let here = shape(ROOT);
+    let there = shape('api-level');
+    await applyProposal(proposal(false));
+    expect(store().elements.get(here.id)?.isDeleted).toBe(true);
+    expect(store().elements.get(there.id)?.isDeleted).toBeFalsy();
+
+    resetStores();
+    here = shape(ROOT);
+    there = shape('api-level');
+    const result = await applyProposal(proposal(true));
+    expect(result.deleted).toBe(1);
+    expect(store().elements.get(here.id)?.isDeleted).toBe(true);
+    expect(store().elements.get(there.id)?.isDeleted).toBe(true);
   });
 
   it('uses a shape the diagram already has, not a second one with the same name', async () => {

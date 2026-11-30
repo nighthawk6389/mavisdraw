@@ -2,8 +2,8 @@
 
 **Map a repository** and **Check against the code** (and PR checks, and the
 [check-map skill](mcp.md#check-your-code-against-the-map-claude-code-plugin) for Claude Code) build
-the same model of a repository: its services and packages, and the databases, caches, topics, queues and outside
-services each one uses, connected by what it does with them.
+the same model of a repository: its services and packages, and the databases, caches, topics,
+queues and outside services each one uses, connected by what it does with them.
 
 ```
 orders ──reads/writes──▶ orders (PostgreSQL database)
@@ -14,7 +14,8 @@ orders ──calls─────────▶ payments
 
 Everything here is worked out from facts in the repository's files, the same way every time, so
 a map can be checked against the code later and a pull request's change explained. No source code
-is read.
+is read: only manifests, configuration, and the files that describe interfaces and tables (API
+specs, schemas, migrations).
 
 ## What is read
 
@@ -26,6 +27,8 @@ is read.
 | `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`                                               | settings a service expects; **never `.env` itself**, where secrets live                                                                                                   |
 | Spring `application*.yml` / `application*.properties`                                                                      | `spring.datasource.url`, `spring.kafka.bootstrap-servers`… (with `${VAR:default}` defaults)                                                                               |
 | `.mavisdraw/topology.yml`                                                                                                  | your own rules (below)                                                                                                                                                    |
+| OpenAPI/Swagger specs, `.proto` files, GraphQL schemas (`schema.graphql`, `*.graphqls`)                                    | what each component offers: its HTTP endpoints, gRPC services and GraphQL operations (shown on its level)                                                                 |
+| SQL migrations and schema dumps (`.sql` under `migrations/`, `db/`, `schema/`…), Prisma schemas, `db/schema.rb`            | the tables each component keeps (shown on its level)                                                                                                                      |
 
 From a service's settings:
 
@@ -103,6 +106,29 @@ read them from the pull request's branch. Rules that don't fit are skipped, and 
 which (a warning when you map or check a repository). Limits: 200 technologies or components, 50
 patterns each.
 
+## A component's level
+
+Each service and package opens into a level of its own that shows it in context:
+
+- **it**, the same component as its box on the level above (renaming one renames both);
+- **what it offers**: an HTTP API from an OpenAPI spec in its folder ("Shop API (12 endpoints):
+  /orders, /payments…"), gRPC services from `.proto` files, a GraphQL API from its schema;
+- **who uses it** and **what it uses**: the other services and packages, databases, caches,
+  topics, queues and outside services, connected as on the level above. They're the same
+  components as there, not copies, so the architecture model, PR checks and drift checks see one
+  of each;
+- **its tables**, from its migrations, schema dump, Prisma schema or `schema.rb`, beside the
+  database they're in;
+- a **note** on what it is: its description, the framework it's built on (from its dependencies:
+  Fastify, Next.js, Spring Boot, Django…), its folder and its main folders of code.
+
+The files that describe interfaces and tables are read like manifests: a GitHub map reads up to 60
+of them, after the manifests, so they never crowd out what finds the services. Pull request checks
+don't read them (interfaces and tables aren't part of what drift compares yet).
+
+When a component is gone from the code, removing it (from a check's proposal, or **Remove from
+map**) removes every shape of it, on its users' levels too.
+
 ## Maps of several repositories
 
 Architecture at the top is usually cross-cutting: services in different repositories meeting at
@@ -126,7 +152,7 @@ The map has three levels before the code:
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Top          | One box per repository; the topics, queues and outside services they meet at; databases more than one opens; arrows between repositories |
 | A repository | Its own map, as it would be on its own, plus stand-ins for the shared things and the other repositories' services it talks to            |
-| A component  | Its main folders                                                                                                                         |
+| A component  | It in context (see below)                                                                                                                |
 
 **Check against the code** reads every repository again; drift names the repository
 ("ledger › ledger-api now consumes order-placed (Kafka topic)"), and fixing it draws on the

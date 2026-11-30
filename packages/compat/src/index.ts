@@ -39,6 +39,8 @@ export {
   isShareable,
   repoSetToGraph,
   repoKey,
+  isSchemaFile,
+  apiLabel,
 } from './repo';
 export type {
   RepoSnapshot,

@@ -1,0 +1,16 @@
+openapi: 3.0.3
+info:
+  title: Shop API
+  version: 1.0.0
+paths:
+  /orders:
+    get:
+      summary: List orders
+    post:
+      summary: Place an order
+  /orders/{id}:
+    get:
+      summary: One order
+  /payments:
+    post:
+      summary: Pay for an order

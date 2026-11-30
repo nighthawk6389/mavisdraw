@@ -169,6 +169,30 @@ describe('checking a checkout against its map', () => {
     expect(text).not.toContain('propose: true');
   });
 
+  it('a component’s own level, drawn with the same components, changes nothing', () => {
+    // As a generated map draws it: api on its level, with the database it uses
+    const same = (el: MavisElement, componentId: string) => ({ ...el, componentId });
+    const plain = mapScene();
+    const scene = mapScene();
+    scene.elements = scene.elements.map((el) =>
+      el.id === 'api' ? same(el, 'c-api') : el.id === 'db' ? same(el, 'c-db') : el,
+    );
+    scene.elements.push(
+      ...box('api-self', 'api', 'api-d').map((el) => (el.type === 'text' ? el : same(el, 'c-api'))),
+      ...box('api-db', 'orders (PostgreSQL database)', 'api-d').map((el) =>
+        el.type === 'text' ? el : same(el, 'c-db'),
+      ),
+      { ...arrow('a9', 'api-self', 'api-db', 'api-d') },
+    );
+    const before = check(plain, { repository: 'acme/shop', model: now });
+    const after = check(scene, { repository: 'acme/shop', model: now });
+    expect(after.impact.changes).toEqual(before.impact.changes);
+    expect(after.impact.proposal?.diagramId).toBe('root');
+    expect(after.impact.proposal?.built.connections).toEqual(
+      before.impact.proposal?.built.connections,
+    );
+  });
+
   it('says so when nothing changed', () => {
     const result = check(mapScene(), { repository: 'acme/shop', model: then });
     expect(result.drift).toEqual([]);

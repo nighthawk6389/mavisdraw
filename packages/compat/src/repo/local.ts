@@ -13,6 +13,7 @@ import {
   type RepoModel,
   type RepoSnapshot,
 } from './analyze.js';
+import { isSchemaFile, MAX_SCHEMA_CHARS } from './describe.js';
 
 /** Bumped when what the skill sends changes shape (the server says if it can't read it). */
 export const CHECK_FORMAT = 1;
@@ -82,8 +83,9 @@ export interface CheckPayload {
 
 /**
  * The checkout's snapshot: files the analyzer looks at that are really there,
- * and manifests small enough to be ones. Nothing else is read (never `.env`:
- * `isManifest` only takes example env files).
+ * and manifests (and the files describing interfaces and tables) small enough
+ * to be ones. Nothing else is read (never `.env`: `isManifest` only takes
+ * example env files).
  */
 export function localSnapshot(checkout: LocalCheckout): RepoSnapshot {
   const remote = checkout.remote ? repoFromRemote(checkout.remote) : null;
@@ -93,13 +95,11 @@ export function localSnapshot(checkout: LocalCheckout): RepoSnapshot {
   const present = new Set(files);
   const manifests = new Map<string, string | undefined>();
   const read = (path: string): string | undefined => {
-    if (!isManifest(path) || !present.has(path)) return undefined;
+    const limit = isManifest(path) ? MAX_MANIFEST_CHARS : isSchemaFile(path) ? MAX_SCHEMA_CHARS : 0;
+    if (!limit || !present.has(path)) return undefined;
     if (!manifests.has(path)) {
       const size = checkout.size(path);
-      manifests.set(
-        path,
-        size !== null && size <= MAX_MANIFEST_CHARS ? checkout.read(path) : undefined,
-      );
+      manifests.set(path, size !== null && size <= limit ? checkout.read(path) : undefined);
     }
     return manifests.get(path);
   };

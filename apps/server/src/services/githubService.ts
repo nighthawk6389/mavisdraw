@@ -621,13 +621,15 @@ export async function openFilePullRequest(
 
 /** Most manifest and configuration files fetched for one snapshot (each is an API call). */
 const SNAPSHOT_MAX_MANIFESTS = 200;
+/** And files describing interfaces and tables (OpenAPI, .proto, migrations…), after those. */
+const SNAPSHOT_MAX_SCHEMA_FILES = 60;
 const SNAPSHOT_MAX_FILES = 50_000;
 
 export interface RepoSnapshotData {
   name: string;
   ref: string;
   files: string[];
-  /** path → contents, for the manifest files only. */
+  /** path → contents, for the manifests (and files describing interfaces and tables) only. */
   manifests: Record<string, string>;
   truncated: boolean;
 }
@@ -645,6 +647,8 @@ export async function getRepoSnapshot(
   isManifest: (path: string) => boolean,
   isRelevant: (path: string) => boolean,
   enterpriseUrl?: string | null,
+  /** Files describing interfaces and tables, read too (fewer, and never in a manifest's place). */
+  isSchema?: (path: string) => boolean,
 ): Promise<RepoSnapshotData> {
   const tree = await githubFetch<{
     tree: Array<{ path: string; type: string }>;
@@ -660,10 +664,16 @@ export async function getRepoSnapshot(
     .map((e) => e.path)
     .slice(0, SNAPSHOT_MAX_FILES);
   // Shallow manifests first: they say the most about the architecture
-  const wanted = files
-    .filter(isManifest)
-    .sort((a, b) => a.split('/').length - b.split('/').length)
-    .slice(0, SNAPSHOT_MAX_MANIFESTS);
+  const shallowFirst = (a: string, b: string) => a.split('/').length - b.split('/').length;
+  const wanted = files.filter(isManifest).sort(shallowFirst).slice(0, SNAPSHOT_MAX_MANIFESTS);
+  if (isSchema) {
+    wanted.push(
+      ...files
+        .filter((f) => !isManifest(f) && isSchema(f))
+        .sort(shallowFirst)
+        .slice(0, SNAPSHOT_MAX_SCHEMA_FILES),
+    );
+  }
 
   const manifests: Record<string, string> = {};
   for (let i = 0; i < wanted.length; i += 8) {

@@ -26,6 +26,11 @@ export interface ProposedChangeModify {
 export interface ProposedChangeDelete {
   action: 'delete';
   elementId: string;
+  /**
+   * Remove every shape of this component, on any diagram, not only this one:
+   * it's gone from the code. Only code and pull request checks set it.
+   */
+  everywhere?: boolean;
 }
 
 export type ProposedChange = ProposedChangeAdd | ProposedChangeModify | ProposedChangeDelete;

@@ -6,6 +6,7 @@ import type {
   PortalElement,
   RectangleElement,
   StencilId,
+  TextElement,
 } from '@mavisdraw/types';
 import { stencilById } from '@mavisdraw/export/library';
 import type { MermaidGraph, MermaidNode, MermaidShape } from '@mavisdraw/compat';
@@ -46,6 +47,8 @@ interface LevelEdge {
   from: string;
   to: string;
   labels: string[];
+  /** For the layout only (a note beside what it's about): not drawn. */
+  layoutOnly?: boolean;
   style: 'solid' | 'dotted' | 'thick';
   arrowStart: boolean;
   arrowEnd: boolean;
@@ -53,6 +56,8 @@ interface LevelEdge {
 
 const PORTAL_SIZE = { width: 220, height: 130 };
 const LABEL_FONT = 20;
+/** Notes (free text beside what they're about) are smaller than labels. */
+const NOTE_FONT = 16;
 
 /** The element a node becomes: its own shape, or the one `nodeExtras` gives it. */
 function elementTypeOf(node: { shape?: MermaidShape }, extras?: { type?: string }): string {
@@ -73,6 +78,10 @@ function nodeSize(
   type: string,
   stencil?: StencilId,
 ): { width: number; height: number } {
+  if (type === 'text') {
+    const note = measureText(node.label, NOTE_FONT, 'hand-drawn', 1.25);
+    return { width: Math.ceil(note.width) + 8, height: Math.ceil(note.height) + 8 };
+  }
   const text = measureText(node.label, LABEL_FONT, 'hand-drawn', 1.25);
   let width = Math.min(300, Math.max(140, text.width + 48));
   let height = Math.max(70, text.height + 36);
@@ -136,10 +145,19 @@ export interface MermaidImportResult {
 export interface MermaidImportOptions {
   /** Extra fields for the portal of a subgraph (e.g. a link to its code). */
   portalExtras?: (subgraphId: string) => Partial<PortalElement> | undefined;
-  /** The shape and icon for a node (e.g. a repo map's datastores). */
-  nodeExtras?: (
-    nodeId: string,
-  ) => { type?: 'rectangle' | 'cylinder' | 'queue'; stencil?: StencilId; icon?: string } | undefined;
+  /**
+   * The shape and icon for a node (e.g. a repo map's datastores), the
+   * component it shows (shapes for one thing on several levels are one
+   * component), or `type: 'text'` for a note: free text, not a shape.
+   */
+  nodeExtras?: (nodeId: string) =>
+    | {
+        type?: 'rectangle' | 'cylinder' | 'queue' | 'text';
+        stencil?: StencilId;
+        icon?: string;
+        componentId?: string;
+      }
+    | undefined;
 }
 
 /** The things on each level of a Mermaid map, and the links between them. */
@@ -187,11 +205,14 @@ function collectLevels(
     const existing = levelEdges.get(key);
     if (existing) {
       if (edge.label && !existing.labels.includes(edge.label)) existing.labels.push(edge.label);
+      // Drawn if any of the edges it stands for is
+      if (!edge.layoutOnly) existing.layoutOnly = false;
     } else {
       levelEdges.set(key, {
         from,
         to,
         labels: edge.label ? [edge.label] : [],
+        ...(edge.layoutOnly ? { layoutOnly: true } : {}),
         style: edge.style,
         arrowStart: edge.arrowStart,
         arrowEnd: edge.arrowEnd,
@@ -269,6 +290,21 @@ async function buildLevel(
     }
 
     const extras = options.nodeExtras?.(entity.key);
+    if (extras?.type === 'text') {
+      // A note: free text where the layout put it, not a component
+      const base = store.createElement('text', diagramId, x, y, entity.width, entity.height);
+      const note: TextElement = {
+        ...(base as TextElement),
+        text: entity.label,
+        fontSize: NOTE_FONT,
+        textAlign: 'left',
+        verticalAlign: 'top',
+        containerId: null,
+      };
+      elementFor.set(entity.key, note);
+      created.push(note);
+      continue;
+    }
     const type = elementTypeOf(entity, extras) as
       | 'rectangle'
       | 'ellipse'
@@ -277,6 +313,7 @@ async function buildLevel(
       | 'queue';
     const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
     if (extras?.icon) shape.icon = extras.icon;
+    if (extras?.componentId) shape.componentId = extras.componentId;
     // A map's datastores, topics and outside systems in their colours
     if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
     if (type === 'rectangle') {
@@ -292,6 +329,7 @@ async function buildLevel(
 
   const shapes = Array.from(elementFor.values());
   for (const [i, edge] of levelEdges.entries()) {
+    if (edge.layoutOnly) continue;
     const from = elementFor.get(edge.from);
     const to = elementFor.get(edge.to);
     if (!from || !to) continue;

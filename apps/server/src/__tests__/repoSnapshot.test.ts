@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 vi.mock('../db/client.js', () => ({ db: {} }));
 const { getRepoSnapshot } = await import('../services/githubService.js');
-const { isManifest, isRelevantPath } = await import('@mavisdraw/compat/repo');
+const { isManifest, isRelevantPath, isSchemaFile } = await import('@mavisdraw/compat/repo');
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,5 +51,42 @@ describe('GitHub repo snapshot', () => {
     // 1 tree call + 3 manifests; source files and node_modules never fetched
     expect(calls).toHaveLength(4);
     expect(calls.some((c) => c.includes('index.ts'))).toBe(false);
+  });
+
+  it('reads the files describing interfaces and tables too, after the manifests', async () => {
+    const tree = [
+      ...Array.from({ length: 205 }, (_, i) => `apps/a${i}/package.json`),
+      'apps/a0/openapi.yaml',
+      ...Array.from({ length: 70 }, (_, i) => `apps/a0/migrations/${1000 + i}_step.sql`),
+      'apps/a0/src/routes.ts',
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/git/trees/')) {
+          return Response.json({
+            truncated: false,
+            tree: tree.map((path) => ({ path, type: 'blob' })),
+          });
+        }
+        return Response.json({ content: Buffer.from('x').toString('base64'), encoding: 'base64' });
+      }),
+    );
+    const snap = await getRepoSnapshot(
+      'token',
+      'acme',
+      'shop',
+      'main',
+      isManifest,
+      isRelevantPath,
+      null,
+      isSchemaFile,
+    );
+    const read = Object.keys(snap.manifests);
+    // Manifests first, as many as before: describing files never take their place
+    expect(read.filter((p) => p.endsWith('package.json'))).toHaveLength(200);
+    expect(read).toContain('apps/a0/openapi.yaml');
+    expect(read.filter((p) => p.endsWith('.sql'))).toHaveLength(59);
+    expect(read).not.toContain('apps/a0/src/routes.ts');
   });
 });

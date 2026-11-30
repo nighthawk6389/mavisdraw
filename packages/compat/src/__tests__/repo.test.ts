@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { analyzeRepo, isManifest, parseCompose } from '../repo/analyze';
 import { describeDrift, diffModels, repoToGraph, componentKey, SHARED_GROUP } from '../repo/map';
+import { isSchemaFile } from '../repo/describe';
 
 const FIXTURES = join(__dirname, '../../../../apps/web/e2e-real/fixtures');
 
@@ -20,7 +21,9 @@ function snapshotOf(dir: string, name = 'shop') {
   return {
     name,
     files,
-    read: (path: string) => (isManifest(path) ? readFileSync(join(dir, path), 'utf8') : undefined),
+    // What the app reads: manifests, and the files describing interfaces and tables
+    read: (path: string) =>
+      isManifest(path) || isSchemaFile(path) ? readFileSync(join(dir, path), 'utf8') : undefined,
   };
 }
 
@@ -75,7 +78,6 @@ describe('repo → nested map', () => {
       subgraph: null,
     });
     expect(graph.nodes.get('r_stripe')?.shape).toBe('stadium');
-    expect(graph.nodes.get(`${componentKey('apps/api')}__routes`)?.label).toBe('routes (2 files)');
     expect(graph.edges).toContainEqual(
       expect.objectContaining({
         from: componentKey('apps/api'),
@@ -90,6 +92,47 @@ describe('repo → nested map', () => {
         label: 'uses',
       }),
     );
+  });
+
+  it('a component’s level shows it in context: what it offers, uses and keeps', () => {
+    const model = analyzeRepo(snapshotOf(join(FIXTURES, 'shop-v1')));
+    const { graph, parts, resources, notes } = repoToGraph(model);
+    const api = componentKey('apps/api');
+    const inApi = Array.from(graph.nodes.values()).filter((n) => n.subgraph === api);
+    expect(inApi.map((n) => n.label).sort()).toEqual([
+      'Orders and payments API\nFastify · apps/api\nCode: routes (2 files), db (1 file), services (1 file)',
+      'PostgreSQL',
+      'Redis',
+      'Shop API (4 endpoints)\n/orders, /payments',
+      'Stripe',
+      'Tables: orders, payments',
+      'api',
+      'core',
+    ]);
+    // It, and what it uses, are the same things as on the level above
+    expect(parts.get(`${api}__self`)).toBe(parts.get(api));
+    expect(parts.get(`${api}__r_postgres`)).toBe(parts.get('r_postgres'));
+    expect(parts.get(`${api}__c_packages_core`)).toBe(parts.get(componentKey('packages/core')));
+    expect(resources.get(`${api}__r_postgres`)?.name).toBe('PostgreSQL');
+    // Connected as above: it reads and writes the database, uses core; its API leads in
+    const has = (from: string, to: string, label: string | null) =>
+      expect(graph.edges).toContainEqual(expect.objectContaining({ from, to, label }));
+    has(`${api}__self`, `${api}__r_postgres`, 'reads/writes');
+    has(`${api}__self`, `${api}__c_packages_core`, 'uses');
+    has(`${api}__api_0`, `${api}__self`, null);
+    // Notes are text beside what they're about, placed but not connected
+    expect(notes).toEqual(
+      new Set(
+        [`${api}__about`, `${api}__tables`].concat(
+          Array.from(notes).filter((n) => !n.startsWith(`${api}__`)),
+        ),
+      ),
+    );
+    const tablesEdge = graph.edges.find((e) => e.to === `${api}__tables`)!;
+    expect(tablesEdge).toMatchObject({ from: `${api}__r_postgres`, layoutOnly: true });
+    // Whoever uses it shows on its level too
+    const core = componentKey('packages/core');
+    has(`${core}__c_apps_api`, `${core}__self`, 'uses');
   });
 
   it('a component with no folders of note says what it is, not "."', () => {
@@ -109,7 +152,9 @@ describe('repo → nested map', () => {
         },
       ],
     });
-    expect(graph.nodes.get(`${componentKey('.')}__about`)?.label).toBe('cli-tool');
+    // Nothing more to say than its name: just it
+    const level = Array.from(graph.nodes.values()).filter((n) => n.subgraph === componentKey('.'));
+    expect(level.map((n) => n.label)).toEqual(['cli-tool']);
   });
 
   it('groups many libraries behind a "Shared packages" level', () => {

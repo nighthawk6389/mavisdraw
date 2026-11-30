@@ -109,12 +109,39 @@ test('a repository becomes a nested map, and the map is kept in line with the co
     .map((e) => e.text);
   expect(arrowLabels).toEqual(expect.arrayContaining(['reads/writes', 'caches', 'calls', 'uses']));
 
-  // Each component is a level of its own: drill into the API
+  // Each component is a level of its own: drill into the API. It shows the API in
+  // context: what it offers (its OpenAPI spec), what it uses (as above), its tables,
+  // and a note on what it is and where its code is
   const c = await screenCenterOf(page, api);
   await page.mouse.dblclick(c.x, c.y);
   await expect
     .poll(async () => labels(await getActiveElements(page)))
-    .toEqual(['db (1 file)', 'routes (2 files)', 'services (1 file)']);
+    .toEqual([
+      'PostgreSQL',
+      'Redis',
+      'Shop API (4 endpoints)\n/orders, /payments',
+      'Stripe',
+      'api',
+      'core',
+    ]);
+  const inside = await getActiveElements(page);
+  const notes = inside
+    .filter((e) => e.type === 'text' && !e.containerId)
+    .map((e) => e.text as string);
+  expect(notes).toEqual(
+    expect.arrayContaining([
+      'Orders and payments API\nFastify · apps/api\nCode: routes (2 files), db (1 file), services (1 file)',
+      'Tables: orders, payments',
+    ]),
+  );
+  // The API in there, and the database, are the same components as on the level above
+  const shapeIn = (els: El[], label: string) => {
+    const text = els.find((e) => e.type === 'text' && e.text === label)!;
+    return els.find((e) => e.id === text.containerId)!;
+  };
+  expect(shapeIn(inside, 'api').componentId).toBe(api.componentId);
+  expect(shapeIn(inside, 'PostgreSQL').componentId).toBe(shapeOf('PostgreSQL').componentId);
+  expect(api.componentId).toBeTruthy();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Alt+ArrowUp');
 

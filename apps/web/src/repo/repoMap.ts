@@ -3,8 +3,8 @@ import {
   diffModels,
   isManifest,
   isRelevantPath,
+  isSchemaFile,
   repoToGraph,
-  resourceKey,
   resourceLabel,
   linkDrawing,
   stitchRepos,
@@ -14,11 +14,13 @@ import {
   SHARED_GROUP,
   type DriftChange,
   type RepoComponent,
+  type RepoGraph,
   type RepoModel,
   type RepoResource,
   type RepoSnapshot,
 } from '@mavisdraw/compat';
 import type { MavisElement, PortalElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import { nanoid } from 'nanoid';
 import { resourceLook, stencilById } from '@mavisdraw/export/library';
 import {
   apiGetRepoSnapshot,
@@ -60,9 +62,11 @@ export async function snapshotFromFolder(fileList: FileList | File[]): Promise<R
   const strip = (p: string) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p);
   const relevant = files.filter((f) => isRelevantPath(strip(rel(f))));
   const manifests = new Map<string, string>();
+  // Manifests, and the files describing interfaces and tables
+  const read = (path: string) => isManifest(path) || isSchemaFile(path);
   await Promise.all(
     relevant
-      .filter((f) => isManifest(strip(rel(f))) && f.size < 512 * 1024)
+      .filter((f) => read(strip(rel(f))) && f.size < 512 * 1024)
       .map(async (f) => manifests.set(strip(rel(f)), await f.text())),
   );
   return { name: root, files: relevant.map((f) => strip(rel(f))), read: (p) => manifests.get(p) };
@@ -125,6 +129,41 @@ export function analyzeRepoSet(
 // ── Generate ───────────────────────────────────────────────────────────
 
 /**
+ * How a repo graph's nodes and levels become elements: datastores, topics and
+ * outside systems in their shapes, notes as free text, and every shape
+ * standing for the same thing (on any level) given one component id, so the
+ * architecture model sees one component, not look-alikes.
+ */
+function elementsFor(
+  repoGraph: RepoGraph,
+  portal: (component: RepoComponent) => Partial<PortalElement> | undefined,
+) {
+  const ids = new Map<string, string>();
+  const componentIdOf = (id: string) => {
+    const part = repoGraph.parts.get(id);
+    if (!part) return undefined;
+    let componentId = ids.get(part);
+    if (!componentId) ids.set(part, (componentId = `c_${nanoid(12)}`));
+    return componentId;
+  };
+  return {
+    portalExtras: (sgId: string): Partial<PortalElement> | undefined => {
+      const c = repoGraph.components.get(sgId);
+      const componentId = componentIdOf(sgId);
+      if (!c && !componentId) return undefined;
+      return { ...(c ? portal(c) : {}), ...(componentId ? { componentId } : {}) };
+    },
+    nodeExtras: (nodeId: string) => {
+      if (repoGraph.notes.has(nodeId)) return { type: 'text' as const };
+      const r = repoGraph.resources.get(nodeId);
+      const componentId = componentIdOf(nodeId);
+      if (!r && !componentId) return undefined;
+      return { ...(r ? resourceLook(r) : {}), ...(componentId ? { componentId } : {}) };
+    },
+  };
+}
+
+/**
  * A map that's just been drawn: all of it in view, with nothing selected
  * (a selection would open the style panel over it).
  */
@@ -150,20 +189,13 @@ export async function generateMapFromRepo(
   source: RepoSourceInput,
 ): Promise<GenerateResult> {
   const model = analyzeRepo(snapshot);
-  const { graph, components } = repoToGraph(model);
+  const repoGraph = repoToGraph(model);
   const at = freeSpotOnActiveDiagram();
-  const resourceByNode = new Map(model.resources.map((r) => [resourceKey(r.id), r]));
-  const result = await importMermaidGraph(graph, at, {
-    portalExtras: (sgId) => {
-      const c = components.get(sgId);
-      return c ? linkFields(c, source) : undefined;
-    },
-    // Datastores look like datastores, queues like queues, Stripe has a card
-    nodeExtras: (nodeId) => {
-      const r = resourceByNode.get(nodeId);
-      return r ? resourceLook(r) : undefined;
-    },
-  });
+  const result = await importMermaidGraph(
+    repoGraph.graph,
+    at,
+    elementsFor(repoGraph, (c) => linkFields(c, source)),
+  );
   await saveBaseline(source, model);
   showWholeMap();
   return {
@@ -186,18 +218,13 @@ export async function generateMapFromRepos(
 ): Promise<GenerateResult & { repos: number; truncated: number }> {
   const read = await snapshotsFromGitHub(connectionId, repos, onRead);
   const { model, repoModels } = analyzeRepoSet(read, label);
-  const { graph, components, resources } = repoSetToGraph(model);
+  const repoGraph = repoSetToGraph(model);
   const refs = new Map(read.map((r) => [`${r.repo.owner}/${r.repo.repo}`, r.repo.ref]));
-  const result = await importMermaidGraph(graph, freeSpotOnActiveDiagram(), {
-    portalExtras: (sgId) => {
-      const c = components.get(sgId);
-      return c ? linkFields(c, githubSourceOf(c.repo!, refs.get(c.repo!))) : undefined;
-    },
-    nodeExtras: (nodeId) => {
-      const r = resources.get(nodeId);
-      return r ? resourceLook(r) : undefined;
-    },
-  });
+  const result = await importMermaidGraph(
+    repoGraph.graph,
+    freeSpotOnActiveDiagram(),
+    elementsFor(repoGraph, (c) => linkFields(c, githubSourceOf(c.repo!, refs.get(c.repo!)))),
+  );
   const first = read[0].repo;
   await saveBaseline(
     {
@@ -565,27 +592,35 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
     case 'component-added': {
       const level = levelFor(change.component);
       await showLevel(level);
-      const { graph, components } = repoToGraph({
+      // Its own level as a new map's would be (what it offers, what it is); what
+      // it uses is drawn as the other changes are applied
+      const repoGraph = repoToGraph({
         name: '',
         components: [change.component],
         resources: [],
       });
-      graph.subgraphs.delete(SHARED_GROUP);
-      for (const sg of graph.subgraphs.values()) sg.parent = null;
-      await importMermaidGraph(graph, freeSpotOnActiveDiagram(), {
-        portalExtras: (sgId) => {
-          const c = components.get(sgId);
-          if (!c) return undefined;
+      repoGraph.graph.subgraphs.delete(SHARED_GROUP);
+      for (const sg of repoGraph.graph.subgraphs.values()) sg.parent = null;
+      await importMermaidGraph(
+        repoGraph.graph,
+        freeSpotOnActiveDiagram(),
+        elementsFor(repoGraph, (c) => {
           const ref = source.repos?.find((r) => `${r.owner}/${r.repo}` === c.repo)?.ref;
           return linkFields(c, c.repo ? githubSourceOf(c.repo, ref) : source);
-        },
-      });
+        }),
+      );
       return null;
     }
     case 'component-removed': {
       const portal = portalOf(change.component);
       if (!portal) return null; // already gone from the map
-      useElementsStore.getState().deleteElements([portal.id]);
+      // Its shapes on other components' levels go too: it's gone from the code
+      const component = portal.componentId ?? portal.id;
+      const ids = live()
+        .filter((e) => e.id === portal.id || (!!e.componentId && e.componentId === component))
+        .filter((e) => e.type !== 'text' && e.type !== 'arrow' && e.type !== 'line')
+        .map((e) => e.id);
+      useElementsStore.getState().deleteElements(ids);
       return null;
     }
     case 'dependency-added': {

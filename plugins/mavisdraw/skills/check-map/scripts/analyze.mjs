@@ -7849,8 +7849,8 @@ function goModDeps(text) {
 }
 function pomDeps(text) {
   const out = [];
-  const blocks = text.split("<dependency>").slice(1, 500);
-  for (const block of blocks) {
+  const blocks2 = text.split("<dependency>").slice(1, 500);
+  for (const block of blocks2) {
     const end = block.indexOf("</dependency>");
     const body = end >= 0 ? block.slice(0, end) : block.slice(0, 2e3);
     const g = /<groupId>\s*([\w.-]+)\s*<\/groupId>/.exec(body)?.[1];
@@ -7912,8 +7912,190 @@ function nameIn(base, text) {
   return void 0;
 }
 
-// src/repo/wiring.ts
+// src/repo/describe.ts
 var import_yaml2 = __toESM(require_dist(), 1);
+var MAX_OPERATIONS = 40;
+var MAX_SCHEMA_CHARS = 512 * 1024;
+var OPENAPI = /^(openapi|swagger)([.-][\w.-]*)?\.(ya?ml|json)$|\.(openapi|swagger)\.(ya?ml|json)$/i;
+var GRAPHQL = /(^|\/)[^/]*schema[^/]*\.(graphqls?|gql)$|\.graphqls$/i;
+var SQL_DIR = /(^|\/)(migrations?|migrate|schema|sql|db|database|flyway|liquibase)\//i;
+function isSchemaFile(path) {
+  const base = path.split("/").pop() ?? "";
+  return OPENAPI.test(base) || /\.proto$/i.test(base) || GRAPHQL.test(path) || /\.sql$/i.test(base) && (SQL_DIR.test(path) || /^(schema|structure)\.sql$/i.test(base)) || /\.prisma$/i.test(base) || /(^|\/)db\/schema\.rb$/.test(path);
+}
+var METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
+function apisIn(path, text) {
+  if (text.length > MAX_SCHEMA_CHARS) return [];
+  const base = path.split("/").pop() ?? "";
+  if (OPENAPI.test(base)) return openApi(path, text);
+  if (/\.proto$/i.test(base)) return protoServices(path, text);
+  if (GRAPHQL.test(path)) return graphqlSchema(path, text);
+  return [];
+}
+function openApi(path, text) {
+  let doc;
+  try {
+    doc = (0, import_yaml2.parse)(text, { maxAliasCount: 100 });
+  } catch {
+    return [];
+  }
+  if (!doc || typeof doc !== "object") return [];
+  const spec = doc;
+  if (!spec.openapi && !spec.swagger) return [];
+  const operations = [];
+  if (spec.paths && typeof spec.paths === "object") {
+    for (const [route, item] of Object.entries(spec.paths)) {
+      if (!item || typeof item !== "object") continue;
+      for (const method of METHODS) {
+        if (method in item) operations.push(`${method.toUpperCase()} ${route}`);
+      }
+    }
+  }
+  const title = typeof spec.info?.title === "string" ? spec.info.title.trim() : "";
+  return [
+    {
+      kind: "http",
+      name: title && title.length <= 40 ? title : "HTTP API",
+      operations: operations.slice(0, MAX_OPERATIONS),
+      count: operations.length,
+      source: path
+    }
+  ];
+}
+var withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+function blocks(text, opener) {
+  const out = [];
+  for (const m of text.matchAll(opener)) {
+    let depth = 0;
+    const start = (m.index ?? 0) + m[0].length;
+    let end = start;
+    for (let i = start - 1; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    out.push({ name: m[1], body: text.slice(start, end) });
+  }
+  return out;
+}
+function protoServices(path, text) {
+  return blocks(withoutComments(text), /\bservice\s+(\w+)\s*\{/g).map(({ name, body }) => {
+    const rpcs = Array.from(body.matchAll(/\brpc\s+(\w+)\s*\(/g), (r) => r[1]);
+    return {
+      kind: "grpc",
+      name,
+      operations: rpcs.slice(0, MAX_OPERATIONS),
+      count: rpcs.length,
+      source: path
+    };
+  });
+}
+function graphqlSchema(path, text) {
+  const clean = text.replace(/#[^\n]*/g, "").replace(/"""[\s\S]*?"""/g, "");
+  const operations = [];
+  for (const [root, word] of [
+    ["Query", "query"],
+    ["Mutation", "mutation"],
+    ["Subscription", "subscription"]
+  ]) {
+    const opener = new RegExp(`\\b(?:extend\\s+)?type\\s+(${root})\\b[^{]*\\{`, "g");
+    for (const { body } of blocks(clean, opener)) {
+      for (const f of body.matchAll(/^\s*(\w+)\s*[(:]/gm)) operations.push(`${word} ${f[1]}`);
+    }
+  }
+  if (operations.length === 0) return [];
+  return [
+    {
+      kind: "graphql",
+      name: "GraphQL API",
+      operations: operations.slice(0, MAX_OPERATIONS),
+      count: operations.length,
+      source: path
+    }
+  ];
+}
+var unquote = (name) => {
+  const bare = name.replace(/[`"[\]]/g, "");
+  return bare.split(".").pop().toLowerCase();
+};
+function tablesIn(files) {
+  const tables = /* @__PURE__ */ new Set();
+  const PART = '[`"\\[]?\\w+[`"\\]]?';
+  const NAME = `((?:${PART}\\.)*${PART})`;
+  const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path, "en", { numeric: true }));
+  for (const { path, text } of sorted) {
+    if (text.length > MAX_SCHEMA_CHARS) continue;
+    if (/\.sql$/i.test(path)) {
+      const sql = text.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+      const statement = new RegExp(
+        `\\b(?:create\\s+(?:temporary\\s+|temp\\s+|unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${NAME}|drop\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}|alter\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}\\s+rename\\s+to\\s+${NAME})`,
+        "gi"
+      );
+      for (const m of sql.matchAll(statement)) {
+        const isTemp = /^create\s+(temporary|temp)\b/i.test(m[0]);
+        if (m[1] && !isTemp) tables.add(unquote(m[1]));
+        else if (m[2]) tables.delete(unquote(m[2]));
+        else if (m[3] && m[4]) {
+          tables.delete(unquote(m[3]));
+          tables.add(unquote(m[4]));
+        }
+      }
+    } else if (/\.prisma$/i.test(path)) {
+      for (const { name, body } of blocks(text, /^model\s+(\w+)\s*\{/gm)) {
+        const mapped = /@@map\(\s*"([^"]+)"\s*\)/.exec(body)?.[1];
+        tables.add((mapped ?? name).toLowerCase());
+      }
+    } else if (/schema\.rb$/.test(path)) {
+      for (const m of text.matchAll(/\bcreate_table\s+"([\w.]+)"/g)) tables.add(unquote(m[1]));
+    }
+  }
+  return Array.from(tables).sort();
+}
+var FRAMEWORKS = [
+  ["next", "Next.js"],
+  ["@nestjs/core", "NestJS"],
+  ["@remix-run/node", "Remix"],
+  ["nuxt", "Nuxt"],
+  ["@sveltejs/kit", "SvelteKit"],
+  ["astro", "Astro"],
+  ["fastify", "Fastify"],
+  ["hono", "Hono"],
+  ["koa", "Koa"],
+  ["express", "Express"],
+  ["electron", "Electron"],
+  ["react-native", "React Native"],
+  ["@angular/core", "Angular"],
+  ["vue", "Vue"],
+  ["svelte", "Svelte"],
+  ["react", "React"],
+  ["django", "Django"],
+  ["fastapi", "FastAPI"],
+  ["flask", "Flask"],
+  ["github.com/gin-gonic/gin", "Gin"],
+  ["github.com/labstack/echo", "Echo"],
+  ["github.com/gofiber/fiber", "Fiber"],
+  ["github.com/go-chi/chi", "chi"],
+  ["org.springframework.boot:spring-boot-starter-webflux", "Spring WebFlux"],
+  ["org.springframework.boot:spring-boot-starter-web", "Spring Boot"],
+  ["org.springframework.boot:spring-boot-starter", "Spring Boot"],
+  ["io.quarkus:quarkus-core", "Quarkus"],
+  ["io.micronaut:micronaut-runtime", "Micronaut"],
+  ["actix-web", "Actix Web"],
+  ["axum", "Axum"],
+  ["rocket", "Rocket"],
+  ["microsoft.aspnetcore.app", "ASP.NET Core"]
+];
+function frameworkOf(dependencies) {
+  const have = new Set(dependencies.map((d) => d.toLowerCase()));
+  const matches = (lib) => have.has(lib) || Array.from(have).some((d) => d.startsWith(`${lib}/`));
+  for (const [lib, name] of FRAMEWORKS) if (matches(lib)) return name;
+  return null;
+}
+
+// src/repo/wiring.ts
+var import_yaml3 = __toESM(require_dist(), 1);
 var MAX_ENTRIES = 500;
 var MAX_VALUE = 2e3;
 var yamlOptions = { maxAliasCount: 20, prettyErrors: false };
@@ -7940,7 +8122,7 @@ function composeEnv(v) {
 function composeWorkloads(text, file) {
   let doc;
   try {
-    doc = (0, import_yaml2.parse)(text, yamlOptions);
+    doc = (0, import_yaml3.parse)(text, yamlOptions);
   } catch {
     return [];
   }
@@ -7966,7 +8148,7 @@ function composeWorkloads(text, file) {
 function kubernetesWorkloads(text, file) {
   let docs;
   try {
-    docs = (0, import_yaml2.parseAllDocuments)(text, yamlOptions).slice(0, MAX_ENTRIES).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
+    docs = (0, import_yaml3.parseAllDocuments)(text, yamlOptions).slice(0, MAX_ENTRIES).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
   } catch {
     return [];
   }
@@ -8058,7 +8240,7 @@ function springPairs(base, text) {
   }
   let docs;
   try {
-    docs = (0, import_yaml2.parseAllDocuments)(text, yamlOptions).slice(0, 20).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
+    docs = (0, import_yaml3.parseAllDocuments)(text, yamlOptions).slice(0, 20).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
   } catch {
     return flat;
   }
@@ -8236,6 +8418,8 @@ function rulesProblems(snapshot) {
     (p) => p.startsWith(rulesPath) ? p : `${rulesPath}: ${p}`
   );
 }
+var MAX_APIS = 20;
+var MAX_TABLES = 200;
 var MAX_LEADS = 60;
 var LEAD_ORDER = ["library", "address", "image", "unconnected"];
 var isLocalOrIp = (host) => host === "localhost" || host === "0.0.0.0" || /^[\d.]+$/.test(host) || host.includes(":");
@@ -8375,6 +8559,7 @@ function analyzeRepoWithLeads(snapshot) {
   };
   const components = [];
   const provides = { packages: [], hosts: [], images: [] };
+  const libraries = /* @__PURE__ */ new Map();
   for (const c of found.values()) {
     const internal = /* @__PURE__ */ new Set();
     deps.set(c.path, internal);
@@ -8383,6 +8568,7 @@ function analyzeRepoWithLeads(snapshot) {
     for (const file of c.buildFiles) {
       const base = file.split("/").pop();
       const names = dependenciesIn(base, readManifest(snapshot, file) ?? "");
+      libraries.set(c.path, [...libraries.get(c.path) ?? [], ...names]);
       if (base === "package.json") names.push(...workspaceDev);
       for (const dep of names) {
         const internalPath = byPackageName.get(dep);
@@ -8573,6 +8759,25 @@ function analyzeRepoWithLeads(snapshot) {
     for (const u of comp.uses) used.add(u);
     comp.dependsOn = Array.from(deps.get(comp.id) ?? []).filter((d) => d !== comp.id).sort();
   }
+  const owners = components.filter((c) => found.has(c.path)).sort((a, b) => b.path.length - a.path.length);
+  const ownerOf = (file) => owners.find((c) => c.path === "." || file.startsWith(`${c.path}/`));
+  const described = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === "." ? "" : `${dirOf(f)}/`)) continue;
+    const owner2 = ownerOf(f);
+    const text = owner2 ? snapshot.read(f) : void 0;
+    if (!owner2 || text === void 0) continue;
+    described.set(owner2, [...described.get(owner2) ?? [], { path: f, text }]);
+  }
+  for (const comp of components) {
+    const framework = frameworkOf(libraries.get(comp.path) ?? []);
+    if (framework) comp.framework = framework;
+    const mine = described.get(comp) ?? [];
+    const apis = mine.flatMap((d) => apisIn(d.path, d.text)).slice(0, MAX_APIS);
+    if (apis.length > 0) comp.apis = apis;
+    const tables = tablesIn(mine).slice(0, MAX_TABLES);
+    if (tables.length > 0) comp.tables = tables;
+  }
   components.sort(
     (a, b) => a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === "app" ? -1 : 1
   );
@@ -8646,13 +8851,11 @@ function localSnapshot(checkout) {
   const present = new Set(files);
   const manifests = /* @__PURE__ */ new Map();
   const read = (path) => {
-    if (!isManifest(path) || !present.has(path)) return void 0;
+    const limit = isManifest(path) ? MAX_MANIFEST_CHARS : isSchemaFile(path) ? MAX_SCHEMA_CHARS : 0;
+    if (!limit || !present.has(path)) return void 0;
     if (!manifests.has(path)) {
       const size = checkout.size(path);
-      manifests.set(
-        path,
-        size !== null && size <= MAX_MANIFEST_CHARS ? checkout.read(path) : void 0
-      );
+      manifests.set(path, size !== null && size <= limit ? checkout.read(path) : void 0);
     }
     return manifests.get(path);
   };

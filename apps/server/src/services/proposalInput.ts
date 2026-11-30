@@ -36,7 +36,8 @@ export interface ProposalRequest {
   }>;
   connect?: Array<{ from: string; to: string; label?: string }>;
   rename?: Array<{ component: string; to: string }>;
-  remove?: Array<{ component: string }>;
+  /** `everywhere`: every shape of it, on any diagram (it's gone from the code; checks only). */
+  remove?: Array<{ component: string; everywhere?: boolean }>;
 }
 
 export interface BuiltProposal {
@@ -218,7 +219,11 @@ export function buildProposal(
       errors.push(`No component "${r.component}" to remove.`);
       continue;
     }
-    changes.push({ action: 'delete', elementId: target.elementId });
+    changes.push({
+      action: 'delete',
+      elementId: target.elementId,
+      ...(r.everywhere ? { everywhere: true } : {}),
+    });
   }
 
   /** An end: its label here, or (drawn elsewhere) its name and component id. */

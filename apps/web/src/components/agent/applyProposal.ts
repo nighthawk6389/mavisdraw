@@ -9,7 +9,8 @@ import type {
 } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { registerNewDiagram } from '../../services/diagramSync';
+import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
+import { flushPendingSaves } from '../../services/saveTracker';
 import { computeLayout } from '../../layout/autoLayout';
 import { spotBeside } from '../../layout/placement';
 import { showChanges } from '../../editor/showChanges';
@@ -93,6 +94,11 @@ export async function applyProposal(
 ): Promise<ApplyResult> {
   const newDiagrams: Diagram[] = [];
   try {
+    // Removing something everywhere it's drawn: every level must be here to see it
+    if (proposal.changes.some((c) => c.action === 'delete' && c.everywhere)) {
+      const ids = Array.from(useDiagramStore.getState().diagrams.keys());
+      await Promise.all(ids.map((id) => loadDiagramElements(id).catch(() => undefined)));
+    }
     return await applyTo(proposal, newDiagrams, options.diagramId);
   } catch (err) {
     // Nested diagrams made for its portals: not on the server yet, and unused
@@ -382,7 +388,17 @@ async function applyTo(
       } else if (change.action === 'delete') {
         const target = resolveExisting(change.elementId);
         if (!target) continue;
-        useElementsStore.getState().deleteElements([target.id]);
+        const ids = [target.id];
+        // Gone from the code: its shapes on other levels go too
+        if (change.everywhere) {
+          const component = target.componentId ?? target.id;
+          for (const el of useElementsStore.getState().elements.values()) {
+            if (el.id === target.id || el.isDeleted) continue;
+            if (el.type === 'text' || el.type === 'arrow' || el.type === 'line') continue;
+            if ((el.componentId ?? el.id) === component) ids.push(el.id);
+          }
+        }
+        useElementsStore.getState().deleteElements(ids);
         result.deleted++;
       }
     }
@@ -394,6 +410,10 @@ async function applyTo(
   }
   // Read now: after the awaits below, the person may have made more steps
   result.step = useElementsStore.getState().historyIndex;
+  // Removed from other levels too: save those now, not after the editing pause
+  if (proposal.changes.some((c) => c.action === 'delete' && c.everywhere)) {
+    flushPendingSaves().catch(() => {});
+  }
 
   for (const d of newDiagrams) registerNewDiagram(useDiagramStore.getState().diagrams.get(d.id) ?? d);
 

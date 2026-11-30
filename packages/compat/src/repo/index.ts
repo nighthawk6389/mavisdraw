@@ -41,7 +41,12 @@ export {
   repoSetToGraph,
   repoKey,
   SHARED_GROUP,
+  apiLabel,
+  componentPart,
+  resourcePart,
 } from './map.js';
+export { apisIn, frameworkOf, isSchemaFile, tablesIn, MAX_SCHEMA_CHARS } from './describe.js';
+export type { RepoApi } from './describe.js';
 export type { RepoGraph, RepoSetGraph, DriftChange } from './map.js';
 export { stitchRepos, reposOf, qualifiedId, repoShortName, isShareable } from './stitch.js';
 export type { RepoSetEntry } from './stitch.js';
