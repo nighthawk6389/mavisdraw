@@ -136,6 +136,10 @@ export async function sharingRoutes(app: FastifyInstance): Promise<void> {
       if (parsed.data.role === 'admin' && access !== 'owner') {
         return reply.code(403).send({ error: 'Only the owner can make someone an admin' });
       }
+      // ...and only the owner takes it away; an admin may step down themselves
+      if (permissions.role === 'admin' && access !== 'owner' && permissions.userId !== userId) {
+        return reply.code(403).send({ error: "Only the owner can change an admin's access" });
+      }
 
       const updated = await updatePermission(permissionId, parsed.data.role);
       if (permissions.userId) {
@@ -174,6 +178,10 @@ export async function sharingRoutes(app: FastifyInstance): Promise<void> {
       const access = await checkProjectAccess(permission.projectId, userId);
       if (access !== 'owner' && access !== 'admin') {
         return reply.code(403).send({ error: 'Only owner or admin can revoke permissions' });
+      }
+      // An admin is removed by the owner, or leaves; other admins can't remove them
+      if (permission.role === 'admin' && access !== 'owner' && permission.userId !== userId) {
+        return reply.code(403).send({ error: 'Only the owner can remove an admin' });
       }
 
       await revokePermission(permissionId);

@@ -334,6 +334,47 @@ test.describe('Authorization (API)', () => {
     expect(await roleIn(request, team.owner, id)).toBe(404);
   });
 
+  test('an admin’s access is the owner’s to change: other admins can’t demote or remove them', async ({
+    request,
+  }) => {
+    const team = await makeTeam(request);
+    const { id } = team.project;
+    const permOf = async (who: { id: string }) =>
+      (await permissionsOf(request, team.owner, id)).find((p) => p.userId === who.id)!;
+    const adminPerm = await permOf(team.admin);
+    // A second admin of the project, and the workspace's admin, can't take it away
+    await expectJson(
+      as(request, team.owner).put(`/api/permissions/${(await permOf(team.editor)).id}`, {
+        role: 'admin',
+      }),
+      200,
+    );
+    for (const who of [team.editor, team.wsAdmin]) {
+      const demote = await as(request, who).put(`/api/permissions/${adminPerm.id}`, {
+        role: 'viewer',
+      });
+      expect(demote.status(), await demote.text()).toBe(403);
+      const remove = await as(request, who).delete(`/api/permissions/${adminPerm.id}`);
+      expect(remove.status(), await remove.text()).toBe(403);
+    }
+    expect(await roleIn(request, team.admin, id)).toBe('admin');
+    // They still manage editors and viewers
+    const viewerPerm = await permOf(team.viewer);
+    await expectJson(
+      as(request, team.editor).put(`/api/permissions/${viewerPerm.id}`, { role: 'editor' }),
+      200,
+    );
+    // An admin can step down; the owner can change or remove any admin
+    await expectJson(
+      as(request, team.admin).put(`/api/permissions/${adminPerm.id}`, { role: 'editor' }),
+      200,
+    );
+    expect(await roleIn(request, team.admin, id)).toBe('editor');
+    const second = await permOf(team.editor);
+    await expectJson(as(request, team.owner).delete(`/api/permissions/${second.id}`), 200);
+    expect(await roleIn(request, team.editor, id)).not.toBe('admin');
+  });
+
   test('share links: join, upgrade but never downgrade, and stop working when revoked', async ({
     request,
   }) => {

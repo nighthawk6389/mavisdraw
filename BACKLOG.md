@@ -281,5 +281,5 @@ Items noticed during PR #9 review (arrow improvements) that weren't fixed immedi
 ## Data integrity (found while testing, not fixed)
 
 - ~~**Deleting a nested diagram orphans its children**~~ — fixed: deleting a diagram deletes the levels nested in it, in one transaction (`diagramService.ts` `deleteDiagram`); the response says how many went. The portal that opened it is left as it was (the UI never deletes diagrams).
-- **Project admins can demote or remove other admins** (`PUT/DELETE /api/permissions/:id`): only the owner may *grant* admin now, but any admin can still take it away from another. Decide the policy (owner-only for admin rows?) and add it to `e2e-real/authorization.spec.ts`.
+- ~~**Project admins can demote or remove other admins**~~ — fixed: an admin's access is changed or removed only by the owner, or by that admin (stepping down, leaving); admins still manage editors and viewers (`e2e-real/authorization.spec.ts`).
 - **Importing ignores the file's diagram settings** (`ImportHandler.tsx`): the file's top level merges into the diagram on screen, so its background/grid/render mode and layers are dropped; nested diagrams keep theirs.
