@@ -105,10 +105,12 @@ async function goToElement(el: MavisElement): Promise<void> {
 }
 
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
-  // What was typed while the palette was loading
-  const [typedWhileLoading] = useState(peekPaletteDraft);
-  const [query, setQuery] = useState(typedWhileLoading.text);
-  const ranPendingEnter = useRef(false);
+  // What was typed while the palette was loading (more may come before it's
+  // on screen: see below)
+  const [query, setQuery] = useState(() => peekPaletteDraft().text);
+  const tookDraft = useRef(false);
+  /** Enter was pressed while it loaded, on this text: run its first match */
+  const enterFor = useRef<string | null>(null);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -456,13 +458,24 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     void result.run();
   };
 
-  // On screen: what was typed while loading is ours now. If Enter was
-  // pressed meanwhile, run what it matched
+  // On screen: what was typed while loading is ours now. React can render
+  // the palette a while before it shows it, and until then the loading box
+  // still takes keys, so look again: more letters, or Enter, may have come
+  // since the render (an Enter lost there left the palette sitting open)
   useEffect(() => {
-    if (ranPendingEnter.current) return;
-    ranPendingEnter.current = true;
+    // Once: StrictMode runs this twice, and the second would find it cleared
+    if (tookDraft.current) return;
+    tookDraft.current = true;
+    const draft = peekPaletteDraft();
     clearPaletteDraft();
-    if (typedWhileLoading.enter) choose(results[0]);
+    setQuery(draft.text);
+    if (draft.enter) enterFor.current = draft.text;
+  }, []);
+  // That Enter runs the first match, once the results are for what was typed
+  useEffect(() => {
+    if (enterFor.current === null || enterFor.current !== query) return;
+    enterFor.current = null;
+    choose(results[0]);
   });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
