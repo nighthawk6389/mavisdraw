@@ -69,10 +69,49 @@ next request.
 | `find_component`    | Components by name, or by a file/folder path: returns the component that owns that code (most specific first), where it sits, its links and connections, and its component id |
 | `get_component`     | One component of the architecture model (by id, name or code path): kind, description, technology, owner, links, code, every diagram it's drawn on, what it's part of and contains, and its dependencies and dependents across all levels (see [the model](model-layer.md)) |
 | `propose_update`    | Add, connect, rename or remove components on one diagram, by name or component id. Waits for review                                                                     |
+| `check_code`        | Check a checkout against the map it was made from: what changed in its architecture, whether the map shows it yet (with the files that say so), and the update it needs; with `propose: true`, files that update for review. Takes what the check-map skill's script prints (below) |
 
 Proposals appear live in the editor under **Proposals** (and ⌘K → _Proposed map updates_), with the
 agent's description and exactly what would change. **Apply** makes it one undoable step on the
 diagram it targets; **Dismiss** drops it. Only people who can edit the project can do either.
+
+## Check your code against the map (Claude Code plugin)
+
+The MavisDraw plugin for Claude Code adds a **check-map** skill: Claude checks the repository
+you're working in against its map, as a [pull request check](pr-checks.md) would, before there's a
+pull request and without a GitHub App.
+
+```sh
+claude plugin marketplace add nighthawk6389/mavisdraw
+claude plugin install mavisdraw@mavisdraw
+```
+
+(Connect Claude Code to MavisDraw first, as above.) Then ask Claude to "check the architecture
+map", or run `/mavisdraw:check-map`. It:
+
+1. runs the skill's script in the checkout: `node analyze.mjs` lists the files (git's list,
+   tracked and new) and reads build files, compose and Kubernetes manifests, example env files and
+   Spring config, the same analysis MavisDraw does when it [maps a repository](topology.md). It
+   never reads source code or `.env`, and sends nothing itself: it prints the architecture it found;
+2. finds the project made from this repository (`list_projects` says what each map was made from:
+   a repository, several, or a folder) and calls `check_code` with what the script printed;
+3. reads the files behind each change the map doesn't show yet, to explain it ("billing now
+   consumes `order-placed`: `consumer.ts` subscribes on startup"), or says when one looks wrong;
+4. offers to look into what the rules couldn't explain (an in-house library, a host none of the
+   services answer to) by reading the code, and to write rules for `.mavisdraw/topology.yml` if you
+   agree;
+5. with your agreement, calls `check_code` again with `propose: true` and a description for the
+   reviewer. The proposal waits in **Proposals** like any other; a newer check from the same
+   connection replaces one still waiting.
+
+`check_code` compares the checkout with the map's saved baseline (the code as it was when the map
+was made, or last marked up to date), so changes merged since then count too. For a map of several
+repositories it checks the one the checkout is, among the others as the map saw them. A fork (same
+name, another owner) is checked and said to be one; a checkout of another repository is refused.
+
+The script is a bundle of the analyzer, generated from `packages/compat/src/repo/skillCli.ts`
+(`pnpm --filter @mavisdraw/compat run build:skill`); a test fails if the committed one is out of
+date, and another runs it on a real git checkout.
 
 ## Details
 
@@ -97,6 +136,9 @@ diagram it targets; **Dismiss** drops it. Only people who can edit the project c
 - **Self-hosting:** the agent finds the metadata under `/.well-known/oauth-…` on the API's address,
   so a proxy in front of the API must pass those paths on. The bundled nginx and Caddy
   configurations do.
+- **`check_code` input:** the analyzer's model, bounded (2,000 components and resources, 500
+  dependencies and links each, 20 pieces of evidence per link). The script says which format it
+  sends; a server that can't read it says to update the plugin.
 - **Limits:** 120 MCP requests per minute per IP; 20 tokens and 20 signed-in agents per person (the
   least recently used sign-in goes); 100 pending proposals per project.
 - Diagram labels are written by people, so tool output tells the agent to treat them as data.

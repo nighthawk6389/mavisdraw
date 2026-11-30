@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
-import { projects } from '../db/schema.js';
+import { diagramProposals, projects } from '../db/schema.js';
 import { authenticateToken } from '../services/apiTokenService.js';
 import { buildMcpServer, type McpDeps } from '../services/mcpServer.js';
 import { listAccessibleProjects, loadProjectScene } from '../services/projectService.js';
@@ -20,6 +20,13 @@ const repoOf = (source: RepoSource | null) =>
     ? `${source.owner}/${source.repo}`
     : null;
 
+/** What a map was made from, said for people (folders and sets of repositories too). */
+const codeOf = (source: RepoSource | null) => {
+  if (!source) return null;
+  if (source.repos?.length) return source.repos.map((r) => `${r.owner}/${r.repo}`).join(', ');
+  return source.kind === 'folder' ? `the folder "${source.label}"` : repoOf(source);
+};
+
 /**
  * MCP over Streamable HTTP, stateless: every POST carries the access token
  * and is served by a fresh server (revoking a token takes effect at once,
@@ -35,7 +42,15 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
         name: p.name,
         role: p.role,
         repo: repoOf(p.repoSource),
+        code: codeOf(p.repoSource),
       }));
+    },
+    async loadRepoSource(projectId) {
+      const project = await db.query.projects.findFirst({
+        where: eq(projects.id, projectId),
+        columns: { repoSource: true },
+      });
+      return project?.repoSource ?? null;
     },
     async loadScene(projectId) {
       const project = await db.query.projects.findFirst({
@@ -53,7 +68,28 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
       if (!project) throw new Error(`Project ${projectId} vanished`);
       return getProjectModel(project, app.hocuspocus.documents, scene);
     },
-    async createProposal({ projectId, diagramId, authorId, sourceLabel, proposal }) {
+    async createProposal({
+      projectId,
+      diagramId,
+      authorId,
+      sourceLabel,
+      proposal,
+      replacePending,
+    }) {
+      if (replacePending) {
+        await db
+          .update(diagramProposals)
+          .set({ status: 'dismissed', resolvedAt: new Date() })
+          .where(
+            and(
+              eq(diagramProposals.projectId, projectId),
+              eq(diagramProposals.authorId, authorId),
+              eq(diagramProposals.source, 'agent'),
+              eq(diagramProposals.sourceLabel, sourceLabel.slice(0, 255)),
+              eq(diagramProposals.status, 'pending'),
+            ),
+          );
+      }
       const created = await createProposal({
         projectId,
         diagramId,

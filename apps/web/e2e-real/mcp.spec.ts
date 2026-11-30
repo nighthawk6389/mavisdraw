@@ -88,6 +88,10 @@ test.describe('Coding agents (MCP)', () => {
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     await page.getByRole('button', { name: 'Connect a coding agent' }).click();
     const dialog = page.getByRole('dialog', { name: 'Connect a coding agent' });
+    // How to add the plugin that checks a checkout against the map
+    await expect(dialog.getByTestId('plugin-install')).toHaveText(
+      'claude plugin marketplace add nighthawk6389/mavisdraw\nclaude plugin install mavisdraw@mavisdraw',
+    );
     await dialog.getByLabel('Token name').fill('Claude Code (e2e)');
     await dialog.getByRole('button', { name: 'Create token' }).click();
     const token = (await dialog.getByTestId('new-token').textContent())!.trim();
@@ -105,6 +109,7 @@ test.describe('Coding agents (MCP)', () => {
     const agent = await connectAgent(token);
     const { tools } = await agent.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'check_code',
       'find_component',
       'get_component',
       'list_projects',

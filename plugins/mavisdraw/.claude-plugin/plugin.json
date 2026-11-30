@@ -1,0 +1,16 @@
+{
+  "name": "mavisdraw",
+  "version": "0.1.0",
+  "description": "Check a repository against its MavisDraw architecture map: what changed in its services, databases, topics and calls, whether the map shows it, and the update it needs, proposed for review.",
+  "author": {
+    "name": "MavisDraw"
+  },
+  "homepage": "https://github.com/nighthawk6389/mavisdraw/blob/main/docs/mcp.md",
+  "repository": "https://github.com/nighthawk6389/mavisdraw",
+  "keywords": [
+    "architecture",
+    "diagrams",
+    "mcp",
+    "drift"
+  ]
+}

@@ -20,6 +20,7 @@ import {
   COMMENT_MARKER,
   hasNews,
   impactOnProject,
+  prSource,
   manifestsToRead,
   renderPrComment,
   type ProjectImpact,
@@ -213,7 +214,7 @@ export async function checkPullRequest(
               models,
             )) ??
           drift,
-        pr: { repo: `${owner}/${repo}`, number: pr.number, title: pr.title },
+        source: prSource({ repo: `${owner}/${repo}`, number: pr.number, title: pr.title }),
         model,
       });
       impacts.push(impact);

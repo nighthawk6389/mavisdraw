@@ -1,0 +1,14 @@
+{
+  "name": "mavisdraw",
+  "owner": { "name": "MavisDraw" },
+  "metadata": {
+    "description": "Claude Code plugins for MavisDraw, the architecture map that stays in line with the code."
+  },
+  "plugins": [
+    {
+      "name": "mavisdraw",
+      "source": "./plugins/mavisdraw",
+      "description": "Check a repository against its MavisDraw architecture map, and propose the update it needs."
+    }
+  ]
+}

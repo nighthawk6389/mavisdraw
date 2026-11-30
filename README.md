@@ -275,7 +275,10 @@ read access to your maps: they look up which component owns the file they're cha
 (`find_component`), read the architecture, and **propose** updates when a change alters it. Proposals
 show up live under **Proposals** in the editor for someone to apply or dismiss. Agents sign in
 through the browser (OAuth), or use an access token; either can be read-only or limited to chosen
-maps. See [docs/mcp.md](docs/mcp.md).
+maps. The **MavisDraw plugin for Claude Code** adds a check-map skill: Claude checks the repository
+you're in against its map, explains what changed, and proposes the update, with no GitHub App to set
+up (`claude plugin marketplace add nighthawk6389/mavisdraw`, then
+`claude plugin install mavisdraw@mavisdraw`). See [docs/mcp.md](docs/mcp.md).
 
 ### Embeds
 

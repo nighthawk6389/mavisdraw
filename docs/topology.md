@@ -1,7 +1,8 @@
 # How a repository becomes a map
 
-**Map a repository** and **Check against the code** (and PR checks) build the same model of a
-repository: its services and packages, and the databases, caches, topics, queues and outside
+**Map a repository** and **Check against the code** (and PR checks, and the
+[check-map skill](mcp.md#check-your-code-against-the-map-claude-code-plugin) for Claude Code) build
+the same model of a repository: its services and packages, and the databases, caches, topics, queues and outside
 services each one uses, connected by what it does with them.
 
 ```

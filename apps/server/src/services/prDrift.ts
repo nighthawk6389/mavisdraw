@@ -173,17 +173,25 @@ function codeLevel(components: ComponentInfo[], fallback: string): string {
   return best;
 }
 
+/** Where a change comes from: a pull request. */
+export const prSource = (pr: { repo: string; number: number; title: string }) => ({
+  repo: pr.repo,
+  description: `${pr.repo}#${pr.number} “${pr.title}” changes the architecture`,
+});
+
 export function impactOnProject(input: {
   project: { id: string; name: string };
   scene: MavisDrawScene;
+  /** Files it changes (none for a check of a whole checkout) */
   changes: PrFileChange[];
   drift: DriftChange[];
-  pr: { repo: string; number: number; title: string };
+  /** The repository the change is in ("owner/name"), and what a proposal says it is */
+  source: { repo: string; description: string };
   /** The project's architecture model: dependencies known on any level count. */
   model?: ProjectModel;
 }): ProjectImpact {
   const components = indexComponents(input.scene);
-  const prRepo = input.pr.repo.toLowerCase();
+  const prRepo = input.source.repo.toLowerCase();
   const byCode = new Map<string, ComponentInfo>();
   const byRepoCode = new Map<string, ComponentInfo>();
   for (const c of components) {
@@ -347,7 +355,7 @@ export function impactOnProject(input: {
   if (request.add.length + request.connect.length + request.remove.length > 0) {
     const built = buildProposal(
       {
-        description: `${input.pr.repo}#${input.pr.number} “${input.pr.title}” changes the architecture`,
+        description: input.source.description,
         ...request,
       },
       components.filter((c) => c.diagramId === level),

@@ -9,6 +9,7 @@ import {
   type McpProject,
 } from '../services/mcpServer.js';
 import type { BuiltProposal } from '../services/proposalInput.js';
+import type { RepoSource } from '../db/schema.js';
 import { shopScene } from './fixtures/scene.js';
 
 /**
@@ -26,6 +27,7 @@ interface Created {
 
 let projects: McpProject[];
 let created: Created[];
+let repoSource: RepoSource | null = null;
 
 function deps(): McpDeps {
   return {
@@ -47,6 +49,7 @@ function deps(): McpDeps {
       created.push(input);
       return { id: `prop-${created.length}` };
     },
+    loadRepoSource: async () => repoSource,
   };
 }
 
@@ -77,13 +80,15 @@ async function call(
 beforeEach(() => {
   projects = [{ id: 'p1', name: 'Shop', role: 'editor', repo: 'acme/shop' }];
   created = [];
+  repoSource = null;
 });
 
 describe('MCP server', () => {
-  it('offers the four tools, with instructions for the agent', async () => {
+  it('offers its tools, with instructions for the agent', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'check_code',
       'find_component',
       'get_component',
       'list_projects',
@@ -361,5 +366,135 @@ describe('MCP server', () => {
       const listed = await call('list_projects', {}, { projectIds: ['gone'] });
       expect(listed.text).toContain("You don't have access to any MavisDraw projects yet.");
     });
+  });
+
+  describe('checking a checkout against the map (check_code)', () => {
+    // The shop as it was when the map was made from it, and a checkout that
+    // now caches in Redis
+    const api = {
+      id: 'apps/api',
+      name: 'API',
+      path: 'apps/api',
+      kind: 'app' as const,
+      description: null,
+      modules: [],
+      dependsOn: [],
+      uses: [],
+      links: [],
+    };
+    const then = { name: 'shop', components: [api], resources: [] };
+    const now = {
+      name: 'shop',
+      components: [
+        {
+          ...api,
+          uses: ['redis'],
+          links: [{ to: 'redis', how: 'caches', evidence: ['apps/api/package.json: ioredis'] }],
+        },
+      ],
+      resources: [{ id: 'redis', name: 'Redis', kind: 'cache' }],
+    };
+    beforeEach(() => {
+      repoSource = {
+        kind: 'github',
+        label: 'acme/shop@main',
+        owner: 'acme',
+        repo: 'shop',
+        model: then,
+        generatedAt: '2026-11-02T10:00:00.000Z',
+        generatedBy: 'u1',
+      };
+    });
+    const args = (extra: Record<string, unknown> = {}) => ({
+      project: 'Shop',
+      model: now,
+      repository: 'acme/shop',
+      ref: 'cache-orders',
+      commit: 'abc1234',
+      format: 1,
+      ...extra,
+    });
+
+    it('says what changed and what the map lacks, without proposing anything', async () => {
+      const { text, isError } = await call('check_code', args());
+      expect(isError).toBe(false);
+      expect(text).toContain('Checked acme/shop at cache-orders @ abc1234 against "Shop"');
+      expect(text).toContain('1. API now caches in Redis — seen in apps/api/package.json: ioredis');
+      expect(text).toContain('The update the map needs, on "Shop": add Redis; connect API → Redis');
+      expect(text).toContain('call check_code again with propose: true');
+      expect(created).toHaveLength(0);
+    });
+
+    it('with propose, files it for review, replacing an earlier check from this connection', async () => {
+      const { text, isError } = await call(
+        'check_code',
+        args({ propose: true, description: 'Orders are cached in Redis now.' }),
+      );
+      expect(isError).toBe(false);
+      expect(text).toContain('Proposed (id prop-1) on "Shop"');
+      expect(text).toContain('https://app.example/p/p1/d/root');
+      expect(created).toHaveLength(1);
+      expect(created[0]).toMatchObject({
+        projectId: 'p1',
+        diagramId: 'root',
+        authorId: 'u1',
+        sourceLabel: 'Claude Code (laptop) · code check of acme/shop',
+        replacePending: true,
+      });
+      expect(created[0].proposal.description).toBe('Orders are cached in Redis now.');
+    });
+
+    it('asks for a description before proposing, and refuses viewers', async () => {
+      const missing = await call('check_code', args({ propose: true }));
+      expect(missing.isError).toBe(true);
+      expect(missing.text).toContain('Say what changed in the code and why in description');
+      projects[0].role = 'viewer';
+      const viewer = await call('check_code', args({ propose: true, description: 'x' }));
+      expect(viewer.isError).toBe(true);
+      expect(viewer.text).toContain('You can view "Shop" but not change it');
+      // A viewer can still check
+      expect((await call('check_code', args())).isError).toBe(false);
+      expect(created).toHaveLength(0);
+    });
+
+    it('a read-only connection checks, and is told to tell the person', async () => {
+      const client = await connect({ access: 'read' });
+      const { tools } = await client.listTools();
+      const tool = tools.find((t) => t.name === 'check_code')!;
+      expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('propose');
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+      const { text } = await call('check_code', args(), { access: 'read' });
+      expect(text).toContain('This connection is read-only');
+      expect(created).toHaveLength(0);
+    });
+
+    it('explains what it can’t do: no code behind the map, another format, a bad model', async () => {
+      repoSource = null;
+      const none = await call('check_code', args());
+      expect(none.isError).toBe(true);
+      expect(none.text).toContain("wasn't made from code");
+
+      repoSource = { ...repoSource!, model: then } as RepoSource;
+      const newer = await call('check_code', args({ format: 2 }));
+      expect(newer.isError).toBe(true);
+      expect(newer.text).toContain('Update the MavisDraw plugin');
+
+      const garbage = await call('check_code', args({ model: { name: 'x', components: 'all' } }));
+      expect(garbage.isError).toBe(true);
+    });
+  });
+
+  it('lists what a map was made from, folders too', async () => {
+    projects.push({
+      id: 'p3',
+      name: 'Local',
+      role: 'owner',
+      repo: null,
+      code: 'the folder "shop"',
+    });
+    const { text } = await call('list_projects');
+    expect(text).toContain(
+      '**Local** — id `p3`, your role: owner, generated from the folder "shop"',
+    );
   });
 });

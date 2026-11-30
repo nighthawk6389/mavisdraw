@@ -9,6 +9,7 @@ import {
   headFiles,
   impactOnProject,
   manifestsToRead,
+  prSource,
   pullRequestModels,
   renderPrComment,
   repoSetDrift,
@@ -165,7 +166,7 @@ describe('what it means for the map', () => {
       scene: mapScene(),
       changes,
       drift: drift(),
-      pr,
+      source: prSource(pr),
     });
 
   it('names the components the files belong to, most touched first', () => {
@@ -229,7 +230,7 @@ describe('what it means for the map', () => {
       scene,
       changes,
       drift: drift(),
-      pr,
+      source: prSource(pr),
       model,
     });
     const built = withModel.proposal!.built;
@@ -256,7 +257,7 @@ describe('what it means for the map', () => {
       scene,
       changes,
       drift: drift(),
-      pr,
+      source: prSource(pr),
       model: known,
     });
     expect(quiet.changes.find((c) => c.text.includes('Anthropic API'))?.onMap).toBe(true);
@@ -319,7 +320,7 @@ services:
       scene,
       changes: prChanges,
       drift: topologyDrift,
-      pr,
+      source: prSource(pr),
     });
     expect(result.changes.map((c) => c.text).sort()).toEqual([
       'billing now consumes order-placed (Kafka topic)',
@@ -392,7 +393,7 @@ services:
         base: before,
         head: after,
       }),
-      pr,
+      source: prSource(pr),
     });
     // As the map from code draws them
     expect(result.proposal!.built.changes).toEqual([
@@ -415,7 +416,7 @@ services:
       scene: mapScene(),
       changes: [{ filename: 'apps/api/src/services/payments.ts', status: 'modified' }],
       drift: [],
-      pr,
+      source: prSource(pr),
     });
     expect(quiet.proposal).toBeNull();
     expect(quiet.touched.map((t) => t.component.label)).toEqual(['api']);
@@ -429,7 +430,7 @@ describe('the comment', () => {
       scene: mapScene(),
       changes,
       drift: drift(),
-      pr,
+      source: prSource(pr),
     });
     const body = renderPrComment({
       impacts: [impact],
@@ -475,7 +476,7 @@ describe('the comment', () => {
       scene,
       changes: [{ filename: 'apps/api/x.ts', status: 'modified' }],
       drift: [],
-      pr,
+      source: prSource(pr),
     });
     const body = renderPrComment({
       impacts: [impact],
@@ -495,7 +496,7 @@ describe('the comment', () => {
       scene,
       changes: [{ filename: 'apps/api/x.ts', status: 'modified' }],
       drift: [],
-      pr,
+      source: prSource(pr),
     });
     const body = renderPrComment({
       impacts: [impact, { ...impact, project: { id: 'p2', name: 'Other' } }],
@@ -620,7 +621,7 @@ describe('a map of several repositories', () => {
       scene,
       changes: prChanges,
       drift: repoSetDrift(source, 'acme/billing', models)!,
-      pr: { repo: 'acme/billing', number: 3, title: 'Consume orders' },
+      source: prSource({ repo: 'acme/billing', number: 3, title: 'Consume orders' }),
     });
     expect(impact.touched.map((t) => [t.component.label, t.component.diagramId])).toEqual([
       ['billing', 'billing-d'],

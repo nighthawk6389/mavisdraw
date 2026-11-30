@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mcpSetup, timeAgo } from '../components/agent/mcpSetup';
+import { mcpSetup, pluginInstall, timeAgo } from '../components/agent/mcpSetup';
 import { describeScope, scopeIsComplete } from '../components/agent/TokenScopeFields';
 import { useProposalsStore } from '../stores/proposalsStore';
 import { useToastStore } from '../stores/toastStore';
@@ -86,6 +86,15 @@ describe('connecting a coding agent', () => {
     expect(JSON.parse(setup.json)).toEqual({
       mcpServers: { mavisdraw: { type: 'http', url: 'https://api.example/api/mcp' } },
     });
+  });
+
+  it('says how to add the plugin with the check-map skill to Claude Code', () => {
+    expect(pluginInstall()).toBe(
+      'claude plugin marketplace add nighthawk6389/mavisdraw\nclaude plugin install mavisdraw@mavisdraw',
+    );
+    expect(pluginInstall('acme/mavisdraw-fork').split('\n')[0]).toBe(
+      'claude plugin marketplace add acme/mavisdraw-fork',
+    );
   });
 
   it('says what a limited token may do, and only submits a limited one with a map', () => {

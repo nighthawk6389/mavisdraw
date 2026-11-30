@@ -382,6 +382,26 @@ function nameOf(c: RepoComponent): string {
 const whereOf = (c: RepoComponent) =>
   c.repo ? (c.path === '.' ? c.repo : `${c.repo}: ${c.path}`) : c.path;
 
+/**
+ * Where the code says so: the files (and settings or libraries) a change was
+ * seen in, for whoever wants to read them. Nothing for a removal (it's what's
+ * no longer there), and for a dependency the build files don't explain.
+ */
+export function driftEvidence(change: DriftChange): string[] {
+  switch (change.kind) {
+    case 'component-added':
+      return [
+        change.component.path === '.' ? '(the repository root)' : `${change.component.path}/`,
+      ];
+    case 'dependency-added':
+      return change.from.links?.find((l) => l.to === change.to.id)?.evidence ?? [];
+    case 'resource-added':
+      return change.from.links?.find((l) => l.to === change.resource.id)?.evidence ?? [];
+    default:
+      return [];
+  }
+}
+
 /** One line per change, as a person would say it. */
 export function describeDrift(change: DriftChange): string {
   switch (change.kind) {

@@ -33,6 +33,7 @@ export {
   repoToGraph,
   diffModels,
   describeDrift,
+  driftEvidence,
   componentKey,
   resourceKey,
   resourceLabel,
@@ -44,3 +45,5 @@ export {
 export type { RepoGraph, RepoSetGraph, DriftChange } from './map.js';
 export { stitchRepos, reposOf, qualifiedId, repoShortName, isShareable } from './stitch.js';
 export type { RepoSetEntry } from './stitch.js';
+export { CHECK_FORMAT, checkPayload, localSnapshot, repoFromRemote } from './local.js';
+export type { CheckPayload, LocalCheckout } from './local.js';

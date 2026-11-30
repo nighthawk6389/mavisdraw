@@ -10,7 +10,7 @@ import {
 } from '../../services/api';
 import { useUIStore } from '../../stores/uiStore';
 import { toast } from '../../stores/toastStore';
-import { mcpSetup, timeAgo } from './mcpSetup';
+import { mcpSetup, pluginInstall, timeAgo } from './mcpSetup';
 import {
   TokenScopeFields,
   describeScope,
@@ -191,6 +191,22 @@ export default function AgentAccessDialog() {
               text={signInSetup.json}
               testId="sign-in-json"
             />
+          </section>
+
+          <section className="space-y-2" aria-labelledby="agent-check-heading">
+            <h3
+              id="agent-check-heading"
+              className="text-xs font-semibold uppercase tracking-wide text-ui-subtle"
+            >
+              Check your code against the map
+            </h3>
+            <p className="text-ui-muted">
+              With the MavisDraw plugin, Claude Code checks the repository you're working in against
+              its map: what changed in its services, databases and topics, what the map doesn't show
+              yet, and the update it needs, proposed for you to review here. Add it once, then ask
+              Claude to “check the architecture map”.
+            </p>
+            <Snippet label="Claude Code plugin" text={pluginInstall()} testId="plugin-install" />
           </section>
 
           <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-subtle">

@@ -14,6 +14,9 @@ commits are pushed) with:
 - a link to **review the proposed map update**: it waits in the editor's **Proposals** panel for
   someone with edit access to apply (one undoable step) or dismiss. A new push replaces it.
 
+No GitHub App, or not a pull request yet? The [check-map skill](mcp.md#check-your-code-against-the-map-claude-code-plugin)
+does the same check from a checkout on your computer, through Claude Code.
+
 Only file lists, manifests and configuration are read — never source code, and never a `.env`
 file. A repository's own rules in `.mavisdraw/topology.yml` are read from the PR's branch too, so a
 PR that teaches MavisDraw about in-house technology is checked with what it teaches.

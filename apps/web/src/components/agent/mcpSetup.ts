@@ -30,6 +30,17 @@ export function mcpSetup(url: string, token?: string): McpSetup {
   };
 }
 
+/** Where the MavisDraw plugin for Claude Code (the check-map skill) is published. */
+export const PLUGIN_MARKETPLACE = 'nighthawk6389/mavisdraw';
+
+/** Adding the plugin to Claude Code: once per computer. */
+export function pluginInstall(marketplace = PLUGIN_MARKETPLACE): string {
+  return [
+    `claude plugin marketplace add ${marketplace}`,
+    'claude plugin install mavisdraw@mavisdraw',
+  ].join('\n');
+}
+
 /** "3 min ago" / "yesterday" / a date, for token and proposal timestamps. */
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, (now - new Date(iso).getTime()) / 1000);
