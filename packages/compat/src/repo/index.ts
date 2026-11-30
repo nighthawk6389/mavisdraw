@@ -22,6 +22,7 @@ export type {
 export {
   BUILTIN_RULES,
   RULES_FILE,
+  isRulesFile,
   parseRules,
   mergeRules,
   matchWildcard,

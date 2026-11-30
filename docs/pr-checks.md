@@ -19,7 +19,8 @@ does the same check from a checkout on your computer, through Claude Code.
 
 Only file lists, manifests and configuration are read — never source code, and never a `.env`
 file. A repository's own rules in `.mavisdraw/topology.yml` are read from the PR's branch too, so a
-PR that teaches MavisDraw about in-house technology is checked with what it teaches.
+PR that teaches MavisDraw about in-house technology is checked with what it teaches. A PR that changes that
+file also hears which of its rules MavisDraw had to skip, and why (the check is then neutral).
 
 The result is also a **check** on the PR's latest commit, *MavisDraw architecture map*: green when
 the map already shows what the PR changes, **neutral** when it doesn't yet (with a link to the

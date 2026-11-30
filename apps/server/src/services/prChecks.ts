@@ -21,6 +21,7 @@ import {
   hasNews,
   impactOnProject,
   prSource,
+  rulesProblemsAtHead,
   manifestsToRead,
   renderPrComment,
   type ProjectImpact,
@@ -181,6 +182,7 @@ export async function checkPullRequest(
 
   let drift: ReturnType<typeof architectureDrift> = [];
   let models: ReturnType<typeof pullRequestModels> | null = null;
+  let rulesProblems: string[] = [];
   if (affectsStructure(changes)) {
     const baseFiles = await gh.tree(owner, repo, pr.base.sha);
     const toRead = manifestsToRead(baseFiles, changes);
@@ -189,6 +191,7 @@ export async function checkPullRequest(
       readAll(toRead.changed, (p) => gh.content(owner, repo, p, pr.head.sha)),
     ]);
     models = pullRequestModels({ repoName: repo, owner, baseFiles, changes, base, head });
+    rulesProblems = rulesProblemsAtHead({ repoName: repo, owner, baseFiles, changes, base, head });
     drift = diffModels(models.before, models.after);
   }
 
@@ -255,14 +258,26 @@ export async function checkPullRequest(
     }
   }
 
-  const body = renderPrComment({ impacts, headSha: pr.head.sha, appUrl: config.appUrl, proposals });
+  const body = renderPrComment({
+    impacts,
+    headSha: pr.head.sha,
+    appUrl: config.appUrl,
+    proposals,
+    rulesProblems,
+  });
   // The check is extra: if GitHub refuses it, the comment still goes out
-  await reportCheck(gh, { owner, repo, headSha: pr.head.sha, impacts, proposals, body }).catch(
-    (err) => {
-      console.error(`[pr-checks] ${owner}/${repo}#${pr.number}: check run failed:`, err);
-      reportError(err, { route: 'github-app:check-run' });
-    },
-  );
+  await reportCheck(gh, {
+    owner,
+    repo,
+    headSha: pr.head.sha,
+    impacts,
+    proposals,
+    body,
+    rulesProblems: rulesProblems.length,
+  }).catch((err) => {
+    console.error(`[pr-checks] ${owner}/${repo}#${pr.number}: check run failed:`, err);
+    reportError(err, { route: 'github-app:check-run' });
+  });
   // Only ever edit our own comment (a marker in someone else's means nothing)
   const ourLogin = deps.cfg.slug ? `${deps.cfg.slug}[bot]` : null;
   const existing = (await gh.comments(owner, repo, pr.number)).find(
@@ -275,7 +290,9 @@ export async function checkPullRequest(
     if (existing.body !== body) await gh.updateComment(owner, repo, existing.id, body);
     return { commented: 'updated', projects: linked.length };
   }
-  if (!hasNews(impacts)) return { commented: 'skipped', projects: linked.length };
+  if (!hasNews(impacts) && rulesProblems.length === 0) {
+    return { commented: 'skipped', projects: linked.length };
+  }
   await gh.createComment(owner, repo, pr.number, body);
   return { commented: 'created', projects: linked.length };
 }
@@ -300,24 +317,32 @@ export async function reportCheck(
     impacts: ProjectImpact[];
     proposals: Map<string, string>;
     body: string;
+    /** Rules skipped in the topology file the PR changes. */
+    rulesProblems?: number;
   },
 ): Promise<void> {
   const behind = input.impacts.flatMap((i) => i.changes.filter((c) => !c.onMap));
+  const skipped = input.rulesProblems ?? 0;
   const withProposal = input.impacts.find((i) => input.proposals.has(i.project.id));
   const first = withProposal ?? input.impacts[0];
   const detailsUrl = first
     ? `${config.appUrl}/p/${encodeURIComponent(first.project.id)}${withProposal ? '?proposals=open' : ''}`
     : config.appUrl;
-  const title =
+  const title = [
     behind.length === 0
       ? 'The map is up to date'
-      : `${behind.length} architecture ${behind.length === 1 ? 'change isn’t' : 'changes aren’t'} on the map yet`;
+      : `${behind.length} architecture ${behind.length === 1 ? 'change isn’t' : 'changes aren’t'} on the map yet`,
+    skipped > 0 &&
+      `${skipped} ${skipped === 1 ? 'rule' : 'rules'} in .mavisdraw/topology.yml skipped`,
+  ]
+    .filter(Boolean)
+    .join('; ');
   try {
     await gh.createCheckRun(input.owner, input.repo, {
       name: CHECK_NAME,
       head_sha: input.headSha,
       status: 'completed',
-      conclusion: behind.length === 0 ? 'success' : 'neutral',
+      conclusion: behind.length === 0 && skipped === 0 ? 'success' : 'neutral',
       details_url: detailsUrl,
       output: { title, summary: input.body.slice(0, MAX_CHECK_TEXT) },
     });

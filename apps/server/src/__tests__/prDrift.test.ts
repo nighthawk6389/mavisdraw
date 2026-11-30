@@ -11,6 +11,7 @@ import {
   manifestsToRead,
   prSource,
   pullRequestModels,
+  rulesProblemsAtHead,
   renderPrComment,
   repoSetDrift,
   type PrFileChange,
@@ -449,6 +450,38 @@ describe('the comment', () => {
     );
     expect(body).toContain('(https://app.example/p/p1?proposals=open)');
     expect(body).toContain('Updated for abcdef1');
+  });
+
+  it('lists what it had to skip in the topology rules the PR changes, escaped', () => {
+    const rules = [
+      'technologies:',
+      '  - id: acmebus',
+      '    kind: teleporter',
+      '  - id: "[click](https://evil.example)"',
+      '    name: x',
+    ].join('\n');
+    const input = {
+      repoName: 'shop',
+      baseFiles,
+      changes: [...changes, { filename: '.mavisdraw/topology.yml', status: 'added' }],
+      base,
+      head: new Map([...head, ['.mavisdraw/topology.yml', rules]]),
+    };
+    const problems = rulesProblemsAtHead(input);
+    expect(problems.length).toBeGreaterThan(0);
+    // Only for a PR that changes the rules file
+    expect(rulesProblemsAtHead({ ...input, changes })).toEqual([]);
+    const body = renderPrComment({
+      impacts: [],
+      headSha: '1234567',
+      appUrl: 'https://app.example',
+      proposals: new Map(),
+      rulesProblems: [...problems, 'id "[click](https://evil.example)" is not allowed'],
+    });
+    expect(body).toContain('`.mavisdraw/topology.yml`**: MavisDraw skips');
+    expect(body).toContain('needs an id, a name and a kind');
+    expect(body).not.toContain('no longer touches');
+    expect(body).not.toContain('](https://evil');
   });
 
   it('says so when a PR no longer touches the map', () => {

@@ -6,6 +6,8 @@ import {
   type RepoModel,
   isManifest,
   isRelevantPath,
+  isRulesFile,
+  rulesProblems,
   linkDrawing,
   resourceLabel,
   type DriftChange,
@@ -101,6 +103,26 @@ export function pullRequestModels(input: PullRequestInput): {
     read: (p) => (removed.has(p) ? undefined : (input.head.get(p) ?? input.base.get(p))),
   });
   return { before, after };
+}
+
+/**
+ * What MavisDraw had to skip in `.mavisdraw/topology.yml` at the PR's head,
+ * when the PR changes that file (its author should hear about it there).
+ */
+export function rulesProblemsAtHead(input: PullRequestInput): string[] {
+  const touches = input.changes.some(
+    (c) => isRulesFile(c.filename) || (!!c.previous_filename && isRulesFile(c.previous_filename)),
+  );
+  if (!touches) return [];
+  const removed = new Set(
+    input.changes.filter((c) => c.status === 'removed').map((c) => c.filename),
+  );
+  return rulesProblems({
+    name: input.repoName,
+    owner: input.owner,
+    files: headFiles(input.baseFiles, input.changes),
+    read: (p) => (removed.has(p) ? undefined : (input.head.get(p) ?? input.base.get(p))),
+  });
 }
 
 /** Architecture changes between the PR's base and head. */
@@ -413,9 +435,12 @@ export function renderPrComment(input: {
   appUrl: string;
   /** Proposal ids by project id. */
   proposals: Map<string, string>;
+  /** Rules skipped in the `.mavisdraw/topology.yml` the PR changes. */
+  rulesProblems?: string[];
 }): string {
+  const problems = input.rulesProblems ?? [];
   const lines = [COMMENT_MARKER, '### 🗺️ MavisDraw architecture map', ''];
-  if (!hasNews(input.impacts)) {
+  if (!hasNews(input.impacts) && problems.length === 0) {
     lines.push('This pull request no longer touches the mapped architecture.');
   }
   const shown = input.impacts.filter((i) => i.touched.length > 0 || i.changes.length > 0);
@@ -460,6 +485,15 @@ export function renderPrComment(input: {
   }
   if (shown.length > MAX_PROJECTS) {
     lines.push(`…and ${shown.length - MAX_PROJECTS} more maps of this repository.`, '');
+  }
+  if (problems.length > 0) {
+    lines.push(
+      `**\`.mavisdraw/topology.yml\`**: MavisDraw skips ${problems.length === 1 ? 'one of its rules' : `${problems.length} of its rules`} as it is in this pull request:`,
+      '',
+    );
+    for (const p of problems.slice(0, MAX_CHANGES)) lines.push(`- ${mdText(p, 300)}`);
+    if (problems.length > MAX_CHANGES) lines.push(`- …and ${problems.length - MAX_CHANGES} more`);
+    lines.push('');
   }
   lines.push(`<sub>Updated for ${mdText(input.headSha.slice(0, 7))}</sub>`);
   const body = lines.join('\n');

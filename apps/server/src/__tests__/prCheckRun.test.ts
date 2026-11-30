@@ -46,6 +46,18 @@ describe('the check on a pull request’s commit', () => {
     });
   });
 
+  it('is neutral, and says so, when the PR’s topology rules had to be skipped', async () => {
+    const { gh, runs } = client();
+    await reportCheck(gh, {
+      ...input([impact([{ text: 'adds Redis', removal: false, onMap: true }])]),
+      rulesProblems: 2,
+    });
+    expect(runs[0]).toMatchObject({
+      conclusion: 'neutral',
+      output: { title: 'The map is up to date; 2 rules in .mavisdraw/topology.yml skipped' },
+    });
+  });
+
   it('is neutral, never failing, when the map is behind, and links to the proposal', async () => {
     const { gh, runs } = client();
     await reportCheck(
