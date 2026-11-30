@@ -11,7 +11,13 @@ function getCanvasBox(page: Page) {
 
 /** Read the current viewport state from the app's exposed test hook. */
 function getViewport(page: Page) {
-  return page.evaluate(() => (window as any).__MAVISDRAW_GET_VIEWPORT__());
+  return page.evaluate(() =>
+    (
+      window as unknown as {
+        __MAVISDRAW_GET_VIEWPORT__: () => { zoom: number; scrollX: number; scrollY: number };
+      }
+    ).__MAVISDRAW_GET_VIEWPORT__(),
+  );
 }
 
 // ─── Scroll-to-Zoom (Miro-style) ────────────────────────────────
@@ -378,7 +384,11 @@ test.describe('Zoom to fit', () => {
     // …and it sits beside the tools, not under them
     const shape = await page.evaluate(
       () =>
-        (window as any).__MAVISDRAW__
+        (
+          window as unknown as {
+            __MAVISDRAW__: { getActiveElements: () => Array<{ type: string }> };
+          }
+        ).__MAVISDRAW__
           .getActiveElements()
           .find((e: { type: string }) => e.type === 'rectangle') as {
           x: number;

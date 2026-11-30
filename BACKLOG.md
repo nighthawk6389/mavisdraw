@@ -275,7 +275,7 @@ Items noticed during PR #9 review (arrow improvements) that weren't fixed immedi
 - ~~No e2e tests for multi-element resize~~ — covered in `e2e/interactions.spec.ts` (Resizing).
 - **Fixed sleeps left in e2e** — the pointer-driven mocked specs still sleep (`e2e/arrow-improvements` 42 `waitForTimeout`s, `zoom-pan` 22, `element-creation` 11, `navigation` 6); they belong with the canvas interaction work. In the real-backend suite, `sync-integrity.spec.ts` and `offline.spec.ts` still sleep 0.6–2.5s to "let autosave run"; they need a condition to wait on (e.g. a test hook exposing the autosave status / pending journal count). For "a write must NOT arrive" checks use `liveBarrier` (`e2e-real/helpers.ts`) instead of sleeping.
 - **Store logic without unit tests** — `commentsStore`, `presentStore`, `versionStore`, `githubStore` and `proposalsStore` (optimistic updates, follow/present state, compare) are only covered through e2e. `pnpm --filter @mavisdraw/web run test:coverage` lists them.
-- **`pnpm run lint` skips the e2e specs** (`apps/web` lints `src` only): `e2e/export-import.spec.ts` has a `prefer-const` error nobody sees. Lint `e2e` and `e2e-real` too (excluding `e2e-real/.single-site`).
+- ~~**`pnpm run lint` skips the e2e specs**~~ — fixed: `apps/web` lints `e2e` and `e2e-real` too (not `e2e-real/.single-site`); their warnings are gone.
 - **API-level tests live in the real-backend lane** — `e2e-real/authorization.spec.ts` and `diagrams-api.spec.ts` use no browser; if the unit lane ever gets a Postgres service, they could move to vitest + `app.inject` and run on every push.
 
 ## Data integrity (found while testing, not fixed)

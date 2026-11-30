@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockAuthAndOpenEditor, mockSignedIn, TEST_DIAGRAM, TEST_PROJECT } from './helpers/auth';
+import { mockAuthAndOpenEditor } from './helpers/auth';
 
 /** The editor's chrome: toolbar, menus, palette, shortcuts, small screens. */
 
@@ -25,7 +25,6 @@ const hooks = <T>(page: Page, fn: (h: Hooks) => T) =>
   ) as Promise<T>;
 const shapes = (page: Page) =>
   hooks(page, (h) => h.getActiveElements().filter((e) => e.type !== 'text'));
-const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function canvasBox(page: Page) {
   return (await page.locator('canvas').nth(1).boundingBox())!;
