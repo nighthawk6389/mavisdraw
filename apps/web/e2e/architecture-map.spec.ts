@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
+import path from 'node:path';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 import { choose } from './helpers/select';
 
@@ -213,6 +214,29 @@ test.describe('Living architecture map', () => {
         expect(ids.has(m[1])).toBe(true);
       }
     }
+
+    // Imported back into an empty level, the box opens its page again
+    if (await page.getByRole('dialog', { name: 'Export' }).isVisible()) {
+      await page.keyboard.press('Escape');
+    }
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    expect(await h.els(page)).toEqual([]);
+    const file = path.join(test.info().outputDir, 'map.drawio');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, xml);
+    page.once('dialog', (d) => void d.dismiss());
+    await page.locator('#import-file-input').setInputFiles(file);
+    await expect
+      .poll(async () => (await h.els(page)).filter((e) => e.type === 'portal').map((e) => e.label))
+      .toEqual(['Checkout Backend']);
+    const back = (await h.els(page)).find((e) => e.type === 'portal')!;
+    expect(back.targetDiagramId).not.toBe(portal.targetDiagramId);
+    const nested = await page.evaluate(async (id) => {
+      const m = await import('/src/stores/diagramStore.ts');
+      return m.useDiagramStore.getState().diagrams.get(id)?.parentPortalId;
+    }, back.targetDiagramId as string);
+    expect(nested).toBe(back.id);
   });
 
   test('a bad Mermaid paste explains what went wrong', async ({ page }) => {

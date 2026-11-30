@@ -7,7 +7,13 @@ import {
   inferRoutingMode,
   mapArrowhead,
 } from '../drawio/mapping';
-import type { MavisElement, RectangleElement, LinearElement, Diagram } from '@mavisdraw/types';
+import type {
+  MavisElement,
+  RectangleElement,
+  LinearElement,
+  Diagram,
+  PortalElement,
+} from '@mavisdraw/types';
 
 describe('parseDrawioStyle', () => {
   it('parses key=value pairs', () => {
@@ -293,6 +299,53 @@ describe('exportToDrawio', () => {
     const ends = [...first.matchAll(/ (?:source|target)="([^"]+)"/g)].map((m) => m[1]);
     expect(ends.sort()).toEqual(['api', 'billing']);
     for (const end of ends) expect(ids.has(end)).toBe(true);
+
+    // Imported again, it's the same map: the box opens the nested page
+    const back = importFromDrawio(xml);
+    const shop = back.diagrams.find((d) => d.title === 'Shop')!;
+    const nested = back.diagrams.find((d) => d.title === 'Billing')!;
+    const portals = back.elements.filter((e) => e.type === 'portal') as PortalElement[];
+    expect(portals).toHaveLength(1);
+    expect(portals[0]).toMatchObject({ label: 'Billing', targetDiagramId: nested.id });
+    expect(portals[0].diagramId).toBe(shop.id);
+    expect(nested).toMatchObject({ parentDiagramId: shop.id, parentPortalId: portals[0].id });
+    // Read once (not again as an unlabelled box), and the connector still ends on it
+    expect(back.elements.filter((e) => e.type === 'rectangle')).toHaveLength(1);
+    const charges = back.elements.find((e) => e.type === 'arrow') as LinearElement;
+    expect(charges.endBinding?.elementId).toBe(portals[0].id);
+  });
+
+  it('a draw.io file whose shapes link to its pages imports as nested diagrams', () => {
+    const xml = `<mxfile>
+  <diagram id="overview" name="Overview">
+    <mxGraphModel><root>
+      <mxCell id="0" /><mxCell id="1" parent="0" />
+      <UserObject id="p" label="Payments" link="data:page/id,payments-page">
+        <mxCell style="rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="160" height="80" as="geometry" />
+        </mxCell>
+      </UserObject>
+      <object id="w" label="Website" link="https://example.com">
+        <mxCell style="" vertex="1" parent="1">
+          <mxGeometry x="300" y="40" width="160" height="80" as="geometry" />
+        </mxCell>
+      </object>
+    </root></mxGraphModel>
+  </diagram>
+  <diagram id="payments-page" name="Payments detail">
+    <mxGraphModel><root><mxCell id="0" /><mxCell id="1" parent="0" /></root></mxGraphModel>
+  </diagram>
+</mxfile>`;
+    const { diagrams, elements } = importFromDrawio(xml);
+    const [overview, detail] = diagrams;
+    const portal = elements.find((e) => e.type === 'portal') as PortalElement;
+    expect(portal).toMatchObject({ label: 'Payments', targetDiagramId: detail.id });
+    expect(detail.parentPortalId).toBe(portal.id);
+    expect(detail.parentDiagramId).toBe(overview.id);
+    // A link to anywhere else is just a shape, with its label
+    const website = elements.find((e) => e.type === 'rectangle')!;
+    const label = elements.find((e) => e.type === 'text' && e.containerId === website.id);
+    expect((label as { text: string }).text).toBe('Website');
   });
 
   it('exports a rectangle as mxCell', () => {

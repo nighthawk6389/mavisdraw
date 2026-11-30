@@ -206,7 +206,7 @@ A staff engineer's first look (Miro, Excalidraw, Lucid/draw.io, Mermaid, IcePane
 - ~~**MCP vocabulary**~~ — fixed: proposals take an `external` kind (someone else's system, drawn as an outside system, or as the catalog says for a known one like Stripe), and the architecture text the AI and agents read no longer lists a shape's label again as a `[text]` element (free text, like a level's notes, still shows).
 - **A card lists what's inside only for levels that have loaded** (`editor/portalContents.ts`): levels load as they're opened, so a project reopened later shows names for those visited this session (and the thumbnail, if any, for the rest). The server could send each level's names with the project.
 - **No map file in the repository**: a `.mavisdraw/map.yml` (or the LLM markdown) kept in sync with the repository would make the map reviewable in PRs; Mermaid export is the manual version of it.
-- **The draw.io importer doesn't read page links back** (`packages/compat/src/drawio/import.ts`): a nested system exported to draw.io comes back as a box, not a nested diagram.
+- ~~**The draw.io importer doesn't read page links back**~~ — fixed: a shape linking to another page (`data:page/id,…`, how MavisDraw exports nested systems and how draw.io links pages) imports as a portal into that page, nested under it; `UserObject` wrappers are read (once, with their labels), as `object` ones were.
 
 ### Modern UI pass (2026-11-29) — what's still open
 

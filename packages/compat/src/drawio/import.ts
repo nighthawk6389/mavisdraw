@@ -8,6 +8,7 @@ import type {
   LinearElement,
   TextElement,
   RenderMode,
+  PortalElement,
 } from '@mavisdraw/types';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
@@ -66,23 +67,22 @@ function parseDrawioXml(doc: Document): DrawioFile {
     const gridSize = parseInt(graphModel.getAttribute('gridSize') || '10', 10);
 
     const cells: DrawioCell[] = [];
-    const cellNodes = graphModel.querySelectorAll('mxCell');
-
-    for (const cellNode of cellNodes) {
-      const cell = parseMxCell(cellNode);
-      cells.push(cell);
+    // A cell in an <object> or <UserObject> (custom data, a link) is read with
+    // its wrapper, which has its id, label and link: not on its own as well
+    const wrapped = (node: Element) =>
+      node.parentElement?.tagName === 'object' || node.parentElement?.tagName === 'UserObject';
+    for (const cellNode of graphModel.querySelectorAll('mxCell')) {
+      if (!wrapped(cellNode)) cells.push(parseMxCell(cellNode));
     }
-
-    // Also check for <object> wrappers (custom metadata)
-    const objectNodes = graphModel.querySelectorAll('object');
-    for (const objNode of objectNodes) {
+    for (const objNode of graphModel.querySelectorAll('object, UserObject')) {
       const innerCell = objNode.querySelector('mxCell');
-      if (innerCell) {
-        const cell = parseMxCell(innerCell);
-        cell.id = objNode.getAttribute('id') || cell.id;
-        cell.value = objNode.getAttribute('label') || cell.value;
-        cells.push(cell);
-      }
+      if (!innerCell) continue;
+      const cell = parseMxCell(innerCell);
+      cell.id = objNode.getAttribute('id') || cell.id;
+      cell.value = objNode.getAttribute('label') || cell.value;
+      const link = objNode.getAttribute('link');
+      if (link) cell.link = link;
+      cells.push(cell);
     }
 
     diagrams.push({ name, id, cells, gridSize, background: background || undefined });
@@ -136,6 +136,8 @@ function convertDrawioFile(file: DrawioFile): {
   const allDiagrams: Diagram[] = [];
   const allElements: MavisElement[] = [];
 
+  // Every page first: a link can open a page that comes later in the file
+  const pages = new Map<string, Diagram>();
   for (let i = 0; i < file.diagrams.length; i++) {
     const dioDiag = file.diagrams[i];
     const diagramId = generateId();
@@ -159,6 +161,12 @@ function convertDrawioFile(file: DrawioFile): {
     };
 
     allDiagrams.push(diagram);
+    if (!pages.has(dioDiag.id)) pages.set(dioDiag.id, diagram);
+  }
+
+  for (let i = 0; i < file.diagrams.length; i++) {
+    const dioDiag = file.diagrams[i];
+    const diagramId = allDiagrams[i].id;
 
     // Build ID map for this diagram
     const idMap = new Map<string, string>();
@@ -171,6 +179,32 @@ function convertDrawioFile(file: DrawioFile): {
     for (const cell of dioDiag.cells) {
       if (cell.id === '0' || cell.id === '1') continue;
       const newId = idMap.get(cell.id)!;
+
+      // A shape that opens another page: a nested diagram (MavisDraw writes
+      // nested systems this way, and draw.io users link pages with it)
+      const linked = cell.vertex ? /^data:page\/id,(.+)$/.exec(cell.link ?? '')?.[1] : undefined;
+      const target = linked !== undefined ? pages.get(linked) : undefined;
+      if (target && target.id !== diagramId) {
+        const shape = convertCell(cell, newId, diagramId, idMap);
+        if (!shape) continue;
+        const { roundness: _roundness, ...rest } = shape as RectangleElement;
+        const portal: PortalElement = {
+          ...rest,
+          type: 'portal',
+          label: stripHtml(cell.value) || target.title,
+          targetDiagramId: target.id,
+          thumbnailDataUrl: null,
+          portalStyle: 'card',
+          githubLink: null,
+        };
+        allElements.push(portal);
+        // It's nested in the page whose shape opens it (the first one, if several do)
+        if (target.parentPortalId === null) {
+          target.parentDiagramId = diagramId;
+          target.parentPortalId = newId;
+        }
+        continue;
+      }
 
       const element = convertCell(cell, newId, diagramId, idMap);
       if (element) {

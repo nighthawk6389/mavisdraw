@@ -9,6 +9,8 @@ export interface DrawioCell {
   target?: string;
   parent: string;
   geometry?: DrawioGeometry;
+  /** A link on its wrapper (`data:page/id,…` opens another page of the file). */
+  link?: string;
 }
 
 export interface DrawioGeometry {
