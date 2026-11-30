@@ -18,6 +18,13 @@ import { isStencilId } from './stencils.js';
  * Topology-only: element names, types, connections, and GitHub links.
  * No coordinates, sizes, or styling information.
  */
+/** A shape's or connector's own label: it's said with what it labels, not again on its own. */
+function isLabel(el: MavisElement, elementMap: Map<string, MavisElement>): boolean {
+  if (el.type !== 'text') return false;
+  const container = (el as { containerId?: string | null }).containerId;
+  return !!container && !!elementMap.get(container) && !elementMap.get(container)!.isDeleted;
+}
+
 export function serializeScene(scene: MavisDrawScene, projectName?: string): string {
   const { diagrams, elements, rootDiagramId } = scene;
 
@@ -83,7 +90,7 @@ function serializeDiagram(
       connections.push(el as LinearElement);
     } else if (el.type === 'portal') {
       portals.push(el as PortalElement);
-    } else if (el.type !== 'freedraw') {
+    } else if (el.type !== 'freedraw' && !isLabel(el, elementMap)) {
       shapes.push(el);
     }
   }

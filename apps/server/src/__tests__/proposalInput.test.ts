@@ -33,6 +33,34 @@ describe('buildProposal', () => {
     });
   });
 
+  it('draws an external kind as an outside system, or as what its name says', () => {
+    const result = buildProposal(
+      {
+        description: 'Billing and identity are someone else’s',
+        add: [
+          { name: 'Acme Billing', kind: 'external' },
+          { name: 'Stripe', kind: 'external' },
+        ],
+      },
+      root,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const [acme, stripe] = result.proposal.changes;
+    expect(acme).toEqual({
+      action: 'add',
+      elementType: 'rectangle',
+      label: 'Acme Billing',
+      properties: { stencil: 'external-system' },
+    });
+    // Stripe is in the catalog: its own card and icon, still an outside system
+    expect(stripe).toMatchObject({
+      elementType: 'rectangle',
+      properties: { stencil: 'external-system' },
+    });
+    expect((stripe as { properties?: { icon?: string } }).properties?.icon).toBeTruthy();
+  });
+
   it('turns renames and removals into edits of the exact elements', () => {
     const result = buildProposal(
       {

@@ -133,6 +133,64 @@ describe('serializeScene', () => {
     expect(result).toContain('[rectangle] "API Gateway"');
     expect(result).toContain('[rectangle] "Auth Service"');
     expect(result).toContain('"API Gateway" --> "Auth Service"');
+    // A shape's label is said with the shape, not listed again on its own
+    expect(result).not.toContain('[text]');
+  });
+
+  it('lists free text (a note), not the labels shapes carry', () => {
+    const scene: MavisDrawScene = {
+      rootDiagramId: 'root',
+      diagrams: [makeDiagram('root', 'My App')],
+      elements: [
+        {
+          ...makeBase(),
+          id: 'rect-1',
+          type: 'rectangle',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 50,
+          roundness: 8,
+          boundElements: [{ id: 'label-1', type: 'text' }],
+        } as RectangleElement,
+        {
+          ...makeBase(),
+          id: 'label-1',
+          type: 'text',
+          x: 10,
+          y: 10,
+          width: 80,
+          height: 30,
+          text: 'Orders',
+          fontSize: 16,
+          fontFamily: 'sans-serif',
+          textAlign: 'center',
+          verticalAlign: 'middle',
+          containerId: 'rect-1',
+          lineHeight: 1.25,
+        } as TextElement,
+        {
+          ...makeBase(),
+          id: 'note-1',
+          type: 'text',
+          x: 0,
+          y: 100,
+          width: 200,
+          height: 30,
+          text: 'Tables: orders, payments',
+          fontSize: 16,
+          fontFamily: 'sans-serif',
+          textAlign: 'left',
+          verticalAlign: 'top',
+          containerId: null,
+          lineHeight: 1.25,
+        } as TextElement,
+      ],
+    };
+    const result = serializeScene(scene, 'My App');
+    expect(result).toContain('[rectangle] "Orders"');
+    expect(result).toContain('[text] "Tables: orders, payments"');
+    expect(result.match(/"Orders"/g)).toHaveLength(1);
   });
 
   it('includes GitHub links on portals', () => {

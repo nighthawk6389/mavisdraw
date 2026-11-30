@@ -19,7 +19,7 @@ import type {
  * (names, not ids), turned into the proposal format the editor applies
  * (the same one the in-app AI assistant produces).
  */
-export type ComponentKind = 'component' | 'datastore' | 'queue' | 'system';
+export type ComponentKind = 'component' | 'datastore' | 'queue' | 'system' | 'external';
 
 export interface ProposalRequest {
   description: string;
@@ -52,6 +52,7 @@ const ELEMENT_TYPE: Record<ComponentKind, string> = {
   datastore: 'cylinder',
   queue: 'queue',
   system: 'portal',
+  external: 'rectangle',
 };
 
 /**
@@ -77,6 +78,9 @@ function lookOf(
     const look = entryLook(entry);
     return { elementType: look.shape, stencil: look.stencil, icon: look.icon };
   }
+  // Someone else's system (a vendor, another team's service): drawn as one
+  if (kind === 'external')
+    return { elementType: ELEMENT_TYPE.external, stencil: 'external-system' };
   if (kind === 'datastore') return { elementType: ELEMENT_TYPE.datastore, icon: 'database' };
   if (kind === 'queue') return { elementType: ELEMENT_TYPE.queue, icon: 'list-ordered' };
   return { elementType: ELEMENT_TYPE.component };

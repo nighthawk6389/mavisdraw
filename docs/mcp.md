@@ -68,7 +68,7 @@ next request.
 | `read_architecture` | A project's map as Markdown — components, connections, nested diagrams, linked folders — or one nested diagram and what's under it                      |
 | `find_component`    | Components by name, or by a file/folder path: returns the component that owns that code (most specific first), where it sits, its links and connections, and its component id |
 | `get_component`     | One component of the architecture model (by id, name or code path): kind, description, technology, owner, links, code, every diagram it's drawn on, what it's part of and contains, and its dependencies and dependents across all levels (see [the model](model-layer.md)) |
-| `propose_update`    | Add, connect, rename or remove components on one diagram, by name or component id. Waits for review                                                                     |
+| `propose_update`    | Add, connect, rename or remove components on one diagram, by name or component id. New ones are a `component`, `datastore`, `queue`, `system` (with its own nested diagram) or `external` (someone else's system, drawn as one). Waits for review |
 | `check_code`        | Check a checkout against the map it was made from: what changed in its architecture, whether the map shows it yet (with the files that say so), and the update it needs; with `propose: true`, files that update for review. Takes what the check-map skill's script prints (below) |
 
 Proposals appear live in the editor under **Proposals** (and ⌘K → _Proposed map updates_), with the
