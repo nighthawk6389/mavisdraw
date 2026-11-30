@@ -238,7 +238,7 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 
 ### Testing / CI
 
-- **`two tabs offline each keep their own edits` is flaky** (`apps/web/e2e-real/offline.spec.ts`, about 1 run in 3 alone): taking the second tab offline, its live connection keeps reporting `connected` for the whole 5 s poll in `goOffline` after `dropSocket()` disconnects the provider. Seen on 2026-11-30; nothing that day touched the collaboration provider.
+- ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.
 
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.
 

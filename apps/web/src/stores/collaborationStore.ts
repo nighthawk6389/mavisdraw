@@ -90,6 +90,8 @@ const WS_URL = collaborationUrl();
  * never authenticated, until the server gives up on it.
  */
 let liveSocket: HocuspocusProviderWebsocket | null = null;
+/** Stops listening for the browser going offline and online (one connection at a time). */
+let stopWatchingNetwork: (() => void) | null = null;
 
 type AwarenessStates = Array<Record<string, unknown> & { clientId: number }>;
 
@@ -423,6 +425,27 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       },
     });
 
+    // The browser knows the network is gone long before the socket does (the
+    // provider gives up only after 30 s without a message): close it then, as
+    // the provider would, so the editor stops saying it's live (edits stay in
+    // the offline journal). Back online, connect at once, not at the next retry.
+    const socket = liveSocket;
+    const wentOffline = () => {
+      if (get().provider !== provider || socket.status === 'disconnected') return;
+      socket.onClose({ event: { code: 4408, reason: 'offline' } });
+      set({ connectionStatus: 'disconnected', syncedDiagramId: null });
+    };
+    const cameBack = () => {
+      if (get().provider === provider) void socket.connect();
+    };
+    stopWatchingNetwork?.();
+    window.addEventListener('offline', wentOffline);
+    window.addEventListener('online', cameBack);
+    stopWatchingNetwork = () => {
+      window.removeEventListener('offline', wentOffline);
+      window.removeEventListener('online', cameBack);
+    };
+
     // Everything we sent has been acknowledged: those edits are safe on the
     // server, so they no longer need the on-device journal
     provider.on('unsyncedChanges', (count: number) => {
@@ -567,6 +590,8 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     if (state.provider) {
       state.provider.destroy();
     }
+    stopWatchingNetwork?.();
+    stopWatchingNetwork = null;
     liveSocket?.destroy();
     liveSocket = null;
     set({

@@ -82,6 +82,42 @@ const recovered = (page: Page, text = 'Recovered') =>
   page.getByTestId('toast').filter({ hasText: text });
 
 test.describe('Offline', () => {
+  test('losing the network shows at once, and the editor is live again when it’s back', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Network Loser');
+    const project = await apiCreateProject(context.request, user, `Network ${Date.now()}`);
+    await page.goto(`/p/${project.id}`);
+    await isConnected(page);
+    const status = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__?: { getConnectionStatus: () => string } }
+        ).__MAVISDRAW__?.getConnectionStatus(),
+      );
+    // The network goes, the socket is left as it is: the editor knows at once,
+    // not 30 seconds later when the socket would give up
+    await context.setOffline(true);
+    await expect.poll(status, { timeout: 2_000 }).toBe('disconnected');
+    await page.keyboard.press('r');
+    await dragOnCanvas(page, { x: 150, y: 150 }, { x: 300, y: 250 });
+    await expect(page.getByTestId('offline-indicator')).toContainText('kept on this device');
+    // Back: live again without a reload, and the edit reaches the server
+    await context.setOffline(false);
+    await isConnected(page);
+    await expect
+      .poll(
+        async () =>
+          (
+            (await apiGetDiagram(context.request, user, project.rootDiagramId)).diagram?.elements ??
+            []
+          ).filter((e) => e.type === 'rectangle').length,
+        { timeout: 15_000 },
+      )
+      .toBe(1);
+  });
+
   test('edits made offline survive closing the tab, and save once back online', async ({
     browser,
   }) => {
