@@ -157,6 +157,27 @@ test.describe('Connectors', () => {
     expect(line.width).toBeCloseTo(200);
   });
 
+  test('picking another tool ends a connector drawn by clicking, keeping its points', async ({
+    page,
+  }) => {
+    const b = await canvasBox(page);
+    await page.keyboard.press('l');
+    await page.mouse.click(b.x + 100, b.y + 100);
+    await page.mouse.click(b.x + 300, b.y + 100);
+    await page.mouse.move(b.x + 300, b.y + 300, { steps: 4 });
+    // The rectangle tool, mid-connector: the connector ends where it was clicked
+    await page.keyboard.press('r');
+    const [line] = await elements(page);
+    expect(line.type).toBe('line');
+    expect(line.points).toHaveLength(2);
+    // …and the next drag draws a rectangle, not another point
+    await page.mouse.move(b.x + 120, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 220, b.y + 280, { steps: 4 });
+    await page.mouse.up();
+    expect((await elements(page)).map((e) => e.type).sort()).toEqual(['line', 'rectangle']);
+  });
+
   test('a connector dragged from a connection dot keeps that side as the shapes move', async ({
     page,
   }) => {

@@ -234,7 +234,7 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 - **The export preview shows the diagram on screen only** (`ExportDialog.tsx`): with "Include nested diagrams" the file has more than the preview.
 - **Lasso still re-tests shapes at each new point** (engine #32): it's prefiltered by the lasso's box now (5,000 shapes against a 2,000-point lasso in a few ms), but the outline points could be computed once per gesture and only shapes near the new segment re-tested.
 - **Stacking values can run out of room** (`editor/stacking.ts`): reordering gives moved shapes a value between their neighbours; after many moves between the same two shapes they can't fit and the diagram is renumbered (every shape changes once). Excalidraw's string-based fractional indices never run out.
-- **Switching tools while drawing a connector point by point** keeps drawing it until the next double-click, Enter or Escape.
+- ~~**Switching tools while drawing a connector point by point**~~ — fixed: picking another tool ends the connector with the points clicked so far (as Escape does), and the tool picked stays picked.
 
 ### Testing / CI
 

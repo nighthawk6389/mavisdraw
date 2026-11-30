@@ -1904,7 +1904,7 @@ export class InteractionManager {
   }
 
   /** Add a new connector, attaching each end to the shape it's over (or just outside). */
-  private addConnector(linear: LinearElement): void {
+  private addConnector(linear: LinearElement, keepTool = false): void {
     const excludeIds = new Set([linear.id]);
     const endPt = linear.points[linear.points.length - 1];
     const endTarget = this.bindingTargetAt(linear.x + endPt[0], linear.y + endPt[1], excludeIds);
@@ -1920,7 +1920,7 @@ export class InteractionManager {
     this.hoveredAnchor = null;
     if (endTarget) this.bind(linear.id, 'end', endTarget);
     if (startTarget) this.bind(linear.id, 'start', startTarget);
-    this.finishCreation(linear);
+    this.finishCreation(linear, keepTool);
   }
 
   /** Start a connector drawn point by point at the press (a click, not a drag). */
@@ -1985,9 +1985,10 @@ export class InteractionManager {
   /**
    * End a connector drawn point by point (double-click, a click on its last
    * point, Enter or Escape): it keeps the points clicked so far, and attaches
-   * its ends. False when none is being drawn.
+   * its ends. False when none is being drawn. `toolChanged`: ended because
+   * another tool was picked, which stays picked.
    */
-  finishPolyline(): boolean {
+  finishPolyline(options: { toolChanged?: boolean } = {}): boolean {
     if (this.mode !== 'polyline') return false;
     const linear = this.creatingElement as LinearElement | null;
     this.mode = 'idle';
@@ -2004,18 +2005,18 @@ export class InteractionManager {
     const width = Math.max(...xs) - Math.min(...xs);
     const height = Math.max(...ys) - Math.min(...ys);
     if (points.length >= 2 && (width > 2 || height > 2)) {
-      this.addConnector({ ...linear, points, width, height });
+      this.addConnector({ ...linear, points, width, height }, options.toolChanged);
     }
     this.callbacks.invalidateStatic();
     return true;
   }
 
-  private finishCreation(element: MavisElement): void {
+  private finishCreation(element: MavisElement, keepTool = false): void {
     this.callbacks.select(element.id);
     if (element.type === 'portal' && this.callbacks.onPortalCreated) {
       this.callbacks.onPortalCreated(element);
     }
-    if (!this.callbacks.isToolLocked()) {
+    if (!keepTool && !this.callbacks.isToolLocked()) {
       this.callbacks.resetToSelect();
     }
   }

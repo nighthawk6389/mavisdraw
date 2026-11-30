@@ -1121,7 +1121,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       interactionManagerRef.current = mgr;
     }
 
+    // Another tool picked while a connector is drawn point by point: it ends
+    // there, with the points clicked so far (as Escape ends it)
+    const unsubscribeTool = useToolStore.subscribe((state, prev) => {
+      if (state.activeTool !== prev.activeTool) mgr.finishPolyline({ toolChanged: true });
+    });
+
     return () => {
+      unsubscribeTool();
       interactionRef.current = null;
       if (interactionManagerRef) {
         interactionManagerRef.current = null;
