@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { LinearElement, MavisElement } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
-import { findBindingTarget } from '../../components/canvas/HitTesting';
+import { computeElbowPoints, findBindingTarget } from '../../components/canvas/HitTesting';
 
 const D = 'diagram-1';
 const store = () => useElementsStore.getState();
@@ -241,5 +241,92 @@ describe('connectors joining the same two shapes', () => {
     const p2 = ends(reply.id);
     const gap = Math.hypot(r2.start[0] - p2.end[0], r2.start[1] - p2.end[1]);
     expect(gap).toBeGreaterThan(10);
+  });
+});
+
+describe('elbow connectors joining the same two shapes', () => {
+  const elbowBetween = (from: MavisElement, to: MavisElement, points: [number, number][]) => {
+    const arrow = addArrow(points);
+    store().updateElement(arrow.id, { routingMode: 'elbow' });
+    store().bindArrow(arrow.id, 'start', from.id, 0);
+    store().bindArrow(arrow.id, 'end', to.id, 0);
+    return arrow;
+  };
+  /** The route as drawn, in canvas coordinates. */
+  const drawn = (id: string) => {
+    const el = get(id) as LinearElement;
+    return computeElbowPoints(el, store().elements).map(
+      ([x, y]) => [el.x + x, el.y + y] as [number, number],
+    );
+  };
+  /** Whether any leg of one route lies along a leg of the other. */
+  const shareALeg = (one: [number, number][], two: [number, number][]) =>
+    one.slice(1).some((p, i) =>
+      two.slice(1).some((q, j) => {
+        const [a, b, c, d] = [one[i], p, two[j], q];
+        const along = (k: 0 | 1) => {
+          const o = 1 - k;
+          if (!(a[o] === b[o] && c[o] === d[o] && a[o] === c[o])) return false;
+          const lo = Math.max(Math.min(a[k], b[k]), Math.min(c[k], d[k]));
+          const hi = Math.min(Math.max(a[k], b[k]), Math.max(c[k], d[k]));
+          return hi - lo > 0.5;
+        };
+        return along(0) || along(1);
+      }),
+    );
+
+  it('run in lanes of their own, drawn apart, and close up when one goes straight', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 200);
+    const request = elbowBetween(a, b, [
+      [100, 30],
+      [300, 230],
+    ]);
+    // Alone: the middles of the sides that face
+    expect(ends(request.id)).toEqual({ start: [100, 30], end: [300, 230] });
+
+    const reply = elbowBetween(b, a, [
+      [300, 230],
+      [100, 30],
+    ]);
+    const r = ends(request.id);
+    const p = ends(reply.id);
+    // 16 apart at both shapes, still on the sides that face
+    expect(Math.abs(r.start[1] - p.end[1])).toBeCloseTo(16);
+    expect(Math.abs(r.end[1] - p.start[1])).toBeCloseTo(16);
+    expect(r.start[0]).toBeCloseTo(100);
+    expect(p.start[0]).toBeCloseTo(300);
+    expect(shareALeg(drawn(request.id), drawn(reply.id))).toBe(false);
+
+    // Moved: still apart
+    store().updateElement(b.id, { x: 320, y: 260 });
+    expect(shareALeg(drawn(request.id), drawn(reply.id))).toBe(false);
+
+    // The reply made straight: the request goes back to the middles
+    store().updateElement(reply.id, { routingMode: 'straight' });
+    expect(ends(request.id).start).toEqual([100, 30]);
+  });
+
+  it('one pinned at a connection dot keeps its dot; the others share out the lanes', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 200);
+    const one = elbowBetween(a, b, [
+      [100, 30],
+      [300, 230],
+    ]);
+    const two = elbowBetween(a, b, [
+      [100, 30],
+      [300, 230],
+    ]);
+    const pinned = addArrow([
+      [100, 15],
+      [300, 230],
+    ]);
+    store().updateElement(pinned.id, { routingMode: 'elbow' });
+    store().bindArrow(pinned.id, 'start', a.id, 0, [1, 0.25]);
+    store().bindArrow(pinned.id, 'end', b.id, 0);
+    expect(ends(pinned.id).start).toEqual([100, 15]);
+    const lanes = [ends(one.id).start[1], ends(two.id).start[1]].sort((x, y) => x - y);
+    expect(lanes).toEqual([22, 38]);
   });
 });

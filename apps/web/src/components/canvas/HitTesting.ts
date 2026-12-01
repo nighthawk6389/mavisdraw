@@ -2,6 +2,7 @@ import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } fro
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
   ELBOW_OBSTACLE_REACH,
+  elbowLane,
   elbowLabelPoint,
   fractionAlongPolyline,
   getCubicControlPoints,
@@ -301,12 +302,14 @@ export function computeElbowPoints(
   }
 
   // Around the shapes, leaving and arriving through the joined ones' sides
+  // (in its lane, beside others joining the same two shapes)
   const points = routeElbow(
     start,
     end,
     startShape ? boxOf(startShape) : null,
     endShape ? boxOf(endShape) : null,
     near.map(boxOf),
+    elbowLane(element, start, end, startShape, endShape),
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
   elbowRoutes.set(element, { map: elementsMap, start: startShape, end: endShape, near, points });
   return points;

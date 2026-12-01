@@ -10,6 +10,7 @@ import type {
 import {
   CONNECTOR_LABEL_WIDTH,
   elbowLabelPoint,
+  elbowLane,
   isElbowObstacle,
   pointAlongPolyline,
   wrapLines,
@@ -171,13 +172,12 @@ function routeOf(el: LinearElement, ctx: Ctx): [number, number][] {
     if (shape === start || shape === end || shape.diagramId !== el.diagramId) continue;
     if (isElbowObstacle(shape)) others.push(turnedBox(shape));
   }
-  return routeElbow(
-    [el.x + first[0], el.y + first[1]],
-    [el.x + last[0], el.y + last[1]],
-    start,
-    end,
-    others,
-  ).map(([x, y]) => [x - el.x, y - el.y] as [number, number]);
+  const from: [number, number] = [el.x + first[0], el.y + first[1]];
+  const to: [number, number] = [el.x + last[0], el.y + last[1]];
+  // In its lane, beside others joining the same two shapes
+  return routeElbow(from, to, start, end, others, elbowLane(el, from, to, start, end)).map(
+    ([x, y]) => [x - el.x, y - el.y] as [number, number],
+  );
 }
 
 /** A shape's box, grown to hold it when it's turned. */

@@ -6,7 +6,7 @@
  * relying solely on dx/dy heuristics.
  */
 
-import type { MavisElement } from '@mavisdraw/types';
+import type { LinearElement, MavisElement } from '@mavisdraw/types';
 
 export type ConnectionSide = 'top' | 'right' | 'bottom' | 'left';
 
@@ -131,6 +131,7 @@ export function calculateElbowRoute(
   end: [number, number],
   startDir?: ConnectionSide | null,
   endDir?: ConnectionSide | null,
+  turn: [number, number] = [0, 0],
 ): [number, number][] {
   const dx = end[0] - start[0];
   const dy = end[1] - start[1];
@@ -149,7 +150,7 @@ export function calculateElbowRoute(
   // ── Direction-aware routing ──────────────────────────────────
 
   if (startDir && endDir) {
-    return routeBothDirections(start, end, startDir, endDir);
+    return routeBothDirections(start, end, startDir, endDir, turn);
   }
   if (startDir) {
     return routeStartDirection(start, end, startDir);
@@ -223,7 +224,9 @@ const MAX_OBSTACLES = 24;
  * them, and takes the fewest bends, then the shortest length. When there's
  * no way through the others it goes around the ends' shapes only, and
  * without shapes, or when they overlap too closely to pass between, it's
- * the plain route (`calculateElbowRoute`).
+ * the plain route (`calculateElbowRoute`). `lane` (see `elbowLane`) moves
+ * its middle leg aside so connectors joining the same two shapes nest
+ * instead of running on top of each other.
  */
 export function routeElbow(
   start: [number, number],
@@ -231,6 +234,7 @@ export function routeElbow(
   startBox?: ElbowBox | null,
   endBox?: ElbowBox | null,
   obstacles: readonly ElbowBox[] = [],
+  lane = 0,
 ): [number, number][] {
   const startDir = startBox
     ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height)
@@ -241,16 +245,66 @@ export function routeElbow(
   const joined = [startBox, endBox].filter((b): b is ElbowBox => !!b);
   const from = startDir ? departPoint(start, startDir) : start;
   const to = endDir ? departPoint(end, endDir) : end;
+  const turn = laneTurn(start, end, startDir ?? endDir, lane);
   const others = obstaclesInTheWay(from, to, joined, obstacles);
   if (others.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others);
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others, turn);
     if (around) return around;
   }
   if (joined.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, []);
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, [], turn);
     if (around) return around;
   }
-  return calculateElbowRoute(start, end, startDir, endDir);
+  return calculateElbowRoute(start, end, startDir, endDir, turn);
+}
+
+/**
+ * How far a connector in `lane` moves its middle leg from halfway: the
+ * leg across the gap (upright for ends on left and right sides, level for
+ * top and bottom). The connector whose ends sit higher (or further left)
+ * turns later going down and sooner going up, so neighbours nest without
+ * crossing, whichever way each runs.
+ */
+function laneTurn(
+  start: [number, number],
+  end: [number, number],
+  side: ConnectionSide | null,
+  lane: number,
+): [number, number] {
+  if (!lane) return [0, 0];
+  const shift = -lane * Math.sign(end[0] - start[0]) * Math.sign(end[1] - start[1]);
+  if (!shift) return [0, 0];
+  return side && isVertical(side) ? [0, shift] : [shift, 0];
+}
+
+/**
+ * The lane an elbow connector runs in beside others joining the same two
+ * shapes: how far both its ends sit beside the middles of the sides
+ * they're on, when that's the same at both (the editor puts them there).
+ * 0 for one with an end at a connection dot or placed by the app
+ * (`autoRoute`), on a turned shape, or not joined at both ends.
+ */
+export function elbowLane(
+  el: Pick<LinearElement, 'startBinding' | 'endBinding' | 'autoRoute'>,
+  start: [number, number],
+  end: [number, number],
+  startShape: (ElbowBox & { angle?: number }) | null | undefined,
+  endShape: (ElbowBox & { angle?: number }) | null | undefined,
+): number {
+  if (!startShape || !endShape || startShape.angle || endShape.angle || el.autoRoute) return 0;
+  if (!el.startBinding || !el.endBinding || el.startBinding.anchor || el.endBinding.anchor) {
+    return 0;
+  }
+  const sideOf = (p: [number, number], b: ElbowBox) =>
+    getConnectionSide(p[0], p[1], b.x, b.y, b.width, b.height);
+  const s = sideOf(start, startShape);
+  const e = sideOf(end, endShape);
+  if (isVertical(s) !== isVertical(e)) return 0;
+  const beside = (p: [number, number], b: ElbowBox, side: ConnectionSide) =>
+    isVertical(side) ? p[0] - (b.x + b.width / 2) : p[1] - (b.y + b.height / 2);
+  const a = beside(start, startShape, s);
+  const b = beside(end, endShape, e);
+  return Math.abs(a - b) < 0.5 && Math.abs(a) >= 1 ? a : 0;
 }
 
 /**
@@ -337,6 +391,7 @@ function routeAroundBoxes(
   endDir: ConnectionSide | null,
   joined: ElbowBox[],
   others: ElbowBox[],
+  turn: [number, number],
 ): [number, number][] | null {
   const boxes = [...joined, ...others];
   if (boxes.length === 0) return null;
@@ -363,8 +418,11 @@ function routeAroundBoxes(
 
   // Lines the route may run along: through the end points, along each
   // shape's padded edges, and halfway between neighbouring shapes
-  const xs = new Set<number>([from[0], to[0], (from[0] + to[0]) / 2]);
-  const ys = new Set<number>([from[1], to[1], (from[1] + to[1]) / 2]);
+  // (and the middle a connector in a lane prefers)
+  const midX = (from[0] + to[0]) / 2 + turn[0];
+  const midY = (from[1] + to[1]) / 2 + turn[1];
+  const xs = new Set<number>([from[0], to[0], (from[0] + to[0]) / 2, midX]);
+  const ys = new Set<number>([from[1], to[1], (from[1] + to[1]) / 2, midY]);
   for (const b of boxes) {
     xs.add(b.x - MARGIN);
     xs.add(b.x + b.width + MARGIN);
@@ -391,8 +449,6 @@ function routeAroundBoxes(
 
   // A* over (grid point, direction of travel); cost = length + bends (and
   // a little for running away from the middle)
-  const midX = (from[0] + to[0]) / 2;
-  const midY = (from[1] + to[1]) / 2;
   const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
   const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
   const key = (i: number, j: number, d: number) => (i * Y.length + j) * 5 + (d + 1);
@@ -491,13 +547,14 @@ function routeBothDirections(
   end: [number, number],
   startDir: ConnectionSide,
   endDir: ConnectionSide,
+  turn: [number, number],
 ): [number, number][] {
   const depart = departPoint(start, startDir);
   const approach = departPoint(end, endDir);
 
   if (isVertical(startDir) && isVertical(endDir)) {
     // Both vertical: depart vertically, go horizontal, approach vertically
-    const midY = (depart[1] + approach[1]) / 2;
+    const midY = (depart[1] + approach[1]) / 2 + turn[1];
     return [
       start,
       depart,
@@ -510,7 +567,7 @@ function routeBothDirections(
 
   if (!isVertical(startDir) && !isVertical(endDir)) {
     // Both horizontal: depart horizontally, go vertical, approach horizontally
-    const midX = (depart[0] + approach[0]) / 2;
+    const midX = (depart[0] + approach[0]) / 2 + turn[0];
     return [
       start,
       depart,

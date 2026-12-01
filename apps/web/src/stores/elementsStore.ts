@@ -392,8 +392,12 @@ function applyElementUpdate(
     next.set(id, merged);
     syncBoundElements(next, id);
     if (containerToSync) syncBoundElements(next, containerToSync);
-    // A connector switched to elbow (or back) attaches by the new rules
-    if ('routingMode' in updates) reglueArrowEndpoints(next, id);
+    // A connector switched to elbow (or back) attaches by the new rules, and
+    // others joining the same two shapes make room (or close up)
+    if ('routingMode' in updates) {
+      reglueArrowEndpoints(next, id);
+      reglueParallels(next, id);
+    }
 
     return { elements: next };
   });

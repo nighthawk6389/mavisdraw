@@ -9,6 +9,7 @@ import {
   anchorPoint,
   anchorSide,
   facingSides,
+  getConnectionSide,
   isElbowObstacle,
   pointAlongPolyline,
   segmentCrossesRect,
@@ -399,16 +400,42 @@ function isFloatingStraight(el: MavisElement | undefined): el is LinearElement {
   );
 }
 
-/** The straight connectors joining the same two shapes as `arrow` (it too), in a stable order. */
-function parallelsOf(next: Map<string, MavisElement>, arrow: LinearElement): LinearElement[] {
-  if (!isFloatingStraight(arrow)) return [];
+/**
+ * An elbow connector the app routes, joined at both ends to two different
+ * shapes, with neither end at a fixed dot: it can take a lane beside others.
+ */
+function isFloatingElbow(el: MavisElement | undefined): el is LinearElement {
+  if (!el || el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) return false;
+  const l = el as LinearElement;
+  return (
+    l.routingMode === 'elbow' &&
+    !(l.elbowManualRoute && l.points.length > 2) &&
+    !l.autoRoute &&
+    !!l.startBinding &&
+    !!l.endBinding &&
+    l.startBinding.elementId !== l.endBinding.elementId &&
+    !l.startBinding.anchor &&
+    !l.endBinding.anchor
+  );
+}
+
+/**
+ * The connectors of the same kind (`kind`: straight or elbow) joining the
+ * same two shapes as `arrow` (it too), in a stable order.
+ */
+function parallelsOf(
+  next: Map<string, MavisElement>,
+  arrow: LinearElement,
+  kind: (el: MavisElement | undefined) => el is LinearElement = isFloatingStraight,
+): LinearElement[] {
+  if (!kind(arrow)) return [];
   const a = arrow.startBinding!.elementId;
   const b = arrow.endBinding!.elementId;
   const shape = next.get(a);
   const found: LinearElement[] = [];
   for (const bound of shape?.boundElements ?? []) {
     const el = next.get(bound.id);
-    if (!isFloatingStraight(el)) continue;
+    if (!kind(el)) continue;
     const ends = [el.startBinding!.elementId, el.endBinding!.elementId];
     if (ends.includes(a) && ends.includes(b)) found.push(el);
   }
@@ -427,6 +454,52 @@ function parallelOffset(next: Map<string, MavisElement>, arrow: LinearElement): 
   const k = all.findIndex((el) => el.id === arrow.id);
   const offset = (k - (all.length - 1) / 2) * PARALLEL_SPACING;
   return arrow.startBinding!.elementId < arrow.endBinding!.elementId ? offset : -offset;
+}
+
+/**
+ * The lane an elbow connector runs in so it doesn't lie on another joining
+ * the same two shapes: how far beside the middles of their sides both its
+ * ends sit, spread evenly, the same whichever way each one goes. The
+ * router reads it back off the ends (`elbowLane`) and turns accordingly.
+ */
+function elbowLaneOffset(next: Map<string, MavisElement>, arrow: LinearElement): number {
+  const all = parallelsOf(next, arrow, isFloatingElbow);
+  if (all.length < 2) return 0;
+  const k = all.findIndex((el) => el.id === arrow.id);
+  return (k - (all.length - 1) / 2) * PARALLEL_SPACING;
+}
+
+/**
+ * Where an elbow connector in `lane` meets a shape's side: that far beside
+ * the side's middle, on the outline, `gap` outside. Where the outline
+ * slopes away too far for the end to read as on that side (a diamond's
+ * point), on the line of the box's side instead; kept within the side.
+ */
+function laneEdgePoint(
+  shape: MavisElement,
+  side: ReturnType<typeof anchorSide>,
+  lane: number,
+  gap: number,
+): [number, number] {
+  const middle = sideMidpoint(shape, side, gap);
+  const across = side === 'left' || side === 'right';
+  const room = (across ? shape.height : shape.width) / 2 - 4;
+  if (!lane || room <= 0) return middle;
+  const d = Math.max(-room, Math.min(room, lane));
+  const [nx, ny] = { right: [1, 0], left: [-1, 0], bottom: [0, 1], top: [0, -1] }[side];
+  const sx = shape.x + shape.width / 2 + (across ? 0 : d);
+  const sy = shape.y + shape.height / 2 + (across ? d : 0);
+  const polys = outlineOf(shape);
+  if (pointInOutline(polys, sx, sy)) {
+    const far = shape.width + shape.height;
+    const hit = outlineExit(polys, sx, sy, sx + nx * far, sy + ny * far);
+    if (hit) {
+      const p: [number, number] = [hit[0] + nx * gap, hit[1] + ny * gap];
+      const onSide = getConnectionSide(p[0], p[1], shape.x, shape.y, shape.width, shape.height);
+      if (onSide === side) return p;
+    }
+  }
+  return across ? [middle[0], middle[1] + d] : [middle[0] + d, middle[1]];
 }
 
 /** A shape's outline as polygons, in canvas coordinates (unturned). */
@@ -481,14 +554,21 @@ function offsetEdgePoint(
 }
 
 /**
- * After a connector is joined to two shapes: the others joining the same
- * two take their places side by side.
+ * After a connector is joined to two shapes, or switches between straight
+ * and elbow: the others joining the same two take their places side by
+ * side (straight ones spread, elbow ones in lanes).
  */
 export function reglueParallels(next: Map<string, MavisElement>, arrowId: string): void {
   const arrow = next.get(arrowId);
-  if (!isFloatingStraight(arrow)) return;
-  for (const el of parallelsOf(next, arrow)) {
-    if (el.id !== arrowId) reglueArrowEndpoints(next, el.id);
+  if (!arrow || (arrow.type !== 'arrow' && arrow.type !== 'line')) return;
+  const { startBinding, endBinding } = arrow as LinearElement;
+  if (!startBinding || !endBinding || startBinding.elementId === endBinding.elementId) return;
+  const ends = [startBinding.elementId, endBinding.elementId];
+  for (const bound of next.get(ends[0])?.boundElements ?? []) {
+    const el = next.get(bound.id);
+    if (bound.id === arrowId || (!isFloatingStraight(el) && !isFloatingElbow(el))) continue;
+    const joins = [el.startBinding!.elementId, el.endBinding!.elementId];
+    if (joins.includes(ends[0]) && joins.includes(ends[1])) reglueArrowEndpoints(next, el.id);
   }
 }
 
@@ -594,6 +674,8 @@ function glueEndpoints(
       x: box.x + box.width / 2,
       y: box.y + box.height / 2,
     });
+    // Beside others joining the same two shapes, in a lane of its own
+    const lane = startShape && endShape ? elbowLaneOffset(next, arrow) : 0;
     const endAt = (
       shape: MavisElement,
       binding: NonNullable<LinearElement['startBinding']>,
@@ -602,7 +684,7 @@ function glueEndpoints(
     ) =>
       binding.anchor && anchorHolds(shape, binding.anchor, toward, false)
         ? anchorPoint(shape, binding.anchor, binding.gap)
-        : sideMidpoint(shape, facing, binding.gap);
+        : laneEdgePoint(shape, facing, lane, binding.gap);
     if (startShape && arrow.startBinding) {
       const toward = centreOf(endShape ?? looseEnd(last));
       const [x, y] = endAt(startShape, arrow.startBinding, fromSide, toward);

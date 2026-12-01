@@ -506,4 +506,62 @@ test.describe('Connectors', () => {
     expect(arrows).toHaveLength(2);
     expect(arrows.filter((a) => !a.endBinding)).toHaveLength(1);
   });
+
+  test('elbow connectors joining the same two shapes run side by side, and each can be picked', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A
+    await page.keyboard.press('r');
+    await drag(page, [420, 300], [540, 360]); // B, below and to the right
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('a');
+    await page.getByTestId('style-panel').getByRole('button', { name: 'Elbow' }).click();
+    await drag(page, [160, 130], [480, 330]); // request
+    await page.keyboard.press('a');
+    await drag(page, [480, 330], [160, 130]); // reply
+    await page.keyboard.press('Escape');
+
+    // Each route as the canvas draws it, in canvas coordinates
+    const routes = () =>
+      page.evaluate(async () => {
+        const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+        const { computeElbowPoints } = await import('/src/components/canvas/HitTesting.ts');
+        const map = new Map(useElementsStore.getState().elements);
+        return Array.from(map.values())
+          .filter((e) => e.type === 'arrow' && !e.isDeleted)
+          .map((arrow) => ({
+            id: arrow.id,
+            routing: (arrow as { routingMode?: string }).routingMode,
+            points: computeElbowPoints(arrow as never, map).map(([x, y]) => [
+              arrow.x + x,
+              arrow.y + y,
+            ]),
+          }));
+      });
+    const [one, two] = await routes();
+    expect([one.routing, two.routing]).toEqual(['elbow', 'elbow']);
+    // They leave A's right side 16 apart
+    expect(one.points[0][0]).toBeCloseTo(two.points[two.points.length - 1][0]);
+    expect(Math.abs(one.points[0][1] - two.points[two.points.length - 1][1])).toBeCloseTo(16);
+    // The legs across the gap are apart; a click on each picks that one
+    const upright = (pts: number[][]) => {
+      const i = pts.findIndex((p, k) => k > 0 && p[0] === pts[k - 1][0]);
+      return { x: pts[i][0], y: (pts[i][1] + pts[i - 1][1]) / 2 };
+    };
+    const legOne = upright(one.points);
+    const legTwo = upright(two.points);
+    expect(Math.abs(legOne.x - legTwo.x)).toBeGreaterThanOrEqual(12);
+    const b = await canvasBox(page);
+    const selected = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getSelectedIds: () => string[] } }
+        ).__MAVISDRAW__.getSelectedIds(),
+      );
+    await page.mouse.click(b.x + legOne.x, b.y + legOne.y);
+    expect(await selected()).toEqual([one.id]);
+    await page.mouse.click(b.x + legTwo.x, b.y + legTwo.y);
+    expect(await selected()).toEqual([two.id]);
+  });
 });
