@@ -4,6 +4,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
 import { useStylePrefs } from '../../stores/stylePrefsStore';
+import { useThemeStore } from '../../stores/themeStore';
 import * as actions from '../../editor/actions';
 import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
@@ -1058,6 +1059,7 @@ function ColorPicker({
   value: string | null;
   onChange: (color: string) => void;
 }) {
+  const dark = useThemeStore((s) => s.theme === 'dark');
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap gap-1">
@@ -1093,12 +1095,17 @@ function ColorPicker({
         />
       </div>
       <div className="flex gap-1 items-center">
+        {/* The colour as stored, beside its code: the swatches above show
+            colours as the board does (inverted on the dark one) */}
         <input
           type="color"
           value={value === null || value === 'transparent' ? '#ffffff' : value}
           onChange={(e) => onChange(e.target.value)}
-          className="mavis-color w-6 h-6 cursor-pointer border-0 p-0"
+          className="w-6 h-6 cursor-pointer border-0 p-0"
           aria-label={`${label}: pick any`}
+          title={
+            dark ? 'The colour as stored; the dark board shows it inverted' : 'Pick any colour'
+          }
         />
         <CommitField
           value={value ?? ''}

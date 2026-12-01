@@ -64,4 +64,28 @@ test.describe('Dark mode', () => {
     await page.keyboard.press('Shift+Alt+D');
     expect(await isDark(page)).toBe(false);
   });
+
+  test('the colour beside its code is the stored one; the swatches show the dark board’s look', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await mockAuthAndOpenEditor(page);
+    const b = (await page.locator('canvas').nth(1).boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.move(b.x + 200, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 320, b.y + 260, { steps: 4 });
+    await page.mouse.up();
+    const style = page.getByTestId('style-panel');
+    await style.getByRole('button', { name: 'Background colour: Light blue' }).click();
+    const filterOf = (name: string) =>
+      style
+        .getByRole(name.endsWith('pick any') ? 'textbox' : 'button', { name })
+        .evaluate((el) => getComputedStyle(el).filter);
+    await expect(style.getByRole('textbox', { name: 'Background colour (hex)' })).toHaveValue(
+      '#a5d8ff',
+    );
+    expect(await filterOf('Background colour: pick any')).toBe('none');
+    expect(await filterOf('Background colour: Light blue')).toContain('invert');
+  });
 });
