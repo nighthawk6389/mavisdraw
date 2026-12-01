@@ -1,4 +1,5 @@
 import type { LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
+import { ELBOW_OBSTACLE_REACH, isElbowObstacle } from '@mavisdraw/math';
 
 /**
  * Deciding how little of the static layer to redraw. During a drag (or any
@@ -19,8 +20,8 @@ export const MAX_LIVE_SPAN = 600;
  *
  * An element counts as changed when its object did, or when what it's
  * drawn from did: a connector follows the shapes it's bound to (elbow
- * routes are computed while drawing), a connector's label follows the
- * connector.
+ * routes are computed while drawing), an elbow connector also steers
+ * around shapes near it, and a connector's label follows the connector.
  */
 export function changedSince(
   prev: readonly MavisElement[] | null,
@@ -41,12 +42,58 @@ export function changedSince(
     const end = linear.endBinding?.elementId;
     if ((start && changed.has(start)) || (end && changed.has(end))) changed.add(el.id);
   }
+  // Elbow connectors near a shape that moved, resized or went: they route
+  // around it (where it was and where it is)
+  const moved: Box[] = [];
+  for (let i = 0; i < next.length; i++) {
+    if (prev[i] === next[i]) continue;
+    for (const el of [prev[i], next[i]]) if (isElbowObstacle(el)) moved.push(boundsOf(el));
+  }
+  if (moved.length > 0) {
+    const reach = ELBOW_OBSTACLE_REACH + 40;
+    for (const el of next) {
+      if ((el.type !== 'arrow' && el.type !== 'line') || changed.has(el.id)) continue;
+      const linear = el as LinearElement;
+      if (linear.routingMode !== 'elbow') continue;
+      if (linear.elbowManualRoute && linear.points.length > 2) continue;
+      const around = boundsOf(linear, reach);
+      if (moved.some((b) => overlaps(around, b))) changed.add(el.id);
+    }
+  }
   // Labels of connectors that changed
   for (const el of next) {
     const container = el.type === 'text' ? (el as TextElement).containerId : null;
     if (container && changed.has(container)) changed.add(el.id);
   }
   return changed;
+}
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+const overlaps = (a: Box, b: Box) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+
+/** An element's extent, grown by `by`: a connector's points; a turned shape's whole circle. */
+function boundsOf(el: MavisElement, by = 0): Box {
+  const points = (el as LinearElement).points;
+  if (Array.isArray(points) && points.length > 0) {
+    const xs = points.map((p) => el.x + p[0]);
+    const ys = points.map((p) => el.y + p[1]);
+    return {
+      x0: Math.min(...xs) - by,
+      y0: Math.min(...ys) - by,
+      x1: Math.max(...xs) + by,
+      y1: Math.max(...ys) + by,
+    };
+  }
+  const cx = el.x + el.width / 2;
+  const cy = el.y + el.height / 2;
+  const rx = el.angle ? Math.hypot(el.width, el.height) / 2 : el.width / 2;
+  const ry = el.angle ? rx : el.height / 2;
+  return { x0: cx - rx - by, y0: cy - ry - by, x1: cx + rx + by, y1: cy + ry + by };
 }
 
 export interface LivePlan {

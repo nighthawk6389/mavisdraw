@@ -48,6 +48,42 @@ describe('which shapes changed since the last frame', () => {
     const after = [{ ...box, x: 50 } as MavisElement, other, arrow, label, unrelated];
     expect(changedSince(before, after)).toEqual(new Set(['box', 'arrow', 'label']));
   });
+
+  it('includes elbow connectors near a shape that moved: they route around it', () => {
+    const elbow = (id: string, x: number, extra: Record<string, unknown> = {}) =>
+      shape(id, {
+        type: 'arrow',
+        routingMode: 'elbow',
+        x,
+        y: 0,
+        points: [
+          [0, 0],
+          [300, 0],
+        ],
+        ...extra,
+      });
+    const near = elbow('near', 0);
+    const far = elbow('far', 5000);
+    const byHand = elbow('hand', 0, {
+      elbowManualRoute: true,
+      points: [
+        [0, 0],
+        [150, 0],
+        [150, 40],
+        [300, 40],
+      ],
+    });
+    const straight = shape('straight', {
+      type: 'arrow',
+      routingMode: 'straight',
+      points: [[0, 0]],
+    });
+    const box = shape('box', { x: 100, y: 200 });
+    const before = [box, near, far, byHand, straight];
+    // Moved away from the connector: it was in the way where it was
+    const after = [{ ...box, y: 900 } as MavisElement, near, far, byHand, straight];
+    expect(changedSince(before, after)).toEqual(new Set(['box', 'near']));
+  });
 });
 
 describe('what to draw live', () => {

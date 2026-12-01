@@ -433,11 +433,9 @@ export class CanvasRenderer {
     const { width, height } = this.getLogicalSize(this.staticCanvas);
     const vp = this.viewport.getViewport();
 
-    // Build elements map for elbow routing lookups
-    this.elementsMap.clear();
-    for (const el of elements) {
-      this.elementsMap.set(el.id, el);
-    }
+    // Elements by id, for elbow routing and labels: a new map each pass, as
+    // routes are cached per map (computeElbowPoints)
+    this.elementsMap = new Map(elements.map((el) => [el.id, el]));
 
     // When only a few shapes changed since last frame (a drag, typing a
     // label) and nothing else did, draw just them: the shapes below and
@@ -793,8 +791,7 @@ export class CanvasRenderer {
    * connector labels). The static pass does this itself; exports call it.
    */
   setElementsContext(elements: MavisElement[]): void {
-    this.elementsMap.clear();
-    for (const el of elements) this.elementsMap.set(el.id, el);
+    this.elementsMap = new Map(elements.map((el) => [el.id, el]));
   }
 
   renderElement(

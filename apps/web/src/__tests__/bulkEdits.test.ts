@@ -98,4 +98,60 @@ describe('elbow routes', () => {
     map.set('b', { ...b, x: 310 } as MavisElement);
     expect(computeElbowPoints(elbow, map)).not.toBe(first);
   });
+
+  const across = {
+    id: 'e',
+    type: 'arrow',
+    diagramId: 'd',
+    x: 100,
+    y: 30,
+    points: [
+      [0, 0],
+      [400, 0],
+    ],
+    routingMode: 'elbow',
+    startBinding: { elementId: 'a', gap: 0 },
+    endBinding: { elementId: 'b', gap: 0 },
+  } as unknown as LinearElement;
+  const on = (el: MavisElement) => ({ ...el, diagramId: 'd' }) as MavisElement;
+  const crossesBox = (route: [number, number][], box: MavisElement) =>
+    route.some((p, i) => {
+      const q = route[i + 1];
+      if (!q) return false;
+      const [x1, y1] = [across.x + p[0], across.y + p[1]];
+      const [x2, y2] = [across.x + q[0], across.y + q[1]];
+      const inY = (y: number) => y > box.y && y < box.y + box.height;
+      const inX = (x: number) => x > box.x && x < box.x + box.width;
+      return y1 === y2
+        ? inY(y1) && Math.max(x1, x2) > box.x && Math.min(x1, x2) < box.x + box.width
+        : inX(x1) && Math.max(y1, y2) > box.y && Math.min(y1, y2) < box.y + box.height;
+    });
+
+  it('go around other shapes on the diagram, and straight again once they’re gone', () => {
+    const a = on(shape('a', 0, 0));
+    const b = on(shape('b', 500, 0));
+    const middle = on(shape('m', 250, 0));
+    const elsewhere = { ...shape('x', 250, 0), diagramId: 'other' } as MavisElement;
+    const elements = (...els: MavisElement[]) => new Map(els.map((el) => [el.id, el]));
+    expect(computeElbowPoints(across, elements(a, b))).toHaveLength(2);
+    // A shape on another diagram isn't in the way
+    expect(computeElbowPoints(across, elements(a, b, elsewhere))).toHaveLength(2);
+    const around = computeElbowPoints(across, elements(a, b, middle));
+    expect(around.length).toBeGreaterThan(2);
+    expect(crossesBox(around, middle)).toBe(false);
+    // Moved out of the way: straight across again
+    const moved = { ...middle, y: 400 } as MavisElement;
+    expect(computeElbowPoints(across, elements(a, b, moved))).toHaveLength(2);
+  });
+
+  it('a new map whose shapes near the connector are the same keeps the route', () => {
+    const a = on(shape('a', 0, 0));
+    const b = on(shape('b', 500, 0));
+    const middle = on(shape('m', 250, 0));
+    const far = on(shape('f', 3000, 3000));
+    const first = computeElbowPoints(across, new Map([a, b, middle, far].map((e) => [e.id, e])));
+    const farMoved = { ...far, x: 3100 } as MavisElement;
+    const next = new Map([a, b, middle, farMoved].map((e) => [e.id, e]));
+    expect(computeElbowPoints(across, next)).toBe(first);
+  });
 });

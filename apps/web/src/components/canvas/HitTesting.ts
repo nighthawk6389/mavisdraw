@@ -1,11 +1,14 @@
 import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } from '@mavisdraw/types';
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
+  ELBOW_OBSTACLE_REACH,
   getCubicControlPoints,
   cubicPoint,
   getSegmentOrientation,
+  isElbowObstacle,
   routeElbow,
   smoothCurveSegments,
+  type ElbowBox,
 } from '@mavisdraw/math';
 
 const HANDLE_SIZE = 8;
@@ -205,21 +208,45 @@ export interface ElbowSegmentHit {
   orientation: 'horizontal' | 'vertical';
 }
 
-/**
- * Compute elbow routing points for a linear element in element-local coordinates.
- * If elbowManualRoute is true and points.length > 2, returns stored points.
- * Otherwise routes around the shapes it joins (`routeElbow`).
- */
-/** Routes by connector, kept while it and the shapes it joins are unchanged. */
-const elbowRoutes = new WeakMap<
-  LinearElement,
-  { start: MavisElement | undefined; end: MavisElement | undefined; points: [number, number][] }
->();
+/** A cached route: kept while the connector, the shapes it joins and those near it stay. */
+interface ElbowRoute {
+  map: Map<string, MavisElement> | undefined;
+  start: MavisElement | undefined;
+  end: MavisElement | undefined;
+  near: MavisElement[];
+  points: [number, number][];
+}
+const elbowRoutes = new WeakMap<LinearElement, ElbowRoute>();
 
 /**
- * An elbow connector's route (element-local points). Cached per connector
- * object and the shape objects it's bound to: drawing, arrowheads and the
- * label each asked for it every frame. Treat the result as read-only.
+ * The shapes connectors route around, by diagram, for one elements map
+ * (maps are built afresh when elements change, so one pass per map).
+ */
+const obstaclesByMap = new WeakMap<Map<string, MavisElement>, Map<string, MavisElement[]>>();
+function obstaclesOn(map: Map<string, MavisElement>, diagramId: string): MavisElement[] {
+  let byDiagram = obstaclesByMap.get(map);
+  if (!byDiagram) {
+    byDiagram = new Map();
+    for (const el of map.values()) {
+      if (!isElbowObstacle(el)) continue;
+      const list = byDiagram.get(el.diagramId);
+      if (list) list.push(el);
+      else byDiagram.set(el.diagramId, [el]);
+    }
+    obstaclesByMap.set(map, byDiagram);
+  }
+  return byDiagram.get(diagramId) ?? [];
+}
+
+const boxOf = (shape: MavisElement): ElbowBox => (shape.angle ? getVisualBounds(shape) : shape);
+
+/**
+ * An elbow connector's route (element-local points): its own points when
+ * someone has shaped it by hand; otherwise around the shapes it joins and
+ * any others on its diagram in the way (`routeElbow`). Cached per connector
+ * object, the shape objects it's bound to and the shapes near it: drawing,
+ * arrowheads, the label and hit testing each ask for it every frame. Treat
+ * the result as read-only.
  */
 export function computeElbowPoints(
   element: LinearElement,
@@ -230,25 +257,55 @@ export function computeElbowPoints(
   }
 
   const pts = element.points;
-  const start = pts[0] as [number, number];
-  const end = pts[pts.length - 1] as [number, number];
-  const startShape =
-    elementsMap && element.startBinding ? elementsMap.get(element.startBinding.elementId) : undefined;
-  const endShape =
-    elementsMap && element.endBinding ? elementsMap.get(element.endBinding.elementId) : undefined;
+  const start: [number, number] = [element.x + pts[0][0], element.y + pts[0][1]];
+  const last = pts[pts.length - 1];
+  const end: [number, number] = [element.x + last[0], element.y + last[1]];
+  const live = (id: string | undefined) => {
+    const shape = id ? elementsMap?.get(id) : undefined;
+    return shape && !shape.isDeleted ? shape : undefined;
+  };
+  const startShape = live(element.startBinding?.elementId);
+  const endShape = live(element.endBinding?.elementId);
   const cached = elbowRoutes.get(element);
-  if (cached && cached.start === startShape && cached.end === endShape) return cached.points;
+  const same = (c: ElbowRoute) => c.start === startShape && c.end === endShape;
+  // Same map: nothing on the diagram has changed since
+  if (cached && cached.map === elementsMap && same(cached)) return cached.points;
 
-  // Around the shapes it joins, leaving and arriving through their sides
-  const boxOf = (shape: MavisElement | undefined) =>
-    shape && !shape.isDeleted ? (shape.angle ? getVisualBounds(shape) : shape) : null;
+  // Other shapes near the straight line between the ends (the router
+  // looks closer); a new map with the same ones nearby keeps the route
+  const near: MavisElement[] = [];
+  if (elementsMap) {
+    const reach = ELBOW_OBSTACLE_REACH + 40;
+    const x0 = Math.min(start[0], end[0]) - reach;
+    const x1 = Math.max(start[0], end[0]) + reach;
+    const y0 = Math.min(start[1], end[1]) - reach;
+    const y1 = Math.max(start[1], end[1]) + reach;
+    for (const el of obstaclesOn(elementsMap, element.diagramId)) {
+      if (el === startShape || el === endShape) continue;
+      const b = boxOf(el);
+      if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0) continue;
+      near.push(el);
+    }
+  }
+  if (
+    cached &&
+    same(cached) &&
+    cached.near.length === near.length &&
+    cached.near.every((el, i) => el === near[i])
+  ) {
+    cached.map = elementsMap;
+    return cached.points;
+  }
+
+  // Around the shapes, leaving and arriving through the joined ones' sides
   const points = routeElbow(
-    [element.x + start[0], element.y + start[1]],
-    [element.x + end[0], element.y + end[1]],
-    boxOf(startShape),
-    boxOf(endShape),
+    start,
+    end,
+    startShape ? boxOf(startShape) : null,
+    endShape ? boxOf(endShape) : null,
+    near.map(boxOf),
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
-  elbowRoutes.set(element, { start: startShape, end: endShape, points });
+  elbowRoutes.set(element, { map: elementsMap, start: startShape, end: endShape, near, points });
   return points;
 }
 

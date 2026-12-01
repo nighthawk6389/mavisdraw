@@ -6,6 +6,8 @@
  * relying solely on dx/dy heuristics.
  */
 
+import type { MavisElement } from '@mavisdraw/types';
+
 export type ConnectionSide = 'top' | 'right' | 'bottom' | 'left';
 
 /**
@@ -180,21 +182,48 @@ const DIRS: [number, number][] = [
 ];
 const DIR_OF_SIDE: Record<ConnectionSide, number> = { right: 0, bottom: 1, left: 2, top: 3 };
 
+/** How far around the straight line between the ends other shapes count as in the way. */
+export const ELBOW_OBSTACLE_REACH = 160;
+const OBSTACLE_REACH = ELBOW_OBSTACLE_REACH;
+
+/** Kinds of element an elbow connector steers around: shapes, not text or other lines. */
+const OBSTACLE_TYPES = new Set<MavisElement['type']>([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'image',
+  'portal',
+]);
+
+/** Whether an elbow connector on the same diagram should route around this element. */
+export function isElbowObstacle(el: MavisElement): boolean {
+  return !el.isDeleted && OBSTACLE_TYPES.has(el.type) && el.width > 0 && el.height > 0;
+}
+/** At most this many other shapes are routed around (the nearest ones). */
+const MAX_OBSTACLES = 24;
+
 /**
  * An elbow route from `start` to `end` (absolute coordinates) that goes
- * around the shapes it connects instead of through them, as Excalidraw's
- * and draw.io's do. Each end leaves or arrives through the side it's on
- * (`startBox`/`endBox`: the shapes it's attached to, if any). The route
+ * around shapes instead of through them, as Excalidraw's and draw.io's do.
+ * Each end leaves or arrives through the side it's on (`startBox`/`endBox`:
+ * the shapes it's attached to, if any); `obstacles` are the other shapes
+ * on the diagram, which it steers around when they're in the way (ones
+ * holding an end, like a box drawn around a group, don't count). The route
  * runs on a sparse grid of lines along the shapes' padded edges and between
- * them, and takes the fewest bends, then the shortest length. Without
- * shapes, or when they overlap too closely to pass between, it's the plain
- * route (`calculateElbowRoute`).
+ * them, and takes the fewest bends, then the shortest length. When there's
+ * no way through the others it goes around the ends' shapes only, and
+ * without shapes, or when they overlap too closely to pass between, it's
+ * the plain route (`calculateElbowRoute`).
  */
 export function routeElbow(
   start: [number, number],
   end: [number, number],
   startBox?: ElbowBox | null,
   endBox?: ElbowBox | null,
+  obstacles: readonly ElbowBox[] = [],
 ): [number, number][] {
   const startDir = startBox
     ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height)
@@ -202,12 +231,96 @@ export function routeElbow(
   const endDir = endBox
     ? getConnectionSide(end[0], end[1], endBox.x, endBox.y, endBox.width, endBox.height)
     : null;
-  const boxes = [startBox, endBox].filter((b): b is ElbowBox => !!b);
-  if (boxes.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, boxes);
+  const joined = [startBox, endBox].filter((b): b is ElbowBox => !!b);
+  const from = startDir ? departPoint(start, startDir) : start;
+  const to = endDir ? departPoint(end, endDir) : end;
+  const others = obstaclesInTheWay(from, to, joined, obstacles);
+  if (others.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others);
+    if (around) return around;
+  }
+  if (joined.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, []);
     if (around) return around;
   }
   return calculateElbowRoute(start, end, startDir, endDir);
+}
+
+/**
+ * The shapes worth routing around: near the ends' bounding box, not holding
+ * either end or the shapes it's on, and not so close to an end that it
+ * couldn't leave. Nearest first, at most MAX_OBSTACLES.
+ */
+function obstaclesInTheWay(
+  from: [number, number],
+  to: [number, number],
+  joined: ElbowBox[],
+  obstacles: readonly ElbowBox[],
+): ElbowBox[] {
+  if (obstacles.length === 0) return [];
+  const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
+  const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
+  const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
+  const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
+  const pad = MARGIN - 1;
+  const holds = (b: ElbowBox, x: number, y: number, by = pad) =>
+    x > b.x - by && x < b.x + b.width + by && y > b.y - by && y < b.y + b.height + by;
+  const overlaps = (a: ElbowBox, b: ElbowBox) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const cx = (from[0] + to[0]) / 2;
+  const cy = (from[1] + to[1]) / 2;
+  const near: Array<{ box: ElbowBox; d: number }> = [];
+  for (const b of obstacles) {
+    if (b.width <= 0 || b.height <= 0) continue;
+    if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0) continue;
+    if (joined.some((j) => j === b || overlaps(j, b))) continue;
+    if (holds(b, from[0], from[1]) || holds(b, to[0], to[1])) continue;
+    const d =
+      Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) +
+      Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
+    near.push({ box: b, d });
+  }
+  near.sort((p, q) => p.d - q.d);
+  return near.slice(0, MAX_OBSTACLES).map((n) => n.box);
+}
+
+/** A* frontier ordered by f (a binary heap). */
+class Frontier<T extends { f: number }> {
+  private items: T[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(item: T): void {
+    const a = this.items;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (a[parent].f <= a[i].f) break;
+      [a[parent], a[i]] = [a[i], a[parent]];
+      i = parent;
+    }
+  }
+  pop(): T | undefined {
+    const a = this.items;
+    const top = a[0];
+    const last = a.pop();
+    if (a.length > 0 && last) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l].f < a[m].f) m = l;
+        if (r < a.length && a[r].f < a[m].f) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
 }
 
 function routeAroundBoxes(
@@ -215,8 +328,11 @@ function routeAroundBoxes(
   startDir: ConnectionSide | null,
   end: [number, number],
   endDir: ConnectionSide | null,
-  boxes: ElbowBox[],
+  joined: ElbowBox[],
+  others: ElbowBox[],
 ): [number, number][] | null {
+  const boxes = [...joined, ...others];
+  if (boxes.length === 0) return null;
   // The ends step out MARGIN from their sides; the shapes, padded by a
   // little less, are what the route can't cross
   const pad = MARGIN - 1;
@@ -239,7 +355,7 @@ function routeAroundBoxes(
     );
 
   // Lines the route may run along: through the end points, along each
-  // shape's padded edges, and halfway between things
+  // shape's padded edges, and halfway between neighbouring shapes
   const xs = new Set<number>([from[0], to[0], (from[0] + to[0]) / 2]);
   const ys = new Set<number>([from[1], to[1], (from[1] + to[1]) / 2]);
   for (const b of boxes) {
@@ -248,12 +364,16 @@ function routeAroundBoxes(
     ys.add(b.y - MARGIN);
     ys.add(b.y + b.height + MARGIN);
   }
-  if (boxes.length === 2) {
-    const [a, b] = boxes;
-    const [left, right] = a.x <= b.x ? [a, b] : [b, a];
-    if (right.x > left.x + left.width) xs.add((left.x + left.width + right.x) / 2);
-    const [upper, lower] = a.y <= b.y ? [a, b] : [b, a];
-    if (lower.y > upper.y + upper.height) ys.add((upper.y + upper.height + lower.y) / 2);
+  for (const a of boxes) {
+    // The gap to the nearest shape on its right, and below it
+    let right: ElbowBox | null = null;
+    let below: ElbowBox | null = null;
+    for (const b of boxes) {
+      if (b.x > a.x + a.width && (!right || b.x < right.x)) right = b;
+      if (b.y > a.y + a.height && (!below || b.y < below.y)) below = b;
+    }
+    if (right) xs.add((a.x + a.width + right.x) / 2);
+    if (below) ys.add((a.y + a.height + below.y) / 2);
   }
   const X = Array.from(xs).sort((p, q) => p - q);
   const Y = Array.from(ys).sort((p, q) => p - q);
@@ -270,21 +390,20 @@ function routeAroundBoxes(
   const cameFrom = new Map<number, number>();
   const heuristic = (i: number, j: number) => Math.abs(X[i] - to[0]) + Math.abs(Y[j] - to[1]);
   type Node = { i: number; j: number; d: number; g: number; f: number };
-  const open: Node[] = [{ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) }];
+  const open = new Frontier<Node>();
+  open.push({ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) });
   best.set(key(fi, fj, firstDir), 0);
   let goal: Node | null = null;
-  while (open.length > 0) {
-    let at = 0;
-    for (let n = 1; n < open.length; n++) if (open[n].f < open[at].f) at = n;
-    const node = open.splice(at, 1)[0];
+  while (open.size > 0) {
+    const node = open.pop()!;
     if (node.g > (best.get(key(node.i, node.j, node.d)) ?? Infinity)) continue;
+    if (goal && node.f >= goal.g) break;
     if (node.i === ti && node.j === tj) {
       // Arriving: one more bend unless already heading into the end's side
       const total = node.g + (lastDir >= 0 && node.d !== lastDir ? BEND_COST : 0);
       if (!goal || total < goal.g) goal = { ...node, g: total };
       continue;
     }
-    if (goal && node.f >= goal.g) break;
     for (let d = 0; d < 4; d++) {
       // Never straight back the way it came
       if (node.d >= 0 && d === (node.d + 2) % 4) continue;

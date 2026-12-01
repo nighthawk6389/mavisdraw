@@ -247,4 +247,29 @@ describe('elbow connectors in exports and embeds', () => {
     }
     expect(points[points.length - 1]).toEqual([200, 200]);
   });
+
+  it('go around other shapes in the way, as in the editor', () => {
+    const a = el({ id: 'A', type: 'rectangle', x: 0, y: 0, width: 100, height: 60 });
+    const b = el({ id: 'B', type: 'rectangle', x: 500, y: 0, width: 100, height: 60 });
+    const between = el({ id: 'C', type: 'rectangle', x: 250, y: -20, width: 100, height: 100 });
+    const across = el({
+      ...arrow,
+      id: 'e',
+      x: 100,
+      y: 30,
+      points: [
+        [0, 0],
+        [400, 0],
+      ],
+      startBinding: { elementId: 'A', gap: 0 },
+      endBinding: { elementId: 'B', gap: 0 },
+      routingMode: 'elbow',
+    });
+    const legs = (svg: string) => {
+      const path = /<path d="M 0 0 L ([^"]+)" fill="none"/.exec(svg);
+      return path ? `0 0 L ${path[1]}`.split(' L ').length : 0;
+    };
+    expect(legs(renderSvgMarkup([a, b, across]))).toBe(2);
+    expect(legs(renderSvgMarkup([a, b, between, across]))).toBeGreaterThan(2);
+  });
 });

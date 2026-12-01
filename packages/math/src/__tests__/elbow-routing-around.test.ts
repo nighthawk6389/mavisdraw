@@ -68,3 +68,76 @@ describe('elbow connectors go around the shapes they join', () => {
     expect(route[route.length - 1]).toEqual([105, 30]);
   });
 });
+
+describe('elbow connectors go around other shapes in the way', () => {
+  const a: ElbowBox = { x: 0, y: 0, width: 100, height: 60 };
+  const b: ElbowBox = { x: 500, y: 0, width: 100, height: 60 };
+
+  it('a shape between the two it joins: around it, not through it', () => {
+    const middle: ElbowBox = { x: 220, y: -20, width: 120, height: 100 };
+    const route = routeElbow([100, 30], [500, 30], a, b, [middle]);
+    expect(orthogonal(route)).toBe(true);
+    for (const box of [a, b, middle]) expect(goesThrough(route, box)).toBe(false);
+    // Without it, the straight run between them
+    expect(routeElbow([100, 30], [500, 30], a, b)).toEqual([
+      [100, 30],
+      [500, 30],
+    ]);
+  });
+
+  it('a row of shapes in the way: one detour around them all', () => {
+    const row = [0, 1, 2].map((i) => ({ x: 160 + i * 110, y: -30, width: 80, height: 120 }));
+    const route = routeElbow([100, 30], [500, 30], a, b, row);
+    expect(orthogonal(route)).toBe(true);
+    for (const box of row) expect(goesThrough(route, box)).toBe(false);
+    expect(bends(route)).toBeLessThanOrEqual(4);
+  });
+
+  it('through the gap between two shapes when that’s shorter than around them', () => {
+    const upper: ElbowBox = { x: 250, y: -200, width: 100, height: 200 };
+    const lower: ElbowBox = { x: 250, y: 100, width: 100, height: 200 };
+    const route = routeElbow([100, 30], [500, 30], a, b, [upper, lower]);
+    expect(goesThrough(route, upper)).toBe(false);
+    expect(goesThrough(route, lower)).toBe(false);
+    // Stays between them rather than going round the outside
+    expect(Math.min(...route.map((p) => p[1]))).toBeGreaterThan(-20);
+    expect(Math.max(...route.map((p) => p[1]))).toBeLessThan(120);
+  });
+
+  it('shapes far from the route don’t change it', () => {
+    const far: ElbowBox = { x: 250, y: 600, width: 100, height: 100 };
+    expect(routeElbow([100, 30], [500, 30], a, b, [far])).toEqual(
+      routeElbow([100, 30], [500, 30], a, b),
+    );
+  });
+
+  it('a box drawn around both ends (a group) doesn’t count', () => {
+    const group: ElbowBox = { x: -50, y: -50, width: 700, height: 160 };
+    expect(routeElbow([100, 30], [500, 30], a, b, [group])).toEqual([
+      [100, 30],
+      [500, 30],
+    ]);
+  });
+
+  it('no way past the others: around the joined shapes only, never nothing', () => {
+    // A wall that touches the ends' shapes on both sides
+    const wall: ElbowBox = { x: 150, y: -2000, width: 50, height: 4000 };
+    const route = routeElbow([100, 30], [500, 30], a, b, [wall]);
+    expect(route[0]).toEqual([100, 30]);
+    expect(route[route.length - 1]).toEqual([500, 30]);
+    expect(goesThrough(route, a)).toBe(false);
+  });
+
+  it('many shapes on the diagram: still quick', () => {
+    const grid: ElbowBox[] = [];
+    for (let i = 0; i < 20; i++) {
+      for (let j = 0; j < 20; j++) grid.push({ x: i * 150, y: j * 120, width: 90, height: 60 });
+    }
+    const t = performance.now();
+    for (let n = 0; n < 20; n++) {
+      const route = routeElbow([90, 30], [2790, 2310], grid[0], grid[grid.length - 1], grid);
+      expect(orthogonal(route)).toBe(true);
+    }
+    expect((performance.now() - t) / 20).toBeLessThan(25);
+  });
+});

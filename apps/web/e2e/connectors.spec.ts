@@ -211,4 +211,52 @@ test.describe('Connectors', () => {
     expect(moved.x + start[0]).toBeCloseTo(boxA.x + boxA.width);
     expect(moved.y + start[1]).toBeCloseTo(boxA.y + boxA.height / 2);
   });
+
+  test('an elbow connector goes around a shape in its way, and straight again once it’s moved', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A
+    await page.keyboard.press('r');
+    await drag(page, [600, 100], [720, 160]); // B
+    await page.keyboard.press('r');
+    await drag(page, [340, 70], [460, 190]); // C, between them
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [660, 130]);
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + 280, b.y + 130, { button: 'right' });
+    await page.getByRole('menuitemcheckbox', { name: /Elbow connector/ }).click();
+    await page.keyboard.press('Escape');
+
+    // The route the canvas draws, in canvas coordinates
+    const route = () =>
+      page.evaluate(async () => {
+        const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+        const { computeElbowPoints } = await import('/src/components/canvas/HitTesting.ts');
+        const map = new Map(useElementsStore.getState().elements);
+        const arrow = Array.from(map.values()).find((e) => e.type === 'arrow' && !e.isDeleted)!;
+        return computeElbowPoints(arrow as never, map).map(([x, y]) => [arrow.x + x, arrow.y + y]);
+      });
+    const middle = (await elements(page)).find(
+      (e) => e.type === 'rectangle' && e.x > 300 && e.x < 400,
+    )!;
+    const through = (points: number[][], box: El) =>
+      points.some((p, i) => {
+        const q = points[i + 1];
+        if (!q) return false;
+        const inX = (x: number) => x > box.x && x < box.x + box.width;
+        const inY = (y: number) => y > box.y && y < box.y + box.height;
+        return p[1] === q[1]
+          ? inY(p[1]) && Math.max(p[0], q[0]) > box.x && Math.min(p[0], q[0]) < box.x + box.width
+          : inX(p[0]) && Math.max(p[1], q[1]) > box.y && Math.min(p[1], q[1]) < box.y + box.height;
+      });
+    const around = await route();
+    expect(around.length).toBeGreaterThan(2);
+    expect(through(around, middle)).toBe(false);
+
+    // C moved out of the way: straight across between A and B
+    await drag(page, [400, 175], [400, 475]);
+    await expect.poll(async () => (await route()).length).toBe(2);
+  });
 });

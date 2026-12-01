@@ -7,7 +7,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { routeElbow, smoothCurveSegments } from '@mavisdraw/math';
+import { isElbowObstacle, routeElbow, smoothCurveSegments, type ElbowBox } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
 import {
   cylinderPaths,
@@ -154,12 +154,36 @@ function routeOf(el: LinearElement, ctx: Ctx): [number, number][] {
   };
   const first = pts[0];
   const last = pts[pts.length - 1];
+  const start = shapeFor(el.startBinding);
+  const end = shapeFor(el.endBinding);
+  // …and around the other shapes on its diagram, as the editor does
+  const others: ElbowBox[] = [];
+  for (const shape of ctx.byId.values()) {
+    if (shape === start || shape === end || shape.diagramId !== el.diagramId) continue;
+    if (isElbowObstacle(shape)) others.push(turnedBox(shape));
+  }
   return routeElbow(
     [el.x + first[0], el.y + first[1]],
     [el.x + last[0], el.y + last[1]],
-    shapeFor(el.startBinding),
-    shapeFor(el.endBinding),
+    start,
+    end,
+    others,
   ).map(([x, y]) => [x - el.x, y - el.y] as [number, number]);
+}
+
+/** A shape's box, grown to hold it when it's turned. */
+function turnedBox(el: MavisElement): ElbowBox {
+  if (!el.angle) return el;
+  const cos = Math.abs(Math.cos(el.angle));
+  const sin = Math.abs(Math.sin(el.angle));
+  const width = el.width * cos + el.height * sin;
+  const height = el.width * sin + el.height * cos;
+  return {
+    x: el.x + el.width / 2 - width / 2,
+    y: el.y + el.height / 2 - height / 2,
+    width,
+    height,
+  };
 }
 
 function strokeOf(el: MavisElement, ctx: Ctx) {
