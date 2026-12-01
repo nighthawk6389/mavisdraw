@@ -151,6 +151,12 @@ function buildItems(
 
     if (single && (single.type === 'arrow' || single.type === 'line')) {
       sep('s-routing');
+      items.push({
+        kind: 'item',
+        id: 'reverse',
+        label: 'Reverse direction',
+        run: () => actions.reverseConnectors(),
+      });
       const current = (single as LinearElement).routingMode;
       if (current === 'elbow' && (single as LinearElement).elbowManualRoute) {
         items.push({

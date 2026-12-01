@@ -192,3 +192,24 @@ describe('the next step of a flow (Ctrl/Cmd+Arrow)', () => {
     expect(actions.addConnectedShape({ x: 1, y: 0 })).toBe(false);
   });
 });
+
+describe('reversing a connector', () => {
+  it('runs it the other way between the same shapes, heads and label with it, in one step', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 0);
+    const arrow = store().createElement('arrow', D, 100, 30, 200, 0) as LinearElement;
+    store().addElement({ ...arrow, labelPosition: 0.2 } as MavisElement);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    store().bindArrow(arrow.id, 'end', b.id, 0);
+    useSelectionStore.getState().select(arrow.id);
+    expect(actions.reverseConnectors()).toBe(true);
+    const r = get(arrow.id) as LinearElement;
+    expect(r.startBinding?.elementId).toBe(b.id);
+    expect(r.endBinding?.elementId).toBe(a.id);
+    expect([r.startArrowhead, r.endArrowhead]).toEqual(['arrow', 'none']);
+    expect(r.labelPosition).toBeCloseTo(0.8);
+    expect(r.x + r.points[0][0]).toBeCloseTo(300);
+    store().undo();
+    expect((get(arrow.id) as LinearElement).startBinding?.elementId).toBe(a.id);
+  });
+});

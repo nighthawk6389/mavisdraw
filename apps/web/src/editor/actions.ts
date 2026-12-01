@@ -1,4 +1,4 @@
-import type { MavisElement, Point, TextElement } from '@mavisdraw/types';
+import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import {
   useElementsStore,
   type AlignmentType,
@@ -160,6 +160,35 @@ export function duplicateBeside(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): vo
   const created = useElementsStore.getState().duplicateElements(ids, offset);
   if (created.length > 0) useSelectionStore.getState().selectMultiple(topLevelIds(created));
   getCanvasController()?.invalidate();
+}
+
+/**
+ * Reverse the selected connectors: they run the other way, between the same
+ * shapes, with their arrowheads and label staying where they point. One
+ * undo step. False when no connector is selected.
+ */
+export function reverseConnectors(): boolean {
+  const connectors = selectedElements().filter(
+    (el): el is LinearElement => (el.type === 'arrow' || el.type === 'line') && !el.isLocked,
+  );
+  if (connectors.length === 0) return false;
+  const store = useElementsStore.getState();
+  store.pushHistory();
+  store.updateElementsSilent(
+    connectors.map((c) => ({
+      id: c.id,
+      changes: {
+        points: [...c.points].reverse(),
+        startBinding: c.endBinding,
+        endBinding: c.startBinding,
+        startArrowhead: c.endArrowhead,
+        endArrowhead: c.startArrowhead,
+        ...(c.labelPosition !== undefined ? { labelPosition: 1 - c.labelPosition } : {}),
+      } as Partial<MavisElement>,
+    })),
+  );
+  getCanvasController()?.invalidate();
+  return true;
 }
 
 /** Shapes Ctrl/Cmd+Arrow adds the next step of a flow from. */

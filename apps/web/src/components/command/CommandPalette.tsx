@@ -69,6 +69,7 @@ const EDITING_COMMANDS = new Set([
   'cmd-distribute-v',
   'cmd-flip-h',
   'cmd-flip-v',
+  'cmd-reverse',
   'cmd-group',
   'cmd-ungroup',
   'cmd-lock',
@@ -244,6 +245,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         title: 'Flip vertically (selection)',
         hint: shortcut('Shift+V'),
         run: () => actions.flip('vertical'),
+      },
+      {
+        id: 'cmd-reverse',
+        kind: 'command',
+        title: 'Reverse connector direction (selection)',
+        run: () => actions.reverseConnectors(),
       },
       {
         id: 'cmd-group',
