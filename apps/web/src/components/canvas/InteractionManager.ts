@@ -1289,7 +1289,13 @@ export class InteractionManager {
           canvasPoint.x - arrow.x,
           canvasPoint.y - arrow.y,
         ]);
-        this.callbacks.updateElementSilent(arrow.id, { points: newPoints } as Partial<LinearElement>);
+        // A straight connector's first bend makes it a curve through the bend
+        // (Excalidraw); Straight in the style panel puts the corner back
+        const curves = arrow.points.length === 2 && (arrow.routingMode ?? 'straight') === 'straight';
+        this.callbacks.updateElementSilent(arrow.id, {
+          points: newPoints,
+          ...(curves ? { routingMode: 'curved' } : {}),
+        } as Partial<LinearElement>);
         this.mode = 'moving-waypoint';
         this.movingWaypointIndex = this.pendingWaypointSegment + 1;
         this.waypointOriginalPoints = arrow.points.map((p) => [...p] as [number, number]);

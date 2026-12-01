@@ -690,7 +690,30 @@ describe('connectors attach where people expect', () => {
       expect(c.points[0]).toEqual([0, 0]);
       expect(c.points[2]).toEqual([200, 0]);
       expect(h.callbacks.pushHistory).toHaveBeenCalled();
+      // Its first bend makes it a curve through the bend (Excalidraw)
+      expect(c.routingMode).toBe('curved');
     }
+  });
+
+  it('one already bent and set to Straight keeps its corners when bent again', () => {
+    const cornered = {
+      ...arrow('c', [200, 130], [400, 130]),
+      points: [
+        [0, 0],
+        [50, 100],
+        [200, 0],
+      ],
+      startBinding: { elementId: 'a', gap: 0 },
+      endBinding: { elementId: 'b', gap: 0 },
+    } as LinearElement;
+    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), cornered], {
+      selected: ['c'],
+    });
+    // On its second leg, from (250, 230) to (400, 130)
+    h.drag([325, 180], [325, 300]);
+    const c = h.el('c') as LinearElement;
+    expect(c.points).toHaveLength(4);
+    expect(c.routingMode).toBe('straight');
   });
 
   it('a click on a connector’s line changes nothing', () => {

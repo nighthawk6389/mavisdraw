@@ -607,4 +607,49 @@ test.describe('Connectors', () => {
     expect(drawn.find((e) => e.id !== arrow.id)?.startBinding?.elementId).toBe(next.id);
     expect(await boxes()).toHaveLength(2);
   });
+
+  test('the first bend of a straight connector curves it; Straight puts the corner back', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]);
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [620, 160]);
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [560, 130]);
+    const arrow = async () =>
+      (await elements(page)).find((e) => e.type === 'arrow') as El & { routingMode: string };
+    expect((await arrow()).routingMode).toBe('straight');
+
+    // Its line dragged down: a curve through where it was let go
+    await drag(page, [360, 130], [360, 230]);
+    const curved = await arrow();
+    expect(curved.routingMode).toBe('curved');
+    expect(curved.points).toHaveLength(3);
+    expect(curved.x + curved.points![1][0]).toBeCloseTo(360, 0);
+    expect(curved.y + curved.points![1][1]).toBeCloseTo(230, 0);
+    const style = page.getByTestId('style-panel');
+    await expect(style.getByRole('button', { name: 'Curved' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Straight: the same bend, as a corner; bent again, it stays straight
+    await style.getByRole('button', { name: 'Straight' }).click();
+    const cornered = await arrow();
+    expect(cornered.routingMode).toBe('straight');
+    expect(cornered.points).toHaveLength(3);
+    await drag(page, [290, 180], [290, 260]);
+    const twice = await arrow();
+    expect(twice.points).toHaveLength(4);
+    expect(twice.routingMode).toBe('straight');
+
+    // One undo takes a bend away with the curve it made
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    const back = await arrow();
+    expect(back.points).toHaveLength(2);
+    expect(back.routingMode).toBe('straight');
+  });
 });
