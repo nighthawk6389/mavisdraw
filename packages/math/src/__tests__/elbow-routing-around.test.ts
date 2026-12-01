@@ -149,6 +149,8 @@ describe('elbow connectors go around other shapes in the way', () => {
       const route = routeElbow([90, 30], [2790, 2310], grid[0], grid[grid.length - 1], grid);
       expect(orthogonal(route)).toBe(true);
     }
-    expect((performance.now() - t) / 20).toBeLessThan(25);
+    // About 5 ms each on a laptop; the bound only catches a blow-up (a busy
+    // CI machine running every package's tests at once is several times slower)
+    expect((performance.now() - t) / 20).toBeLessThan(100);
   });
 });
