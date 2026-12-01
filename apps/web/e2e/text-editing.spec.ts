@@ -156,4 +156,30 @@ test.describe('Editing text', () => {
     grown = (await state(page)).elements.find((e) => e.id === box.id)!;
     expect(grown.height).toBeGreaterThan(tall - 2);
   });
+
+  test('rewording a label is written as it’s typed, and undone in one step', async ({ page }) => {
+    const box = await drawBox(page, [200, 200], [340, 270]);
+    const b = await canvasBox(page);
+    await page.mouse.dblclick(b.x + 270, b.y + 235);
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
+    const label = async () =>
+      (await state(page)).elements.find((e) => e.type === 'text' && e.containerId === box.id)?.text;
+    expect(await label()).toBe('Payments');
+
+    // Reworded: the drawing has the words before the editor closes
+    await page.keyboard.press('Escape');
+    await page.mouse.dblclick(b.x + 270, b.y + 235);
+    await expect(editor(page)).toBeVisible();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Billing');
+    await expect.poll(label).toBe('Billing');
+    await expect(editor(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(await label()).toBe('Billing');
+    // One undo puts the old words back
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    expect(await label()).toBe('Payments');
+  });
 });

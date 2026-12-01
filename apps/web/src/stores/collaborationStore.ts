@@ -144,6 +144,8 @@ export interface CollaborationUser {
   selectedElementIds: string[];
   viewport: Viewport | null;
   diagramId: string | null;
+  /** The shape (or text) whose words they're typing, if any. */
+  editingElementId?: string | null;
 }
 
 /** How often, at most, a burst of local changes (a drag) is sent to the room. */
@@ -156,7 +158,14 @@ export const WRITE_INTERVAL_MS = 33;
  */
 export function othersOnCanvasKey(users: CollaborationUser[]): string {
   return JSON.stringify(
-    users.map((u) => [u.id, u.name, u.color, u.selectedElementIds, u.diagramId]),
+    users.map((u) => [
+      u.id,
+      u.name,
+      u.color,
+      u.selectedElementIds,
+      u.diagramId,
+      u.editingElementId ?? null,
+    ]),
   );
 }
 
@@ -189,6 +198,8 @@ interface CollaborationState {
   switchRoom: (newDiagramId: string) => void;
   updateCursor: (x: number, y: number) => void;
   updateSelection: (elementIds: string[]) => void;
+  /** Tell the others whose words we're typing (null: done). */
+  updateEditing: (elementId: string | null) => void;
   updateViewport: (viewport: Viewport) => void;
   followUser: (userId: string | null) => void;
   syncElementToYjs: (element: MavisElement) => void;
@@ -298,6 +309,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
         const selectedIds = (state.selectedElementIds as string[]) ?? [];
         const viewport = state.viewport as Viewport | undefined;
         const remoteDiagramId = state.diagramId as string | undefined;
+        const editing = typeof state.editingElementId === 'string' ? state.editingElementId : null;
 
         users.push({
           id: who.userId,
@@ -307,6 +319,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
           selectedElementIds: selectedIds,
           viewport: viewport ?? null,
           diagramId: remoteDiagramId ?? null,
+          editingElementId: editing,
         });
 
         if (cursor?.x != null && cursor?.y != null) {
@@ -633,6 +646,12 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     const { provider } = get();
     if (!provider) return;
     provider.setAwarenessField('selectedElementIds', elementIds);
+  },
+
+  updateEditing: (elementId: string | null) => {
+    const { provider } = get();
+    if (!provider) return;
+    provider.setAwarenessField('editingElementId', elementId);
   },
 
   updateViewport: (viewport: Viewport) => {

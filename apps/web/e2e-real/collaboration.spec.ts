@@ -6,6 +6,7 @@ import {
   openProject,
   dragOnCanvas,
   getActiveElements,
+  screenCenterOf,
   type TestUser,
 } from './helpers';
 
@@ -70,6 +71,93 @@ test.describe('Real-time collaboration', () => {
     await expect
       .poll(async () => (await getActiveElements(pageA)).map((e) => e.type).sort())
       .toEqual(['ellipse', 'rectangle']);
+
+    await ctxA.close();
+    await ctxB.close();
+  });
+
+  test('words appear for the others as they’re typed, with who is typing; a shape deleted meanwhile can be put back', async ({
+    browser,
+  }) => {
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+    const ana = await registerUser(ctxA, 'Ana');
+    const ben = await registerUser(ctxB, 'Ben');
+    const project = await apiCreateProject(ctxA.request, ana, 'Typing Board');
+    await joinProject(ctxB, ben, await shareProject(ctxA, ana, project.id, 'editor'));
+    await openProject(pageA, 'Typing Board');
+    await openProject(pageB, 'Typing Board');
+    await connected(pageA);
+    await connected(pageB);
+
+    await pageA.keyboard.press('r');
+    await dragOnCanvas(pageA, { x: 150, y: 150 }, { x: 330, y: 250 });
+    let box!: Awaited<ReturnType<typeof getActiveElements>>[number];
+    await expect
+      .poll(async () => {
+        box = (await getActiveElements(pageB)).find((e) => e.type === 'rectangle')!;
+        return !!box;
+      })
+      .toBe(true);
+    const labelOn = async (page: Page) =>
+      (await getActiveElements(page)).find((e) => e.type === 'text' && e.containerId === box.id)
+        ?.text ?? null;
+    const people = (page: Page) =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            __MAVISDRAW__: {
+              getPeople: () => Array<{ name: string; editingElementId: string | null }>;
+            };
+          }
+        ).__MAVISDRAW__.getPeople(),
+      );
+
+    // Ana types without finishing: Ben sees the words, and that Ana is typing there
+    await pageA.keyboard.press('Enter');
+    await pageA.keyboard.type('Hello wor');
+    await expect.poll(() => labelOn(pageB)).toBe('Hello wor');
+    await expect
+      .poll(async () => (await people(pageB)).find((p) => p.name === 'Ana')?.editingElementId)
+      .toBe(box.id);
+    // Done: no longer typing; the label and its typing are one undo step
+    await pageA.keyboard.type('ld');
+    await pageA.keyboard.press('Escape');
+    await expect.poll(() => labelOn(pageB)).toBe('Hello world');
+    await expect
+      .poll(async () => (await people(pageB)).find((p) => p.name === 'Ana')?.editingElementId)
+      .toBeNull();
+    await pageA.keyboard.press('Escape');
+    await pageA.keyboard.press('Control+z');
+    await expect.poll(() => labelOn(pageB)).toBeNull();
+    await pageA.keyboard.press('Control+Shift+z');
+    await expect.poll(() => labelOn(pageB)).toBe('Hello world');
+
+    // Ana edits it again; meanwhile Ben deletes the box
+    const centre = await screenCenterOf(pageA, box);
+    await pageA.mouse.dblclick(centre.x, centre.y);
+    const editorA = pageA.getByRole('textbox', { name: 'Text', exact: true });
+    await expect(editorA).toBeVisible();
+    await pageA.keyboard.press('End');
+    await pageA.keyboard.type(' again');
+    await expect.poll(() => labelOn(pageB)).toBe('Hello world again');
+    const centreB = await screenCenterOf(pageB, box);
+    await pageB.mouse.click(centreB.x, centreB.y);
+    await pageB.keyboard.press('Delete');
+    // Ana's editor closes rather than floating over nothing, and says why
+    await expect(editorA).toHaveCount(0);
+    const notice = pageA
+      .getByTestId('toast')
+      .filter({ hasText: 'deleted this while you were typing' });
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Restore' }).click();
+    // Back for both, with what Ana typed
+    await expect
+      .poll(async () => (await getActiveElements(pageB)).some((e) => e.id === box.id))
+      .toBe(true);
+    await expect.poll(() => labelOn(pageB)).toBe('Hello world again');
 
     await ctxA.close();
     await ctxB.close();

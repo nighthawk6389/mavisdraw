@@ -67,6 +67,8 @@ export interface RemoteSelectionInfo {
   userName: string;
   color: string;
   elementIds: string[];
+  /** The one whose words they're typing, if any: its tag says so. */
+  editingId?: string | null;
 }
 
 function portalUsersKey(users: Map<string, number> | undefined): string {
@@ -728,7 +730,9 @@ export class CanvasRenderer {
         for (const elementId of remote.elementIds) {
           const el = elements.find((e) => e.id === elementId);
           if (el) {
-            this.renderRemoteSelectionBorder(ctx, el, remote.color, remote.userName);
+            const tag =
+              remote.editingId === elementId ? `${remote.userName} is typing…` : remote.userName;
+            this.renderRemoteSelectionBorder(ctx, el, remote.color, tag);
           }
         }
       }

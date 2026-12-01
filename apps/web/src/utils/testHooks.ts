@@ -26,6 +26,8 @@ export interface MavisDrawTestHooks {
   isRenderLoopAwake: () => boolean;
   /** The shape whose connection dots show, and where it is (null: none). */
   getConnectionDots: () => { id: string; x: number; y: number } | null;
+  /** Who else is here, and what each is typing into (null: nothing). */
+  getPeople: () => Array<{ name: string; editingElementId: string | null }>;
 }
 
 interface TestWindow {

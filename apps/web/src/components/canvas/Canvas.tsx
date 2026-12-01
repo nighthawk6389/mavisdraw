@@ -27,6 +27,7 @@ import { installTestHooks } from '../../utils/testHooks';
 import { cssFont, measureText, whenFontsReady } from '../../utils/fonts';
 import { wrappedTextHeight } from '../../utils/textLayout';
 import { containerHeightForLabel, isLinear } from '../../stores/elementBindings';
+import { toast } from '../../stores/toastStore';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -187,11 +188,17 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       string,
       string[],
       string | null,
+      string | null,
     ][];
     const selections: RemoteSelectionInfo[] = [];
     const inPortals = new Map<string, number>();
-    for (const [userId, userName, color, elementIds, diagramId] of others) {
-      if (elementIds.length > 0) selections.push({ userId, userName, color, elementIds });
+    for (const [userId, userName, color, selected, diagramId, editingId] of others) {
+      // What they're typing into shows as theirs, selected or not
+      const elementIds =
+        editingId && !selected.includes(editingId) ? [...selected, editingId] : selected;
+      if (elementIds.length > 0) {
+        selections.push({ userId, userName, color, elementIds, editingId });
+      }
       if (diagramId) inPortals.set(diagramId, (inPortals.get(diagramId) ?? 0) + 1);
     }
     return { remoteSelections: selections, portalActiveUsers: inPortals };
@@ -390,6 +397,27 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // when a pointerdown commit is followed by the editor's blur event).
   const committedEditRef = useRef<TextEditState | null>(null);
 
+  // What's typed reaches teammates as it's typed (Figma, Miro, tldraw): the
+  // text is written to the drawing a few times a second while editing, into
+  // the undo step the edit ends in
+  const streamTimerRef = useRef<number | null>(null);
+  const streamTextEdit = useCallback(() => {
+    if (streamTimerRef.current !== null) return;
+    streamTimerRef.current = window.setTimeout(() => {
+      streamTimerRef.current = null;
+      const id = editingIdRef.current;
+      const editor = textEditorRef.current;
+      if (!id || !editor) return;
+      const text = (editor.innerText ?? editor.textContent ?? '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\n+$/, '');
+      const store = useElementsStore.getState();
+      const el = store.elements.get(id);
+      if (!el || el.isDeleted || el.type !== 'text' || (el as TextElement).text === text) return;
+      store.updateElementSilent(id, { text } as Partial<MavisElement>);
+    }, 150);
+  }, []);
+
   const finalizeTextEdit = useCallback((reason: 'blur' | 'explicit' = 'explicit') => {
     if (!textEditState || committedEditRef.current === textEditState) return;
 
@@ -411,16 +439,20 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const text = (editor.innerText ?? editor.textContent ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
 
     const store = useElementsStore.getState();
-    // A new label/text is one undo step: creation + typing are merged
-    const commit = (fn: () => void) =>
-      textEditState.isNew ? store.amendLastHistoryEntry(fn) : fn();
+    // The whole edit is one undo step: a new label's creation, or the step
+    // opened when editing began, with the text written while typing
+    const commit = (fn: () => void) => store.amendLastHistoryEntry(fn);
+    if (streamTimerRef.current !== null) {
+      clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
 
     if (text.trim() === '' && textEditState.isNew) {
       // Nothing typed: the draft never existed
       commit(() => store.discardElements([textEditState.elementId]));
     } else if (text.trim() === '') {
       // Cleared an existing label: delete it
-      deleteElements([textEditState.elementId]);
+      commit(() => deleteElements([textEditState.elementId]));
     } else {
       commit(() => {
         const el = useElementsStore.getState().getElementById(textEditState.elementId);
@@ -799,6 +831,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const target = interactionRef.current?.getAnchorTarget();
         return target ? { id: target.id, x: target.x, y: target.y } : null;
       },
+      getPeople: () =>
+        useCollaborationStore.getState().connectedUsers.map((u) => ({
+          name: u.name,
+          editingElementId: u.editingElementId ?? null,
+        })),
     });
 
     // Publish pan/zoom to React UI (zoom readout) and collaborators
@@ -1226,6 +1263,69 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   useEffect(() => {
     rendererRef.current?.invalidateStatic(true);
   }, [textEditState]);
+
+  // Editing existing words opens their undo step now: the text written while
+  // typing belongs to it, not to whatever was done before
+  useEffect(() => {
+    if (textEditState && !textEditState.isNew) useElementsStore.getState().pushHistory();
+  }, [textEditState]);
+
+  // Teammates see who is typing into what
+  useEffect(() => {
+    if (!textEditState) return;
+    const el = useElementsStore.getState().elements.get(textEditState.elementId);
+    const target =
+      (el?.type === 'text' ? (el as TextElement).containerId : null) ?? textEditState.elementId;
+    const collab = useCollaborationStore.getState();
+    collab.updateEditing(target);
+    return () => collab.updateEditing(null);
+  }, [textEditState]);
+
+  // The shape being labelled was deleted by someone else: the editor closes
+  // rather than floating over nothing, and what was typed can be put back
+  const editingContainerGone = useElementsStore((s) => {
+    if (!textEditState) return false;
+    const label = s.elements.get(textEditState.elementId);
+    if (!label || label.isDeleted) return true;
+    const containerId = label.type === 'text' ? (label as TextElement).containerId : null;
+    const container = containerId ? s.elements.get(containerId) : undefined;
+    return !!containerId && (!container || container.isDeleted);
+  });
+  useEffect(() => {
+    // (Not when this edit removed it itself: an empty label is dropped on commit)
+    if (!textEditState || !editingContainerGone || committedEditRef.current === textEditState) {
+      return;
+    }
+    const editor = textEditorRef.current;
+    const text = (editor?.innerText ?? editor?.textContent ?? '').replace(/\n+$/, '');
+    committedEditRef.current = textEditState;
+    if (streamTimerRef.current !== null) {
+      clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
+    const labelId = textEditState.elementId;
+    const label = useElementsStore.getState().elements.get(labelId) as TextElement | undefined;
+    const containerId = label?.containerId ?? null;
+    setTextEditState(null);
+    toast(
+      'Someone else deleted this while you were typing',
+      'info',
+      label
+        ? {
+            label: 'Restore',
+            run: () =>
+              useElementsStore.getState().updateElements([
+                ...(containerId ? [{ id: containerId, changes: { isDeleted: false } }] : []),
+                {
+                  id: labelId,
+                  changes: { isDeleted: false, text } as Partial<MavisElement>,
+                },
+              ]),
+          }
+        : undefined,
+      10_000,
+    );
+  }, [textEditState, editingContainerGone]);
 
   useEffect(() => {
     if (textEditState && textEditorRef.current) {
@@ -1846,6 +1946,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             style={textEditorStyles.editor}
             onKeyDown={handleTextEditorKeyDown}
             onPaste={handleTextEditorPaste}
+            onInput={(e) => {
+              // Not mid-composition (an input method's candidate isn't the text yet)
+              if (!(e.nativeEvent as InputEvent).isComposing) streamTextEdit();
+            }}
             onBlur={() => finalizeTextEdit('blur')}
           />
         </div>
