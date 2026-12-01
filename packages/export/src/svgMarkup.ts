@@ -8,8 +8,11 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
+  CONNECTOR_LABEL_WIDTH,
+  elbowLabelPoint,
   isElbowObstacle,
   pointAlongPolyline,
+  wrapLines,
   routeElbow,
   smoothCurveSegments,
   type ElbowBox,
@@ -532,15 +535,31 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
     ];
   }
   const route = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
+  // An elbow one in a fan-out or fan-in: on its own leg, as the editor puts it
+  if (el.routingMode === 'elbow' && el.labelPosition === undefined) {
+    const connectors = (id: string | undefined) =>
+      (ctx.byId.get(id ?? '')?.boundElements ?? []).filter(
+        (b) => (b.type === 'arrow' || b.type === 'line') && ctx.byId.has(b.id),
+      ).length;
+    const own = elbowLabelPoint(
+      route,
+      connectors(el.startBinding?.elementId),
+      connectors(el.endBinding?.elementId),
+    );
+    if (own) return [ox + own[0], oy + own[1]];
+  }
   const [x, y] = pointAlongPolyline(route, t);
   return [ox + x, oy + y];
 }
 
 /** A connector's label, centred on its route, on a backdrop so the line doesn't cross it. */
 function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx): string {
-  const lines = String(label.text ?? '').split('\n');
-  if (!lines.some((l) => l.trim())) return '';
   const size = num(label.fontSize) || 16;
+  // Wrapped at the width the editor wraps it at
+  const lines = wrapLines(String(label.text ?? ''), CONNECTOR_LABEL_WIDTH, (l) =>
+    approxWidth(l, size, label.fontFamily),
+  );
+  if (!lines.some((l) => l.trim())) return '';
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   const [mx, my] = connectorMidpoint(connector, ctx);
   const width = Math.max(...lines.map((l) => approxWidth(l, size, label.fontFamily)));

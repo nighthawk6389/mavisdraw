@@ -398,4 +398,34 @@ test.describe('Connectors', () => {
     await page.keyboard.press('Control+z');
     expect((await arrow()).labelPosition ?? 0.5).toBeCloseTo(0.5);
   });
+
+  test('a long connector label wraps instead of running across the diagram', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]);
+    await page.keyboard.press('r');
+    await drag(page, [600, 100], [720, 160]);
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [660, 130]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('publishes order events to the fulfilment service');
+    await page.keyboard.press('Escape');
+    const label = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: {
+            getActiveElements: () => Array<{
+              type: string;
+              width: number;
+              height: number;
+              fontSize: number;
+            }>;
+          };
+        }
+      ).__MAVISDRAW__
+        .getActiveElements()
+        .find((e) => e.type === 'text'),
+    );
+    expect(label!.width).toBeLessThanOrEqual(212);
+    expect(label!.height).toBeGreaterThan(label!.fontSize * 1.25 * 1.5);
+  });
 });

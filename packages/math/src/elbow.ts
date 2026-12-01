@@ -549,6 +549,26 @@ function routeStartDirection(
   }
 }
 
+/**
+ * Where an elbow connector's label sits when nobody has moved it: on a leg
+ * of its own. Connectors leaving a shape that many leave (a fan-out) run
+ * together at first, so it goes on the last leg; arriving where many
+ * arrive, on the first. Null otherwise (halfway along, as any connector),
+ * or when that leg is too short to hold it. `fanOut` and `fanIn`: how many
+ * connectors the shapes at its start and end have.
+ */
+export function elbowLabelPoint(
+  route: readonly [number, number][],
+  fanOut: number,
+  fanIn: number,
+): [number, number] | null {
+  if (route.length < 3 || fanOut === fanIn) return null;
+  const [a, b] =
+    fanOut > fanIn ? [route[route.length - 2], route[route.length - 1]] : [route[0], route[1]];
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 40) return null;
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
 // ── Segment manipulation helpers ─────────────────────────────────
 
 export type SegmentOrientation = 'horizontal' | 'vertical' | 'diagonal';

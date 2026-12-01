@@ -120,6 +120,9 @@ describe('renderSvgMarkup', () => {
     // Slid along it: a quarter of the way from 120 to 200
     const slid = { ...onArrow, labelPosition: 0.25 } as MavisElement;
     expect(renderSvgMarkup([slid, arrowLabel])).toContain('<tspan x="140"');
+    // A long one wraps, as in the editor
+    const long = { ...arrowLabel, text: 'publishes order events to the fulfilment service' };
+    expect(renderSvgMarkup([onArrow, long]).match(/<tspan /g)!.length).toBeGreaterThan(1);
   });
 
   it('puts labels right above their container, whatever the array order', () => {

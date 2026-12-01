@@ -42,6 +42,7 @@ import {
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
+import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 
 /** A hex colour at an opacity (rough.js fills take one colour). */
 function withAlpha(hex: string, alpha: number): string {
@@ -1565,11 +1566,12 @@ export class CanvasRenderer {
   ): void {
     if (!label.text) return;
     const mid = this.connectorMidpoint(connector);
-    const lines = label.text.split('\n');
     const lineHeightPx = label.fontSize * label.lineHeight;
 
     ctx.save();
     ctx.font = cssFont(label.fontSize, label.fontFamily);
+    // Wrapped at a width, as edited and exported, rather than one long line
+    const lines = wrapLines(label.text, CONNECTOR_LABEL_WIDTH, (s) => ctx.measureText(s).width);
     ctx.globalAlpha = label.opacity / 100;
     let width = 0;
     for (const line of lines) width = Math.max(width, ctx.measureText(line).width);

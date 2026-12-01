@@ -25,7 +25,8 @@ import { useCommentsStore } from '../../stores/commentsStore';
 import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
 import { cssFont, measureText, whenFontsReady } from '../../utils/fonts';
-import { wrappedTextHeight } from '../../utils/textLayout';
+import { wrappedTextHeight, wrappedTextSize } from '../../utils/textLayout';
+import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { containerHeightForLabel, isLinear } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { insertImageFile } from '../../utils/imageInsert';
@@ -465,8 +466,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           : undefined;
         const isConnectorLabel = container?.type === 'arrow' || container?.type === 'line';
         if (!el.containerId || isConnectorLabel) {
-          // Standalone text and connector labels fit their content
-          const size = measureText(text, el.fontSize, el.fontFamily, el.lineHeight);
+          // Standalone text and connector labels fit their content (a
+          // connector's wrapped at its width)
+          const size = isConnectorLabel
+            ? wrappedTextSize(text, CONNECTOR_LABEL_WIDTH, el.fontSize, el.fontFamily, el.lineHeight)
+            : measureText(text, el.fontSize, el.fontFamily, el.lineHeight);
           updates.width = Math.max(size.width + 10, 20);
           updates.height = Math.max(size.height, el.fontSize * el.lineHeight);
         } else if (container) {
@@ -1845,6 +1849,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         // shape will grow), never squeezed into the box
         flexShrink: 0,
         width: inShape ? '100%' : 'auto',
+        // A connector's label wraps at the width it's drawn at
+        maxWidth: onConnector ? `${CONNECTOR_LABEL_WIDTH * zoom}px` : undefined,
         minWidth: inShape ? undefined : `${Math.max(4, textEl.fontSize * zoom * 0.6)}px`,
         minHeight: `${textEl.fontSize * textEl.lineHeight * zoom}px`,
         font: cssFont(textEl.fontSize * zoom, textEl.fontFamily),
@@ -1859,10 +1865,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         padding: '0',
         margin: '0',
         // Wrapped at the label's width like the canvas (long words kept whole)
-        whiteSpace: inShape ? 'pre-wrap' : 'pre',
+        whiteSpace: inShape || onConnector ? 'pre-wrap' : 'pre',
         wordBreak: 'normal',
         // A word too long for the shape breaks, as the canvas draws it (wrapLines)
-        overflowWrap: inShape ? 'anywhere' : 'normal',
+        overflowWrap: inShape || onConnector ? 'anywhere' : 'normal',
         lineHeight: `${textEl.lineHeight}`,
         caretColor: textEl.strokeColor,
       },

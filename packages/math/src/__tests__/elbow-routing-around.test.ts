@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { routeElbow, type ElbowBox } from '../elbow';
+import { elbowLabelPoint, routeElbow, type ElbowBox } from '../elbow';
 
 /** Whether any segment of the route passes through the box's inside. */
 function goesThrough(route: [number, number][], b: ElbowBox): boolean {
@@ -152,5 +152,38 @@ describe('elbow connectors go around other shapes in the way', () => {
     // About 5 ms each on a laptop; the bound only catches a blow-up (a busy
     // CI machine running every package's tests at once is several times slower)
     expect((performance.now() - t) / 20).toBeLessThan(100);
+  });
+});
+
+describe('where an elbow connector’s label sits by default', () => {
+  // Hub at the left, three targets stacked on the right: right, down, right
+  const route: [number, number][] = [
+    [100, 30],
+    [250, 30],
+    [250, 330],
+    [400, 330],
+  ];
+
+  it('leaving a hub (a fan-out): on its last leg, its own', () => {
+    expect(elbowLabelPoint(route, 3, 1)).toEqual([325, 330]);
+  });
+
+  it('arriving where many arrive (a fan-in): on its first leg', () => {
+    expect(elbowLabelPoint(route, 1, 3)).toEqual([175, 30]);
+  });
+
+  it('otherwise halfway along as any connector, or when that leg is too short', () => {
+    expect(elbowLabelPoint(route, 2, 2)).toBeNull();
+    expect(
+      elbowLabelPoint(
+        [
+          [0, 0],
+          [0, 100],
+          [20, 100],
+        ],
+        3,
+        1,
+      ),
+    ).toBeNull();
   });
 });

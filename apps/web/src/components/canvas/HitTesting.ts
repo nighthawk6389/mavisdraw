@@ -2,6 +2,7 @@ import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } fro
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
   ELBOW_OBSTACLE_REACH,
+  elbowLabelPoint,
   fractionAlongPolyline,
   getCubicControlPoints,
   cubicPoint,
@@ -334,8 +335,30 @@ export function connectorLabelPoint(
     return { x: el.x + at.x, y: el.y + at.y };
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  // An elbow one in a fan-out or fan-in: on its own leg, not the shared trunk
+  if (el.routingMode === 'elbow' && el.labelPosition === undefined && elementsMap) {
+    const own = elbowLabelPoint(
+      route,
+      connectorsOn(elementsMap, el.startBinding?.elementId),
+      connectorsOn(elementsMap, el.endBinding?.elementId),
+    );
+    if (own) return { x: el.x + own[0], y: el.y + own[1] };
+  }
   const [x, y] = pointAlongPolyline(route, t);
   return { x: el.x + x, y: el.y + y };
+}
+
+/** How many connectors a shape has (0 for none, or no shape). */
+function connectorsOn(elementsMap: Map<string, MavisElement>, id: string | undefined): number {
+  const shape = id ? elementsMap.get(id) : undefined;
+  if (!shape) return 0;
+  let n = 0;
+  for (const b of shape.boundElements ?? []) {
+    if (b.type !== 'arrow' && b.type !== 'line') continue;
+    const c = elementsMap.get(b.id);
+    if (c && !c.isDeleted) n++;
+  }
+  return n;
 }
 
 /**
