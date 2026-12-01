@@ -580,8 +580,12 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
 function text(el: TextElement, ctx: Ctx): string {
   const size = num(el.fontSize) || 16;
   const lineHeight = size * (num(el.lineHeight) || 1.25);
-  const lines = String(el.text ?? '').split('\n');
   const w = num(el.width);
+  // A label in a shape, or free text given a width, wraps within it, as in the editor
+  const wraps = !!el.containerId || el.autoResize === false;
+  const lines = wraps
+    ? wrapLines(String(el.text ?? ''), w, (l) => approxWidth(l, size, el.fontFamily))
+    : String(el.text ?? '').split('\n');
   const h = num(el.height);
   const [anchor, x] =
     el.textAlign === 'center'

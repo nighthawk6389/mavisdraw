@@ -31,7 +31,8 @@ const label = el({
   type: 'text',
   x: 10,
   y: 20,
-  width: 100,
+  // Wide enough to stay on one line (labels wrap at their width)
+  width: 220,
   height: 20,
   text: 'Orders <API> & "co"',
   fontSize: 16,
@@ -306,5 +307,38 @@ describe('fills in the clean look', () => {
     expect(hachure.match(/<line /g)).toHaveLength(1);
     const cross = renderSvgMarkup([box('cross-hatch')]);
     expect(cross.match(/<line /g)).toHaveLength(2);
+  });
+});
+
+describe('text in exports wraps as in the editor', () => {
+  const words = 'Authentication service that handles login and refresh tokens';
+  const textEl = (extra: Record<string, unknown>) =>
+    el({
+      id: 't',
+      type: 'text',
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 100,
+      text: words,
+      fontSize: 16,
+      lineHeight: 1.25,
+      fontFamily: 'sans-serif',
+      textAlign: 'left',
+      verticalAlign: 'top',
+      containerId: null,
+      ...extra,
+    });
+
+  it('a label in a shape, and free text with a width of its own', () => {
+    const box = el({ id: 'b', type: 'rectangle', x: 0, y: 0, width: 140, height: 120 });
+    const inBox = renderSvgMarkup([box, textEl({ containerId: 'b' })]);
+    expect(inBox.match(/<tspan /g)!.length).toBeGreaterThan(1);
+    const narrowed = renderSvgMarkup([textEl({ autoResize: false })]);
+    expect(narrowed.match(/<tspan /g)!.length).toBeGreaterThan(1);
+  });
+
+  it('free text sized to its words stays on its lines', () => {
+    expect(renderSvgMarkup([textEl({ width: 600 })]).match(/<tspan /g)).toHaveLength(1);
   });
 });
