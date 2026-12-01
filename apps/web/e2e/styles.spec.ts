@@ -227,4 +227,29 @@ test.describe('Styles', () => {
     await page.keyboard.press(`${mod}+z`);
     expect(await labelSize()).toBe(was);
   });
+
+  test('a shape’s label can have its own colour', async ({ page }) => {
+    await drawBox(page, 200, 200);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
+    const style = page.getByTestId('style-panel');
+    await style.getByRole('button', { name: 'Background colour: Light blue' }).click();
+    await style.getByRole('button', { name: 'Text colour: Blue' }).click();
+    const els = (await hooks(page, (h) => h.getActiveElements())) as El[];
+    const label = els.find((e) => e.type === 'text')!;
+    const box = els.find((e) => e.type === 'rectangle')!;
+    expect(label.strokeColor).toBe('#1971c2');
+    // The shape's outline is its own
+    expect(box.strokeColor).toBe('#1e1e1e');
+    await expect(style.getByRole('button', { name: 'Text colour: Blue' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // ...and the next shape's outline isn't changed by it
+    await page.keyboard.press('Escape');
+    await drawBox(page, 400, 200);
+    const next = ((await shapes(page)) as El[]).find((e) => e.x > 350)!;
+    expect(next.strokeColor).toBe('#1e1e1e');
+  });
 });

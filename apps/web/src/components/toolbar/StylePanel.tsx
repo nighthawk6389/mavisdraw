@@ -717,6 +717,25 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
           <div className="w-full h-px bg-ui-border" />
           <h3 className="ui-label">Text</h3>
 
+          {/* A shape's label in its own colour: white on a dark box (Miro, Lucidchart) */}
+          {!onlyText && (
+            <Section label="Text colour">
+              <ColorPicker
+                label="Text colour"
+                colors={STROKE_COLORS}
+                value={
+                  textTargets.every((t) => t.strokeColor === textTargets[0].strokeColor)
+                    ? textTargets[0].strokeColor
+                    : null
+                }
+                // Not the next shape's outline: only these labels change
+                onChange={(color) =>
+                  applyEach(textTargets, () => ({ strokeColor: color }), {}, 'labelColour')
+                }
+              />
+            </Section>
+          )}
+
           {/* Font Family */}
           <Section label="Font">
             <Select
