@@ -931,7 +931,7 @@ export class CanvasRenderer {
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
     const roundness = (element as RectangleElement).roundness ?? 0;
     const stencil = stencilById((element as RectangleElement).stencil);
     if (stencil) {
@@ -956,10 +956,7 @@ export class CanvasRenderer {
         ctx.rect(0, 0, width, height);
       }
 
-      if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-        ctx.fillStyle = backgroundColor;
-        ctx.fill();
-      }
+      this.fillClean(ctx, element);
       if (strokeWidth > 0) {
         ctx.stroke();
       }
@@ -971,7 +968,7 @@ export class CanvasRenderer {
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
 
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () => {
@@ -991,10 +988,7 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.ellipse(width / 2, height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
 
-      if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-        ctx.fillStyle = backgroundColor;
-        ctx.fill();
-      }
+      this.fillClean(ctx, element);
       if (strokeWidth > 0) {
         ctx.stroke();
       }
@@ -1006,7 +1000,7 @@ export class CanvasRenderer {
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
 
     // Diamond: midpoint of each side
     const points: [number, number][] = [
@@ -1031,10 +1025,7 @@ export class CanvasRenderer {
       }
       ctx.closePath();
 
-      if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-        ctx.fillStyle = backgroundColor;
-        ctx.fill();
-      }
+      this.fillClean(ctx, element);
       if (strokeWidth > 0) {
         ctx.stroke();
       }
@@ -1046,7 +1037,7 @@ export class CanvasRenderer {
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
 
     const points: [number, number][] = [
       [width / 2, 0],
@@ -1069,10 +1060,7 @@ export class CanvasRenderer {
       }
       ctx.closePath();
 
-      if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-        ctx.fillStyle = backgroundColor;
-        ctx.fill();
-      }
+      this.fillClean(ctx, element);
       if (strokeWidth > 0) {
         ctx.stroke();
       }
@@ -1091,7 +1079,7 @@ export class CanvasRenderer {
     { body, details, shade = [] }: StencilPaths,
     renderMode: RenderMode,
   ): void {
-    const { strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { strokeColor, fillStyle, strokeWidth, strokeStyle } = element;
     const tone = shadeOf(element);
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () =>
@@ -1121,10 +1109,7 @@ export class CanvasRenderer {
       return;
     }
     const outline = new Path2D(body);
-    if (backgroundColor !== 'transparent' && fillStyle !== 'none') {
-      ctx.fillStyle = backgroundColor;
-      ctx.fill(outline);
-    }
+    this.fillClean(ctx, element, outline);
     if (shade.length > 0) {
       ctx.save();
       ctx.globalAlpha *= tone.opacity;
@@ -1882,6 +1867,41 @@ export class CanvasRenderer {
   // ---------------------------------------------------------------------------
   // Clean-mode stroke helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * A shape's fill in the clean look: solid, or lines of its colour across
+   * it, one way for hachure and both ways for cross-hatch (as hand-drawn
+   * shapes have, Excalidraw at any sloppiness), kept inside its outline:
+   * `outline`, or the path just traced (which stays traced for its stroke).
+   */
+  private fillClean(ctx: CanvasRenderingContext2D, element: MavisElement, outline?: Path2D): void {
+    const { backgroundColor, fillStyle, width, height, strokeWidth } = element;
+    if (backgroundColor === 'transparent' || fillStyle === 'none') return;
+    ctx.fillStyle = backgroundColor;
+    if (fillStyle !== 'hachure' && fillStyle !== 'cross-hatch') {
+      if (outline) ctx.fill(outline);
+      else ctx.fill();
+      return;
+    }
+    const gap = Math.max(6, strokeWidth * 4);
+    const lines = new Path2D();
+    for (let c = -height; c < width; c += gap) {
+      lines.moveTo(c, height);
+      lines.lineTo(c + height, 0);
+      if (fillStyle === 'cross-hatch') {
+        lines.moveTo(c, 0);
+        lines.lineTo(c + height, height);
+      }
+    }
+    ctx.save();
+    if (outline) ctx.clip(outline);
+    else ctx.clip();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = backgroundColor;
+    ctx.lineWidth = Math.max(1, strokeWidth / 2);
+    ctx.stroke(lines);
+    ctx.restore();
+  }
 
   private applyCleanStroke(
     ctx: CanvasRenderingContext2D,

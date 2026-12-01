@@ -202,6 +202,29 @@ function fillOf(el: MavisElement): string | null {
   return fill === 'transparent' ? null : fill;
 }
 
+/**
+ * A shape's fill in the clean look: its colour, or for hachure and
+ * cross-hatch lines of it across the shape, as the editor draws them (a
+ * pattern, defined just before the shape).
+ */
+function cleanFill(el: MavisElement): { defs: string; attr: string } {
+  const fill = fillOf(el);
+  if (!fill) return { defs: '', attr: 'fill="none"' };
+  if (el.fillStyle !== 'hachure' && el.fillStyle !== 'cross-hatch') {
+    return { defs: '', attr: `fill="${fill}"` };
+  }
+  const cell = num(Math.max(6, num(el.strokeWidth) * 4) * Math.SQRT1_2);
+  const width = num(Math.max(1, num(el.strokeWidth) / 2));
+  const id = `hatch-${String(el.id).replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const line = (x2: number, y2: number) =>
+    `<line x1="0" y1="0" x2="${x2}" y2="${y2}" stroke="${fill}" stroke-width="${width}" />`;
+  const lines = line(0, cell) + (el.fillStyle === 'cross-hatch' ? line(cell, 0) : '');
+  return {
+    defs: `<defs><pattern id="${id}" patternUnits="userSpaceOnUse" width="${cell}" height="${cell}" patternTransform="rotate(45)">${lines}</pattern></defs>`,
+    attr: `fill="url(#${id})"`,
+  };
+}
+
 function dash(el: MavisElement): string {
   if (el.strokeStyle === 'dashed') return ' stroke-dasharray="8 4"';
   if (el.strokeStyle === 'dotted') return ' stroke-dasharray="2 4"';
@@ -283,10 +306,10 @@ function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: Sten
         .join('')
     );
   }
-  const fill = fillOf(el);
+  const fill = cleanFill(el);
   const opacity = tone.opacity < 1 ? ` fill-opacity="${num(tone.opacity)}"` : '';
   return (
-    (fill ? `<path d="${body}" fill="${fill}" stroke="none" />` : '') +
+    (fillOf(el) ? `${fill.defs}<path d="${body}" ${fill.attr} stroke="none" />` : '') +
     shade.map((d) => `<path d="${d}" fill="${tone.color}"${opacity} stroke="none" />`).join('') +
     `<path d="${body}" fill="none" ${strokeAttrs(el, ctx)} />` +
     details.map((d) => `<path d="${d}" fill="none" ${strokeAttrs(detail, ctx)} />`).join('')
@@ -296,8 +319,7 @@ function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: Sten
 function shape(el: MavisElement, ctx: Ctx): string {
   const w = num(el.width);
   const h = num(el.height);
-  const fill = fillOf(el);
-  const fillAttr = `fill="${fill ?? 'none'}"`;
+  const { defs, attr: fillAttr } = cleanFill(el);
   switch (el.type) {
     case 'rectangle': {
       // A pattern shape
@@ -305,11 +327,11 @@ function shape(el: MavisElement, ctx: Ctx): string {
       if (stencil) return pattern(el, ctx, stencil.paths(w, h));
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, o), el);
       const r = num((el as RectangleElement).roundness);
-      return `<rect width="${w}" height="${h}"${r > 0 ? ` rx="${r}"` : ''} ${fillAttr} ${strokeAttrs(el, ctx)} />`;
+      return `${defs}<rect width="${w}" height="${h}"${r > 0 ? ` rx="${r}"` : ''} ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     }
     case 'ellipse':
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.ellipse(w / 2, h / 2, w, h, o), el);
-      return `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
+      return `${defs}<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     case 'diamond': {
       const pts: [number, number][] = [
         [w / 2, 0],
@@ -318,7 +340,7 @@ function shape(el: MavisElement, ctx: Ctx): string {
         [0, h / 2],
       ];
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.polygon(pts, o), el);
-      return `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
+      return `${defs}<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     }
     case 'triangle': {
       const pts: [number, number][] = [
@@ -327,7 +349,7 @@ function shape(el: MavisElement, ctx: Ctx): string {
         [0, h],
       ];
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.polygon(pts, o), el);
-      return `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
+      return `${defs}<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     }
     case 'cylinder': {
       const { body, rim, lid } = cylinderPaths(w, h);

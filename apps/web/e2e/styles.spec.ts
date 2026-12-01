@@ -252,4 +252,37 @@ test.describe('Styles', () => {
     const next = ((await shapes(page)) as El[]).find((e) => e.x > 350)!;
     expect(next.strokeColor).toBe('#1e1e1e');
   });
+
+  test('Hachure and Cross draw lines across a shape in the clean look, not a solid fill', async ({
+    page,
+  }) => {
+    await drawBox(page, 200, 200, 160, 100);
+    const style = page.getByTestId('style-panel');
+    await style.getByRole('button', { name: 'Background colour: Light blue' }).click();
+    // The colours across the middle of the box, as drawn
+    const colours = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelectorAll('canvas')[0] as HTMLCanvasElement;
+        const ctx = canvas.getContext('2d')!;
+        const box = canvas.getBoundingClientRect();
+        const scale = canvas.width / box.width;
+        const row = ctx.getImageData(
+          Math.round(230 * scale),
+          Math.round(250 * scale),
+          Math.round(100 * scale),
+          1,
+        ).data;
+        const seen = new Set<string>();
+        for (let i = 0; i < row.length; i += 4) {
+          // Blue-ish (the fill) or not (the canvas between the lines)
+          seen.add(row[i] < 200 && row[i + 2] > 200 ? 'fill' : 'paper');
+        }
+        return Array.from(seen).sort();
+      });
+    await expect.poll(colours).toEqual(['fill']);
+    await style.getByRole('button', { name: 'Hachure' }).click();
+    await expect.poll(colours).toEqual(['fill', 'paper']);
+    await style.getByRole('button', { name: 'Cross' }).click();
+    await expect.poll(colours).toEqual(['fill', 'paper']);
+  });
 });

@@ -276,3 +276,32 @@ describe('elbow connectors in exports and embeds', () => {
     expect(legs(renderSvgMarkup([a, b, between, across]))).toBeGreaterThan(2);
   });
 });
+
+describe('fills in the clean look', () => {
+  const box = (fillStyle: string) =>
+    el({
+      id: 'b1',
+      type: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      backgroundColor: '#a5d8ff',
+      fillStyle,
+    });
+
+  it('solid is the colour', () => {
+    const svg = renderSvgMarkup([box('solid')]);
+    expect(svg).toContain('fill="#a5d8ff"');
+    expect(svg).not.toContain('<pattern');
+  });
+
+  it('hachure and cross-hatch are lines of it, as the editor draws them', () => {
+    const hachure = renderSvgMarkup([box('hachure')]);
+    expect(hachure).toContain('<pattern id="hatch-b1"');
+    expect(hachure).toContain('fill="url(#hatch-b1)"');
+    expect(hachure.match(/<line /g)).toHaveLength(1);
+    const cross = renderSvgMarkup([box('cross-hatch')]);
+    expect(cross.match(/<line /g)).toHaveLength(2);
+  });
+});
