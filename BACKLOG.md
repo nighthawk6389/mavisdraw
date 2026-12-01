@@ -137,7 +137,8 @@ Left as it was: a server-origin write landing during a room's final store could 
   - **registrations** are rate-limited per address and cleared after a day if nobody signed in with them, but a determined client can still add rows.
 - ~~**Model + views** (one component shown at several levels)~~ — done: an architecture model under the diagrams (components with details, tags and links; relationships across levels), renames everywhere, a component panel, Structurizr export. See `docs/model-layer.md` and its follow-ups above.
 - ~~**Cylinder/queue shapes**~~: done. `cylinder` (datastore) and `queue` element types; Mermaid `[(db)]` imports as a cylinder; draw.io, Excalidraw (as rounded boxes) and Miro (`can`) export them.
-- **LLM-markdown paste** — the `packages/llm` format can be exported but pasting it doesn't import with auto-layout yet (Mermaid does).
+- **LLM-markdown paste** — importing a `.md` file in the format now works (Import: each level laid out like Mermaid, e.g. `docs/architecture-map.md`); pasting it onto the canvas still doesn't.
+- **Portal cards crowd their text**: on a portal linked to GitHub, the "+N more" line overlaps the repository line under the title (seen importing `docs/architecture-map.md`).
 
 ### Roadmap Phase 1 items not done yet
 

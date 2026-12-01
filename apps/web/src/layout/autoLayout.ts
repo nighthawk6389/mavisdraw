@@ -201,5 +201,10 @@ export async function tidyUpDiagram(
     });
   }
   useElementsStore.getState().updateElements(updates);
+  // Once every shape is in place, each connector's ends again: one end is
+  // glued facing where the other was, which may have moved after it
+  useElementsStore
+    .getState()
+    .updateElementsSilent(arrows.map((a) => ({ id: a.id, changes: {} })));
   return true;
 }

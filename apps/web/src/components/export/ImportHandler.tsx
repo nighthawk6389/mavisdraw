@@ -7,12 +7,20 @@ import { getCanvasController } from '../canvas/canvasController';
 import { toast } from '../../stores/toastStore';
 import { remapImport } from '../../import/remapImport';
 import { registerNewDiagram } from '../../services/diagramSync';
+import { reglueArrowEndpoints } from '../../stores/elementBindings';
+import { tidyUpDiagram } from '../../layout/autoLayout';
+
+/** MavisDraw's Markdown (docs/llm-markdown-syntax.md): a title, then an Elements list. */
+export function looksLikeMapMarkdown(text: string): boolean {
+  return /^\s*#\s+\S/.test(text) && /^###\s+Elements\s*$/m.test(text);
+}
 
 function detectFormat(
   filename: string,
   content: string | ArrayBuffer,
-): 'mavisdraw' | 'excalidraw' | 'drawio' | 'png' | null {
+): 'mavisdraw' | 'excalidraw' | 'drawio' | 'png' | 'markdown' | null {
   const ext = filename.split('.').pop()?.toLowerCase();
+  if (typeof content === 'string' && looksLikeMapMarkdown(content)) return 'markdown';
 
   if (ext === 'mavisdraw') return 'mavisdraw';
   if (ext === 'excalidraw') return 'excalidraw';
@@ -63,7 +71,7 @@ export default function ImportHandler() {
       const format = detectFormat(file.name, content);
       if (!format) {
         toast(
-          'Unsupported file. Supported: .mavisdraw, .excalidraw, .drawio, .png, Mermaid (.mmd)',
+          'Unsupported file. Supported: .mavisdraw, .excalidraw, .drawio, .png, Mermaid (.mmd), MavisDraw Markdown (.md)',
           'error',
         );
         return;
@@ -78,6 +86,15 @@ export default function ImportHandler() {
       let rootDiagramId: string | undefined;
 
       switch (format) {
+        case 'markdown': {
+          // Names and connections, no positions: laid out once it's in (below)
+          const { deserializeScene } = await import('@mavisdraw/llm');
+          const result = deserializeScene(content as string);
+          diagrams = result.diagrams;
+          elements = result.elements;
+          rootDiagramId = result.rootDiagramId;
+          break;
+        }
         case 'mavisdraw': {
           const result = importMavisDrawFile(content as string);
           diagrams = result.diagrams;
@@ -124,21 +141,56 @@ export default function ImportHandler() {
       if (!target) return;
       const imported = remapImport({ diagrams, elements, rootDiagramId }, target);
 
-      // One undo step
-      useElementsStore.getState().pushHistory();
-      useDiagramStore.setState((prev) => {
-        const next = new Map(prev.diagrams);
-        for (const d of imported.diagrams) next.set(d.id, d);
-        return { diagrams: next };
-      });
-      useElementsStore.setState((prev) => {
-        const next = new Map(prev.elements);
-        for (const el of imported.elements) next.set(el.id, el);
-        return { elements: next };
-      });
-      for (const d of imported.diagrams) registerNewDiagram(d);
+      // One undo step, laying out included
+      const store = useElementsStore.getState();
+      store.beginHistoryBatch();
+      try {
+        store.pushHistory();
+        useDiagramStore.setState((prev) => {
+          const next = new Map(prev.diagrams);
+          for (const d of imported.diagrams) next.set(d.id, d);
+          return { diagrams: next };
+        });
+        useElementsStore.setState((prev) => {
+          const next = new Map(prev.elements);
+          for (const el of imported.elements) next.set(el.id, el);
+          // Connectors onto their shapes now, whatever the file said their
+          // points were (not only once a shape is moved)
+          for (const el of imported.elements) {
+            if ((el.type === 'arrow' || el.type === 'line') && (el.startBinding || el.endBinding)) {
+              reglueArrowEndpoints(next, el.id);
+            }
+          }
+          return { elements: next };
+        });
+        for (const d of imported.diagrams) registerNewDiagram(d);
 
-      alert(`Imported ${elements.length} elements from ${format} file.`);
+        // A map written as Markdown has no positions: lay out each level
+        // (on the one on screen, only what came in)
+        if (format === 'markdown') {
+          const byDiagram = new Map<string, Set<string>>();
+          for (const el of imported.elements) {
+            const ids = byDiagram.get(el.diagramId) ?? new Set<string>();
+            ids.add(el.id);
+            byDiagram.set(el.diagramId, ids);
+          }
+          for (const [diagramId, ids] of byDiagram) await tidyUpDiagram(diagramId, ids);
+        }
+      } finally {
+        useElementsStore.getState().endHistoryBatch();
+      }
+      getCanvasController()?.invalidate();
+
+      const shapes = elements.filter(
+        (el) => el.type !== 'text' && el.type !== 'arrow' && el.type !== 'line',
+      ).length;
+      const levels = imported.diagrams.length;
+      toast(
+        `Imported ${shapes} shape${shapes === 1 ? '' : 's'}` +
+          (levels > 0 ? ` and ${levels} nested diagram${levels === 1 ? '' : 's'}` : ''),
+        'success',
+        { label: 'Undo', run: () => useElementsStore.getState().undo() },
+      );
     } catch (err) {
       console.error('Import failed:', err);
       alert(`Import failed: ${err instanceof Error ? err.message : 'Unknown error'}`);

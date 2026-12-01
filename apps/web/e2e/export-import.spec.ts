@@ -211,17 +211,11 @@ test.describe('Import', () => {
     const fixturePath = test.info().outputPath('test-import.mavisdraw');
     fs.writeFileSync(fixturePath, fixture);
 
-    const messages: string[] = [];
-    page.on('dialog', async (dialog) => {
-      messages.push(dialog.message());
-      await dialog.accept();
-    });
-
     // Use the hidden file input directly (Ctrl+O may be intercepted by the browser)
     const input = page.locator('#import-file-input');
     await input.setInputFiles(fixturePath);
 
-    await expect.poll(() => messages).toEqual(['Imported 1 elements from mavisdraw file.']);
+    await expect(page.getByTestId('toast').filter({ hasText: 'Imported 1 shape' })).toBeVisible();
     // The shape lands in the diagram on screen (this project's), under a new id
     const active = await page.evaluate(() =>
       (
@@ -237,6 +231,80 @@ test.describe('Import', () => {
       { type: 'rectangle', x: 100, y: 100 },
     ]);
     expect(active[0].id).not.toBe('test-rect-1');
+  });
+});
+
+// ─── Importing the repository's own architecture map ──────────────
+
+test.describe('Importing a map', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+  });
+
+  /** Every connector on screen, and whether each end touches the shape it's joined to. */
+  const connectors = (page: import('@playwright/test').Page) =>
+    page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useDiagramStore } = await import('/src/stores/diagramStore.ts');
+      const els = useElementsStore.getState().elements;
+      const here = useDiagramStore.getState().activeDiagramId;
+      const near = (x: number, y: number, id: string | undefined) => {
+        const s = id ? els.get(id) : undefined;
+        if (!s) return false;
+        const m = 12;
+        return x > s.x - m && x < s.x + s.width + m && y > s.y - m && y < s.y + s.height + m;
+      };
+      return Array.from(els.values())
+        .filter((e) => e.type === 'arrow' && !e.isDeleted && e.diagramId === here)
+        .map((e) => {
+          const a = e as unknown as {
+            x: number;
+            y: number;
+            points: number[][];
+            startBinding?: { elementId: string };
+            endBinding?: { elementId: string };
+          };
+          const first = a.points[0];
+          const last = a.points[a.points.length - 1];
+          return (
+            near(a.x + first[0], a.y + first[1], a.startBinding?.elementId) &&
+            near(a.x + last[0], a.y + last[1], a.endBinding?.elementId)
+          );
+        });
+    });
+
+  for (const file of ['architecture-map.md', 'architecture-map.mavisdraw']) {
+    test(`docs/${file}: every connector joins its shapes as soon as it's in`, async ({ page }) => {
+      const path = new URL(`../../../docs/${file}`, import.meta.url).pathname;
+      await page.locator('#import-file-input').setInputFiles(path);
+      await expect(page.getByTestId('toast').filter({ hasText: 'Imported' })).toBeVisible();
+      const joined = await connectors(page);
+      expect(joined.length).toBeGreaterThan(5);
+      expect(joined.every(Boolean)).toBe(true);
+    });
+  }
+
+  test('a Markdown map is laid out, not left in a grid: its shapes don’t overlap', async ({
+    page,
+  }) => {
+    const path = new URL('../../../docs/architecture-map.md', import.meta.url).pathname;
+    await page.locator('#import-file-input').setInputFiles(path);
+    await expect(page.getByTestId('toast').filter({ hasText: 'nested diagram' })).toBeVisible();
+    const boxes = await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useDiagramStore } = await import('/src/stores/diagramStore.ts');
+      const here = useDiagramStore.getState().activeDiagramId;
+      return Array.from(useElementsStore.getState().elements.values())
+        .filter((e) => e.diagramId === here && !e.isDeleted && !['arrow', 'text'].includes(e.type))
+        .map((e) => ({ x: e.x, y: e.y, w: e.width, h: e.height }));
+    });
+    expect(boxes.length).toBeGreaterThan(5);
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+        expect(apart).toBe(true);
+      }
+    }
   });
 });
 
