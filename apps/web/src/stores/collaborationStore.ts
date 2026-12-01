@@ -90,6 +90,8 @@ const WS_URL = collaborationUrl();
  * never authenticated, until the server gives up on it.
  */
 let liveSocket: HocuspocusProviderWebsocket | null = null;
+/** How long a room we've left stays connected, so what we said on leaving gets through. */
+const LEAVE_GRACE_MS = 500;
 /** Stops listening for the browser going offline and online (one connection at a time). */
 let stopWatchingNetwork: (() => void) | null = null;
 
@@ -281,7 +283,8 @@ interface CollaborationState {
 
   // Actions
   connect: (diagramId: string, userId: string, userName: string) => void;
-  disconnect: () => void;
+  /** Leave the room; `lingerMs`: close the connection that much later (see `connect`). */
+  disconnect: (lingerMs?: number) => void;
   switchRoom: (newDiagramId: string) => void;
   updateCursor: (x: number, y: number) => void;
   updateSelection: (elementIds: string[]) => void;
@@ -370,9 +373,12 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     // (going anywhere else on our own stops it, as panning does)
     const following = state.followTarget === diagramId ? state.followingUserId : null;
     if (state.provider) {
-      // Anyone following us sees where we're going before we leave
+      // Anyone following us sees where we're going before we leave: the old
+      // room's connection stays open a moment, so the server passes that on
+      // before it sees us go (it can relay a state after the leaving has
+      // already removed it)
       state.provider.setAwarenessField('diagramId', diagramId);
-      state.disconnect();
+      state.disconnect(LEAVE_GRACE_MS);
     }
 
     set({
@@ -458,11 +464,13 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       token: async () => (await getFreshAccessToken()) ?? '',
 
       onConnect() {
+        if (get().provider !== provider) return;
         // The socket is open; we're not live until authenticated and synced
         set({ connectionStatus: 'connecting' });
       },
 
       onAuthenticationFailed() {
+        if (get().provider !== provider) return;
         set({ connectionStatus: 'disconnected', syncedDiagramId: null });
         // The provider gives up after a rejection. Either we lost access to
         // the project (then leave), or our token went stale (then refresh it
@@ -480,10 +488,12 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       },
 
       onDisconnect() {
+        if (get().provider !== provider) return;
         set({ connectionStatus: 'disconnected', syncedDiagramId: null });
       },
 
       onClose({ event }) {
+        if (get().provider !== provider) return;
         set({ connectionStatus: 'disconnected', syncedDiagramId: null });
         // 4403: the server closed us because our access changed. The provider
         // won't retry on its own; find out where we stand.
@@ -495,6 +505,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       },
 
       onSynced() {
+        if (get().provider !== provider) return;
         authFailures = 0;
         // Two-way initial sync, newest version wins per element:
         // remote → store, then local-only / newer local → doc
@@ -533,6 +544,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       // Who's who comes from the server (it knows who each client is), never
       // from the name a client puts in its own awareness state
       onStateless({ payload }: { payload: string }) {
+        if (get().provider !== provider) return;
         const clients = presenceClients(payload);
         if (!clients) return;
         verified = clients;
@@ -540,6 +552,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       },
 
       onAwarenessUpdate({ states }: { states: AwarenessStates }) {
+        if (get().provider !== provider) return;
         lastStates = states;
         showPeople();
       },
@@ -702,18 +715,24 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     });
   },
 
-  disconnect: () => {
+  disconnect: (lingerMs = 0) => {
     const state = get();
     if (state._elementsUnsubscribe) {
       state._elementsUnsubscribe();
     }
-    if (state.provider) {
-      state.provider.destroy();
-    }
     stopWatchingNetwork?.();
     stopWatchingNetwork = null;
-    liveSocket?.destroy();
+    // The store forgets the room now; its connection closes now or shortly
+    // (its callbacks ignore it once it isn't the store's provider)
+    const provider = state.provider;
+    const socket = liveSocket;
     liveSocket = null;
+    const close = () => {
+      provider?.destroy();
+      socket?.destroy();
+    };
+    if (lingerMs > 0 && provider) setTimeout(close, lingerMs);
+    else close();
     set({
       connectionStatus: 'disconnected',
       provider: null,
