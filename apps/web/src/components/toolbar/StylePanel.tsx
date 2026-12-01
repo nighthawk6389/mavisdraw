@@ -144,16 +144,49 @@ const FONT_FAMILIES: { value: FontFamily; label: string }[] = [
 ];
 
 const TEXT_ALIGNS: { value: TextAlign; label: string }[] = [
-  { value: 'left', label: '\u2261L' },
-  { value: 'center', label: '\u2261C' },
-  { value: 'right', label: '\u2261R' },
+  { value: 'left', label: 'Align text left' },
+  { value: 'center', label: 'Centre text' },
+  { value: 'right', label: 'Align text right' },
 ];
 
 const VERTICAL_ALIGNS: { value: VerticalAlign; label: string }[] = [
-  { value: 'top', label: 'Top' },
-  { value: 'middle', label: 'Middle' },
-  { value: 'bottom', label: 'Bottom' },
+  { value: 'top', label: 'Text at the top' },
+  { value: 'middle', label: 'Text in the middle' },
+  { value: 'bottom', label: 'Text at the bottom' },
 ];
+
+/** Small drawings for buttons that a word or a glyph says badly (16×16, stroked). */
+const ICON_PATHS: Record<string, string> = {
+  // Text, horizontally: lines of text against one side, or centred
+  'text-left': 'M2 4h12M2 8h8M2 12h10',
+  'text-center': 'M2 4h12M4 8h8M3 12h10',
+  'text-right': 'M2 4h12M6 8h8M4 12h10',
+  // Text, vertically: where in the shape it sits
+  'text-top': 'M2 2h12v12H2zM5 5h6',
+  'text-middle': 'M2 2h12v12H2zM5 8h6',
+  'text-bottom': 'M2 2h12v12H2zM5 11h6',
+  // Lining shapes up: an edge, and two shapes against it
+  left: 'M2 1v14M4 4h9M4 11h5',
+  'center-horizontal': 'M8 1v14M3 4h10M5 11h6',
+  right: 'M14 1v14M3 4h9M7 11h5',
+  top: 'M1 2h14M4 4v9M11 4v5',
+  'center-vertical': 'M1 8h14M4 3v10M11 5v6',
+  bottom: 'M1 14h14M4 3v9M11 7v5',
+};
+
+function Icon({ name }: { name: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
+      <path
+        d={ICON_PATHS[name]}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={name.startsWith('text-') ? 1.5 : 2}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 const ROUTING_MODES: { value: RoutingMode; label: string }[] = [
   { value: 'straight', label: 'Straight' },
@@ -556,7 +589,7 @@ export default function StylePanel({
               <AlignButton
                 key={a.alignment}
                 label={`${a.label} (${a.keys})`}
-                icon={ALIGN_ICONS[a.alignment]}
+                icon={<Icon name={a.alignment} />}
                 onClick={() => alignElements(Array.from(selectedIds), a.alignment)}
               />
             ))}
@@ -686,8 +719,21 @@ export default function StylePanel({
               }`}
               onClick={() => applyToAll({ strokeWidth: sw.value })}
               aria-pressed={strokeWidth === sw.value}
+              aria-label={sw.label}
+              title={sw.label}
             >
-              {sw.label}
+              {/* The line itself, at that width */}
+              <svg viewBox="0 0 24 12" width={24} height={12} aria-hidden="true">
+                <line
+                  x1="2"
+                  y1="6"
+                  x2="22"
+                  y2="6"
+                  stroke="currentColor"
+                  strokeWidth={Math.min(sw.value, 6)}
+                  strokeLinecap="round"
+                />
+              </svg>
             </button>
           ))}
         </div>
@@ -873,8 +919,11 @@ export default function StylePanel({
                         : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToText({ textAlign: ta.value })}
+                    aria-label={ta.label}
+                    title={ta.label}
+                    aria-pressed={currentAlign === ta.value}
                   >
-                    {ta.label}
+                    <Icon name={`text-${ta.value}`} />
                   </button>
                 );
               })}
@@ -892,8 +941,11 @@ export default function StylePanel({
                         : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
                     onClick={() => applyToText({ verticalAlign: va.value })}
+                    aria-label={va.label}
+                    title={va.label}
+                    aria-pressed={currentVertical === va.value}
                   >
-                    {va.label}
+                    <Icon name={`text-${va.value}`} />
                   </button>
                 );
               })}
@@ -1062,22 +1114,13 @@ function ColorPicker({
   );
 }
 
-const ALIGN_ICONS: Record<string, string> = {
-  left: '\u258F',
-  'center-horizontal': '\u2502',
-  right: '\u2595',
-  top: '\u2594',
-  'center-vertical': '\u2500',
-  bottom: '\u2581',
-};
-
 function AlignButton({
   label,
   icon,
   onClick,
 }: {
   label: string;
-  icon: string;
+  icon: React.ReactNode;
   onClick: () => void;
 }) {
   return (
