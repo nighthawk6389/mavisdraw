@@ -70,9 +70,20 @@ test.describe('The model in the editor', () => {
     await waitForSaved(page);
     await isConnected(page);
 
-    // The panel says what the selected shape is
+    // The panel says what the selected shape is, under its style: colours
+    // are in reach without scrolling the panel
     await click(page, 'Platform');
     const panel = page.getByTestId('component-panel');
+    const style = page.getByTestId('style-panel');
+    await expect(panel).toBeVisible();
+    const swatch = style.getByRole('button', { name: 'Stroke colour: Red' });
+    const [swatchBox, panelBox, styleBox] = await Promise.all([
+      swatch.boundingBox(),
+      panel.boundingBox(),
+      style.boundingBox(),
+    ]);
+    expect(swatchBox!.y).toBeLessThan(panelBox!.y);
+    expect(swatchBox!.y + swatchBox!.height).toBeLessThan(styleBox!.y + styleBox!.height);
     await expect(panel.getByLabel('Component name')).toHaveValue('Platform');
     await expect(panel.getByRole('combobox', { name: 'Kind' })).toHaveText('System');
     await expect(panel).toContainText('Opens into its own diagram');

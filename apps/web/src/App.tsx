@@ -290,8 +290,8 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
                   <PortalProperties />
                 </div>
               )}
-              {/* The component the selected shape shows: atop the style
-                  panel, or on its own when there's none (viewers) */}
+              {/* The component the selected shape shows: under its style,
+                  or on its own when there's no style panel (viewers) */}
               {settledSingleId && !(canEditProject && showStylePanel) && (
                 <Suspense fallback={null}>
                   <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
@@ -299,7 +299,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
               )}
               {canEditProject && (
                 <StylePanel
-                  header={
+                  details={
                     settledSingleId ? (
                       <Suspense fallback={null}>
                         <ComponentPanel elementId={settledSingleId} canEdit embedded />

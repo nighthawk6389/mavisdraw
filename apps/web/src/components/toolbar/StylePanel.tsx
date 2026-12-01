@@ -225,7 +225,12 @@ export function selectionStyleKey(
   return lastKey;
 }
 
-export default function StylePanel({ header }: { header?: React.ReactNode } = {}) {
+export default function StylePanel({
+  details,
+}: {
+  /** What the selected shape stands for (its component): below its style. */
+  details?: React.ReactNode;
+} = {}) {
   const showStylePanel = useUIStore((s) => s.showStylePanel);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const settledSelectedIds = useSelectionStore((s) => s.settledSelectedIds);
@@ -484,7 +489,6 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       aria-label="Style"
       className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 overflow-y-auto p-3 [scrollbar-width:thin]"
     >
-      {header}
       <SectionTitle>Style</SectionTitle>
       {preview && (
         <p data-testid="next-shape-style" className="-mt-2 text-xs text-ui-subtle">
@@ -808,6 +812,9 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
         </>
       )}
 
+      {/* Style first, where it's reached without scrolling (Figma,
+          Excalidraw); what the shape stands for after it */}
+      {details}
     </aside>
   );
 }

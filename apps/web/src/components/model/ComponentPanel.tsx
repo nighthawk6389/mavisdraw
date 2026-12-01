@@ -90,7 +90,7 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
     <section
       className={
         embedded
-          ? 'border-b border-ui-border pb-3 text-sm'
+          ? 'border-t border-ui-border pt-3 text-sm'
           : 'ui-island pointer-events-auto min-h-0 w-60 animate-slide-in-right overflow-y-auto p-3 text-sm'
       }
       data-testid="component-panel"
