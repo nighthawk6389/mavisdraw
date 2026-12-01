@@ -54,6 +54,17 @@ describe('elbow connectors go around the shapes they join', () => {
     expect(bends(route)).toBe(2);
   });
 
+  it('stacked apart and offset: bends halfway down the gap, not hard by either shape', () => {
+    const b: ElbowBox = { x: 400, y: 500, width: 100, height: 60 };
+    const route = routeElbow([50, 60], [450, 500], a, b); // A bottom middle → B top middle
+    expect(route).toEqual([
+      [50, 60],
+      [50, 280],
+      [450, 280],
+      [450, 500],
+    ]);
+  });
+
   it('a loose end: only the attached shape is in the way', () => {
     const route = routeElbow([100, 30], [-150, 30], a, null);
     expect(orthogonal(route)).toBe(true);

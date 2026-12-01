@@ -173,6 +173,13 @@ export function calculateElbowRoute(
 
 /** Each bend costs as much as this much extra length: routes with fewer bends win. */
 const BEND_COST = 60;
+/**
+ * Between routes as short with as few bends, the one whose legs run
+ * nearer the middle between the ends: it bends halfway across the gap
+ * rather than hard by one of the shapes. Per pixel of length, per pixel off
+ * the middle: small enough never to outweigh a real difference in length.
+ */
+const OFF_CENTRE_COST = 1e-4;
 
 const DIRS: [number, number][] = [
   [1, 0], // right
@@ -382,7 +389,10 @@ function routeAroundBoxes(
   const ti = X.indexOf(to[0]);
   const tj = Y.indexOf(to[1]);
 
-  // A* over (grid point, direction of travel); cost = length + bends
+  // A* over (grid point, direction of travel); cost = length + bends (and
+  // a little for running away from the middle)
+  const midX = (from[0] + to[0]) / 2;
+  const midY = (from[1] + to[1]) / 2;
   const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
   const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
   const key = (i: number, j: number, d: number) => (i * Y.length + j) * 5 + (d + 1);
@@ -411,10 +421,11 @@ function routeAroundBoxes(
       const j = node.j + DIRS[d][1];
       if (i < 0 || j < 0 || i >= X.length || j >= Y.length) continue;
       if (inside(X[i], Y[j]) || crosses(X[node.i], Y[node.j], X[i], Y[j])) continue;
+      const length = Math.abs(X[i] - X[node.i]) + Math.abs(Y[j] - Y[node.j]);
+      const offCentre = d % 2 === 0 ? Math.abs(Y[j] - midY) : Math.abs(X[i] - midX);
       const g =
         node.g +
-        Math.abs(X[i] - X[node.i]) +
-        Math.abs(Y[j] - Y[node.j]) +
+        length * (1 + offCentre * OFF_CENTRE_COST) +
         (node.d >= 0 && d !== node.d ? BEND_COST : 0);
       const k = key(i, j, d);
       if (g >= (best.get(k) ?? Infinity)) continue;
