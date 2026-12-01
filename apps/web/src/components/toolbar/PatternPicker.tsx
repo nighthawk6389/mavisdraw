@@ -10,6 +10,9 @@ import { StencilPreview } from '../library/StencilPreview';
 /** What a shape is drawn as: a plain shape, or a pattern (a box with a stencil). */
 export type PatternChoice =
   | { type: 'rectangle'; stencil: null }
+  | { type: 'ellipse'; stencil: null }
+  | { type: 'diamond'; stencil: null }
+  | { type: 'triangle'; stencil: null }
   | { type: 'cylinder'; stencil: null }
   | { type: 'queue'; stencil: null }
   | { type: 'rectangle'; stencil: StencilDefinition['id'] };
@@ -26,6 +29,24 @@ const PLAIN: Array<{
     label: 'Box',
     choice: { type: 'rectangle', stencil: null },
     outline: 'M 4 6 H 60 V 34 H 4 Z',
+  },
+  {
+    key: 'ellipse',
+    label: 'Ellipse',
+    choice: { type: 'ellipse', stencil: null },
+    outline: 'M 4 20 A 28 14 0 1 0 60 20 A 28 14 0 1 0 4 20 Z',
+  },
+  {
+    key: 'diamond',
+    label: 'Diamond',
+    choice: { type: 'diamond', stencil: null },
+    outline: 'M 32 4 L 60 20 L 32 36 L 4 20 Z',
+  },
+  {
+    key: 'triangle',
+    label: 'Triangle',
+    choice: { type: 'triangle', stencil: null },
+    outline: 'M 32 4 L 56 36 L 8 36 Z',
   },
   {
     key: 'database',

@@ -285,4 +285,60 @@ test.describe('Styles', () => {
     await style.getByRole('button', { name: 'Cross' }).click();
     await expect.poll(colours).toEqual(['fill', 'paper']);
   });
+
+  test('a box can be drawn as an ellipse, a diamond or a triangle, keeping its label and links; and rounded', async ({
+    page,
+  }) => {
+    await drawBox(page, 200, 200, 140, 70);
+    await page.keyboard.type('Is the user signed in?');
+    await page.keyboard.press('Escape');
+    await drawBox(page, 500, 200, 140, 70);
+    // A connector from the first to the second
+    const b = await canvasBox(page);
+    await page.keyboard.press('a');
+    await page.mouse.move(b.x + 270, b.y + 235);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 570, b.y + 235, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    // The first box, selected
+    await page.mouse.click(b.x + 205, b.y + 205);
+    const style = page.getByTestId('style-panel');
+
+    // Rounded corners, then square again
+    await style.getByRole('button', { name: 'Rounded' }).click();
+    const first = async () =>
+      (
+        (await hooks(page, (h) => h.getActiveElements())) as unknown as Array<
+          El & { roundness?: number; type: string }
+        >
+      ).find((e) => e.type !== 'text' && e.type !== 'arrow' && e.x < 400)!;
+    expect((await first()).roundness).toBeGreaterThan(0);
+    await expect(style.getByRole('button', { name: 'Rounded' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Drawn as a diamond: still labelled and connected, tall enough for its label
+    await page.getByTestId('pattern-picker').click();
+    const tiles = page.getByRole('group', { name: 'Shapes' });
+    await tiles.getByRole('button', { name: 'Diamond', exact: true }).click();
+    const diamond = await first();
+    expect(diamond.type).toBe('diamond');
+    expect(diamond.height).toBeGreaterThan(70);
+    const els = (await hooks(page, (h) => h.getActiveElements())) as unknown as Array<{
+      type: string;
+      text?: string;
+      containerId?: string;
+      startBinding?: { elementId: string } | null;
+    }>;
+    expect(els.find((e) => e.type === 'text')?.containerId).toBe(diamond.id);
+    expect(els.find((e) => e.type === 'arrow')?.startBinding?.elementId).toBe(diamond.id);
+    await expect(page.getByTestId('pattern-picker')).toHaveAccessibleName('Drawn as: Diamond');
+
+    // ...and a triangle
+    await page.getByTestId('pattern-picker').click();
+    await tiles.getByRole('button', { name: 'Triangle', exact: true }).click();
+    expect((await first()).type).toBe('triangle');
+  });
 });

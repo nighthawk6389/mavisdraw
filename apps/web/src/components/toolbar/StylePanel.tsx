@@ -25,6 +25,7 @@ import type {
 } from '@mavisdraw/types';
 import Select from '../ui/Select';
 import { parseColour, parseFontSize } from '../../utils/styleInput';
+import { labelledShapeMinHeight } from '../../stores/elementBindings';
 import { SectionTitle } from '../ui/Panel';
 
 type Swatch = { value: string; name: string };
@@ -70,8 +71,13 @@ const FILLABLE = new Set([
   'portal',
 ]);
 
-/** Shapes that can be drawn as another (a box, a database, a queue, a pattern). */
-const PATTERN_SHAPES = new Set(['rectangle', 'cylinder', 'queue']);
+/**
+ * Shapes that can be drawn as another (a box, an ellipse, a diamond, a
+ * triangle, a database, a queue, a pattern), keeping their label and links.
+ */
+const PATTERN_SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+/** A rounded box's corner radius (Excalidraw's "round" edges). */
+const ROUND_CORNERS = 12;
 
 /** What the selection is drawn as, if it's all the same. */
 function patternOf(targets: MavisElement[]): { type: string; stencil: string | null } | null {
@@ -370,9 +376,19 @@ export default function StylePanel({
           if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
             changes.roundness = 8;
           }
+          let width = el.width;
+          let height = el.height;
           if (def) {
-            const width = Math.max(el.width, def.size.width);
-            const height = Math.max(el.height, def.size.height);
+            width = Math.max(width, def.size.width);
+            height = Math.max(height, def.size.height);
+          }
+          // Its label still fits inside the new outline (a diamond holds less)
+          const label = labelOfShape(el);
+          if (label) {
+            const as = { ...el, type: choice.type, stencil: choice.stencil } as MavisElement;
+            height = Math.max(height, labelledShapeMinHeight(as, width, label));
+          }
+          if (width !== el.width || height !== el.height) {
             Object.assign(changes, {
               width,
               height,
@@ -534,6 +550,44 @@ export default function StylePanel({
       {canPattern && (
         <Section label="Drawn as">
           <PatternPicker value={patternOf(targets)} onChange={setPattern} />
+        </Section>
+      )}
+
+      {/* Square or rounded corners, for boxes (Excalidraw's edges) */}
+      {targets.length > 0 && targets.every((el) => el.type === 'rectangle') && (
+        <Section label="Corners">
+          <div className="flex gap-1">
+            {(
+              [
+                ['Square', 0],
+                ['Rounded', ROUND_CORNERS],
+              ] as const
+            ).map(([name, radius]) => {
+              const rounded = (el: MavisElement) => ((el as RectangleElement).roundness ?? 0) > 0;
+              const picked = targets.every((el) => rounded(el) === radius > 0);
+              return (
+                <button
+                  key={name}
+                  className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                    picked
+                      ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                      : 'border-ui-border text-ui-muted hover:bg-ui-hover'
+                  }`}
+                  onClick={() =>
+                    applyEach(
+                      targets,
+                      () => ({ roundness: radius }) as Partial<MavisElement>,
+                      {},
+                      'roundness',
+                    )
+                  }
+                  aria-pressed={picked}
+                >
+                  {name}
+                </button>
+              );
+            })}
+          </div>
         </Section>
       )}
 
@@ -817,6 +871,16 @@ export default function StylePanel({
       {details}
     </aside>
   );
+}
+
+/** A shape's label, if it has one. */
+function labelOfShape(el: MavisElement): TextElement | undefined {
+  const elements = useElementsStore.getState().elements;
+  for (const b of el.boundElements ?? []) {
+    const t = b.type === 'text' ? elements.get(b.id) : undefined;
+    if (t && !t.isDeleted && t.type === 'text') return t as TextElement;
+  }
+  return undefined;
 }
 
 // ─── Sub-components ────────────────────────────────────────────
