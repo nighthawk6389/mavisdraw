@@ -24,10 +24,7 @@ const PresentationOverlay = lazyPanel(
   'Presenting',
 );
 const CommandPalette = lazyPanel(() => import('./components/command/CommandPalette'), 'Search');
-const MermaidDialog = lazyPanel(
-  () => import('./components/command/MermaidDialog'),
-  'Mermaid import',
-);
+const ImportDialog = lazyPanel(() => import('./components/export/ImportDialog'), 'Mermaid import');
 const ProposalsPanel = lazyPanel(() => import('./components/agent/ProposalsPanel'), 'Proposals');
 const AgentAccessDialog = lazyPanel(
   () => import('./components/agent/AgentAccessDialog'),
@@ -55,6 +52,7 @@ import ShareDialog from './components/collaboration/ShareDialog';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useClipboard } from './hooks/useClipboard';
 import { installDiagramAsCodePaste } from './import/diagramAsCode';
+import { installScenePaste } from './import/importText';
 import Toaster from './components/ui/Toaster';
 import { getCanvasController } from './components/canvas/canvasController';
 import { useAutoSnapshot } from './hooks/useAutoSnapshot';
@@ -113,6 +111,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   useKeyboard(interactionManagerRef);
   useClipboard();
   useEffect(() => installDiagramAsCodePaste(), []);
+  useEffect(() => installScenePaste(), []);
   // Warm every panel's code once the editor is idle (the ⌘K palette first:
   // until then, what's typed into it waits in its loading search box), so a
   // connection that drops later doesn't leave any of them unopenable
@@ -134,7 +133,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const showAgentChat = useUIStore((s) => s.showAgentChat);
   const showExportDialog = useUIStore((s) => s.showExportDialog);
   const showCommandPalette = useUIStore((s) => s.showCommandPalette);
-  const showMermaidDialog = useUIStore((s) => s.showMermaidDialog);
+  const showImportDialog = useUIStore((s) => s.showImportDialog);
   const showShortcuts = useUIStore((s) => s.showShortcuts);
   const [showShareDialog, setShowShareDialog] = useState(false);
 
@@ -355,9 +354,9 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       {showShortcuts && (
         <ShortcutsDialog onClose={() => useUIStore.getState().setShowShortcuts(false)} />
       )}
-      {showMermaidDialog && (
+      {showImportDialog && (
         <Suspense fallback={null}>
-          <MermaidDialog onClose={() => useUIStore.getState().setShowMermaidDialog(false)} />
+          <ImportDialog onClose={() => useUIStore.getState().setShowImportDialog(false)} />
         </Suspense>
       )}
       {showExportDialog && (

@@ -289,6 +289,127 @@ test.describe('Living architecture map', () => {
     expect(await h.els(page)).toHaveLength(0);
   });
 
+  test('Ctrl+O opens Import: a .mavisdraw file pasted as JSON comes in with its nested level', async ({
+    page,
+  }) => {
+    await pasteText(page, MERMAID);
+    await expect.poll(async () => (await h.els(page)).length).toBeGreaterThan(5);
+    // The page's own map, as the JSON a .mavisdraw file holds
+    const json = await page.evaluate(async () => {
+      const [{ useDiagramStore }, { useElementsStore }] = await Promise.all([
+        import('/src/stores/diagramStore.ts'),
+        import('/src/stores/elementsStore.ts'),
+      ]);
+      const { diagrams, activeDiagramId } = useDiagramStore.getState();
+      return JSON.stringify({
+        type: 'mavisdraw',
+        version: 1,
+        scene: {
+          rootDiagramId: activeDiagramId,
+          diagrams: [...diagrams.values()],
+          elements: [...useElementsStore.getState().elements.values()],
+        },
+      });
+    });
+    const before = await h.els(page);
+
+    await page.keyboard.press('Control+o');
+    const dialog = page.getByRole('dialog', { name: 'Import' });
+    await expect(dialog.getByRole('textbox', { name: 'Diagram to import' })).toBeFocused();
+    await dialog
+      .getByRole('textbox', { name: 'Diagram to import' })
+      .fill('```json\n' + json + '\n```');
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByTestId('toast').filter({ hasText: 'Imported 6 shapes and 1 nested diagram' }),
+    ).toBeVisible();
+
+    // A second copy, its own: what came in is selected, its portal opens a new level
+    const after = await h.els(page);
+    expect(after).toHaveLength(before.length * 2);
+    const portals = after.filter((e) => e.type === 'portal');
+    expect(portals).toHaveLength(2);
+    expect(portals[0].targetDiagramId).not.toBe(portals[1].targetDiagramId);
+    const fresh = after.filter((e) => !before.some((b) => b.id === e.id));
+    const selected = await h.selected(page);
+    expect(selected.length).toBeGreaterThan(0);
+    expect(selected.every((id) => fresh.some((e) => e.id === id))).toBe(true);
+  });
+
+  test('the Import dialog says what it reads, and chooses a file too', async ({ page }) => {
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Import' });
+    await dialog.getByRole('textbox', { name: 'Diagram to import' }).fill('{"hello": "world"}');
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(page.getByTestId('toast')).toContainText('Nothing to import');
+    // Still open, to fix what was pasted
+    await expect(dialog).toBeVisible();
+    const chooser = page.waitForEvent('filechooser');
+    await dialog.getByRole('button', { name: 'Choose a file…' }).click();
+    await chooser;
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test('a map in MavisDraw Markdown pasted on the canvas comes in laid out', async ({ page }) => {
+    await pasteText(
+      page,
+      [
+        '# Architecture: Checkout',
+        '',
+        '### Elements',
+        '',
+        '- [rectangle] "Shopper" (pattern: person)',
+        '- [rectangle] "API Gateway" (pattern: gateway)',
+        '- [portal] "Orders" → drills into "Orders"',
+        '- [rectangle] "order.placed" (pattern: topic)',
+        '- [rectangle] "Billing"',
+        '',
+        '### Connections',
+        '',
+        '- "Shopper" --> "API Gateway"',
+        '- "API Gateway" -->[REST] "Orders"',
+        '- "Orders" -->[publishes] "order.placed"',
+        '- "order.placed" --> "Billing"',
+        '',
+        '## Orders',
+        '',
+        '### Elements',
+        '',
+        '- [rectangle] "Orders API"',
+        '- [cylinder] "Orders DB"',
+        '',
+        '### Connections',
+        '',
+        '- "Orders API" -->[SQL] "Orders DB"',
+      ].join('\n'),
+    );
+    await expect
+      .poll(async () => (await h.els(page)).filter((e) => e.type === 'arrow').length)
+      .toBe(4);
+    const els = await h.els(page);
+    expect(labels(els)).toEqual(
+      expect.arrayContaining(['API Gateway', 'Billing', 'Shopper', 'order.placed']),
+    );
+    // Laid out: no shape on another
+    const shapes = els.filter((e) => e.type === 'rectangle' || e.type === 'portal');
+    expect(shapes).toHaveLength(5);
+    for (const a of shapes) {
+      for (const b of shapes) {
+        if (a === b) continue;
+        const apart =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y;
+        expect(apart, `${a.id} on ${b.id}`).toBe(true);
+      }
+    }
+    // One undo step takes it all back
+    await page.getByTestId('toast').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await h.els(page)).length).toBe(0);
+  });
+
   test('a Mermaid import is one undo step', async ({ page }) => {
     await pasteText(page, MERMAID);
     await expect.poll(async () => (await h.els(page)).length).toBeGreaterThan(5);
@@ -320,7 +441,7 @@ test.describe('Living architecture map', () => {
     await expect(page.getByRole('combobox', { name: /Search shapes/ })).toBeFocused();
     await page.keyboard.type('mermaid');
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Import from Mermaid' });
+    const dialog = page.getByRole('dialog', { name: 'Import' });
     await dialog.getByRole('button', { name: 'Use an example' }).click();
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect(dialog).toHaveCount(0);

@@ -137,7 +137,7 @@ Left as it was: a server-origin write landing during a room's final store could 
   - **registrations** are rate-limited per address and cleared after a day if nobody signed in with them, but a determined client can still add rows.
 - ~~**Model + views** (one component shown at several levels)~~ — done: an architecture model under the diagrams (components with details, tags and links; relationships across levels), renames everywhere, a component panel, Structurizr export. See `docs/model-layer.md` and its follow-ups above.
 - ~~**Cylinder/queue shapes**~~: done. `cylinder` (datastore) and `queue` element types; Mermaid `[(db)]` imports as a cylinder; draw.io, Excalidraw (as rounded boxes) and Miro (`can`) export them.
-- **LLM-markdown paste** — importing a `.md` file in the format now works (Import: each level laid out like Mermaid, e.g. `docs/architecture-map.md`); pasting it onto the canvas still doesn't.
+- ~~**LLM-markdown paste**~~ — done: importing a `.md` file, pasting its text into Import (Ctrl/⌘+O) or onto the canvas all work, laid out with `layoutScene`. A `.mavisdraw` file's JSON pastes the same way.
 - **Portal cards crowd their text**: on a portal linked to GitHub, the "+N more" line overlaps the repository line under the title (seen importing `docs/architecture-map.md`).
 
 ### Roadmap Phase 1 items not done yet
@@ -220,7 +220,7 @@ Shapes for the messaging, data and systems patterns (`packages/export/src/stenci
 - **Mermaid, draw.io, Excalidraw and Miro exports draw a box** (`packages/compat/src/*`). draw.io has shapes for some (`shape=mxgraph.…`), Mermaid for a few (`[/ /]`, `{{ }}` for the hexagon), Excalidraw none.
 - **No tools of their own**: only Datastore and Queue have keys (B, U). The most used patterns (topic, cache, external system) could have keys, or a "recent patterns" row in the toolbar.
 - **The model's kind is one per pattern** (`packages/llm/src/stencils.ts`): a gateway is a service, though some teams think of an API gateway as infrastructure.
-- **The deserializer** (`packages/llm/src/deserialize.ts`) lays a pattern out at the plain box's size (180×80), not its own: the llm package can't see the sizes in `@mavisdraw/export`.
+- ~~**The deserializer lays a pattern out at 180×80**~~ — handled where it matters: importing Markdown in the app and the draw-map skill run `layoutScene` (`packages/export/src/layoutScene.ts`), which sizes each pattern as its stencil. `deserializeScene` alone (the MCP's `get_map` round trip) still uses the grid.
 
 ### Editor audit (2026-11-28) — what's still open
 

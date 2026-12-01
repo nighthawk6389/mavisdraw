@@ -150,9 +150,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       {
         id: 'cmd-mermaid',
         kind: 'command',
-        title: 'Import from Mermaid…',
-        subtitle: 'Paste a flowchart; subgraphs become nested diagrams',
-        run: () => useUIStore.getState().setShowMermaidDialog(true),
+        title: 'Import (file, JSON, Markdown or Mermaid)…',
+        subtitle: 'Paste a .mavisdraw file or a map as text, or choose a file',
+        run: () => useUIStore.getState().setShowImportDialog(true),
       },
       {
         id: 'cmd-repo',

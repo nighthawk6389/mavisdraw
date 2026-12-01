@@ -31,7 +31,7 @@ interface UIState {
 
   // Command palette & diagram-as-code import
   showCommandPalette: boolean;
-  showMermaidDialog: boolean;
+  showImportDialog: boolean;
   /** "Connect a coding agent": MCP access tokens and setup. */
   showAgentAccess: boolean;
   /** Insert a template into the diagram on screen. */
@@ -63,7 +63,7 @@ interface UIState {
   toggleGitHubDialog: () => void;
   toggleAgentChat: () => void;
   setShowCommandPalette: (show: boolean) => void;
-  setShowMermaidDialog: (show: boolean) => void;
+  setShowImportDialog: (show: boolean) => void;
   setShowAgentAccess: (show: boolean) => void;
   setShowTemplateDialog: (show: boolean) => void;
   setShowShortcuts: (show: boolean) => void;
@@ -108,7 +108,7 @@ export const useUIStore = create<UIState>((set) => ({
   showGitHubDialog: false,
   showAgentChat: false,
   showCommandPalette: false,
-  showMermaidDialog: false,
+  showImportDialog: false,
   showAgentAccess: false,
   showTemplateDialog: false,
   showShortcuts: false,
@@ -166,7 +166,7 @@ export const useUIStore = create<UIState>((set) => ({
   },
 
   setShowCommandPalette: (show: boolean) => set({ showCommandPalette: show }),
-  setShowMermaidDialog: (show: boolean) => set({ showMermaidDialog: show }),
+  setShowImportDialog: (show: boolean) => set({ showImportDialog: show }),
   setShowAgentAccess: (show: boolean) => set({ showAgentAccess: show }),
   setShowTemplateDialog: (show: boolean) => set({ showTemplateDialog: show }),
 

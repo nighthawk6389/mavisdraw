@@ -55,9 +55,9 @@ export default function EmptyCanvasHint() {
         <button
           type="button"
           className={action}
-          onClick={() => useUIStore.getState().setShowMermaidDialog(true)}
+          onClick={() => useUIStore.getState().setShowImportDialog(true)}
         >
-          From Mermaid
+          Import
         </button>
         <span className="hidden sm:inline">
           or draw: <kbd className="rounded bg-ui-hover px-1">R</kbd> box ·{' '}

@@ -1,0 +1,251 @@
+import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { ExcalidrawFile } from '@mavisdraw/compat';
+import { useElementsStore } from '../stores/elementsStore';
+import { useDiagramStore } from '../stores/diagramStore';
+import { reglueArrowEndpoints } from '../stores/elementBindings';
+import { toast } from '../stores/toastStore';
+import { registerNewDiagram } from '../services/diagramSync';
+import { useSelectionStore } from '../stores/selectionStore';
+import { getCanvasController } from '../components/canvas/canvasController';
+import { registerTextPasteHandler } from '../hooks/useClipboard';
+import { remapImport } from './remapImport';
+import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
+
+export type ImportFormat = 'mavisdraw' | 'excalidraw' | 'drawio' | 'markdown' | 'mermaid' | 'png';
+
+/** MavisDraw's Markdown (docs/llm-markdown-syntax.md): a title, then an Elements list. */
+export function looksLikeMapMarkdown(text: string): boolean {
+  return /^\s*#\s+\S/.test(text) && /^###\s+Elements\s*$/m.test(text);
+}
+
+/**
+ * Text as it was meant: what's inside a fenced code block (```json … ```)
+ * when that's all there is, as an assistant's answer often wraps a file.
+ */
+export function unfence(text: string): string {
+  const fenced = /^\s*```[\w-]*\s*\n([\s\S]*?)\n\s*```\s*$/.exec(text);
+  return fenced ? fenced[1] : text;
+}
+
+/**
+ * What a text is, by its content (and its file name, when there is one):
+ * a .mavisdraw file (or just its scene: diagrams, elements and the root),
+ * an Excalidraw file, a draw.io diagram, a map in MavisDraw's Markdown or
+ * a Mermaid flowchart. Null for anything else.
+ */
+export function detectTextFormat(text: string, filename?: string): ImportFormat | null {
+  const ext = filename?.split('.').pop()?.toLowerCase();
+  if (ext === 'mmd' || ext === 'mermaid' || looksLikeMermaid(text)) return 'mermaid';
+  if (looksLikeMapMarkdown(text)) return 'markdown';
+  if (ext === 'mavisdraw') return 'mavisdraw';
+  if (ext === 'excalidraw') return 'excalidraw';
+  if (ext === 'drawio') return 'drawio';
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (parsed.type === 'mavisdraw') return 'mavisdraw';
+    if (parsed.type === 'excalidraw') return 'excalidraw';
+    if (asScene(parsed)) return 'mavisdraw';
+  } catch {
+    if (text.includes('<mxfile') || text.includes('<mxGraphModel')) return 'drawio';
+  }
+  return null;
+}
+
+/** A bare scene ({ diagrams, elements, rootDiagramId }), or one under `scene`. */
+function asScene(value: Record<string, unknown>): Record<string, unknown> | null {
+  const scene = (value.scene ?? value) as Record<string, unknown>;
+  return Array.isArray(scene.diagrams) && Array.isArray(scene.elements) ? scene : null;
+}
+
+/** A .mavisdraw file's text, from a whole file or just its scene. */
+function asMavisDrawFile(text: string): string {
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  if (parsed.type === 'mavisdraw') return text;
+  const scene = asScene(parsed)!;
+  const diagrams = scene.diagrams as Diagram[];
+  return JSON.stringify({
+    type: 'mavisdraw',
+    version: 1,
+    appVersion: '0.1.0',
+    exportedAt: Date.now(),
+    scene: {
+      ...scene,
+      rootDiagramId:
+        scene.rootDiagramId ?? diagrams.find((d) => !d.parentDiagramId)?.id ?? diagrams[0]?.id,
+    },
+  });
+}
+
+const SUPPORTED =
+  'a .mavisdraw file (or its JSON), a map in MavisDraw Markdown, Mermaid, Excalidraw, ' +
+  'draw.io or a PNG exported from MavisDraw';
+
+/**
+ * Import pasted or loaded text into the diagram on screen: its top level
+ * joins this diagram, its nested diagrams become this project's. False
+ * (with the reason shown) when it isn't something MavisDraw reads.
+ */
+export async function importText(raw: string, filename?: string): Promise<boolean> {
+  const text = unfence(raw);
+  const format = detectTextFormat(text, filename);
+  if (!format) {
+    toast(`Nothing to import: paste or choose ${SUPPORTED}.`, 'error');
+    return false;
+  }
+  if (format === 'mermaid') {
+    const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
+    return importMermaidText(text, at);
+  }
+  return importScene(format, text);
+}
+
+/** Import a file: by its name and content (a PNG exported from MavisDraw carries its scene). */
+export async function importFile(file: File): Promise<boolean> {
+  if (file.name.toLowerCase().endsWith('.png')) {
+    return importScene('png', await file.arrayBuffer());
+  }
+  return importText(await file.text(), file.name);
+}
+
+/** Import a scene in one of the file formats into the diagram on screen, as one undo step. */
+export async function importScene(
+  format: Exclude<ImportFormat, 'mermaid'>,
+  content: string | ArrayBuffer,
+): Promise<boolean> {
+  try {
+    // Parsers load on demand so they don't weigh down the editor bundle
+    const [exportModule, compat] = await Promise.all([
+      import('@mavisdraw/export'),
+      import('@mavisdraw/compat'),
+    ]);
+    let diagrams: Diagram[] = [];
+    let elements: MavisElement[] = [];
+    let rootDiagramId: string | undefined;
+    switch (format) {
+      case 'markdown': {
+        // Names and connections, no positions: laid out as the draw-map
+        // skill lays it out, every level
+        const { deserializeScene } = await import('@mavisdraw/llm');
+        const scene = exportModule.layoutScene(deserializeScene(content as string));
+        ({ diagrams, elements, rootDiagramId } = scene);
+        break;
+      }
+      case 'mavisdraw': {
+        const result = exportModule.importMavisDrawFile(asMavisDrawFile(content as string));
+        ({ diagrams, elements, rootDiagramId } = result);
+        break;
+      }
+      case 'excalidraw': {
+        const file = JSON.parse(content as string) as ExcalidrawFile;
+        const result = compat.importFromExcalidraw(file);
+        ({ diagrams, elements } = result);
+        break;
+      }
+      case 'drawio': {
+        const result = compat.importFromDrawio(content as string);
+        ({ diagrams, elements } = result);
+        break;
+      }
+      case 'png': {
+        const result = exportModule.importFromPng(content as ArrayBuffer);
+        if (!result) {
+          toast('This PNG has no MavisDraw diagram in it.', 'error');
+          return false;
+        }
+        ({ diagrams, elements } = result);
+        break;
+      }
+    }
+
+    if (elements.length === 0 && diagrams.length === 0) {
+      toast('Nothing to import: it has no shapes.', 'error');
+      return false;
+    }
+
+    // Into this project: the file's top level joins the diagram on screen,
+    // its nested diagrams become this project's (fresh ids throughout, so
+    // nothing is written back to where the file came from, and importing
+    // twice doesn't collide). Nothing already here is replaced.
+    const { diagrams: current, activeDiagramId } = useDiagramStore.getState();
+    const target = current.get(activeDiagramId);
+    if (!target) return false;
+    const imported = remapImport({ diagrams, elements, rootDiagramId }, target);
+
+    const store = useElementsStore.getState();
+    store.beginHistoryBatch();
+    try {
+      store.pushHistory();
+      useDiagramStore.setState((prev) => {
+        const next = new Map(prev.diagrams);
+        for (const d of imported.diagrams) next.set(d.id, d);
+        return { diagrams: next };
+      });
+      useElementsStore.setState((prev) => {
+        const next = new Map(prev.elements);
+        for (const el of imported.elements) next.set(el.id, el);
+        // Connectors onto their shapes now, whatever the file said their
+        // points were (not only once a shape is moved)
+        for (const el of imported.elements) {
+          if ((el.type === 'arrow' || el.type === 'line') && (el.startBinding || el.endBinding)) {
+            reglueArrowEndpoints(next, el.id);
+          }
+        }
+        return { elements: next };
+      });
+      for (const d of imported.diagrams) registerNewDiagram(d);
+    } finally {
+      useElementsStore.getState().endHistoryBatch();
+    }
+    // What came in, selected and in view, as a paste would be
+    useSelectionStore
+      .getState()
+      .selectMultiple(
+        imported.elements
+          .filter(
+            (el) =>
+              el.diagramId === target.id &&
+              !el.isDeleted &&
+              !('containerId' in el && el.containerId),
+          )
+          .map((el) => el.id),
+      );
+    getCanvasController()?.invalidate();
+    getCanvasController()?.zoomToSelection();
+
+    const shapes = elements.filter(
+      (el) => el.type !== 'text' && el.type !== 'arrow' && el.type !== 'line',
+    ).length;
+    const levels = imported.diagrams.length;
+    toast(
+      `Imported ${shapes} shape${shapes === 1 ? '' : 's'}` +
+        (levels > 0 ? ` and ${levels} nested diagram${levels === 1 ? '' : 's'}` : ''),
+      'success',
+      { label: 'Undo', run: () => useElementsStore.getState().undo() },
+    );
+    return true;
+  } catch (err) {
+    console.error('Import failed:', err);
+    toast(`Couldn't import: ${err instanceof Error ? err.message : 'unknown error'}`, 'error');
+    return false;
+  }
+}
+
+let installed = false;
+
+/**
+ * Paste a whole diagram onto the canvas: a .mavisdraw file's JSON (or just
+ * its scene), Excalidraw JSON, draw.io XML or a map in MavisDraw's Markdown.
+ * (Mermaid has its own handler; copied shapes come as MavisDraw's own
+ * clipboard data and never reach here.)
+ */
+export function installScenePaste(): void {
+  if (installed) return;
+  installed = true;
+  registerTextPasteHandler((raw) => {
+    const text = unfence(raw);
+    const format = detectTextFormat(text);
+    if (!format || format === 'mermaid' || format === 'png') return false;
+    void importScene(format, text);
+    return true;
+  });
+}
