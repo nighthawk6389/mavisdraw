@@ -428,4 +428,35 @@ test.describe('Connectors', () => {
     expect(label!.width).toBeLessThanOrEqual(212);
     expect(label!.height).toBeGreaterThan(label!.fontSize * 1.25 * 1.5);
   });
+
+  test('a reply runs beside its request; a connector can be reversed', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]);
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [620, 160]);
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [560, 130]);
+    await page.keyboard.press('a');
+    await drag(page, [560, 130], [160, 130]);
+    await page.keyboard.press('Escape');
+    const arrows = async () =>
+      (await elements(page)).filter((e) => e.type === 'arrow') as Array<
+        El & { startArrowhead: string; endArrowhead: string }
+      >;
+    const [one, two] = await arrows();
+    expect(one.startBinding?.elementId).toBe(two.endBinding?.elementId);
+    // Not on top of each other
+    const yOf = (a: El, i: number) => a.y + a.points![i][1];
+    expect(Math.abs(yOf(one, 0) - yOf(two, 1))).toBeGreaterThan(10);
+
+    // The first reversed from its menu: it now runs from the right box to the left
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + 360, b.y + yOf(one, 0), { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Reverse direction' }).click();
+    const reversed = (await arrows()).find((a) => a.id === one.id)!;
+    expect(reversed.startBinding?.elementId).toBe(one.endBinding?.elementId);
+    expect(reversed.endBinding?.elementId).toBe(one.startBinding?.elementId);
+    expect(reversed.endArrowhead).toBe(one.startArrowhead);
+    expect(reversed.startArrowhead).toBe(one.endArrowhead);
+  });
 });

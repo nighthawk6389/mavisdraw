@@ -25,6 +25,7 @@ import {
   isLinear,
   cascadeDelete,
   reglueArrowEndpoints,
+  reglueParallels,
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
@@ -885,6 +886,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         } as MavisElement);
       }
       // The end goes onto the outline now, not the next time the shape moves
+      reglueArrowEndpoints(next, arrowId);
+      // ...and others joining the same two shapes make room for it
+      reglueParallels(next, arrowId);
       reglueArrowEndpoints(next, arrowId);
 
       return { elements: next };

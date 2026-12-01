@@ -203,3 +203,43 @@ describe('a connector attached at a connection dot keeps that side', () => {
     expect((get(arrow.id) as LinearElement).startBinding).toBeNull();
   });
 });
+
+describe('connectors joining the same two shapes', () => {
+  it('a reply runs beside the request instead of on top of it, and both follow the shapes', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 0);
+    const request = addArrow([
+      [100, 30],
+      [400, 30],
+    ]);
+    store().bindArrow(request.id, 'start', a.id, 0);
+    store().bindArrow(request.id, 'end', b.id, 0);
+    // Alone: straight between the middles
+    const alone = ends(request.id);
+    expect(alone.start[0]).toBeCloseTo(100);
+    expect(alone.start[1]).toBeCloseTo(30);
+    expect(alone.end[0]).toBeCloseTo(400);
+    expect(alone.end[1]).toBeCloseTo(30);
+
+    const reply = addArrow([
+      [400, 30],
+      [100, 30],
+    ]);
+    store().bindArrow(reply.id, 'start', b.id, 0);
+    store().bindArrow(reply.id, 'end', a.id, 0);
+    const r = ends(request.id);
+    const p = ends(reply.id);
+    // Side by side, 16 apart, still on the boxes' facing sides
+    expect(Math.abs(r.start[1] - p.end[1])).toBeCloseTo(16);
+    expect(r.start[0]).toBeCloseTo(100);
+    expect(p.start[0]).toBeCloseTo(400);
+    expect(r.start[1]).toBeCloseTo(r.end[1]);
+
+    // Moved: still apart
+    store().updateElement(b.id, { y: 200 });
+    const r2 = ends(request.id);
+    const p2 = ends(reply.id);
+    const gap = Math.hypot(r2.start[0] - p2.end[0], r2.start[1] - p2.end[1]);
+    expect(gap).toBeGreaterThan(10);
+  });
+});

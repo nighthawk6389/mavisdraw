@@ -17,6 +17,7 @@ import {
 import {
   cylinderPaths,
   outlineExit,
+  pointInOutline,
   queuePaths,
   stencilInsets,
   stencilOutline,
@@ -343,6 +344,117 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
   }
 }
 
+/** Room between connectors that join the same two shapes, side by side. */
+const PARALLEL_SPACING = 16;
+
+/** A straight connector joined at both ends, with neither end at a fixed dot. */
+function isFloatingStraight(el: MavisElement | undefined): el is LinearElement {
+  if (!el || el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) return false;
+  const l = el as LinearElement;
+  return (
+    l.routingMode !== 'elbow' &&
+    l.points.length === 2 &&
+    !!l.startBinding &&
+    !!l.endBinding &&
+    l.startBinding.elementId !== l.endBinding.elementId &&
+    !l.startBinding.anchor &&
+    !l.endBinding.anchor
+  );
+}
+
+/** The straight connectors joining the same two shapes as `arrow` (it too), in a stable order. */
+function parallelsOf(next: Map<string, MavisElement>, arrow: LinearElement): LinearElement[] {
+  if (!isFloatingStraight(arrow)) return [];
+  const a = arrow.startBinding!.elementId;
+  const b = arrow.endBinding!.elementId;
+  const shape = next.get(a);
+  const found: LinearElement[] = [];
+  for (const bound of shape?.boundElements ?? []) {
+    const el = next.get(bound.id);
+    if (!isFloatingStraight(el)) continue;
+    const ends = [el.startBinding!.elementId, el.endBinding!.elementId];
+    if (ends.includes(a) && ends.includes(b)) found.push(el);
+  }
+  return found.sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+}
+
+/**
+ * How far to the side a straight connector runs so it doesn't lie on
+ * another joining the same two shapes (a request and its reply, draw.io):
+ * spread evenly about the line between their middles, measured the same
+ * way whichever direction each one goes.
+ */
+function parallelOffset(next: Map<string, MavisElement>, arrow: LinearElement): number {
+  const all = parallelsOf(next, arrow);
+  if (all.length < 2) return 0;
+  const k = all.findIndex((el) => el.id === arrow.id);
+  const offset = (k - (all.length - 1) / 2) * PARALLEL_SPACING;
+  return arrow.startBinding!.elementId < arrow.endBinding!.elementId ? offset : -offset;
+}
+
+/** A shape's outline as polygons, in canvas coordinates (unturned). */
+function outlineOf(el: MavisElement): Array<[number, number][]> {
+  const { x, y, width: w, height: h } = el;
+  const stencil =
+    el.type === 'rectangle' ? stencilOutline((el as RectangleElement).stencil, w, h) : null;
+  if (stencil) {
+    return stencil.map((poly) => poly.map(([px, py]) => [x + px, y + py] as [number, number]));
+  }
+  if (el.type === 'ellipse') {
+    return [
+      Array.from({ length: 48 }, (_, i) => {
+        const t = (i / 48) * Math.PI * 2;
+        const px = x + w / 2 + (w / 2) * Math.cos(t);
+        return [px, y + h / 2 + (h / 2) * Math.sin(t)] as [number, number];
+      }),
+    ];
+  }
+  if (el.type === 'diamond') {
+    return [[[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]];
+  }
+  if (el.type === 'triangle') return [[[x + w / 2, y], [x + w, y + h], [x, y + h]]];
+  return [[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]];
+}
+
+/**
+ * Where a straight connector between two shapes leaves `shape` when it runs
+ * `offset` to the side of the line between their middles, `gap` outside;
+ * null when that line would miss the shape (too far to the side).
+ */
+function offsetEdgePoint(
+  shape: MavisElement,
+  other: MavisElement,
+  offset: number,
+  gap: number,
+): Point | null {
+  const from = { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
+  const to = { x: other.x + other.width / 2, y: other.y + other.height / 2 };
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return null;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const start: [number, number] = [from.x + nx * offset, from.y + ny * offset];
+  const polys = outlineOf(shape);
+  if (!pointInOutline(polys, start[0], start[1])) return null;
+  const hit = outlineExit(polys, start[0], start[1], start[0] + dx, start[1] + dy);
+  if (!hit) return null;
+  return { x: hit[0] + (dx / len) * gap, y: hit[1] + (dy / len) * gap };
+}
+
+/**
+ * After a connector is joined to two shapes: the others joining the same
+ * two take their places side by side.
+ */
+export function reglueParallels(next: Map<string, MavisElement>, arrowId: string): void {
+  const arrow = next.get(arrowId);
+  if (!isFloatingStraight(arrow)) return;
+  for (const el of parallelsOf(next, arrow)) {
+    if (el.id !== arrowId) reglueArrowEndpoints(next, el.id);
+  }
+}
+
 /**
  * Whether an end attached at a connection dot keeps it: not once where the
  * connector goes (`toward`) is behind its shape, past the far side from the
@@ -465,10 +577,24 @@ function glueEndpoints(
       setPoint(last, x, y);
     }
   } else {
-    // Each end aims at its neighbouring point: a bent connector keeps the
-    // side it leaves from (for a straight one that's the other end)
-    if (start && arrow.startBinding) place(0, 1, start, arrow.startBinding);
-    if (end && arrow.endBinding) place(last, last - 1, end, arrow.endBinding);
+    // A straight one beside others joining the same two shapes runs alongside them
+    const offset = start || end ? parallelOffset(next, arrow) : 0;
+    const from = offset ? next.get(arrow.startBinding!.elementId) : undefined;
+    const to = offset ? next.get(arrow.endBinding!.elementId) : undefined;
+    const s =
+      from && to && !from.angle && !to.angle
+        ? offsetEdgePoint(from, to, offset, arrow.startBinding!.gap)
+        : null;
+    const e = s && from && to ? offsetEdgePoint(to, from, -offset, arrow.endBinding!.gap) : null;
+    if (s && e) {
+      setPoint(0, s.x, s.y);
+      setPoint(last, e.x, e.y);
+    } else {
+      // Each end aims at its neighbouring point: a bent connector keeps the
+      // side it leaves from (for a straight one that's the other end)
+      if (start && arrow.startBinding) place(0, 1, start, arrow.startBinding);
+      if (end && arrow.endBinding) place(last, last - 1, end, arrow.endBinding);
+    }
   }
   if (glued && (always || moved)) {
     const updated = bump(arrow, { points });
