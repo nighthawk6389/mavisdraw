@@ -147,3 +147,48 @@ describe('the diagram tree', () => {
     expect(useUIStore.getState().showDiagramTree).toBe(false);
   });
 });
+
+describe('the next step of a flow (Ctrl/Cmd+Arrow)', () => {
+  const live = () => Array.from(store().elements.values()).filter((e) => !e.isDeleted);
+
+  it('adds a shape like the selected one beside it, joined to it, and selects it', () => {
+    const a = addRect(0, 0);
+    store().updateElement(a.id, { strokeColor: '#e03131' });
+    useSelectionStore.getState().select(a.id);
+    expect(actions.addConnectedShape({ x: 1, y: 0 })).toBe(true);
+    const next = live().find((e) => e.type === 'rectangle' && e.id !== a.id)!;
+    expect(next).toMatchObject({ x: 180, y: 0, width: 100, height: 60, strokeColor: '#e03131' });
+    const arrow = live().find((e) => e.type === 'arrow') as LinearElement;
+    expect(arrow.startBinding?.elementId).toBe(a.id);
+    expect(arrow.endBinding?.elementId).toBe(next.id);
+    expect(Array.from(useSelectionStore.getState().selectedIds)).toEqual([next.id]);
+    // One undo step takes both away
+    store().undo();
+    expect(live().map((e) => e.id)).toEqual([a.id]);
+  });
+
+  it('again the same way: alongside the last, not on top of it', () => {
+    const a = addRect(0, 0);
+    useSelectionStore.getState().select(a.id);
+    actions.addConnectedShape({ x: 0, y: 1 });
+    useSelectionStore.getState().select(a.id);
+    actions.addConnectedShape({ x: 0, y: 1 });
+    const below = live().filter((e) => e.type === 'rectangle' && e.id !== a.id);
+    expect(below).toHaveLength(2);
+    expect(below[0].y).toBe(140);
+    expect(below[1].y).toBe(140);
+    expect(Math.abs(below[1].x - below[0].x)).toBeGreaterThanOrEqual(100);
+    expect(live().filter((e) => e.type === 'arrow')).toHaveLength(2);
+  });
+
+  it('nothing for text, a connector or several shapes', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 0);
+    useSelectionStore.getState().selectMultiple([a.id, b.id]);
+    expect(actions.addConnectedShape({ x: 1, y: 0 })).toBe(false);
+    const t = store().createElement('text', D, 0, 200, 50, 20);
+    store().addElement(t);
+    useSelectionStore.getState().select(t.id);
+    expect(actions.addConnectedShape({ x: 1, y: 0 })).toBe(false);
+  });
+});

@@ -116,4 +116,75 @@ test.describe('Keyboard, undo and paste', () => {
     await page.keyboard.press('Escape');
     expect(await selected(page)).toHaveLength(0);
   });
+
+  test('typing with a shape selected writes its label; a tool letter then a drag still draws', async ({
+    page,
+  }) => {
+    const label = () =>
+      hooks(page, (h) =>
+        (h.getActiveElements() as unknown as Array<{ type: string; text?: string }>)
+          .filter((e) => e.type === 'text')
+          .map((e) => e.text),
+      );
+    const tool = () =>
+      page.evaluate(
+        async () => (await import('/src/stores/toolStore.ts')).useToolStore.getState().activeTool,
+      );
+
+    // A word, starting with a tool's letter: it's the label, and no tool changed
+    await drawBox(page, 200, 200);
+    await page.keyboard.type('hello');
+    await page.keyboard.press('Escape');
+    expect(await label()).toEqual(['hello']);
+    expect(await tool()).toBe('select');
+
+    // Typed onto it again: the words are replaced
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
+    expect(await label()).toEqual(['Payments']);
+
+    // A tool's letter, then drawing: the tool, as before
+    await page.keyboard.press('e');
+    expect(await tool()).toBe('ellipse');
+    const b = await canvasBox(page);
+    await page.mouse.move(b.x + 400, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 500, b.y + 260, { steps: 4 });
+    await page.mouse.up();
+    expect((await shapes(page)).map((e) => e.type).sort()).toEqual(['ellipse', 'rectangle']);
+    expect(await label()).toEqual(['Payments']);
+  });
+
+  test('a flow from the keyboard: type a label, Ctrl+Arrow for the next shape, type its label', async ({
+    page,
+  }) => {
+    await drawBox(page, 150, 200);
+    await page.keyboard.type('Web');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${mod}+ArrowRight`);
+    await page.keyboard.type('API');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${mod}+ArrowRight`);
+    await page.keyboard.type('Orders DB');
+    await page.keyboard.press('Escape');
+
+    const els = (await hooks(page, (h) => h.getActiveElements())) as unknown as Array<{
+      id: string;
+      type: string;
+      x: number;
+      text?: string;
+      containerId?: string;
+      startBinding?: { elementId: string } | null;
+      endBinding?: { elementId: string } | null;
+    }>;
+    const nameOf = (id?: string) =>
+      els.find((e) => e.type === 'text' && e.containerId === id)?.text;
+    const boxes = els.filter((e) => e.type === 'rectangle').sort((a, b) => a.x - b.x);
+    expect(boxes.map((b) => nameOf(b.id))).toEqual(['Web', 'API', 'Orders DB']);
+    const links = els
+      .filter((e) => e.type === 'arrow')
+      .map((a) => `${nameOf(a.startBinding?.elementId)} → ${nameOf(a.endBinding?.elementId)}`)
+      .sort();
+    expect(links).toEqual(['API → Orders DB', 'Web → API']);
+  });
 });

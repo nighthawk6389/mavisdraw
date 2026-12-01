@@ -162,6 +162,89 @@ export function duplicateBeside(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): vo
   getCanvasController()?.invalidate();
 }
 
+/** Shapes Ctrl/Cmd+Arrow adds the next step of a flow from. */
+const FLOW_SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+/** Room between a shape and the next one added from it. */
+const FLOW_GAP = 80;
+
+/**
+ * Ctrl/Cmd+Arrow (Excalidraw's flowchart keys): the next step of a flow.
+ * A shape like the selected one, beside it that way, joined to it by a
+ * connector, and selected so its label can be typed straight away. Another
+ * press the same way goes alongside the last rather than on top of it.
+ * False when there isn't one shape selected to add from.
+ */
+export function addConnectedShape(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): boolean {
+  const [source] = selectedElements();
+  if (selectedIds().length !== 1 || !source || source.isLocked || !FLOW_SHAPES.has(source.type)) {
+    return false;
+  }
+  const store = useElementsStore.getState();
+  const { width, height } = source;
+  const base = {
+    x: source.x + direction.x * (width + FLOW_GAP),
+    y: source.y + direction.y * (height + FLOW_GAP),
+  };
+  // Clear of what's there: alongside, one side then the other, further each time
+  const others = Array.from(store.elements.values()).filter(
+    (e) =>
+      !e.isDeleted &&
+      e.diagramId === source.diagramId &&
+      e.type !== 'text' &&
+      e.type !== 'arrow' &&
+      e.type !== 'line',
+  );
+  const free = (x: number, y: number) =>
+    !others.some(
+      (e) => x < e.x + e.width && e.x < x + width && y < e.y + e.height && e.y < y + height,
+    );
+  let at = base;
+  for (let i = 1; i <= 8 && !free(at.x, at.y); i++) {
+    const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+    at =
+      direction.x !== 0
+        ? { x: base.x, y: base.y + k * (height + FLOW_GAP / 2) }
+        : { x: base.x + k * (width + FLOW_GAP / 2), y: base.y };
+  }
+
+  const shape = store.createElement(source.type, source.diagramId, at.x, at.y, width, height);
+  // Looks like the one it follows
+  Object.assign(shape, {
+    strokeColor: source.strokeColor,
+    backgroundColor: source.backgroundColor,
+    fillStyle: source.fillStyle,
+    strokeWidth: source.strokeWidth,
+    strokeStyle: source.strokeStyle,
+    roughness: source.roughness,
+    opacity: source.opacity,
+    ...('roundness' in source ? { roundness: (source as { roundness?: number }).roundness } : {}),
+    ...('stencil' in source ? { stencil: (source as { stencil?: string }).stencil } : {}),
+  });
+  const from = { x: source.x + width / 2, y: source.y + height / 2 };
+  const to = { x: at.x + width / 2, y: at.y + height / 2 };
+  const arrow = store.createElement('arrow', source.diagramId, from.x, from.y, 1, 1);
+  (arrow as { points: [number, number][] }).points = [
+    [0, 0],
+    [to.x - from.x, to.y - from.y],
+  ];
+
+  store.beginHistoryBatch();
+  try {
+    store.addElement(shape);
+    store.addElement(arrow);
+    // Bound, its ends go onto the outlines facing each other
+    store.bindArrow(arrow.id, 'start', source.id, 4);
+    store.bindArrow(arrow.id, 'end', shape.id, 4);
+  } finally {
+    store.endHistoryBatch();
+  }
+  useSelectionStore.getState().select(shape.id);
+  const controller = getCanvasController();
+  controller?.reveal?.({ x: at.x, y: at.y, width, height });
+  controller?.invalidate();
+  return true;
+}
+
 /** Shift+H / Shift+V: mirror the selection (one undo step; connectors stay attached). */
 export function flip(axis: FlipAxis): void {
   const updates = flipChanges(selectedElements(), axis);

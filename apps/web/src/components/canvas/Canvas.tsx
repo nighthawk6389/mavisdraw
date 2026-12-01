@@ -273,6 +273,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // editor actually having focus. Without this, fast typing loses the first
   // letters, and they trigger tool shortcuts instead ("A" → arrow tool).
   const typeaheadRef = useRef<{ text: string; since: number } | null>(null);
+  /** The editor opening now replaces the words (typing onto a selected shape). */
+  const replaceOnOpenRef = useRef(false);
   /**
    * The press now in progress opened the text editor (a double-click's
    * second press). Its mousedown must not move focus to the page, or keys
@@ -995,11 +997,19 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const portal = useElementsStore.getState().elements.get(portalId);
         if (portal) handlePortalDrillDownRef.current(portal);
       },
-      editLabel: (elementId: string) => {
+      editLabel: (elementId: string, typed?: string) => {
         const el = useElementsStore.getState().elements.get(elementId);
         if (!el || el.isDeleted || el.isLocked) return;
+        // Typed onto the selection: the words replace what was there
+        replaceOnOpenRef.current = typed !== undefined;
+        const start = (target: MavisElement, isNew: boolean) => {
+          startTextEditingRef.current(target, isNew);
+          if (typed !== undefined && typeaheadRef.current) {
+            typeaheadRef.current.text = typed + typeaheadRef.current.text;
+          }
+        };
         if (el.type === 'text') {
-          startTextEditingRef.current(el, false);
+          start(el, false);
           return;
         }
         const label = el.boundElements
@@ -1007,9 +1017,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           .map((b) => useElementsStore.getState().elements.get(b.id))
           .find((t) => t && !t.isDeleted);
         if (label && el.type !== 'arrow' && el.type !== 'line') {
-          startTextEditingRef.current(label, false);
+          start(label, false);
         } else {
-          startTextEditingRef.current(el, !label);
+          start(el, !label);
         }
       },
     });
@@ -1344,9 +1354,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (selection) {
         const range = document.createRange();
         range.selectNodeContents(editor);
-        if (!textEditState.isNew) {
+        if (!textEditState.isNew && !replaceOnOpenRef.current) {
           range.collapse(false); // cursor at end for existing text
         }
+        replaceOnOpenRef.current = false;
         selection.removeAllRanges();
         selection.addRange(range);
       }

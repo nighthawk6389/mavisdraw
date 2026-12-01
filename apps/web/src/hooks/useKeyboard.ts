@@ -29,6 +29,28 @@ const KEY_TO_TOOL: Record<string, Tool> = {
   c: 'comment',
 };
 
+/** A tool's letter followed this soon by another key was the start of a word. */
+const TYPING_BURST_MS = 400;
+/** The tool letter just pressed onto a selected shape, in case it starts a word. */
+let typingBurst: { id: string; keys: string; at: number; undo: () => void } | null = null;
+if (typeof window !== 'undefined') {
+  // A click means the tool was wanted
+  window.addEventListener('pointerdown', () => (typingBurst = null), true);
+}
+
+/** What typing onto, when it's the one thing selected, writes the words of. */
+const TYPED_INTO = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'arrow',
+  'line',
+  'text',
+]);
+
 const NUDGE_KEYS: Record<string, [number, number]> = {
   arrowleft: [-1, 0],
   arrowright: [1, 0],
@@ -297,6 +319,15 @@ export function useKeyboard(
         return;
       }
 
+      // Ctrl/Cmd+Arrow: the next step of a flow, joined to the selected shape (Excalidraw)
+      if (mod && !event.altKey && !event.shiftKey && NUDGE_KEYS[key] && selectedIds.size === 1) {
+        const [ux, uy] = NUDGE_KEYS[key];
+        if (actions.addConnectedShape({ x: ux as -1 | 0 | 1, y: uy as -1 | 0 | 1 })) {
+          event.preventDefault();
+          return;
+        }
+      }
+
       // Alt+Arrow: duplicate the selection next to itself in that direction (Miro)
       if (!mod && event.altKey && NUDGE_KEYS[key] && selectedIds.size > 0) {
         event.preventDefault();
@@ -430,6 +461,45 @@ export function useKeyboard(
         event.preventDefault();
         openImportDialog();
         return;
+      }
+
+      // Typing with one shape, connector or text selected writes its words,
+      // as in Lucidchart, draw.io and Miro: the first key starts them and
+      // they replace what was there (Enter or a double-click edits them).
+      // A tool's letter still picks its tool at once (draw a box, press R,
+      // draw another), unless another key follows quickly with no click in
+      // between: then it was typing, and the tool goes back.
+      if (editable && !mod && !event.altKey && event.key.length === 1 && event.key !== ' ') {
+        const burst = typingBurst;
+        typingBurst = null;
+        if (burst && Date.now() - burst.at < TYPING_BURST_MS) {
+          event.preventDefault();
+          burst.undo();
+          getCanvasController()?.editLabel?.(burst.id, burst.keys + event.key);
+          return;
+        }
+        const [id] = selectedIds.size === 1 ? Array.from(selectedIds) : [];
+        const el = id ? useElementsStore.getState().elements.get(id) : undefined;
+        if (el && !el.isDeleted && !el.isLocked && TYPED_INTO.has(el.type)) {
+          const toolKey = !event.shiftKey && (!!KEY_TO_TOOL[key] || key === 'm' || key === 'q');
+          if (!toolKey) {
+            event.preventDefault();
+            getCanvasController()?.editLabel?.(el.id, event.key);
+            return;
+          }
+          // Picks the tool below; kept in mind in case a word follows
+          const tools = useToolStore.getState();
+          const before = { activeTool: tools.activeTool, isToolLocked: tools.isToolLocked };
+          typingBurst = {
+            id: el.id,
+            keys: event.key,
+            at: Date.now(),
+            undo: () => {
+              if (key === 'm') useUIStore.getState().toggleMinimap();
+              else useToolStore.setState(before);
+            },
+          };
+        }
       }
 
       // Tool shortcuts (only without modifiers)
