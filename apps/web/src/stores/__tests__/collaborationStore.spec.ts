@@ -154,16 +154,24 @@ describe('collaborationStore', () => {
     expect(state.remoteCursors.size).toBe(0);
   });
 
-  it('should disconnect existing connection when connecting to new room', () => {
-    const store = useCollaborationStore.getState();
-    store.connect('diagram-1', 'user-1', 'Alice');
-    const firstProvider = useCollaborationStore.getState().provider as any;
+  it('leaves the old room for the new one, saying where it went before it closes', () => {
+    vi.useFakeTimers();
+    try {
+      const store = useCollaborationStore.getState();
+      store.connect('diagram-1', 'user-1', 'Alice');
+      const firstProvider = useCollaborationStore.getState().provider as any;
 
-    store.connect('diagram-2', 'user-1', 'Alice');
+      store.connect('diagram-2', 'user-1', 'Alice');
 
-    expect(firstProvider.destroy).toHaveBeenCalled();
-    const state = useCollaborationStore.getState();
-    expect(state.currentDiagramId).toBe('diagram-2');
+      // Whoever follows us hears where we went; the old room closes a moment later
+      expect(firstProvider.setAwarenessField).toHaveBeenCalledWith('diagramId', 'diagram-2');
+      expect(firstProvider.destroy).not.toHaveBeenCalled();
+      expect(useCollaborationStore.getState().currentDiagramId).toBe('diagram-2');
+      vi.advanceTimersByTime(1000);
+      expect(firstProvider.destroy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names people by the server’s presence list, never by what a client claims', () => {
