@@ -39,7 +39,7 @@ Still open:
 - ~~No migrations~~ — fixed: versioned migrations in `apps/server/drizzle`, applied by `db:migrate` / Render's pre-deploy step; databases created with `db:push` are adopted automatically.
 - **Single process assumed**: no Redis extension, so two instances during a deploy overlap can both host a room (last persist wins). Add `@hocuspocus/extension-redis` before scaling out.
 - **Version history is per diagram**: restoring a parent doesn't restore its nested levels; no preview before restore.
-- **Follow mode doesn't follow across nested diagrams**; there's no project-wide "who's where".
+- ~~**Follow mode doesn't follow across nested diagrams**~~ — fixed: someone leaving a level says where they're going, and whoever follows them goes there too, still following (going elsewhere on your own stops it). Still open: there's no project-wide "who's where" (each level is its own room, so you only see who's on yours).
 - **Title/background/layers aren't live** (REST only, last writer wins for those fields).
 - ~~**Off-screen undo**~~ — fixed: an undo or redo that changes nothing on the level on screen goes to the level it changes, and says so (`editor/revealUndo.ts`), as Figma does with pages.
 

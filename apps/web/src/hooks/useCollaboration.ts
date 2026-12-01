@@ -2,6 +2,8 @@ import { useEffect, useCallback, useMemo } from 'react';
 import { followedViewportKey, useCollaborationStore } from '../stores/collaborationStore';
 import { useAuthStore } from '../stores/authStore';
 import { useSelectionStore } from '../stores/selectionStore';
+import { useDiagramStore } from '../stores/diagramStore';
+import { ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
 import type { Viewport } from '@mavisdraw/types';
 
 export function useCollaboration(diagramId: string | null) {
@@ -31,6 +33,26 @@ export function useCollaboration(diagramId: string | null) {
       useCollaborationStore.getState().disconnect();
     };
   }, []);
+
+  // The person we follow went to another level (in or out): go there too
+  const followTarget = useCollaborationStore((s) => s.followTarget);
+  useEffect(() => {
+    if (!followTarget || followTarget === diagramId) return;
+    let cancelled = false;
+    void ensureDiagramKnown(followTarget).then((known) => {
+      if (cancelled) return;
+      if (!known) {
+        // Somewhere we can't open: stop following rather than stay behind silently
+        useCollaborationStore.setState({ followingUserId: null, followTarget: null });
+        return;
+      }
+      useDiagramStore.getState().navigateToDiagram(followTarget);
+      void loadDiagramElements(followTarget).catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [followTarget, diagramId]);
 
   // Sync selection to awareness
   useEffect(() => {

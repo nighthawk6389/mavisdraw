@@ -239,6 +239,21 @@ export function othersOnCanvasKey(users: CollaborationUser[]): string {
   );
 }
 
+/**
+ * Where the person being followed has gone, when it isn't the diagram
+ * `here`: they say which diagram they're on, and say where they're going
+ * just before they leave a room for another level.
+ */
+export function followedElsewhere(
+  users: CollaborationUser[],
+  userId: string | null,
+  here: string,
+): string | null {
+  if (!userId) return null;
+  const there = users.find((u) => u.id === userId)?.diagramId;
+  return there && there !== here ? there : null;
+}
+
 /** The viewport of the person being followed, as a string (stable while it doesn't move). */
 export function followedViewportKey(users: CollaborationUser[], userId: string | null): string {
   if (!userId) return '';
@@ -255,6 +270,8 @@ interface CollaborationState {
   remoteCursors: Map<string, RemoteCursor>;
   /** ID of the user we're following (syncing viewport with) */
   followingUserId: string | null;
+  /** A level the person we follow has gone to: the editor goes there too. */
+  followTarget: string | null;
   /** Local user ID, set during connect */
   localUserId: string | null;
   /** Unsubscribe function for elementsStore listener */
@@ -342,18 +359,28 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
   connectedUsers: [],
   remoteCursors: new Map(),
   followingUserId: null,
+  followTarget: null,
   localUserId: null,
   _elementsUnsubscribe: null,
   syncedDiagramId: null,
 
   connect: (diagramId: string, userId: string, userName: string) => {
     const state = get();
-    // Disconnect existing connection
+    // Going where the person we follow went: still following them there
+    // (going anywhere else on our own stops it, as panning does)
+    const following = state.followTarget === diagramId ? state.followingUserId : null;
     if (state.provider) {
+      // Anyone following us sees where we're going before we leave
+      state.provider.setAwarenessField('diagramId', diagramId);
       state.disconnect();
     }
 
-    set({ connectionStatus: 'connecting', localUserId: userId });
+    set({
+      connectionStatus: 'connecting',
+      localUserId: userId,
+      followingUserId: following,
+      followTarget: null,
+    });
 
     const doc = new Y.Doc();
     const userColor = colorFor(userId);
@@ -412,7 +439,13 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
         }
       }
 
-      set({ connectedUsers: users, remoteCursors: cursors });
+      // The person we follow went to another level: we go too
+      const went = followedElsewhere(users, get().followingUserId, diagramId);
+      set({
+        connectedUsers: users,
+        remoteCursors: cursors,
+        ...(went && went !== get().followTarget ? { followTarget: went } : {}),
+      });
     };
 
     liveSocket = new HocuspocusProviderWebsocket({ url: WS_URL });
@@ -689,6 +722,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       connectedUsers: [],
       remoteCursors: new Map(),
       followingUserId: null,
+      followTarget: null,
       _elementsUnsubscribe: null,
       syncedDiagramId: null,
     });

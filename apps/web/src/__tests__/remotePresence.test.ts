@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { cursorOnScreen } from '../components/collaboration/CursorOverlay';
 import {
+  followedElsewhere,
   followedViewportKey,
   othersOnCanvasKey,
   type CollaborationUser,
@@ -58,5 +59,33 @@ describe('what the canvas re-renders for', () => {
       followedViewportKey([user({ viewport: { zoom: 2, scrollX: 0, scrollY: 0 } })], 'u1'),
     ).not.toBe(before);
     expect(followedViewportKey([user()], null)).toBe('');
+  });
+});
+
+describe('where the person being followed has gone', () => {
+  const user = (id: string, diagramId: string | null) =>
+    ({
+      id,
+      name: id,
+      color: '#000',
+      cursor: null,
+      selectedElementIds: [],
+      viewport: null,
+      diagramId,
+    }) as CollaborationUser;
+
+  it('nowhere while they’re on this level, or nobody is followed', () => {
+    const users = [user('olivia', 'top'), user('eddie', 'top')];
+    expect(followedElsewhere(users, 'olivia', 'top')).toBeNull();
+    expect(followedElsewhere(users, null, 'top')).toBeNull();
+  });
+
+  it('the level they said they were going to', () => {
+    const users = [user('olivia', 'platform'), user('eddie', 'top')];
+    expect(followedElsewhere(users, 'olivia', 'top')).toBe('platform');
+    // Not someone we aren't following
+    expect(followedElsewhere(users, 'eddie', 'top')).toBeNull();
+    // Gone without saying where (left the room): nothing to go by
+    expect(followedElsewhere([user('eddie', 'top')], 'olivia', 'top')).toBeNull();
   });
 });
