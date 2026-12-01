@@ -33,7 +33,7 @@ async function drawBox(page: Page, from: [number, number], to: [number, number])
   return (await state(page)).elements.find((e) => e.type === 'rectangle')!;
 }
 
-const editor = (page: Page) => page.getByRole('textbox', { name: 'Text' });
+const editor = (page: Page) => page.getByRole('textbox', { name: 'Text', exact: true });
 
 test.describe('Editing text', () => {
   test.beforeEach(async ({ page }) => {
