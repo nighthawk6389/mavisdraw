@@ -201,15 +201,31 @@ test.describe('Connectors', () => {
     expect(arrow.startBinding?.anchor).toEqual([1, 0.5]);
     expect(arrow.endBinding?.anchor).toEqual([0.5, 0]);
 
-    // Move A below and to the right of B: the connector still leaves A's right side
+    // Move A down, still left of B: the connector still leaves A's right side
     await page.keyboard.press('Escape');
-    await drag(page, [160, 110], [660, 510]);
-    const all = await elements(page);
-    const boxA = all.find((e) => e.type === 'rectangle' && e.x > 500)!;
-    const moved = all.find((e) => e.type === 'arrow')!;
-    const start = moved.points![0];
-    expect(moved.x + start[0]).toBeCloseTo(boxA.x + boxA.width);
-    expect(moved.y + start[1]).toBeCloseTo(boxA.y + boxA.height / 2);
+    await drag(page, [160, 110], [160, 510]);
+    const startOf = async () => {
+      const all = await elements(page);
+      const boxA = all.find(
+        (e) => e.type === 'rectangle' && e.id === arrow.startBinding?.elementId,
+      )!;
+      const moved = all.find((e) => e.type === 'arrow')!;
+      const start = moved.points![0];
+      return { boxA, at: [moved.x + start[0], moved.y + start[1]] };
+    };
+    let { boxA, at } = await startOf();
+    expect(at[0]).toBeCloseTo(boxA.x + boxA.width);
+    expect(at[1]).toBeCloseTo(boxA.y + boxA.height / 2);
+
+    // Past B to its right: leaving from the right would cut back across A,
+    // so it leaves from the side facing B, until A moves back
+    await drag(page, [160, 510], [700, 510]);
+    ({ boxA, at } = await startOf());
+    expect(at[0]).toBeLessThan(boxA.x + boxA.width - 1);
+    await drag(page, [700, 510], [160, 510]);
+    ({ boxA, at } = await startOf());
+    expect(at[0]).toBeCloseTo(boxA.x + boxA.width);
+    expect(at[1]).toBeCloseTo(boxA.y + boxA.height / 2);
   });
 
   test('an elbow connector goes around a shape in its way, and straight again once it’s moved', async ({

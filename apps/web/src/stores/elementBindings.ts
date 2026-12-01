@@ -322,6 +322,38 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
 }
 
 /**
+ * Whether an end attached at a connection dot keeps it: not once where the
+ * connector goes (`toward`) is behind its shape, past the far side from the
+ * dot, nor for a straight line that would cut back across the shape. Then
+ * it floats to the side that faces, until the shapes move back (the dot is
+ * remembered). A turned shape keeps its dot.
+ */
+export function anchorHolds(
+  shape: MavisElement,
+  anchor: [number, number],
+  toward: Point,
+  straight: boolean,
+): boolean {
+  if (shape.angle) return true;
+  const behind = {
+    top: toward.y > shape.y + shape.height,
+    bottom: toward.y < shape.y,
+    left: toward.x > shape.x + shape.width,
+    right: toward.x < shape.x,
+  }[anchorSide(anchor)];
+  if (behind) return false;
+  if (!straight) return true;
+  const [x, y] = anchorPoint(shape, anchor, 0);
+  const inner = {
+    x: shape.x + 2,
+    y: shape.y + 2,
+    width: Math.max(0, shape.width - 4),
+    height: Math.max(0, shape.height - 4),
+  };
+  return !segmentCrossesRect({ x, y }, toward, inner);
+}
+
+/**
  * Put an arrow's bound endpoints back on the outline of the shapes they're
  * bound to. `targetFor` picks which bindings to honour. With `always`, the
  * arrow is rewritten even when nothing moved (the historical behaviour of
@@ -349,13 +381,15 @@ function glueEndpoints(
     target: MavisElement,
     binding: NonNullable<LinearElement['startBinding']>,
   ) => {
-    // Attached at a fixed point (a connection dot): it stays there
-    if (binding.anchor) {
+    const other = points[otherIndex];
+    // Attached at a fixed point (a connection dot): it stays there, while
+    // that side faces where the connector goes
+    const toward = { x: arrow.x + other[0], y: arrow.y + other[1] };
+    if (binding.anchor && anchorHolds(target, binding.anchor, toward, true)) {
       const at = anchoredPoint(target, binding.anchor, binding.gap);
       setPoint(index, at.x, at.y);
       return;
     }
-    const other = points[otherIndex];
     const edge = getBindingEdgePoint(target, arrow.x + other[0], arrow.y + other[1], binding.gap);
     setPoint(index, edge.x, edge.y);
   };
@@ -383,21 +417,29 @@ function glueEndpoints(
       height: 0,
     });
     const [fromSide, toSide] = facingSides(startShape ?? looseEnd(0), endShape ?? looseEnd(last));
-    // An end attached at a connection dot keeps it; the other faces it
+    // An end attached at a connection dot keeps it (while that side faces
+    // the other end); the other faces it
+    const centreOf = (box: { x: number; y: number; width: number; height: number }) => ({
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    });
     const endAt = (
       shape: MavisElement,
       binding: NonNullable<LinearElement['startBinding']>,
       facing: ReturnType<typeof anchorSide>,
+      toward: Point,
     ) =>
-      binding.anchor
+      binding.anchor && anchorHolds(shape, binding.anchor, toward, false)
         ? anchorPoint(shape, binding.anchor, binding.gap)
         : sideMidpoint(shape, facing, binding.gap);
     if (startShape && arrow.startBinding) {
-      const [x, y] = endAt(startShape, arrow.startBinding, fromSide);
+      const toward = centreOf(endShape ?? looseEnd(last));
+      const [x, y] = endAt(startShape, arrow.startBinding, fromSide, toward);
       setPoint(0, x, y);
     }
     if (endShape && arrow.endBinding) {
-      const [x, y] = endAt(endShape, arrow.endBinding, toSide);
+      const toward = centreOf(startShape ?? looseEnd(0));
+      const [x, y] = endAt(endShape, arrow.endBinding, toSide, toward);
       setPoint(last, x, y);
     }
   } else {
