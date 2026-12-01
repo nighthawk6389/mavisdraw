@@ -652,4 +652,67 @@ test.describe('Connectors', () => {
     expect(back.points).toHaveLength(2);
     expect(back.routingMode).toBe('straight');
   });
+
+  test('Auto routing: straight while the way is clear, around a shape dragged into it', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A
+    await page.keyboard.press('r');
+    await drag(page, [600, 100], [720, 160]); // B
+    await page.keyboard.press('r');
+    await drag(page, [340, 250], [460, 310]); // C, out of the way
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [660, 130]);
+    const style = page.getByTestId('style-panel');
+    const auto = style.getByRole('button', { name: 'Auto' });
+    await auto.click();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+
+    const state = () =>
+      page.evaluate(async () => {
+        const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+        const { computeElbowPoints } = await import('/src/components/canvas/HitTesting.ts');
+        const map = new Map(useElementsStore.getState().elements);
+        const arrow = Array.from(map.values()).find((e) => e.type === 'arrow' && !e.isDeleted) as {
+          x: number;
+          y: number;
+          points: number[][];
+          routingMode: string;
+          autoRoute?: boolean;
+        };
+        const local =
+          arrow.routingMode === 'elbow' ? computeElbowPoints(arrow as never, map) : arrow.points;
+        const route = local.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+        const c = Array.from(map.values()).find(
+          (e) => e.type === 'rectangle' && !e.isDeleted && e.x > 300 && e.x < 500,
+        )!;
+        // Whether any leg passes through C
+        const through = route.some((p, i) => {
+          const q = route[i + 1];
+          if (!q) return false;
+          for (let t = 0; t <= 1; t += 0.05) {
+            const x = p[0] + (q[0] - p[0]) * t;
+            const y = p[1] + (q[1] - p[1]) * t;
+            if (x > c.x && x < c.x + c.width && y > c.y && y < c.y + c.height) return true;
+          }
+          return false;
+        });
+        return { routing: arrow.routingMode, auto: !!arrow.autoRoute, through, route };
+      });
+    expect(await state()).toMatchObject({ routing: 'straight', auto: true, through: false });
+
+    // C dragged into its way: it goes around, its ends where they were
+    await drag(page, [400, 300], [400, 140]);
+    await expect.poll(async () => (await state()).routing).toBe('elbow');
+    expect((await state()).through).toBe(false);
+
+    // Picked Straight: straight through C, and it stays the person's
+    const { route } = await state();
+    const [p, q] = route.slice(0, 2);
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + (p[0] + q[0]) / 2, b.y + (p[1] + q[1]) / 2);
+    await style.getByRole('button', { name: 'Straight' }).click();
+    expect(await state()).toMatchObject({ routing: 'straight', auto: false, through: true });
+  });
 });

@@ -189,10 +189,15 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-const ROUTING_MODES: { value: RoutingMode; label: string }[] = [
-  { value: 'straight', label: 'Straight' },
-  { value: 'curved', label: 'Curved' },
-  { value: 'elbow', label: 'Elbow' },
+const ROUTING_MODES: { value: RoutingMode | 'auto'; label: string; title: string }[] = [
+  { value: 'straight', label: 'Straight', title: 'A straight line' },
+  { value: 'curved', label: 'Curved', title: 'A curve (through its bends, if bent)' },
+  { value: 'elbow', label: 'Elbow', title: 'Square corners, around shapes in the way' },
+  {
+    value: 'auto',
+    label: 'Auto',
+    title: 'Straight when the way is clear, around shapes when it isn’t',
+  },
 ];
 
 const ARROWHEAD_OPTIONS: { value: Arrowhead; label: string; icon: string }[] = [
@@ -498,6 +503,30 @@ export default function StylePanel({
       ),
     [applyEach, linearTargets],
   );
+  /**
+   * How the connectors run. Auto hands them to the app: any bends of their
+   * own go, and they're straight while the way is clear, around shapes
+   * when it isn't. The others take them back.
+   */
+  const setRouting = useCallback(
+    (choice: RoutingMode | 'auto') =>
+      choice === 'auto'
+        ? applyEach(
+            linearTargets,
+            (el) => {
+              const pts = (el as LinearElement).points;
+              const ends = pts.length > 2 ? { points: [pts[0], pts[pts.length - 1]] } : {};
+              return { autoRoute: true, ...ends } as Partial<MavisElement>;
+            },
+            { autoRoute: true, routingMode: 'straight' },
+          )
+        : applyEach(
+            linearTargets,
+            () => ({ routingMode: choice, autoRoute: false }) as Partial<MavisElement>,
+            { routingMode: choice, autoRoute: false },
+          ),
+    [applyEach, linearTargets],
+  );
   /** What the connectors share (null when they differ). */
   const commonLinear = <K extends 'routingMode' | 'startArrowhead' | 'endArrowhead'>(
     key: K,
@@ -565,7 +594,14 @@ export default function StylePanel({
   const opacity = valueOf('opacity', 100);
   const roughness = valueOf('roughness', 1);
   const icon = getCommonValue('icon') ?? '';
-  const routing = commonLinear('routingMode');
+  // Auto: the app routes them (straight, or around shapes in the way)
+  const autoRouted = linearTargets.filter((el) => el.autoRoute).length;
+  const routing =
+    autoRouted === 0
+      ? commonLinear('routingMode')
+      : autoRouted === linearTargets.length
+        ? 'auto'
+        : null;
   const startHead = commonLinear('startArrowhead');
   const endHead = commonLinear('endArrowhead');
 
@@ -804,7 +840,7 @@ export default function StylePanel({
       {hasLinearSelected && (
         <>
           <Section label="Arrow Routing">
-            <div className="flex gap-1">
+            <div className="grid grid-cols-2 gap-1">
               {ROUTING_MODES.map((rm) => (
                 <button
                   key={rm.value}
@@ -813,8 +849,9 @@ export default function StylePanel({
                       ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
                       : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                   }`}
-                  onClick={() => applyToLinear({ routingMode: rm.value })}
+                  onClick={() => setRouting(rm.value)}
                   aria-pressed={routing === rm.value}
+                  title={rm.title}
                 >
                   {rm.label}
                 </button>

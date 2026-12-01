@@ -24,6 +24,8 @@ export interface StylePrefs {
   fontSize?: number;
   /** Connectors: straight, curved or elbow, and their arrowheads. */
   routingMode?: RoutingMode;
+  /** Connectors the app routes: straight when the way is clear, around shapes when not. */
+  autoRoute?: boolean;
   startArrowhead?: Arrowhead;
   endArrowhead?: Arrowhead;
 }
@@ -39,6 +41,7 @@ const KEYS: (keyof StylePrefs)[] = [
   'fontFamily',
   'fontSize',
   'routingMode',
+  'autoRoute',
   'startArrowhead',
   'endArrowhead',
 ];
@@ -82,6 +85,9 @@ export function styleFor(type: ElementType, style: StylePrefs): StylePrefs {
   // How connectors run, and an arrow's heads (a line has none unless picked on it)
   if ((type === 'arrow' || type === 'line') && style.routingMode) {
     out.routingMode = style.routingMode;
+  }
+  if ((type === 'arrow' || type === 'line') && style.autoRoute !== undefined) {
+    out.autoRoute = style.autoRoute;
   }
   if (type === 'arrow') {
     if (style.startArrowhead) out.startArrowhead = style.startArrowhead;

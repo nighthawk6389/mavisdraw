@@ -74,6 +74,16 @@ describe('connectors the app placed find their way as shapes move', () => {
     expect(get<LinearElement>(arrow).routingMode).toBe('straight');
   });
 
+  it('go around a shape moved into their way, and straight once it’s deleted (ends where they were)', () => {
+    const { c, arrow } = setUp();
+    expect(get<LinearElement>(arrow).routingMode).toBe('straight');
+    store().updateElement(c, { x: 200, y: 0 });
+    expect(get<LinearElement>(arrow).routingMode).toBe('elbow');
+    expect(crosses(drawn(arrow), c)).toBe(false);
+    store().deleteElements([c]);
+    expect(get<LinearElement>(arrow).routingMode).toBe('straight');
+  });
+
   it('a layout’s bends stay until an end moves', () => {
     const { a, b, arrow } = setUp();
     // As an import bends one around the shapes in between, its ends aimed at the bends
@@ -123,5 +133,46 @@ describe('connectors the app placed find their way as shapes move', () => {
     store().updateElement(arrow, { autoRoute: false } as Partial<LinearElement>);
     store().updateElement(b, { x: 400, y: 600 });
     expect(get<LinearElement>(arrow).points).toHaveLength(2);
+  });
+
+  it('one someone drew, switched to Auto, goes around a shape in the way; Straight takes it back', () => {
+    const { b, c, arrow } = setUp();
+    // Drawn by hand, bent, straight across C's spot
+    store().updateElement(arrow, {
+      autoRoute: false,
+      points: [
+        [0, 0],
+        [200, 60],
+        [400, 0],
+      ],
+    } as Partial<LinearElement>);
+    store().updateElement(c, { x: 200, y: 0 });
+    // Auto, as the style panel sets it: its bends go and it finds its way
+    const pts = get<LinearElement>(arrow).points;
+    store().updateElementsSilent([
+      {
+        id: arrow,
+        changes: {
+          autoRoute: true,
+          points: [pts[0], pts[pts.length - 1]],
+        } as Partial<MavisElement>,
+      },
+    ]);
+    expect(get<LinearElement>(arrow).routingMode).toBe('elbow');
+    expect(crosses(drawn(arrow), c)).toBe(false);
+    // Out of the way again: straight
+    store().updateElement(c, { x: 200, y: 280 });
+    expect(get<LinearElement>(arrow).routingMode).toBe('straight');
+    // Straight picked: the person's from then on, through C if it's in the way
+    store().updateElementsSilent([
+      {
+        id: arrow,
+        changes: { routingMode: 'straight', autoRoute: false } as Partial<MavisElement>,
+      },
+    ]);
+    store().updateElement(c, { x: 200, y: 0 });
+    store().updateElement(b, { x: 500, y: 10 });
+    expect(get<LinearElement>(arrow).routingMode).toBe('straight');
+    expect(crosses(drawn(arrow), c)).toBe(true);
   });
 });

@@ -35,6 +35,15 @@ describe('the style new shapes get', () => {
     expect(create('text').strokeWidth).toBe(0);
   });
 
+  it('connectors picked as Auto: the next one is routed by the app too', () => {
+    useStylePrefs.getState().remember({ autoRoute: true, routingMode: 'straight' });
+    expect(create('arrow')).toMatchObject({ autoRoute: true, routingMode: 'straight' });
+    expect(create('line')).toMatchObject({ autoRoute: true });
+    expect('autoRoute' in create('rectangle')).toBe(false);
+    useStylePrefs.getState().remember({ routingMode: 'elbow', autoRoute: false });
+    expect(create('arrow')).toMatchObject({ autoRoute: false, routingMode: 'elbow' });
+  });
+
   it('keeps only style fields, and survives a reload (per browser)', () => {
     expect(pick({ strokeColor: '#000', x: 10, text: 'hi' })).toEqual({ strokeColor: '#000' });
     useStylePrefs.getState().remember({ opacity: 50 });

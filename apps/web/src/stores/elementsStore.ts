@@ -26,6 +26,7 @@ import {
   cascadeDelete,
   reglueArrowEndpoints,
   reglueParallels,
+  rerouteAroundChanged,
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
@@ -398,6 +399,8 @@ function applyElementUpdate(
       reglueArrowEndpoints(next, id);
       reglueParallels(next, id);
     }
+    // Connectors the app routes find their way around it (or straight again)
+    rerouteAroundChanged(prev.elements, next, [id]);
 
     return { elements: next };
   });
@@ -460,6 +463,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     set((prev) => {
       const next = new Map(prev.elements);
       next.set(element.id, element);
+      rerouteAroundChanged(prev.elements, next, [element.id]);
       return { elements: next };
     });
   },
@@ -514,6 +518,12 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       for (const id of changed) syncBoundElements(next, id);
       for (const id of connectorsWithLabels) syncBoundElements(next, id);
       for (const id of changed) reglueArrowEndpoints(next, id);
+      // Connectors that changed how they run: others joining the same two
+      // shapes make room (or close up), as for one changed on its own
+      for (const { id, changes } of updates) {
+        if ('routingMode' in changes || 'autoRoute' in changes) reglueParallels(next, id);
+      }
+      rerouteAroundChanged(prev.elements, next, changed);
       return { elements: next };
     });
   },
@@ -537,6 +547,11 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         }
       }
       for (const { id } of updates) syncBoundElements(next, id);
+      rerouteAroundChanged(
+        prev.elements,
+        next,
+        updates.map((u) => u.id),
+      );
       return { elements: next };
     });
   },
@@ -553,6 +568,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     set((prev) => {
       const next = new Map(prev.elements);
       const deleted = cascadeDelete(next, ids);
+      rerouteAroundChanged(prev.elements, next, deleted);
       return deleted.size > 0 ? { elements: next } : prev;
     });
   },

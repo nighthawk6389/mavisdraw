@@ -828,6 +828,46 @@ function rerouteAround(
   return true;
 }
 
+/** The most changed shapes checked against app-routed connectors (big drags stay fast). */
+const REROUTE_CHECK_LIMIT = 50;
+
+/**
+ * Connectors the app routes (`autoRoute`) whose way a changed shape now
+ * blocks, or no longer does (moved, resized, added or deleted): worked
+ * out again, as when one of their own ends moves. Ones the change already
+ * re-attached (it was one of their ends, or them) are left alone.
+ */
+export function rerouteAroundChanged(
+  prev: Map<string, MavisElement>,
+  next: Map<string, MavisElement>,
+  ids: Iterable<string>,
+): void {
+  const changed = new Set(ids);
+  if (changed.size === 0 || changed.size > REROUTE_CHECK_LIMIT) return;
+  const boxes: MavisElement[] = [];
+  for (const id of changed) {
+    for (const el of [prev.get(id), next.get(id)]) {
+      if (el && isElbowObstacle(el)) boxes.push(el);
+    }
+  }
+  if (boxes.length === 0) return;
+  const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+  for (const el of next.values()) {
+    if (el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) continue;
+    const c = el as LinearElement;
+    if (!c.autoRoute || !c.startBinding || !c.endBinding || changed.has(c.id)) continue;
+    if (changed.has(c.startBinding.elementId) || changed.has(c.endBinding.elementId)) continue;
+    const from = next.get(c.startBinding.elementId);
+    const to = next.get(c.endBinding.elementId);
+    if (!from || !to || from.isDeleted || to.isDeleted) continue;
+    const a = centre(from);
+    const b = centre(to);
+    if (boxes.some((box) => box.diagramId === c.diagramId && segmentCrossesRect(a, b, box, 8))) {
+      reglueArrowEndpoints(next, c.id);
+    }
+  }
+}
+
 /**
  * After an arrow itself moved (dragged along with a selection), keep its
  * bound ends attached to their shapes — including shapes that stayed put —
