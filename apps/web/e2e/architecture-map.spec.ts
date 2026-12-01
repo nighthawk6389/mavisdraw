@@ -26,11 +26,17 @@ type Hooks = {
 
 const h = {
   els: (page: Page) =>
-    page.evaluate(() => (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getActiveElements()),
+    page.evaluate(() =>
+      (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getActiveElements(),
+    ),
   diagram: (page: Page) =>
-    page.evaluate(() => (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getActiveDiagramId()),
+    page.evaluate(() =>
+      (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getActiveDiagramId(),
+    ),
   selected: (page: Page) =>
-    page.evaluate(() => (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getSelectedIds()),
+    page.evaluate(() =>
+      (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getSelectedIds(),
+    ),
 };
 
 const MERMAID = `flowchart LR
@@ -63,6 +69,41 @@ test.describe('Living architecture map', () => {
     await mockAuthAndOpenEditor(page);
   });
 
+  test('a component deleted takes its nested diagram out of the diagram list; undo puts it back', async ({
+    page,
+  }) => {
+    await pasteText(page, MERMAID);
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Alt+1');
+    const tree = page.getByTestId('diagram-tree-sidebar');
+    await expect(tree.getByText('Checkout Backend')).toBeVisible();
+
+    // The portal selected and deleted, as from the keyboard
+    await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useSelectionStore } = await import('/src/stores/selectionStore.ts');
+      const portal = Array.from(useElementsStore.getState().elements.values()).find(
+        (e) => e.type === 'portal' && !e.isDeleted,
+      )!;
+      useSelectionStore.getState().select(portal.id);
+    });
+    await page.locator('canvas').last().focus();
+    await page.keyboard.press('Delete');
+    await expect(tree.getByText('Checkout Backend')).toHaveCount(0);
+
+    // Nor in ⌘K's jump list
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('Checkout');
+    await expect(page.getByRole('option', { name: /Checkout Backend/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Undo: back in the list
+    await page.locator('canvas').last().focus();
+    await page.keyboard.press('Control+z');
+    await expect(tree.getByText('Checkout Backend')).toBeVisible();
+  });
+
   test('pasting Mermaid builds a layered, nested map', async ({ page }) => {
     const errors = collectErrors(page);
     await pasteText(page, MERMAID);
@@ -70,7 +111,9 @@ test.describe('Living architecture map', () => {
     await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
     const top = await h.els(page);
     // Top level: Customer, Web App, and a portal into the subgraph
-    expect(top.filter((e) => e.type === 'portal').map((e) => e.label)).toEqual(['Checkout Backend']);
+    expect(top.filter((e) => e.type === 'portal').map((e) => e.label)).toEqual([
+      'Checkout Backend',
+    ]);
     expect(labels(top)).toEqual(['Customer', 'HTTPS', 'Web App']);
     // web --> api crosses into the subgraph: drawn to the portal
     const portal = top.find((e) => e.type === 'portal')!;
@@ -87,8 +130,12 @@ test.describe('Living architecture map', () => {
 
     // Drill into the subgraph
     await page.keyboard.press('Escape');
-    const vp = await page.evaluate(
-      () => (window as unknown as { __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } } }).__MAVISDRAW__.getViewport(),
+    const vp = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
     );
     const box = (await page.locator('canvas').last().boundingBox())!;
     await page.mouse.dblclick(
@@ -96,12 +143,9 @@ test.describe('Living architecture map', () => {
       box.y + (portal.y + portal.height / 2) * vp.zoom + vp.scrollY,
     );
     await expect.poll(() => h.diagram(page)).toBe(portal.targetDiagramId);
-    await expect.poll(async () => labels(await h.els(page))).toEqual([
-      'API Gateway',
-      'Orders DB',
-      'Orders Service',
-      'gRPC',
-    ]);
+    await expect
+      .poll(async () => labels(await h.els(page)))
+      .toEqual(['API Gateway', 'Orders DB', 'Orders Service', 'gRPC']);
     await expect(page).toHaveURL(new RegExp(`/d/${portal.targetDiagramId}$`));
 
     // The browser's Back button goes back up a level (not out of the project)…
@@ -280,7 +324,9 @@ test.describe('Living architecture map', () => {
     await dialog.getByRole('button', { name: 'Use an example' }).click();
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(async () => (await h.els(page)).filter((e) => e.type === 'portal').length).toBe(1);
+    await expect
+      .poll(async () => (await h.els(page)).filter((e) => e.type === 'portal').length)
+      .toBe(1);
   });
 
   test('Tidy up untangles overlapping connected shapes', async ({ page }) => {
@@ -301,7 +347,9 @@ test.describe('Living architecture map', () => {
       await page.keyboard.press('a');
       await page.mouse.move(box.x + from.x + 10, box.y + from.y + 10);
       await page.mouse.down();
-      await page.mouse.move(box.x + to.x + to.width - 10, box.y + to.y + to.height - 10, { steps: 4 });
+      await page.mouse.move(box.x + to.x + to.width - 10, box.y + to.y + to.height - 10, {
+        steps: 4,
+      });
       await page.mouse.up();
     };
     await arrow(a, b);
@@ -319,7 +367,10 @@ test.describe('Living architecture map', () => {
             const p = shapes[i];
             const q = shapes[j];
             const overlap =
-              p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+              p.x < q.x + q.width &&
+              q.x < p.x + p.width &&
+              p.y < q.y + q.height &&
+              q.y < p.y + p.height;
             if (overlap) return false;
           }
         }
@@ -336,8 +387,12 @@ test.describe('Living architecture map', () => {
 
     await page.keyboard.press('Escape');
     // Select the portal and press Enter to drill in
-    const vp = await page.evaluate(
-      () => (window as unknown as { __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } } }).__MAVISDRAW__.getViewport(),
+    const vp = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
     );
     const box = (await page.locator('canvas').last().boundingBox())!;
     await page.mouse.click(
@@ -374,13 +429,12 @@ test.describe('Living architecture map', () => {
     await page.keyboard.press('Escape');
 
     // Drill in (Enter on the selected system)
-    const vp = await page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
-          }
-        ).__MAVISDRAW__.getViewport(),
+    const vp = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
     );
     const box = (await page.locator('canvas').last().boundingBox())!;
     await page.mouse.click(
@@ -394,7 +448,9 @@ test.describe('Living architecture map', () => {
     // Undo takes the box back, on the top level: the editor goes there to show it
     await page.keyboard.press('Control+z');
     await expect.poll(() => h.diagram(page)).toBe(rootId);
-    await expect(page.getByTestId('toast').filter({ hasText: 'where that change was' })).toBeVisible();
+    await expect(
+      page.getByTestId('toast').filter({ hasText: 'where that change was' }),
+    ).toBeVisible();
     await expect.poll(async () => (await h.els(page)).length).toBe(before);
   });
 });

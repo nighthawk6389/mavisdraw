@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Diagram, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
+import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useRepoStore } from '../../repo/repoStore';
@@ -410,7 +411,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const q = query.trim();
     const out: Result[] = [];
 
+    const removed = removedLevels(diagrams, useElementsStore.getState().elements);
     for (const d of diagrams.values()) {
+      if (removed.has(d.id)) continue;
       const s = score(d.title, q);
       if (s > 0) {
         out.push({

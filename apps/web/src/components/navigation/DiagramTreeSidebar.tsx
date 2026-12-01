@@ -6,6 +6,7 @@ import { useElementsStore } from '../../stores/elementsStore';
 import type { MavisElement } from '@mavisdraw/types';
 import { diffElementMaps } from '../../stores/history';
 import { PanelHeader } from '../ui/Panel';
+import { removedLevelsKey } from '../../editor/removedLevels';
 
 interface TreeNodeProps {
   node: DiagramTreeNode;
@@ -241,7 +242,16 @@ export default function DiagramTreeSidebar() {
   const countsKey = useElementsStore((s) => elementCountsKey(s.elements));
   const counts = useMemo(() => parseCountsKey(countsKey), [countsKey]);
 
-  const tree = useMemo(() => buildTreeForParent(diagrams, null), [diagrams]);
+  // Levels whose component was deleted aren't listed (undo brings them back)
+  const removedKey = useElementsStore((s) =>
+    removedLevelsKey(useDiagramStore.getState().diagrams, s.elements),
+  );
+  const tree = useMemo(() => {
+    const removed = new Set(removedKey ? removedKey.split('|') : []);
+    if (removed.size === 0) return buildTreeForParent(diagrams, null);
+    const shown = new Map(Array.from(diagrams).filter(([id]) => !removed.has(id)));
+    return buildTreeForParent(shown, null);
+  }, [diagrams, removedKey]);
 
   const getElementCount = useCallback((diagramId: string) => counts.get(diagramId) ?? 0, [counts]);
 

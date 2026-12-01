@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useElementsStore } from '../../stores/elementsStore';
+import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
 import {
   exportToMavisDrawFile,
@@ -92,11 +93,17 @@ export default function ExportDialog() {
     setIsExporting(true);
     try {
       const elementsMap = useElementsStore.getState().elements;
-      const diagrams = Array.from(useDiagramStore.getState().diagrams.values());
+      // Not levels whose component was deleted
+      const removed = removedLevels(useDiagramStore.getState().diagrams, elementsMap);
+      const diagrams = Array.from(useDiagramStore.getState().diagrams.values()).filter(
+        (d) => !removed.has(d.id),
+      );
       const activeDiagramId = useDiagramStore.getState().activeDiagramId;
       const rootDiagramId = useDiagramStore.getState().diagramPath[0] || activeDiagramId;
 
-      const allElements = Array.from(elementsMap.values());
+      const allElements = Array.from(elementsMap.values()).filter(
+        (el) => !removed.has(el.diagramId),
+      );
       const currentElements = includeNested
         ? allElements
         : allElements.filter((el) => el.diagramId === activeDiagramId);
