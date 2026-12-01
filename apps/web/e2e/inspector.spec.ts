@@ -68,3 +68,40 @@ test('zoom to fit frames a selection beside the style panel, not under it', asyn
   const right = Math.max(...els.map((e) => (e.x + e.width) * vp.zoom + vp.scrollX));
   expect(b.x + right).toBeLessThan(panel.x);
 });
+
+test('a shape selected under where the inspector opens slides out from under it', async ({
+  page,
+}) => {
+  await mockAuthAndOpenEditor(page);
+  const canvas = page.locator('canvas').last();
+  const b = (await canvas.boundingBox())!;
+  // A box, then the view scrolled so it sits at the right edge, where the
+  // inspector will float
+  await page.keyboard.press('r');
+  await page.mouse.move(b.x + 200, b.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 320, b.y + 260, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('style-panel')).toBeHidden();
+  await page.mouse.move(b.x + b.width / 2, b.y + 400);
+  await page.mouse.wheel(-(b.width - 330), 0);
+  await expect
+    .poll(async () => {
+      const { els, vp } = await hooks(page);
+      return els[0].x * vp.zoom + vp.scrollX;
+    })
+    .toBeGreaterThan(b.width - 200);
+  const { els, vp } = await hooks(page);
+  await page.mouse.click(b.x + (els[0].x + 60) * vp.zoom + vp.scrollX, b.y + 230);
+  const panel = page.getByTestId('style-panel');
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(async () => {
+      const { els, vp } = await hooks(page);
+      const box = els.find((e) => e.width > 100)!;
+      const left = (await panel.boundingBox())!.x;
+      return b.x + (box.x + box.width) * vp.zoom + vp.scrollX < left;
+    })
+    .toBe(true);
+});

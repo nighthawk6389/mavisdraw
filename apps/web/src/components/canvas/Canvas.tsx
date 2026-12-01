@@ -1329,6 +1329,41 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     return () => observer.disconnect();
   }, []);
 
+  // The floating inspector opens on the right once a selection settles: if
+  // it would cover what was just selected, the view slides over just enough
+  // (as a docked panel narrows the canvas in Figma). Not mid-gesture.
+  useEffect(
+    () =>
+      useSelectionStore.subscribe((s, prev) => {
+        if (s.settledSelectedIds === prev.settledSelectedIds) return;
+        const renderer = rendererRef.current;
+        const container = containerRef.current;
+        if (!renderer || !container || interactionRef.current?.isGestureActive()) return;
+        const inset = inspectorInset();
+        if (inset === 0) return;
+        const selected = Array.from(s.settledSelectedIds)
+          .map((id) => useElementsStore.getState().elements.get(id))
+          .filter((el): el is MavisElement => !!el && !el.isDeleted);
+        const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
+        if (!bounds) return;
+        const vp = renderer.getViewport().getViewport();
+        const width = container.clientWidth;
+        const shift = shiftToKeepInView(
+          {
+            left: bounds.x * vp.zoom + vp.scrollX,
+            right: (bounds.x + bounds.width) * vp.zoom + vp.scrollX,
+          },
+          width,
+          width - inset,
+        );
+        if (shift > 0) {
+          renderer.getViewport().setViewport({ ...vp, scrollX: vp.scrollX - shift });
+          renderer.invalidateStatic();
+        }
+      }),
+    [],
+  );
+
   // ─── Focus text editor when editing ────────────────────────
 
   // The edited text leaves the canvas while its editor shows it, and comes back
