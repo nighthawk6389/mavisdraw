@@ -380,6 +380,32 @@ describe('resizing', () => {
     expect(h.el('a')).toMatchObject({ x: 0, y: 50, width: 100, height: 50 });
   });
 
+  it('a shape can’t be made too small to hold its label: it stops at its height', () => {
+    const box = { ...rect('a', 100, 100, 200, 100), boundElements: [{ id: 'l', type: 'text' }] };
+    const label = {
+      ...rect('l', 110, 110, 180, 80),
+      type: 'text',
+      text: 'Authentication Service handles login and tokens',
+      fontSize: 20,
+      fontFamily: 'sans-serif',
+      lineHeight: 1.25,
+      containerId: 'a',
+    } as unknown as MavisElement;
+    const h = harness([box, label], { selected: ['a'] });
+    // Bottom-right handle dragged far up and in: the bottom stops where the label needs it
+    h.drag([304, 204], [204, 110]);
+    const a = h.el('a');
+    expect(a.width).toBe(100);
+    expect(a.y).toBe(100);
+    expect(a.height).toBeGreaterThan(100);
+    // From the top: the bottom stays put instead
+    const g = harness([box, label], { selected: ['a'] });
+    g.drag([304, 96], [304, 196]);
+    const b = g.el('a');
+    expect(b.y + b.height).toBe(200);
+    expect(b.height).toBeGreaterThan(40);
+  });
+
   it('the dragged edge snaps to other shapes', () => {
     const h = harness([rect('a', 100, 100, 200, 100), rect('b', 500, 400, 50, 50)], {
       selected: ['a'],

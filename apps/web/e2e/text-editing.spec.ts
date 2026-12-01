@@ -131,4 +131,29 @@ test.describe('Editing text', () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
     await expect(editor(page)).toHaveCount(0);
   });
+
+  test('a URL breaks to stay inside its box, and the box can’t be shrunk below its label', async ({
+    page,
+  }) => {
+    const box = await drawBox(page, [200, 200], [320, 260]);
+    const b = await canvasBox(page);
+    await page.mouse.dblclick(b.x + 260, b.y + 230);
+    await expect(editor(page)).toBeVisible();
+    await page.keyboard.type('https://api.example.com/v1/authentication/tokens/refresh');
+    await page.keyboard.press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+    // Broken over several lines inside the box, which grew taller to hold them
+    let grown = (await state(page)).elements.find((e) => e.id === box.id)!;
+    expect(grown.width).toBe(box.width);
+    expect(grown.height).toBeGreaterThan(box.height + 20);
+
+    // Its bottom-right handle dragged up past the label: it stops at the label's height
+    const tall = grown.height;
+    await page.mouse.move(b.x + grown.x + grown.width + 4, b.y + grown.y + grown.height + 4);
+    await page.mouse.down();
+    await page.mouse.move(b.x + grown.x + grown.width + 4, b.y + grown.y + 10, { steps: 6 });
+    await page.mouse.up();
+    grown = (await state(page)).elements.find((e) => e.id === box.id)!;
+    expect(grown.height).toBeGreaterThan(tall - 2);
+  });
 });

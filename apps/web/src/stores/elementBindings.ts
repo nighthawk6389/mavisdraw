@@ -21,6 +21,7 @@ import {
   stencilInsets,
   stencilOutline,
 } from '@mavisdraw/export/library';
+import { wrappedTextHeight } from '../utils/textLayout';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -160,6 +161,27 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
   );
   const needed = inside + caps.top + caps.bottom;
   return Math.max(container.height, Math.ceil(needed));
+}
+
+/**
+ * The least height a shape `width` wide can have and still hold its label:
+ * resizing stops there instead of leaving the label hanging out (Excalidraw).
+ */
+export function labelledShapeMinHeight(
+  shape: MavisElement,
+  width: number,
+  label: TextElement,
+): number {
+  if (!label.text) return 0;
+  const box = boundTextBox({ ...shape, width } as MavisElement);
+  const needed = wrappedTextHeight(
+    label.text,
+    box.width,
+    label.fontSize,
+    label.fontFamily,
+    label.lineHeight,
+  );
+  return containerHeightForLabel({ ...shape, width, height: 0 } as MavisElement, needed);
 }
 
 function bump<T extends MavisElement>(el: T, changes: Partial<T>): T {

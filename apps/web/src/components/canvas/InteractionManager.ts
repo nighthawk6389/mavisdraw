@@ -1,5 +1,6 @@
 import type { MavisElement, Point, Bounds, LinearElement, TextElement } from '@mavisdraw/types';
 import type { Tool } from '../../stores/toolStore';
+import { labelledShapeMinHeight } from '../../stores/elementBindings';
 import type { ViewportManager } from './ViewportManager';
 import {
   hitTestElements,
@@ -2676,6 +2677,21 @@ export class InteractionManager {
       this.currentSmartGuides = alignmentGuides(this.snapContext, result.box, { only: { xs, ys } });
     }
 
+    // Shapes' labels: a shape can't be made too small to hold its label
+    const labels = new Map<string, TextElement>();
+    if (originals.some((el) => el.boundElements?.some((b) => b.type === 'text'))) {
+      const byId = new Map(this.callbacks.getElements().map((e) => [e.id, e] as const));
+      for (const el of originals) {
+        if (el.type === 'text' || el.type === 'arrow' || el.type === 'line') continue;
+        for (const b of el.boundElements ?? []) {
+          const label = byId.get(b.id);
+          if (label?.type === 'text' && (label as TextElement).containerId === el.id) {
+            labels.set(el.id, label as TextElement);
+          }
+        }
+      }
+    }
+
     const updates: ElementUpdate[] = [];
     for (const [id, startPos] of this.dragStartPositions) {
       const startSize = this.dragStartSizes.get(id) ?? { width: 1, height: 1 };
@@ -2693,6 +2709,19 @@ export class InteractionManager {
           changes: { x: next.x, y: next.y, ...scaledText(original as TextElement, scale) },
         });
         continue;
+      }
+      if (original && labels.has(id)) {
+        // No shorter than its label needs, from the side being dragged
+        const min = labelledShapeMinHeight(original, next.width, labels.get(id)!);
+        if (next.height < min) {
+          const keepBottom = handle.includes('top');
+          next.y = fromCenter
+            ? next.y + (next.height - min) / 2
+            : keepBottom
+              ? next.y + next.height - min
+              : next.y;
+          next.height = min;
+        }
       }
       updates.push({ id, changes: next as Partial<MavisElement> });
     }

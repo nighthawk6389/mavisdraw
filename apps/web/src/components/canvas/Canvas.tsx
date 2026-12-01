@@ -1750,7 +1750,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         // Wrapped at the label's width like the canvas (long words kept whole)
         whiteSpace: inShape ? 'pre-wrap' : 'pre',
         wordBreak: 'normal',
-        overflowWrap: 'normal',
+        // A word too long for the shape breaks, as the canvas draws it (wrapLines)
+        overflowWrap: inShape ? 'anywhere' : 'normal',
         lineHeight: `${textEl.lineHeight}`,
         caretColor: textEl.strokeColor,
       },

@@ -12,11 +12,20 @@ describe('wrapping a label', () => {
     expect(wrapLines('a\nb c', 100, measure)).toEqual(['a', 'b c']);
   });
 
-  it('leaves a word too long for the width whole on its own line', () => {
+  it('breaks a word too long for the width, so it stays inside (a URL, an identifier)', () => {
     expect(wrapLines('hi supercalifragilistic', 50, measure)).toEqual([
       'hi',
-      'supercalifragilistic',
+      'super',
+      'calif',
+      'ragil',
+      'istic',
     ]);
+    // What's left of it shares a line with the next word if they fit
+    expect(wrapLines('abcdefg hi', 50, measure)).toEqual(['abcde', 'fg hi']);
+    // Every line fits
+    const url = 'https://api.example.com/v1/authentication/tokens/refresh';
+    for (const line of wrapLines(url, 100, measure)) expect(measure(line)).toBeLessThanOrEqual(100);
+    expect(wrapLines(url, 100, measure).join('')).toBe(url);
   });
 });
 
