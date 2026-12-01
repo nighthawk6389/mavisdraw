@@ -169,6 +169,13 @@ export async function importScene(
     const { diagrams: current, activeDiagramId } = useDiagramStore.getState();
     const target = current.get(activeDiagramId);
     if (!target) return false;
+    // Files written by hand or by older versions can leave out the lists
+    // the editor walks (a shape's bound elements, its groups)
+    elements = elements.map((el) => ({
+      ...el,
+      boundElements: Array.isArray(el.boundElements) ? el.boundElements : [],
+      groupIds: Array.isArray(el.groupIds) ? el.groupIds : [],
+    }));
     const imported = remapImport({ diagrams, elements, rootDiagramId }, target);
 
     const store = useElementsStore.getState();

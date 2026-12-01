@@ -207,6 +207,19 @@ describe('importing pasted text', () => {
     expect(labels()).toContain('Orders DB');
   });
 
+  it('fills in the lists an older or hand-written file leaves out', async () => {
+    const scene = fileScene();
+    for (const el of scene.elements as Array<Record<string, unknown>>) {
+      delete el.boundElements;
+      delete el.groupIds;
+    }
+    expect(await importText(JSON.stringify(scene))).toBe(true);
+    for (const el of live()) {
+      expect(Array.isArray(el.boundElements)).toBe(true);
+      expect(Array.isArray(el.groupIds)).toBe(true);
+    }
+  });
+
   it('says what it reads when the text is something else, and changes nothing', async () => {
     expect(await importText('{"hello": "world"}')).toBe(false);
     expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Nothing to import/), 'error');
