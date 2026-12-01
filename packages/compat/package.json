@@ -34,6 +34,8 @@
     "esbuild": "0.27.3",
     "jsdom": "^28.1.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "@mavisdraw/export": "workspace:*",
+    "@mavisdraw/llm": "workspace:*"
   }
 }

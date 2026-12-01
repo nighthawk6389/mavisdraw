@@ -251,6 +251,12 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
     devDependencies:
+      '@mavisdraw/export':
+        specifier: workspace:*
+        version: link:../export
+      '@mavisdraw/llm':
+        specifier: workspace:*
+        version: link:../llm
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
@@ -266,6 +272,9 @@ importers:
 
   packages/export:
     dependencies:
+      '@dagrejs/dagre':
+        specifier: ^1.1.8
+        version: 1.1.8
       '@mavisdraw/math':
         specifier: workspace:*
         version: link:../math

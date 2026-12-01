@@ -1,0 +1,159 @@
+---
+name: draw-map
+description: Draw an architecture map as a MavisDraw file (.mavisdraw) from scratch, laid out cleanly, with the right shape for each part (a topic for Kafka, a gateway for an API gateway, a database, a cache, an outside system…). Use when asked to draw, create, sketch or diagram a system's architecture, a system design, a service map or a data flow for MavisDraw, from a description, a conversation or a codebase.
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/build.mjs *)
+---
+
+# Draw an architecture map for MavisDraw
+
+You write the map as MavisDraw's Markdown: what the parts are and how they connect, no positions.
+The script lays it out the way MavisDraw does (in layers, connectors kept from crossing, each part
+drawn as its pattern in its colours) and writes the `.mavisdraw` file. It also reports what will read
+badly, so you can fix the map before anyone opens it.
+
+How good the map looks depends far more on **what you put in it** than on the layout. Follow the
+rules in step 3: they are what keeps a map from turning into spaghetti.
+
+## 1. Find out what to draw
+
+From the person's description, the conversation or the code (manifests, compose files, Kubernetes
+manifests, env examples, the services' entry points). Note the people who use it, the parts it is
+made of, what each part stores, the messages they exchange, and the outside systems they call. If
+something important is unclear (does the order service call billing directly, or through a topic?),
+ask rather than guess.
+
+## 2. Pick the right shape for each part
+
+| What it is | Write |
+|---|---|
+| A person: customer, operator, admin | `[rectangle] "Customer" (pattern: person)` |
+| A browser app or SPA | `[rectangle] "Web App" (pattern: web-client)` |
+| A mobile app | `[rectangle] "iOS App" (pattern: mobile-client)` |
+| An API gateway, BFF, ingress or edge proxy | `[rectangle] "API Gateway" (pattern: gateway)` |
+| A service, worker or other deployable | `[rectangle] "Orders Service"` (a `[portal]` if it gets its own level) |
+| A serverless function (Lambda, Cloud Function) | `[rectangle] "Resize Image" (pattern: function)` |
+| A cron or scheduled job | `[rectangle] "Nightly Billing" (pattern: scheduled-job)` |
+| A Kafka, Kinesis, Pub/Sub or SNS topic; an EventBridge event | `[rectangle] "orders.created" (pattern: topic)` |
+| A log kept to replay (Kafka as an event store, event sourcing) | `[rectangle] "Order Events" (pattern: event-log)` |
+| A message bus or ESB carrying many kinds of message | `[rectangle] "Service Bus" (pattern: message-bus)` |
+| A queue (SQS, RabbitMQ queue, Celery, BullMQ, Sidekiq) | `[queue] "Email Jobs"` |
+| A dead-letter queue | `[rectangle] "Payments DLQ" (pattern: dead-letter)` |
+| A database (Postgres, MySQL, MongoDB, DynamoDB, Cassandra) | `[cylinder] "Orders DB"` |
+| A cache (Redis, Memcached) | `[rectangle] "Session Cache" (pattern: cache)` |
+| Object or blob storage (S3, GCS, Azure Blob) | `[rectangle] "Uploads Bucket" (pattern: object-store)` |
+| A search index (Elasticsearch, OpenSearch, Algolia) | `[rectangle] "Product Search" (pattern: search-index)` |
+| A data warehouse (Snowflake, BigQuery, Redshift) | `[rectangle] "Analytics Warehouse" (pattern: warehouse)` |
+| Someone else's system (Stripe, Twilio, Auth0, Salesforce, a partner API) | `[rectangle] "Stripe" (pattern: external-system)` |
+| A decision in a flow (not in architecture maps) | `[diamond] "Paid?"` |
+
+For detailed messaging flows there are also `router`, `splitter`, `aggregator`, `translator`,
+`filter` and `message` (an enterprise integration pattern each). A `[rectangle]` can carry an icon
+as well: `(icon: credit-card)`. Icon ids include `server`, `database`, `cloud`, `shield`, `lock`,
+`user`, `users`, `smartphone`, `monitor`, `mail`, `zap`, `globe`, `key`, `credit-card`, `bell`,
+`search`, `bot`, `shopping-cart`, `webhook`, `workflow`, `inbox`, `send`, `chart-column`,
+`calendar-clock`, `fingerprint` and `cog`. Patterns already say what they are, so most don't need one.
+
+## 3. Keep it readable
+
+- **At most about 10 shapes per level.** The top level shows the people, the system's major parts,
+  the outside systems and the stores everything shares. Put each major part's insides on its own
+  level: `[portal] "Checkout" → drills into "Checkout"` with a `## Checkout` section further down.
+  A deeper level can repeat a shape from the level above when the detail needs it (the gateway
+  calling into this part, say). Keep names unique across the whole file.
+- **Draw how requests and data flow, not every dependency.** Leave out logging, metrics, config,
+  feature flags and shared libraries unless the map is about them. Don't wire an entry point or a
+  framework to every module: if something touches everything, it is not worth a connector.
+- **Messages go through their topic or queue:** `"Orders" --> "orders.created"` and
+  `"orders.created" --> "Billing"`, never `"Orders" --> "Billing"` as well.
+- **One connector per pair and direction,** with a short label (1 to 3 words: the protocol, the
+  topic, the call): `-->[gRPC]`, `-->[publishes]`, `-->[SQL]`. Don't label every connector; label
+  the ones where the label says something.
+- **Few databases per level.** A database shared by many services pulls lines across the whole
+  map. If each service owns its tables, draw each its own `[cylinder]` beside it.
+- **Flow one way.** People and clients come first, then gateways, services, messaging and stores.
+  Replies don't need their own connector.
+
+## 4. Write the Markdown
+
+Write it to a file named after the system (`checkout.md`) where the person wants it, the
+repository's `docs/` folder if there is one. The format:
+
+```markdown
+# Architecture: Checkout
+
+### Elements
+
+- [rectangle] "Shopper" (pattern: person)
+- [rectangle] "Storefront" (pattern: web-client)
+- [rectangle] "API Gateway" (pattern: gateway)
+- [portal] "Orders" → drills into "Orders"
+- [rectangle] "Payments"
+- [rectangle] "order.placed" (pattern: topic)
+- [rectangle] "Notifications"
+- [cylinder] "Payments DB"
+- [rectangle] "Stripe" (pattern: external-system)
+
+### Connections
+
+- "Shopper" --> "Storefront"
+- "Storefront" -->[HTTPS] "API Gateway"
+- "API Gateway" -->[REST] "Orders"
+- "Orders" -->[publishes] "order.placed"
+- "order.placed" --> "Payments"
+- "order.placed" --> "Notifications"
+- "Payments" -->[SQL] "Payments DB"
+- "Payments" -->[charges] "Stripe"
+
+## Orders
+
+### Elements
+
+- [rectangle] "Orders API"
+- [queue] "Fulfilment Jobs"
+- [rectangle] "Fulfilment Worker"
+- [cylinder] "Orders DB"
+- [rectangle] "Order Cache" (pattern: cache)
+
+### Connections
+
+- "Orders API" -->[SQL] "Orders DB"
+- "Orders API" --> "Order Cache"
+- "Orders API" -->[enqueues] "Fulfilment Jobs"
+- "Fulfilment Jobs" --> "Fulfilment Worker"
+- "Fulfilment Worker" --> "Orders DB"
+```
+
+The full syntax, including GitHub links on portals, is in MavisDraw's `docs/llm-markdown-syntax.md`.
+
+## 5. Build it and read the report
+
+```sh
+node ${CLAUDE_SKILL_DIR}/scripts/build.mjs checkout.md
+```
+
+It needs Node 18 or later. It writes `checkout.mavisdraw` next to the Markdown (or wherever
+`--out` says), then reports each level: shapes, connectors, the connectors that cross, hubs and
+shapes nothing connects to, plus any problem in the Markdown (an unknown pattern, a name defined
+twice, a connection to a name that doesn't exist: those come out wrong or are dropped).
+
+The script tries each level top to bottom and left to right and keeps whichever reads best.
+`--direction LR` or `--direction TB` forces one, for a pipeline that should read left to right, say.
+
+Then fix the map and build it again, until:
+
+- there are **no problems**;
+- **no level has more than 2 crossings.** For each crossing, ask whether both connectors are needed
+  (step 3), whether a message should go through its topic, and whether part of the level belongs on
+  its own;
+- no level is **crowded** (more than 12 shapes): move a group behind a portal;
+- no shape is a **hub** (more than 6 connectors) unless it really is one (a gateway, a topic);
+- every **unconnected** shape is meant to stand alone.
+
+Don't change the layout by hand in the file. Change what's in the map.
+
+## 6. Hand it over
+
+Tell the person where the `.mavisdraw` file is and what is on each level. In MavisDraw, **Import**
+(Ctrl/⌘+O) opens it: choose the file, or paste its contents. Pasting it onto the canvas works too.
+The Markdown imports as well, laid out the same way, so keep it next to the file as the version to
+edit and review.

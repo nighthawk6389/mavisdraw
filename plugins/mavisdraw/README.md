@@ -1,5 +1,15 @@
 # MavisDraw plugin for Claude Code
 
+**draw-map** draws an architecture map from scratch as a `.mavisdraw` file: from a description, a
+conversation or a codebase. Claude writes the map as MavisDraw's Markdown, using the right shape
+for each part (a topic for a Kafka topic, a gateway for an API gateway, a queue, a database, a
+cache, an outside system…), and keeps each level small enough to read, with detail on nested
+levels. A script lays it out in layers, picks the direction that crosses fewest connectors, and
+reports what would still read badly (crossings, hubs, loose shapes, names that don't match) so
+Claude can fix the map before you open it. Ask Claude to "draw the architecture of this repo as a
+MavisDraw map", or run `/mavisdraw:draw-map`. It needs no MavisDraw server: import the file (or
+paste it) with **Import** (Ctrl/⌘+O).
+
 **check-map** checks the repository you're working in against its MavisDraw architecture map: what
 changed in its services, packages, databases, caches, topics, queues and outside services since the
 map was made, whether the map shows each change yet, and the update the map needs. Claude reads the
@@ -20,7 +30,8 @@ claude plugin marketplace add nighthawk6389/mavisdraw
 claude plugin install mavisdraw@mavisdraw
 ```
 
-Then ask Claude to "check the architecture map", or run `/mavisdraw:check-map`.
+Then ask Claude to "check the architecture map", or run `/mavisdraw:check-map`. (draw-map only
+needs step 2.)
 
 ## What runs on your computer
 
@@ -29,5 +40,10 @@ without what's ignored) and reads its build files, compose and Kubernetes manife
 files and Spring configuration. It never reads source code or `.env`, and sends nothing anywhere: it
 prints the architecture it found, and Claude passes that to MavisDraw's `check_code` tool.
 
-The script is generated from `packages/compat/src/repo/skillCli.ts` (the analyzer MavisDraw itself
-uses) by `pnpm --filter @mavisdraw/compat run build:skill`; a test fails if it's out of date.
+`skills/draw-map/scripts/build.mjs` reads the Markdown file you give it and writes the
+`.mavisdraw` file next to it (or where `--out` says). It reads nothing else and sends nothing
+anywhere.
+
+The scripts are generated from `packages/compat/src/repo/skillCli.ts` (the analyzer MavisDraw
+itself uses) and `packages/compat/src/draw/drawCli.ts` (MavisDraw's own Markdown reader and import
+layout) by `pnpm --filter @mavisdraw/compat run build:skill`; a test fails if either is out of date.

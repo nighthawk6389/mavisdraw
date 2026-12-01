@@ -210,12 +210,16 @@ When MavisDraw **exports** a diagram to this format:
 
 When MavisDraw **imports** from this format:
 
-1. **All shape types are created as rectangles** — the type hint is preserved in metadata but visual type isn't differentiated yet during import.
-2. **Elements are auto-laid out in a 4-column grid** — 250px horizontal spacing, 150px vertical spacing, starting at (100, 100).
+1. **Shapes keep their type** — `[ellipse]`, `[diamond]`, `[cylinder]` and `[queue]` are drawn as such, `[portal]` as a portal, anything else as a rectangle; `(pattern: …)` on a `[rectangle]` draws that pattern (topic, gateway, cache…).
+2. **Each level is laid out in layers along its connections** (`layoutScene` in `@mavisdraw/export`, the same layout the draw-map skill uses): each pattern at its own size and in its colours, top to bottom or left to right, whichever crosses fewer connectors, and connectors straight unless that would cut through a shape or cross another. `deserializeScene` alone places shapes in a 4-column grid (250px by 150px from (100, 100)); importing in the app lays them out.
 3. **Connection labels create bound text elements** on the arrow.
 4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title.
 5. **Unresolved labels in connections are silently skipped** — if a connection references a label that doesn't exist in the Elements section, the arrow is not created.
 6. **The parser is line-based and lenient** — blank lines, extra whitespace, and minor formatting variations are tolerated.
+
+Import it with **Import** (Ctrl/⌘+O): choose the `.md` file or paste its text. Pasting it straight
+onto the canvas works too. The draw-map skill in the Claude Code plugin (`plugins/mavisdraw`) writes
+maps in this format and builds them into `.mavisdraw` files.
 
 ## Use Cases
 

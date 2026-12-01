@@ -1,7 +1,7 @@
 {
   "name": "mavisdraw",
   "version": "0.1.0",
-  "description": "Check a repository against its MavisDraw architecture map: what changed in its services, databases, topics and calls, whether the map shows it, and the update it needs, proposed for review.",
+  "description": "Draw an architecture map from scratch as a laid-out .mavisdraw file, with the right shape for each part; and check a repository against its MavisDraw architecture map: what changed in its services, databases, topics and calls, whether the map shows it, and the update it needs, proposed for review.",
   "author": {
     "name": "MavisDraw"
   },
@@ -11,6 +11,7 @@
     "architecture",
     "diagrams",
     "mcp",
-    "drift"
+    "drift",
+    "system-design"
   ]
 }

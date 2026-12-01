@@ -25,6 +25,14 @@
       },
       "types": "./src/library.ts",
       "default": "./src/library.ts"
+    },
+    "./layout": {
+      "types": "./src/layoutScene.ts",
+      "default": "./src/layoutScene.ts"
+    },
+    "./stencils": {
+      "types": "./src/stencils.ts",
+      "default": "./src/stencils.ts"
     }
   },
   "scripts": {
@@ -37,7 +45,8 @@
     "@mavisdraw/types": "workspace:*",
     "@mavisdraw/math": "workspace:*",
     "pdf-lib": "^1.17.1",
-    "roughjs": "^4.6.0"
+    "roughjs": "^4.6.0",
+    "@dagrejs/dagre": "^1.1.8"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

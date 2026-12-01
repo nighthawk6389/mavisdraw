@@ -20,3 +20,11 @@ export {
   type LibraryShape,
   type IconDefinition,
 } from './library.js';
+export {
+  layoutScene,
+  layoutReport,
+  labelBox,
+  type LayoutSceneOptions,
+  type LayoutDirection,
+  type LevelReport,
+} from './layoutScene.js';

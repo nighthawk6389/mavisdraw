@@ -1,0 +1,266 @@
+// @vitest-environment node
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type {
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  RectangleElement,
+  TextElement,
+} from '@mavisdraw/types';
+import { deserializeScene } from '@mavisdraw/llm';
+import { labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
+import { patternColors } from '@mavisdraw/export/stencils';
+// @ts-expect-error: a plain .mjs build script, without types
+import { bundleDrawScript, DRAW_SCRIPT } from '../../scripts/build-skill.mjs';
+import { checkMarkdown, describeReport } from '../draw/drawCli';
+
+/**
+ * The draw-map skill: a map in MavisDraw's Markdown, laid out the way the
+ * app lays out an import (and the skill's script does), with the right
+ * shapes in the right colours and connectors that don't tangle.
+ */
+
+const CHECKOUT = `# Architecture: Checkout
+
+### Elements
+
+- [rectangle] "Shopper" (pattern: person)
+- [rectangle] "Storefront" (pattern: web-client)
+- [rectangle] "API Gateway" (pattern: gateway)
+- [portal] "Orders" → drills into "Orders"
+- [rectangle] "Payments"
+- [rectangle] "order.placed" (pattern: topic)
+- [rectangle] "Notifications"
+- [cylinder] "Payments DB"
+- [rectangle] "Stripe" (pattern: external-system)
+
+### Connections
+
+- "Shopper" --> "Storefront"
+- "Storefront" -->[HTTPS] "API Gateway"
+- "API Gateway" -->[REST] "Orders"
+- "Orders" -->[publishes] "order.placed"
+- "order.placed" --> "Payments"
+- "order.placed" --> "Notifications"
+- "Payments" -->[SQL] "Payments DB"
+- "Payments" -->[charges] "Stripe"
+
+## Orders
+
+### Elements
+
+- [rectangle] "Orders API"
+- [queue] "Fulfilment Jobs"
+- [rectangle] "Fulfilment Worker"
+- [cylinder] "Orders DB"
+- [rectangle] "Order Cache" (pattern: cache)
+
+### Connections
+
+- "Orders API" -->[SQL] "Orders DB"
+- "Orders API" --> "Order Cache"
+- "Orders API" -->[enqueues] "Fulfilment Jobs"
+- "Fulfilment Jobs" --> "Fulfilment Worker"
+- "Fulfilment Worker" --> "Orders DB"
+`;
+
+const SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'cylinder', 'queue', 'portal']);
+
+type Box = { x: number; y: number; width: number; height: number };
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - 0.5 &&
+  inner.y >= outer.y - 0.5 &&
+  inner.x + inner.width <= outer.x + outer.width + 0.5 &&
+  inner.y + inner.height <= outer.y + outer.height + 0.5;
+
+function named(elements: MavisElement[], name: string): MavisElement {
+  const label = elements.find((el) => el.type === 'text' && (el as TextElement).text === name) as
+    | TextElement
+    | undefined;
+  const found = label
+    ? elements.find((el) => el.id === label.containerId)
+    : elements.find((el) => el.type === 'portal' && (el as PortalElement).label === name);
+  if (!found) throw new Error(`no shape "${name}"`);
+  return found;
+}
+
+describe('laying out a map written in Markdown', () => {
+  const scene = layoutScene(deserializeScene(CHECKOUT));
+  const live = scene.elements.filter((el) => !el.isDeleted);
+
+  it('puts every shape of a level apart from the others', () => {
+    for (const d of scene.diagrams) {
+      const shapes = live.filter((el) => el.diagramId === d.id && SHAPES.has(el.type));
+      expect(shapes.length).toBeGreaterThan(3);
+      for (let i = 0; i < shapes.length; i++) {
+        for (let j = i + 1; j < shapes.length; j++) {
+          expect(overlaps(shapes[i], shapes[j]), `${shapes[i].id} on ${shapes[j].id}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('draws each pattern at its own size, in its colours', () => {
+    const topic = named(live, 'order.placed') as RectangleElement;
+    const gateway = named(live, 'API Gateway') as RectangleElement;
+    expect(topic.stencil).toBe('topic');
+    expect(gateway.stencil).toBe('gateway');
+    const colors = patternColors({ stencil: 'topic', type: 'rectangle' })!;
+    expect(topic.strokeColor).toBe(colors.strokeColor);
+    expect(topic.backgroundColor).toBe(colors.backgroundColor);
+    // Not every pattern the same 180×80 box
+    expect([topic.width, topic.height]).not.toEqual([gateway.width, gateway.height]);
+  });
+
+  it('keeps each label inside its shape', () => {
+    for (const label of live.filter((el) => el.type === 'text') as TextElement[]) {
+      const shape = live.find((el) => el.id === label.containerId);
+      if (!shape || !SHAPES.has(shape.type)) continue;
+      expect(inside(label, shape), `"${label.text}" outside its shape`).toBe(true);
+      expect(inside(label, labelBox(shape)), `"${label.text}" outside its label room`).toBe(true);
+    }
+  });
+
+  it('ends each connector at its shapes, with nothing crossing', () => {
+    const arrows = live.filter((el) => el.type === 'arrow') as LinearElement[];
+    expect(arrows).toHaveLength(13);
+    for (const a of arrows) {
+      const from = live.find((el) => el.id === a.startBinding?.elementId)!;
+      const to = live.find((el) => el.id === a.endBinding?.elementId)!;
+      const [sx, sy] = a.points[0];
+      const [ex, ey] = a.points[a.points.length - 1];
+      const near = (x: number, y: number, b: Box) =>
+        x >= b.x - 12 && x <= b.x + b.width + 12 && y >= b.y - 12 && y <= b.y + b.height + 12;
+      expect(near(a.x + sx, a.y + sy, from)).toBe(true);
+      expect(near(a.x + ex, a.y + ey, to)).toBe(true);
+    }
+    const report = layoutReport(scene);
+    expect(report.map((l) => [l.title, l.shapes, l.crossings.length])).toEqual([
+      ['Checkout', 9, 0],
+      ['Orders', 5, 0],
+    ]);
+  });
+
+  it('picks the direction that crosses least, unless told', () => {
+    // A level where top to bottom tangles: auto does at least as well as either
+    const crossings = (direction: 'auto' | 'TB' | 'LR') =>
+      layoutReport(layoutScene(deserializeScene(CHECKOUT), { direction }))[0].crossings.length;
+    expect(crossings('auto')).toBeLessThanOrEqual(Math.min(crossings('TB'), crossings('LR')));
+    const tb = layoutScene(deserializeScene(CHECKOUT), { direction: 'TB' });
+    const top = named(tb.elements, 'Shopper');
+    const bottom = named(tb.elements, 'Payments DB');
+    expect(top.y).toBeLessThan(bottom.y);
+  });
+
+  it('reports hubs and shapes nothing connects to', () => {
+    const md = `# Architecture: Hub
+
+### Elements
+
+- [rectangle] "Core"
+${['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((n) => `- [rectangle] "${n}"`).join('\n')}
+- [rectangle] "Loner"
+
+### Connections
+
+${['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((n) => `- "Core" --> "${n}"`).join('\n')}
+`;
+    const [level] = layoutReport(layoutScene(deserializeScene(md)));
+    expect(level.busiest[0]).toEqual({ name: 'Core', connectors: 7 });
+    expect(level.unconnected).toEqual(['Loner']);
+    const text = describeReport([level], []);
+    expect(text).toContain('hub: "Core" has 7 connectors');
+    expect(text).toContain('unconnected: "Loner"');
+  });
+});
+
+describe('checking a map’s Markdown', () => {
+  it('finds nothing wrong with a good map', () => {
+    expect(checkMarkdown(CHECKOUT)).toEqual([]);
+  });
+
+  it('flags what would come out wrong or be dropped', () => {
+    const md = `# Architecture: Broken
+
+### Elements
+
+- [rectangle] "Bus" (pattern: kafka)
+- [cylinder] "Cache" (pattern: cache)
+- [hexagon] "Odd"
+- [rectangle] "Twice"
+- [rectangle] "Twice"
+- [portal] "Billing" → drills into "Billing"
+
+### Connections
+
+- "Twice" --> "Nowhere"
+`;
+    const messages = checkMarkdown(md).map((p) => `${p.line}: ${p.message}`);
+    expect(messages).toEqual([
+      expect.stringMatching(/^5: "Bus": unknown pattern "kafka".*topic/),
+      '6: "Cache": a pattern only applies to [rectangle]',
+      '7: "Odd": unknown type [hexagon] (drawn as a box)',
+      expect.stringMatching(/^9: "Twice" is defined twice \(also line 8\)/),
+      '10: drills into "Billing", but no "## Billing" section follows',
+      '14: connection to "Nowhere", which isn\'t defined (dropped)',
+    ]);
+  });
+});
+
+describe('the draw-map skill’s script', () => {
+  it('is up to date with its sources (pnpm --filter @mavisdraw/compat run build:skill)', async () => {
+    const built: string = await bundleDrawScript();
+    expect(readFileSync(DRAW_SCRIPT, 'utf8') === built).toBe(true);
+  }, 30_000);
+
+  describe('on a map', () => {
+    let dir: string;
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpdir(), 'mavisdraw-draw-'));
+      writeFileSync(join(dir, 'checkout.md'), CHECKOUT);
+    });
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('writes a .mavisdraw file beside it and reports each level', () => {
+      const out = execFileSync(process.execPath, [DRAW_SCRIPT, 'checkout.md'], {
+        cwd: dir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).toString();
+      expect(out).toContain('wrote checkout.mavisdraw');
+      expect(out).toContain('level "Checkout": 9 shapes, 8 connectors, 0 crossings');
+      expect(out).toContain('level "Orders": 5 shapes, 5 connectors, 0 crossings');
+      const file = JSON.parse(readFileSync(join(dir, 'checkout.mavisdraw'), 'utf8'));
+      expect(file).toMatchObject({ type: 'mavisdraw', version: 1 });
+      expect(file.scene.diagrams).toHaveLength(2);
+      // What the app's import does with the same Markdown
+      const direct = layoutScene(deserializeScene(CHECKOUT));
+      const positions = (els: MavisElement[]) =>
+        els.filter((el) => el.type !== 'text').map((el) => [Math.round(el.x), Math.round(el.y)]);
+      expect(positions(file.scene.elements)).toEqual(positions(direct.elements));
+    });
+
+    it('takes --out and --direction, and refuses a direction it doesn’t know', () => {
+      execFileSync(
+        process.execPath,
+        [DRAW_SCRIPT, 'checkout.md', '--out', 'lr.mavisdraw', '--direction', 'LR'],
+        { cwd: dir, stdio: 'ignore' },
+      );
+      const file = JSON.parse(readFileSync(join(dir, 'lr.mavisdraw'), 'utf8'));
+      const shopper = named(file.scene.elements, 'Shopper');
+      const storefront = named(file.scene.elements, 'Storefront');
+      expect(shopper.x).toBeLessThan(storefront.x);
+      expect(() =>
+        execFileSync(process.execPath, [DRAW_SCRIPT, 'checkout.md', '--direction', 'up'], {
+          cwd: dir,
+          stdio: 'ignore',
+        }),
+      ).toThrow();
+    });
+  });
+});
