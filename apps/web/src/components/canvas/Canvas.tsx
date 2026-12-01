@@ -340,6 +340,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       ) {
         return;
       }
+      // Locked: its words stay as they are (unlock it to change them)
+      const containerId = element.type === 'text' ? (element as TextElement).containerId : null;
+      const container = containerId ? useElementsStore.getState().elements.get(containerId) : null;
+      if (element.isLocked || container?.isLocked) return;
       textEditStartTimeRef.current = Date.now();
       const capture = { text: '', since: Date.now() };
       typeaheadRef.current = capture;

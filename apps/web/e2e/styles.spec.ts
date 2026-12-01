@@ -341,4 +341,32 @@ test.describe('Styles', () => {
     await tiles.getByRole('button', { name: 'Triangle', exact: true }).click();
     expect((await first()).type).toBe('triangle');
   });
+
+  test('a locked shape keeps its look and its words until it’s unlocked', async ({ page }) => {
+    await drawBox(page, 200, 200);
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${mod}+Shift+l`);
+    const style = page.getByTestId('style-panel');
+    await expect(style.getByTestId('locked-note')).toBeVisible();
+    await expect(style.getByRole('button', { name: 'Stroke colour: Red' })).toHaveCount(0);
+    // Typing, Enter and a double-click don't edit its label
+    await page.keyboard.type('xyz');
+    await page.keyboard.press('Enter');
+    const b = await canvasBox(page);
+    await page.mouse.dblclick(b.x + 260, b.y + 230);
+    await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveCount(0);
+    const label = async () =>
+      (
+        (await hooks(page, (h) => h.getActiveElements())) as unknown as Array<{
+          type: string;
+          text?: string;
+        }>
+      ).find((e) => e.type === 'text')?.text;
+    expect(await label()).toBe('Payments');
+    // Unlocked from the panel: styles again
+    await style.getByRole('button', { name: 'Unlock' }).click();
+    await style.getByRole('button', { name: 'Stroke colour: Red' }).click();
+    expect(((await shapes(page)) as El[])[0].strokeColor).toBe('#e03131');
+  });
 });

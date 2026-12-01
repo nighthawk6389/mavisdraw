@@ -75,7 +75,14 @@ const FILLABLE = new Set([
  * Shapes that can be drawn as another (a box, an ellipse, a diamond, a
  * triangle, a database, a queue, a pattern), keeping their label and links.
  */
-const PATTERN_SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+const PATTERN_SHAPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+]);
 /** A rounded box's corner radius (Excalidraw's "round" edges). */
 const ROUND_CORNERS = 12;
 
@@ -316,8 +323,11 @@ export default function StylePanel({
       useStylePrefs.getState().remember(remembered);
       if (preview) return;
       const store = useElementsStore.getState();
+      // Locked shapes (and their labels) keep their look
+      const open = elements.filter((el) => !isLockedIn(store.elements, el));
+      if (open.length === 0) return;
       store.pushHistory(coalesce ? `${coalesce}:${selectionKey}` : `panel:${selectionKey}`);
-      store.updateElementsSilent(elements.map((el) => ({ id: el.id, changes: changesFor(el) })));
+      store.updateElementsSilent(open.map((el) => ({ id: el.id, changes: changesFor(el) })));
     },
     [preview, selectionKey],
   );
@@ -483,6 +493,32 @@ export default function StylePanel({
 
   if (!showStylePanel) return null;
   if (!preview && (selectedElements.length === 0 || settledSelectedIds.size === 0)) return null;
+
+  // Everything selected is locked: say so, rather than controls that do nothing
+  const lockedCount = preview ? 0 : targets.filter((el) => el.isLocked).length;
+  if (lockedCount > 0 && lockedCount === targets.length) {
+    return (
+      <aside
+        data-testid="style-panel"
+        aria-label="Style"
+        className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3 overflow-y-auto p-3 [scrollbar-width:thin]"
+      >
+        <SectionTitle>Style</SectionTitle>
+        <p data-testid="locked-note" className="text-xs text-ui-muted">
+          {lockedCount === 1 ? 'This is locked' : 'These are locked'}: unlock to change how{' '}
+          {lockedCount === 1 ? 'it looks or what it says' : 'they look or what they say'}.
+        </p>
+        <button
+          type="button"
+          className="ui-btn ui-btn-secondary ui-btn-sm self-start"
+          onClick={() => actions.toggleLock()}
+        >
+          Unlock
+        </button>
+        {details}
+      </aside>
+    );
+  }
 
   // null: the selection differs (mixed)
   const valueOf = <K extends keyof MavisElement>(key: K, fallback: NonNullable<MavisElement[K]>) =>
@@ -871,6 +907,13 @@ export default function StylePanel({
       {details}
     </aside>
   );
+}
+
+/** Locked, or the label of a locked shape or connector. */
+function isLockedIn(elements: Map<string, MavisElement>, el: MavisElement): boolean {
+  if (el.isLocked) return true;
+  const containerId = el.type === 'text' ? (el as TextElement).containerId : null;
+  return !!containerId && !!elements.get(containerId)?.isLocked;
 }
 
 /** A shape's label, if it has one. */

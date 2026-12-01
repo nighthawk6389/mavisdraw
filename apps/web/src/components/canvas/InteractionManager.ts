@@ -1780,6 +1780,8 @@ export class InteractionManager {
   // ─── Double-click handling ────────────────────────────────
 
   private handleDoubleClick(element: MavisElement, canvasPoint: Point): void {
+    // A locked shape's words and bends stay as they are (a portal still opens)
+    if (element.isLocked && element.type !== 'portal') return;
     // Phase 5: Double-click on waypoint to remove it
     if ((element.type === 'arrow' || element.type === 'line') && element.points.length > 2) {
       const linear = element as LinearElement;
@@ -1844,6 +1846,7 @@ export class InteractionManager {
    * label. False if the element doesn't take a label.
    */
   private editLabelOf(element: MavisElement, elements: MavisElement[]): boolean {
+    if (element.isLocked) return false;
     if (element.type === 'arrow' || element.type === 'line') {
       this.callbacks.select(element.id);
       this.callbacks.startTextEditing(element, false);
