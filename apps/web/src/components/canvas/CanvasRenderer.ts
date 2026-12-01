@@ -2210,7 +2210,8 @@ export class CanvasRenderer {
   }
 
   /**
-   * Render endpoint handles for a selected linear element (green circles at start/end).
+   * A selected connector's end handles: rings, so the arrowhead under them
+   * still shows (Excalidraw).
    */
   private renderLinearEndpointHandles(
     ctx: CanvasRenderingContext2D,
@@ -2232,26 +2233,25 @@ export class CanvasRenderer {
       const py = element.y + ly;
       ctx.beginPath();
       ctx.arc(px, py, radius, 0, Math.PI * 2);
-      ctx.fillStyle = '#10b981';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5 / zoom;
+      ctx.strokeStyle = '#4a90d9';
+      ctx.lineWidth = 2 / zoom;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  /**
-   * Render waypoint handles (diamond shapes at intermediate points).
-   */
+  /** A selected connector's bend handles. */
   private renderWaypointHandles(
     ctx: CanvasRenderingContext2D,
     element: LinearElement,
   ): void {
     if (!element.points || element.points.length <= 2) return;
 
+    // As big as the end handles, so a bend is as easy to see and grab
     const zoom = this.viewport.getViewport().zoom;
-    const size = 5 / zoom;
+    const radius = 6 / zoom;
 
     ctx.save();
     for (let i = 1; i < element.points.length - 1; i++) {
@@ -2259,15 +2259,11 @@ export class CanvasRenderer {
       const py = element.y + element.points[i][1];
 
       ctx.beginPath();
-      ctx.moveTo(px, py - size);
-      ctx.lineTo(px + size, py);
-      ctx.lineTo(px, py + size);
-      ctx.lineTo(px - size, py);
-      ctx.closePath();
-      ctx.fillStyle = '#f59e0b';
+      ctx.arc(px, py, radius, 0, Math.PI * 2);
+      ctx.fillStyle = '#4a90d9';
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1 / zoom;
+      ctx.lineWidth = 2 / zoom;
       ctx.stroke();
     }
     ctx.restore();
