@@ -564,4 +564,47 @@ test.describe('Connectors', () => {
     await page.mouse.click(b.x + legTwo.x, b.y + legTwo.y);
     expect(await selected()).toEqual([two.id]);
   });
+
+  test('arrows beside a hovered shape add the next one with a click, or a connector when dragged', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // its right side's middle is (220, 130)
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    // Hovered, the box shows an arrow beyond each connection dot
+    await page.mouse.move(b.x + 160, b.y + 130);
+    await page.mouse.move(b.x + 245, b.y + 130, { steps: 6 });
+    await page.mouse.move(b.x + 258, b.y + 130, { steps: 4 });
+    await expect(page.locator('canvas').nth(1)).toHaveCSS('cursor', 'pointer');
+    await page.mouse.click(b.x + 258, b.y + 130);
+    const boxes = async () => (await elements(page)).filter((e) => e.type === 'rectangle');
+    await expect.poll(async () => (await boxes()).length).toBe(2);
+    const [first, next] = await boxes();
+    expect(next.x).toBeGreaterThan(first.x + first.width + 40);
+    expect(next.y).toBe(first.y);
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+    expect(arrow.startBinding?.elementId).toBe(first.id);
+    expect(arrow.endBinding?.elementId).toBe(next.id);
+    // The new one is selected: typing labels it
+    await page.keyboard.type('Next');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    // Dragged instead: a connector out of that side, and a shape offered where it's let go
+    const bottom = { x: next.x + next.width / 2, y: next.y + next.height };
+    await page.mouse.move(b.x + bottom.x, b.y + bottom.y - 20);
+    await page.mouse.move(b.x + bottom.x, b.y + bottom.y + 25, { steps: 6 });
+    await page.mouse.move(b.x + bottom.x, b.y + bottom.y + 38, { steps: 3 });
+    await page.mouse.down();
+    await page.mouse.move(b.x + bottom.x, b.y + bottom.y + 120, { steps: 8 });
+    await page.mouse.move(b.x + bottom.x, b.y + bottom.y + 180, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('shape-offer')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const drawn = (await elements(page)).filter((e) => e.type === 'arrow');
+    expect(drawn).toHaveLength(2);
+    expect(drawn.find((e) => e.id !== arrow.id)?.startBinding?.elementId).toBe(next.id);
+    expect(await boxes()).toHaveLength(2);
+  });
 });

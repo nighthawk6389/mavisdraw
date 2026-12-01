@@ -13,6 +13,8 @@ import {
   hitTestEraser,
   hitTestLasso,
   hitTestAnchorPoint,
+  hitTestQuickAdd,
+  offersQuickAdd,
   findNearbyShapeForAnchors,
   hitTestEndpointHandle,
   hitTestMidpointHandle,
@@ -187,6 +189,8 @@ export interface InteractionCallbacks {
    * to put at its loose end (Lucidchart, Miro). `at`: the end, canvas units.
    */
   offerShapeAtEnd?: (connectorId: string, at: Point) => void;
+  /** A click on one of a shape's add-next arrows: the next shape that way, joined to it. */
+  addConnectedShape?: (sourceId: string, direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }) => void;
   onPortalCreated?: (portalElement: MavisElement) => void;
 }
 
@@ -348,6 +352,9 @@ export class InteractionManager {
   private anchorSourceElement: MavisElement | null = null;
   /** The connection dot a connector is being dragged out of. */
   private anchorSourceSide: AnchorPosition | null = null;
+  /** The add-next arrow under the pointer, and the one pressed (a click on it adds a shape). */
+  private hoveredQuickAdd: AnchorPosition | null = null;
+  private quickAddPressed: AnchorPosition | null = null;
   private snapTarget: { element: MavisElement; anchor: string } | null = null;
 
   // Rebinding state (Phase 4)
@@ -484,6 +491,23 @@ export class InteractionManager {
 
   getHoveredAnchor(): AnchorPosition | null {
     return this.hoveredAnchor;
+  }
+
+  /**
+   * The shape showing add-next arrows beyond its connection dots (draw.io):
+   * the one whose dots show, with the select tool, when it offers them.
+   * None mid-gesture or when the diagram can't be edited.
+   */
+  getQuickAddTarget(): MavisElement | null {
+    if (this.mode !== 'idle' || this.callbacks.getActiveTool() !== 'select') return null;
+    if (this.callbacks.isReadOnly?.()) return null;
+    const target = this.getAnchorTarget();
+    const zoom = this.callbacks.getViewport().getViewport().zoom;
+    return target && offersQuickAdd(target, zoom) ? target : null;
+  }
+
+  getHoveredQuickAdd(): AnchorPosition | null {
+    return this.hoveredQuickAdd;
   }
 
   getSnapTarget(): { element: MavisElement; anchor: string } | null {
@@ -772,6 +796,28 @@ export class InteractionManager {
         }
       }
 
+      // An add-next arrow beyond a dot: a click adds the next shape that way,
+      // a drag draws a connector out of that side (as from its dot)
+      const offering = tool === 'select' ? this.getQuickAddTarget() : null;
+      const quickHit = offering
+        ? hitTestQuickAdd(canvasPoint, offering, this.callbacks.getViewport().getViewport().zoom)
+        : null;
+      const quickAnchor =
+        offering && quickHit
+          ? getAnchorPoints(offering).find((a) => a.position === quickHit)
+          : undefined;
+      if (offering && quickHit && quickAnchor) {
+        this.mode = 'creating-from-anchor';
+        this.anchorSourceElement = offering;
+        this.anchorSourceSide = quickHit;
+        this.quickAddPressed = quickHit;
+        this.startCanvasPoint = { x: quickAnchor.x, y: quickAnchor.y };
+        this.creatingSeed = Math.floor(Math.random() * 2 ** 31);
+        this.creatingId = '';
+        this.callbacks.pushHistory();
+        return;
+      }
+
       // Phase 3: Check anchor point hit for edge-initiated connections
       const dotsOn = this.getAnchorTarget();
       if (dotsOn) {
@@ -988,7 +1034,15 @@ export class InteractionManager {
         this.hoverCursor = this.computeHoverCursor(canvasPoint, elements, hit);
 
         // Phase 3: Detect nearby shapes for anchor point display
-        if (tool === 'select' || tool === 'arrow') {
+        // Over one of a shape's add-next arrows: it keeps showing them
+        const offering = tool === 'select' ? this.getQuickAddTarget() : null;
+        this.hoveredQuickAdd = offering
+          ? hitTestQuickAdd(canvasPoint, offering, this.callbacks.getViewport().getViewport().zoom)
+          : null;
+        if (this.hoveredQuickAdd) {
+          this.hoveredAnchor = null;
+          this.hoverCursor = 'pointer';
+        } else if (tool === 'select' || tool === 'arrow') {
           const selectedIds = this.callbacks.getSelectedIds();
           const nearbyShape = findNearbyShapeForAnchors(
             canvasPoint.x, canvasPoint.y, elements, selectedIds, this.anchorProximity(),
@@ -1469,6 +1523,12 @@ export class InteractionManager {
             this.callbacks.resetToSelect();
           }
           if (!endTarget && this.anchorSourceElement) this.offerShapeIfLoose(linear);
+        } else if (this.anchorSourceElement && this.quickAddPressed) {
+          // A click on an add-next arrow: the next shape that way, joined to this one
+          const way = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] }[
+            this.quickAddPressed
+          ] as [-1 | 0 | 1, -1 | 0 | 1];
+          this.callbacks.addConnectedShape?.(this.anchorSourceElement.id, { x: way[0], y: way[1] });
         } else if (this.anchorSourceElement) {
           // A click on a connection dot, not a drag: the person meant the shape
           const source = this.anchorSourceElement;
@@ -1488,9 +1548,11 @@ export class InteractionManager {
         this.creatingElement = null;
         this.anchorSourceElement = null;
         this.anchorSourceSide = null;
+        this.quickAddPressed = null;
         this.snapTarget = null;
         this.anchorTarget = null;
         this.hoveredAnchor = null;
+        this.hoveredQuickAdd = null;
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1516,6 +1578,7 @@ export class InteractionManager {
         this.snapTarget = null;
         this.anchorTarget = null;
         this.hoveredAnchor = null;
+        this.hoveredQuickAdd = null;
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1753,6 +1816,7 @@ export class InteractionManager {
     this.resizeAngle = 0;
     this.creatingElement = null;
     this.anchorSourceElement = null;
+    this.quickAddPressed = null;
     this.snapTarget = null;
     this.freedrawPoints = [];
     this.currentSmartGuides = [];
@@ -2028,6 +2092,7 @@ export class InteractionManager {
     this.callbacks.addElement(linear);
     this.anchorTarget = null;
     this.hoveredAnchor = null;
+    this.hoveredQuickAdd = null;
     if (endTarget) this.bind(linear.id, 'end', endTarget);
     if (startTarget) this.bind(linear.id, 'start', startTarget);
     this.finishCreation(linear, keepTool);
@@ -2122,6 +2187,7 @@ export class InteractionManager {
     this.snapTarget = null;
     this.anchorTarget = null;
     this.hoveredAnchor = null;
+    this.hoveredQuickAdd = null;
     this.polylineFinishedAt = performance.now();
     if (!linear) return true;
     // Without the point that was following the pointer

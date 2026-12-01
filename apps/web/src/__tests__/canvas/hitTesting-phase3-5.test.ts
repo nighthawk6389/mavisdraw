@@ -9,6 +9,8 @@ import {
   getSegmentMidpoints,
   hitTestMidpointHandle,
   hitTestWaypoint,
+  hitTestQuickAdd,
+  offersQuickAdd,
 } from '../../components/canvas/HitTesting';
 
 function makeRectangle(overrides: Partial<RectangleElement> = {}): RectangleElement {
@@ -486,3 +488,30 @@ describe('Phase 5 - Waypoint Handles', () => {
     });
   });
 });
+
+describe('hover arrows beside a shape (add the next one)', () => {
+  // A 200×100 box at (100, 100): its right side's middle is (300, 150)
+  it('sit beyond each side’s connection dot, the same distance on screen at any zoom', () => {
+    const rect = makeRectangle();
+    expect(hitTestQuickAdd({ x: 338, y: 150 }, rect, 1)).toBe('right');
+    expect(hitTestQuickAdd({ x: 200, y: 62 }, rect, 1)).toBe('top');
+    expect(hitTestQuickAdd({ x: 200, y: 238 }, rect, 1)).toBe('bottom');
+    expect(hitTestQuickAdd({ x: 62, y: 150 }, rect, 1)).toBe('left');
+    // The dot itself is the dot's (dragging it draws a connector)
+    expect(hitTestQuickAdd({ x: 314, y: 150 }, rect, 1)).toBeNull();
+    // At 200%: half as far in canvas units
+    expect(hitTestQuickAdd({ x: 319, y: 150 }, rect, 2)).toBe('right');
+    expect(hitTestQuickAdd({ x: 338, y: 150 }, rect, 2)).toBeNull();
+  });
+
+  it('only on shapes a flow step can follow: not locked, turned or too small to tell apart', () => {
+    expect(offersQuickAdd(makeRectangle(), 1)).toBe(true);
+    expect(offersQuickAdd(makeRectangle({ isLocked: true }), 1)).toBe(false);
+    expect(offersQuickAdd(makeRectangle({ angle: 0.4 }), 1)).toBe(false);
+    expect(offersQuickAdd(makeRectangle({ width: 20, height: 20 }), 1)).toBe(false);
+    expect(offersQuickAdd(makeRectangle({ width: 20, height: 20 }), 2)).toBe(true);
+    expect(offersQuickAdd(makeRectangle({ type: 'image' } as never), 1)).toBe(false);
+    expect(hitTestQuickAdd({ x: 338, y: 150 }, makeRectangle({ isLocked: true }), 1)).toBeNull();
+  });
+});
+

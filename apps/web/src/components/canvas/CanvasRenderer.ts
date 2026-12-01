@@ -18,6 +18,7 @@ import {
   ROTATION_HANDLE_RADIUS_PX,
   SELECTION_PADDING_PX,
   getAnchorDots,
+  getQuickAddPoints,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
   connectorLabelPoint,
@@ -107,6 +108,9 @@ export interface RenderState {
   portalActiveUsers?: Map<string, number>;
   anchorTarget?: MavisElement | null;
   hoveredAnchor?: AnchorPosition | null;
+  /** The shape showing add-next arrows beyond its dots, and the one under the pointer. */
+  quickAddTarget?: MavisElement | null;
+  hoveredQuickAdd?: AnchorPosition | null;
   rebindingPreview?: { element: LinearElement; endpoint: 'start' | 'end' } | null;
   snapTarget?: { element: MavisElement; anchor: string } | null;
   /** The eraser's recent path, canvas coordinates. */
@@ -354,6 +358,8 @@ export class CanvasRenderer {
         state.remoteSelections,
         state.anchorTarget,
         state.hoveredAnchor,
+        state.quickAddTarget,
+        state.hoveredQuickAdd,
         state.snapTarget,
         state.renderMode,
         vp.zoom,
@@ -778,6 +784,9 @@ export class CanvasRenderer {
     // Anchor point indicators (Phase 3)
     if (state.anchorTarget && !state.anchorTarget.isDeleted) {
       this.renderAnchorPoints(ctx, state.anchorTarget, state.hoveredAnchor ?? null);
+    }
+    if (state.quickAddTarget && !state.quickAddTarget.isDeleted) {
+      this.renderQuickAdd(ctx, state.quickAddTarget, state.hoveredQuickAdd ?? null);
     }
 
     // Snap target highlight (Phase 3)
@@ -2207,6 +2216,47 @@ export class CanvasRenderer {
       ctx.arc(anchor.x, anchor.y, radius, 0, Math.PI * 2);
       ctx.fillStyle = isHovered ? '#2563eb' : '#4a90d9';
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * A shape's add-next arrows: a small arrowhead beyond each connection dot,
+   * pointing away from the shape; the one under the pointer stronger and
+   * bigger (a click there adds the next shape that way).
+   */
+  private renderQuickAdd(
+    ctx: CanvasRenderingContext2D,
+    element: MavisElement,
+    hovered: AnchorPosition | null,
+  ): void {
+    const zoom = this.viewport.getViewport().zoom;
+    const away: Record<AnchorPosition, [number, number]> = {
+      top: [0, -1],
+      right: [1, 0],
+      bottom: [0, 1],
+      left: [-1, 0],
+    };
+    for (const p of getQuickAddPoints(element, zoom)) {
+      const isHovered = hovered === p.position;
+      const size = (isHovered ? 8 : 6) / zoom;
+      const [dx, dy] = away[p.position];
+      // Tip ahead, base behind, square to the direction
+      const tip = { x: p.x + dx * size, y: p.y + dy * size };
+      const back = { x: p.x - dx * size * 0.6, y: p.y - dy * size * 0.6 };
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(back.x - dy * size, back.y + dx * size);
+      ctx.lineTo(back.x + dy * size, back.y - dx * size);
+      ctx.closePath();
+      ctx.globalAlpha = isHovered ? 1 : 0.55;
+      ctx.fillStyle = isHovered ? '#2563eb' : '#4a90d9';
+      ctx.fill();
+      ctx.lineJoin = 'round';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5 / zoom;
       ctx.stroke();

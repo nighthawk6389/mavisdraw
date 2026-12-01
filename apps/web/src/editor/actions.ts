@@ -202,13 +202,17 @@ const FLOW_GAP = 80;
  * A shape like the selected one, beside it that way, joined to it by a
  * connector, and selected so its label can be typed straight away. Another
  * press the same way goes alongside the last rather than on top of it.
- * False when there isn't one shape selected to add from.
+ * `sourceId`: from that shape instead (a click on one of its hover arrows),
+ * whatever is selected. False when there isn't one shape to add from.
  */
-export function addConnectedShape(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): boolean {
-  const [source] = selectedElements();
-  if (selectedIds().length !== 1 || !source || source.isLocked || !FLOW_SHAPES.has(source.type)) {
-    return false;
-  }
+export function addConnectedShape(
+  direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 },
+  sourceId?: string,
+): boolean {
+  const given = sourceId ? useElementsStore.getState().elements.get(sourceId) : undefined;
+  const [source] = sourceId ? (given && !given.isDeleted ? [given] : []) : selectedElements();
+  if (!sourceId && selectedIds().length !== 1) return false;
+  if (!source || source.isLocked || !FLOW_SHAPES.has(source.type)) return false;
   const store = useElementsStore.getState();
   const { width, height } = source;
   const base = {

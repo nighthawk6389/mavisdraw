@@ -1351,6 +1351,57 @@ export function getAnchorDots(
   });
 }
 
+/** How far outside the outline the add-next arrows sit (screen px): beyond the dots. */
+export const QUICK_ADD_OFFSET_PX = 38;
+/** How close to one of them a press counts (screen px). */
+const QUICK_ADD_HIT_PX = 10;
+/** Shapes that offer them: the ones a flow step can follow (as Ctrl/Cmd+Arrow adds from). */
+const QUICK_ADD_TYPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+]);
+
+/**
+ * Whether a hovered shape shows add-next arrows beyond its connection dots
+ * (draw.io): one a flow step can follow, unlocked and unturned, big enough
+ * on screen at `zoom` for the arrows to read as its own.
+ */
+export function offersQuickAdd(element: MavisElement, zoom: number): boolean {
+  return (
+    QUICK_ADD_TYPES.has(element.type) &&
+    !element.isLocked &&
+    !element.angle &&
+    element.width * zoom >= 24 &&
+    element.height * zoom >= 24
+  );
+}
+
+/** Where a shape's add-next arrows are (canvas coordinates), one beyond each side's dot. */
+export function getQuickAddPoints(
+  element: MavisElement,
+  zoom: number,
+): { position: AnchorPosition; x: number; y: number }[] {
+  return getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom);
+}
+
+/** Which of a shape's add-next arrows is under the point, if it shows them. */
+export function hitTestQuickAdd(
+  canvasPoint: Point,
+  element: MavisElement,
+  zoom: number,
+): AnchorPosition | null {
+  if (!offersQuickAdd(element, zoom)) return null;
+  const reach = QUICK_ADD_HIT_PX / zoom;
+  for (const p of getQuickAddPoints(element, zoom)) {
+    if (Math.hypot(canvasPoint.x - p.x, canvasPoint.y - p.y) <= reach) return p.position;
+  }
+  return null;
+}
+
 /**
  * Hit test whether a canvas point is near one of an element's connection
  * dots (`offset` outside its anchors). Returns the anchor position if hit.

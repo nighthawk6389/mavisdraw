@@ -33,7 +33,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       [`${k('Mod+Alt+C')} · ${k('Mod+Alt+V')}`, 'Copy style, paste style'],
       [k('Mod+D'), 'Duplicate'],
       [k('Alt+Arrow'), 'Duplicate beside'],
-      [k('Mod+Arrow'), 'Add the next shape, connected'],
+      [k('Mod+Arrow'), 'Add the next shape, connected (or click an arrow by a hovered shape)'],
       ['Enter', 'Edit the label · open a portal'],
       ['Type', 'With one shape selected: write its label'],
       ['Delete', 'Delete'],

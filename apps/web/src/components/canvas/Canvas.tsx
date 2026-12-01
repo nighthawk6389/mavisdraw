@@ -31,7 +31,7 @@ import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import ShapeOffer from './ShapeOffer';
-import { shapeAtConnectorEnd } from '../../editor/actions';
+import { addConnectedShape, shapeAtConnectorEnd } from '../../editor/actions';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -273,6 +273,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     portalActiveUsers,
     anchorTarget: interactionMgr?.getAnchorTarget() ?? null,
     hoveredAnchor: interactionMgr?.getHoveredAnchor() ?? null,
+    quickAddTarget: interactionMgr?.getQuickAddTarget() ?? null,
+    hoveredQuickAdd: interactionMgr?.getHoveredQuickAdd() ?? null,
     snapTarget: interactionMgr?.getSnapTarget() ?? null,
   };
 
@@ -935,6 +937,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.smartGuides = mgr?.getSmartGuides() ?? [];
         state.anchorTarget = mgr?.getAnchorTarget() ?? null;
         state.hoveredAnchor = mgr?.getHoveredAnchor() ?? null;
+        state.quickAddTarget = mgr?.getQuickAddTarget() ?? null;
+        state.hoveredQuickAdd = mgr?.getHoveredQuickAdd() ?? null;
         state.snapTarget = mgr?.getSnapTarget() ?? null;
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
@@ -1240,6 +1244,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         offerShapeAtEnd: (connectorId, at) => {
           const screen = renderer.getViewport().canvasToScreen(at.x, at.y);
           setShapeOffer({ connectorId, x: screen.x, y: screen.y });
+        },
+        addConnectedShape: (sourceId, direction) => {
+          addConnectedShape(direction, sourceId);
+          renderer.invalidateStatic();
         },
       },
       activeDiagramIdRef.current,

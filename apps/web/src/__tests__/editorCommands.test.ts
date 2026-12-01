@@ -181,6 +181,21 @@ describe('the next step of a flow (Ctrl/Cmd+Arrow)', () => {
     expect(live().filter((e) => e.type === 'arrow')).toHaveLength(2);
   });
 
+  it('from a shape that isn’t selected (its hover arrows): that one, whatever is selected', () => {
+    const a = addRect(0, 0);
+    const b = addRect(0, 300);
+    useSelectionStore.getState().select(b.id);
+    expect(actions.addConnectedShape({ x: 0, y: -1 }, a.id)).toBe(true);
+    const next = live().find((e) => e.type === 'rectangle' && e.id !== a.id && e.id !== b.id)!;
+    expect(next).toMatchObject({ x: 0, y: -140 });
+    const arrow = live().find((e) => e.type === 'arrow') as LinearElement;
+    expect(arrow.startBinding?.elementId).toBe(a.id);
+    expect(Array.from(useSelectionStore.getState().selectedIds)).toEqual([next.id]);
+    // Not from a locked one
+    store().updateElement(a.id, { isLocked: true });
+    expect(actions.addConnectedShape({ x: 1, y: 0 }, a.id)).toBe(false);
+  });
+
   it('nothing for text, a connector or several shapes', () => {
     const a = addRect(0, 0);
     const b = addRect(300, 0);
