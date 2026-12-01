@@ -14,6 +14,7 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
 import { flipChanges, type FlipAxis } from './flip';
+import { defaultShapeSize } from '../components/canvas/gestures/transform';
 
 /**
  * Editor commands shared by keyboard shortcuts, the context menu and (later)
@@ -270,6 +271,67 @@ export function addConnectedShape(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): 
   useSelectionStore.getState().select(shape.id);
   const controller = getCanvasController();
   controller?.reveal?.({ x: at.x, y: at.y, width, height });
+  controller?.invalidate();
+  return true;
+}
+
+/** Shapes a loose connector's end can be given (the picker's choices). */
+export type EndShape = 'rectangle' | 'ellipse' | 'diamond' | 'cylinder' | 'queue';
+
+/**
+ * Give a connector's loose end a shape (picked where it was let go): beside
+ * the end, its facing side on it, the end attached, styled like the shape
+ * the connector leaves, selected so its label can be typed. An undo step
+ * of its own (undone, the connector is loose again). False when the
+ * connector isn't loose.
+ */
+export function shapeAtConnectorEnd(connectorId: string, type: EndShape): boolean {
+  const store = useElementsStore.getState();
+  const c = store.elements.get(connectorId) as LinearElement | undefined;
+  if (!c || c.isDeleted || c.endBinding || c.points.length < 2) return false;
+  const source = c.startBinding ? store.elements.get(c.startBinding.elementId) : undefined;
+  const size =
+    source && FLOW_SHAPES.has(source.type) && source.type === type
+      ? { width: source.width, height: source.height }
+      : defaultShapeSize(type);
+  const last = c.points[c.points.length - 1];
+  const before = c.points[c.points.length - 2];
+  const end = { x: c.x + last[0], y: c.y + last[1] };
+  const dx = last[0] - before[0];
+  const dy = last[1] - before[1];
+  // The side facing the connector sits on its end
+  const centre =
+    Math.abs(dx) >= Math.abs(dy)
+      ? { x: end.x + Math.sign(dx || 1) * (size.width / 2), y: end.y }
+      : { x: end.x, y: end.y + Math.sign(dy || 1) * (size.height / 2) };
+  const shape = store.createElement(
+    type,
+    c.diagramId,
+    centre.x - size.width / 2,
+    centre.y - size.height / 2,
+    size.width,
+    size.height,
+  );
+  if (source && FLOW_SHAPES.has(source.type)) {
+    Object.assign(shape, {
+      strokeColor: source.strokeColor,
+      backgroundColor: source.backgroundColor,
+      fillStyle: source.fillStyle,
+      strokeWidth: source.strokeWidth,
+      strokeStyle: source.strokeStyle,
+      roughness: source.roughness,
+    });
+  }
+  store.beginHistoryBatch();
+  try {
+    store.addElement(shape);
+    store.bindArrow(c.id, 'end', shape.id, 0);
+  } finally {
+    store.endHistoryBatch();
+  }
+  useSelectionStore.getState().select(shape.id);
+  const controller = getCanvasController();
+  controller?.reveal?.({ x: shape.x, y: shape.y, width: shape.width, height: shape.height });
   controller?.invalidate();
   return true;
 }

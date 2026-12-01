@@ -30,6 +30,8 @@ import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
+import ShapeOffer from './ShapeOffer';
+import { shapeAtConnectorEnd } from '../../editor/actions';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -103,6 +105,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // Text editing state
   const [textEditState, setTextEditState] = useState<TextEditState | null>(null);
+  /** A connector let go over empty canvas: what to put at its end (ShapeOffer). */
+  const [shapeOffer, setShapeOffer] = useState<{
+    connectorId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const closeShapeOffer = useCallback(() => setShapeOffer(null), []);
   const textEditStartTimeRef = useRef<number>(0);
 
   // Context menu (opened by a right-click without dragging)
@@ -905,6 +914,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     renderer.onViewportChange = (vp) => {
       useViewportStore.getState().setViewport(vp);
       handleViewportChangeRef.current(vp);
+      // The shape offer belongs where the connector ended on screen
+      setShapeOffer(null);
     };
 
     // Repaint once the bundled hand-drawn font has loaded
@@ -1226,6 +1237,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         },
         isReadOnly: () => !usePermissionStore.getState().canEdit,
         notify: (message) => toast(message, 'info'),
+        offerShapeAtEnd: (connectorId, at) => {
+          const screen = renderer.getViewport().canvasToScreen(at.x, at.y);
+          setShapeOffer({ connectorId, x: screen.x, y: screen.y });
+        },
       },
       activeDiagramIdRef.current,
     );
@@ -2046,6 +2061,18 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             <ZoomControls />
           </div>
         </>
+      )}
+      {shapeOffer && (
+        <ShapeOffer
+          x={shapeOffer.x}
+          y={shapeOffer.y}
+          onClose={closeShapeOffer}
+          onPick={(type) => {
+            shapeAtConnectorEnd(shapeOffer.connectorId, type);
+            setShapeOffer(null);
+            rendererRef.current?.invalidateStatic();
+          }}
+        />
       )}
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />

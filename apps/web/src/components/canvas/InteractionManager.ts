@@ -182,6 +182,11 @@ export interface InteractionCallbacks {
   isReadOnly?: () => boolean;
   /** Tell the person something happened to what they were doing (a short notice). */
   notify?: (message: string) => void;
+  /**
+   * A connector out of a shape was let go over empty canvas: offer a shape
+   * to put at its loose end (Lucidchart, Miro). `at`: the end, canvas units.
+   */
+  offerShapeAtEnd?: (connectorId: string, at: Point) => void;
   onPortalCreated?: (portalElement: MavisElement) => void;
 }
 
@@ -1334,7 +1339,9 @@ export class InteractionManager {
         if (this.creatingElement) {
           // A connector's ends attach to the shapes they're over (or just outside)
           if ((tool === 'arrow' || tool === 'line') && 'points' in this.creatingElement) {
-            this.addConnector(this.creatingElement as LinearElement);
+            const linear = this.creatingElement as LinearElement;
+            this.addConnector(linear);
+            this.offerShapeIfLoose(linear);
           } else if (this.creatingElement.width > 2 || this.creatingElement.height > 2) {
             this.callbacks.addElement(this.creatingElement);
             this.finishCreation(this.creatingElement);
@@ -1461,6 +1468,7 @@ export class InteractionManager {
           if (!this.callbacks.isToolLocked()) {
             this.callbacks.resetToSelect();
           }
+          if (!endTarget && this.anchorSourceElement) this.offerShapeIfLoose(linear);
         } else if (this.anchorSourceElement) {
           // A click on a connection dot, not a drag: the person meant the shape
           const source = this.anchorSourceElement;
@@ -2023,6 +2031,22 @@ export class InteractionManager {
     if (endTarget) this.bind(linear.id, 'end', endTarget);
     if (startTarget) this.bind(linear.id, 'start', startTarget);
     this.finishCreation(linear, keepTool);
+  }
+
+  /**
+   * A connector that leaves a shape and ends over nothing, dragged far
+   * enough to mean it: offer a shape for its loose end.
+   */
+  private offerShapeIfLoose(linear: LinearElement): void {
+    const current = this.callbacks.getElements().find((e) => e.id === linear.id) as
+      | LinearElement
+      | undefined;
+    if (!current || !current.startBinding || current.endBinding) return;
+    const first = current.points[0];
+    const last = current.points[current.points.length - 1];
+    const zoom = this.callbacks.getViewport().getViewport().zoom;
+    if (Math.hypot(last[0] - first[0], last[1] - first[1]) * zoom < 40) return;
+    this.callbacks.offerShapeAtEnd?.(current.id, { x: current.x + last[0], y: current.y + last[1] });
   }
 
   /** Start a connector drawn point by point at the press (a click, not a drag). */

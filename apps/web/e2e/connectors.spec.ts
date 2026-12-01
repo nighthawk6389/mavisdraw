@@ -459,4 +459,51 @@ test.describe('Connectors', () => {
     expect(reversed.endArrowhead).toBe(one.startArrowhead);
     expect(reversed.startArrowhead).toBe(one.endArrowhead);
   });
+
+  test('a connector let go over empty canvas offers a shape for its end', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // right middle at (220, 130)
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    // From its right connection dot, out to nothing
+    await page.mouse.move(b.x + 224, b.y + 130);
+    await page.mouse.move(b.x + 234, b.y + 130, { steps: 2 });
+    await page.mouse.down();
+    await page.mouse.move(b.x + 350, b.y + 130, { steps: 6 });
+    await page.mouse.move(b.x + 450, b.y + 130, { steps: 6 });
+    await page.mouse.up();
+    const offer = page.getByTestId('shape-offer');
+    await expect(offer).toBeVisible();
+    await offer.getByRole('menuitem', { name: 'Database' }).click();
+    await expect(offer).toHaveCount(0);
+    // There, joined, and selected: typing labels it
+    await page.keyboard.type('Orders DB');
+    await page.keyboard.press('Escape');
+    const all = (await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> };
+        }
+      ).__MAVISDRAW__.getActiveElements(),
+    )) as Array<El & { text?: string; containerId?: string }>;
+    const db = all.find((e) => e.type === 'cylinder')!;
+    expect(db.x).toBeGreaterThan(440);
+    const arrow = all.find((e) => e.type === 'arrow')!;
+    expect(arrow.endBinding?.elementId).toBe(db.id);
+    expect(all.find((e) => e.type === 'text' && e.containerId === db.id)?.text).toBe('Orders DB');
+
+    // Escape instead leaves the end loose
+    await page.keyboard.press('Escape');
+    await page.mouse.move(b.x + 160, b.y + 165);
+    await page.mouse.move(b.x + 160, b.y + 174, { steps: 2 });
+    await page.mouse.down();
+    await page.mouse.move(b.x + 160, b.y + 300, { steps: 8 });
+    await page.mouse.up();
+    await expect(offer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(offer).toHaveCount(0);
+    const arrows = (await elements(page)).filter((e) => e.type === 'arrow');
+    expect(arrows).toHaveLength(2);
+    expect(arrows.filter((a) => !a.endBinding)).toHaveLength(1);
+  });
 });

@@ -213,3 +213,31 @@ describe('reversing a connector', () => {
     expect((get(arrow.id) as LinearElement).startBinding?.elementId).toBe(a.id);
   });
 });
+
+describe('a shape for a connector’s loose end', () => {
+  it('goes beside the end, facing it, joined, styled like where it starts, an undo step of its own', () => {
+    const a = addRect(0, 0);
+    store().updateElement(a.id, { strokeColor: '#2f9e44' });
+    // A connector out of A's right side, let go over nothing at (300, 30)
+    const arrow = store().createElement('arrow', D, 100, 30, 200, 0) as LinearElement;
+    store().addElement(arrow);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    expect(actions.shapeAtConnectorEnd(arrow.id, 'diamond')).toBe(true);
+    const diamond = Array.from(store().elements.values()).find((e) => e.type === 'diamond')!;
+    // Its left point on the end
+    expect(diamond.x).toBeCloseTo(300);
+    expect(diamond.y + diamond.height / 2).toBeCloseTo(30);
+    expect(diamond.strokeColor).toBe('#2f9e44');
+    expect((get(arrow.id) as LinearElement).endBinding?.elementId).toBe(diamond.id);
+    expect(Array.from(useSelectionStore.getState().selectedIds)).toEqual([diamond.id]);
+    // Undone: the shape goes, the connector is loose again, still out of A
+    store().undo();
+    expect(store().elements.get(diamond.id)?.isDeleted ?? true).toBe(true);
+    const loose = get(arrow.id) as LinearElement;
+    expect(loose.isDeleted).toBe(false);
+    expect(loose.endBinding).toBeNull();
+    expect(loose.startBinding?.elementId).toBe(a.id);
+    // Not for a connector that already ends on something
+    expect(actions.shapeAtConnectorEnd('nope', 'rectangle')).toBe(false);
+  });
+});
