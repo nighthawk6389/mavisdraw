@@ -102,4 +102,35 @@ test.describe('Shapes and icons for architecture', () => {
       .poll(async () => (await elements(page)).find((e) => e.type === 'rectangle')?.icon)
       .toBe('');
   });
+
+  test('a library item dragged onto the canvas lands where it’s dropped', async ({ page }) => {
+    await page.getByTestId('library-button').click();
+    const panel = page.getByTestId('library-panel');
+    await panel.getByRole('searchbox', { name: 'Search the library' }).fill('s3');
+    const item = panel.getByTestId('library-item').first();
+    await expect(item).toHaveAttribute('data-entry', 'aws-s3');
+    const canvas = page.locator('canvas').last();
+    const b = (await canvas.boundingBox())!;
+    await item.dragTo(canvas, { targetPosition: { x: 300, y: 350 } });
+    await expect.poll(async () => (await elements(page)).length).toBe(2);
+    const shape = (await elements(page)).find((e) => e.type !== 'text')! as unknown as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    const vp = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { zoom: number; scrollX: number; scrollY: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
+    );
+    // Centred on the drop point
+    const cx = (shape.x + shape.width / 2) * vp.zoom + vp.scrollX;
+    const cy = (shape.y + shape.height / 2) * vp.zoom + vp.scrollY;
+    expect(Math.abs(cx - 300)).toBeLessThan(30);
+    expect(Math.abs(cy - 350)).toBeLessThan(30);
+    expect(b.width).toBeGreaterThan(0);
+  });
 });

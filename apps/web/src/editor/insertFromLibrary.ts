@@ -1,4 +1,5 @@
 import {
+  CATALOG,
   entryLook,
   PROVIDERS,
   stencilById,
@@ -131,4 +132,38 @@ export function freeSpot(
     }
   }
   return start;
+}
+
+/** What a library item carries when it's dragged onto the canvas. */
+export const LIBRARY_DRAG_TYPE = 'application/x-mavisdraw-library';
+
+/** A library item, as dragged: which kind and which one. */
+export function libraryDragData(item: { kind: 'entry' | 'pattern'; id: string }): string {
+  return JSON.stringify(item);
+}
+
+/**
+ * Put a dragged library item where it was dropped (canvas coordinates).
+ * False when the drag didn't carry one we know.
+ */
+export function dropFromLibrary(data: string, at: { x: number; y: number }): boolean {
+  let item: { kind?: unknown; id?: unknown };
+  try {
+    item = JSON.parse(data) as typeof item;
+  } catch {
+    return false;
+  }
+  if (item.kind === 'pattern') {
+    const stencil = stencilById(item.id);
+    if (!stencil) return false;
+    insertPattern(stencil, at);
+    return true;
+  }
+  if (item.kind === 'entry') {
+    const entry = CATALOG.find((e) => e.id === item.id);
+    if (!entry) return false;
+    insertFromLibrary(entry, at);
+    return true;
+  }
+  return false;
 }

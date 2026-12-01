@@ -29,6 +29,7 @@ import { wrappedTextHeight, wrappedTextSize } from '../../utils/textLayout';
 import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
+import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -1815,6 +1816,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     if (!renderer) return;
     const pos = getCanvasOffset(e);
     const at = renderer.getViewport().screenToCanvas(pos.x, pos.y);
+    // A shape dragged in from the library lands where it was dropped
+    const fromLibrary = e.dataTransfer.getData(LIBRARY_DRAG_TYPE);
+    if (fromLibrary && dropFromLibrary(fromLibrary, at)) return;
     for (const file of Array.from(e.dataTransfer.files)) {
       if (file.type.startsWith('image/')) insertImageFile(file, at);
     }

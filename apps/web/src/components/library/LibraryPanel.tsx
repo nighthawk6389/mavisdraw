@@ -8,7 +8,12 @@ import {
   type StencilDefinition,
 } from '@mavisdraw/export/library';
 import { useUIStore } from '../../stores/uiStore';
-import { insertFromLibrary, insertPattern } from '../../editor/insertFromLibrary';
+import {
+  insertFromLibrary,
+  insertPattern,
+  LIBRARY_DRAG_TYPE,
+  libraryDragData,
+} from '../../editor/insertFromLibrary';
 import { LibraryIcon } from './LibraryIcon';
 import { StencilPreview } from './StencilPreview';
 import { shortName } from '../toolbar/PatternPicker';
@@ -51,6 +56,15 @@ function PatternTile({ stencil }: { stencil: StencilDefinition }) {
       data-testid="library-pattern"
       data-pattern={stencil.id}
       onClick={() => insertPattern(stencil)}
+      // ...or dragged to where it should go (Excalidraw, draw.io)
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(
+          LIBRARY_DRAG_TYPE,
+          libraryDragData({ kind: 'pattern', id: stencil.id }),
+        );
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
       title={`${stencil.name}: ${stencil.description}`}
       aria-label={`Add ${stencil.name}`}
       className="flex flex-col items-center gap-1 rounded-md border border-transparent px-1 pb-1 pt-1.5 text-[11px] leading-tight text-ui-muted hover:border-ui-border hover:bg-ui-hover focus-visible:border-ui-accent/40"
@@ -217,6 +231,14 @@ export default function LibraryPanel() {
                 data-testid="library-item"
                 data-entry={entry.id}
                 onClick={() => insertFromLibrary(entry)}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(
+                    LIBRARY_DRAG_TYPE,
+                    libraryDragData({ kind: 'entry', id: entry.id }),
+                  );
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-ui-hover"
                 title={`Add ${entry.name}${entry.provider === 'generic' ? '' : ` (${PROVIDERS[entry.provider].label})`}`}
               >
