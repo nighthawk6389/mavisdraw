@@ -20,6 +20,7 @@ import {
   getAnchorDots,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
+  connectorLabelPoint,
   rotationHandleCenter,
   selectionFrame,
 } from './HitTesting';
@@ -1604,23 +1605,9 @@ export class CanvasRenderer {
   /** Background drawn behind connector labels (the canvas colour). */
   labelBackground = '#ffffff';
 
-  /** Midpoint of the route as drawn (elbow and curved routes included). */
+  /** Where a connector's label is drawn (elbow and curved routes included). */
   private connectorMidpoint(el: LinearElement): Point {
-    const pts = el.points;
-    if (el.routingMode === 'elbow') {
-      return polylineMidpoint(el.x, el.y, this.getElbowPointsForElement(el));
-    }
-    if (el.routingMode === 'curved' && pts.length === 2) {
-      const start = { x: pts[0][0], y: pts[0][1] };
-      const end = { x: pts[1][0], y: pts[1][1] };
-      const [, cp1, cp2] = getCubicControlPoints(start, end, 0.5);
-      // Cubic Bézier at t = 0.5
-      return {
-        x: el.x + (start.x + 3 * cp1.x + 3 * cp2.x + end.x) / 8,
-        y: el.y + (start.y + 3 * cp1.y + 3 * cp2.y + end.y) / 8,
-      };
-    }
-    return polylineMidpoint(el.x, el.y, pts);
+    return connectorLabelPoint(el, this.elementsMap);
   }
 
   /**
@@ -2271,6 +2258,16 @@ export class CanvasRenderer {
 
     const zoom = this.viewport.getViewport().zoom;
     const radius = 7 / zoom;
+    // None where its label is: pressing there slides the label
+    const label = element.boundElements
+      ?.map((b) => this.elementsMap.get(b.id))
+      .find((el) => el?.type === 'text' && !el.isDeleted && !!(el as TextElement).text);
+    const at = label ? connectorLabelPoint(element, this.elementsMap) : null;
+    const underLabel = (x: number, y: number) =>
+      !!label &&
+      !!at &&
+      Math.abs(x - at.x) <= label.width / 2 + radius &&
+      Math.abs(y - at.y) <= label.height / 2 + radius;
 
     ctx.save();
     for (let i = 0; i < element.points.length - 1; i++) {
@@ -2278,6 +2275,7 @@ export class CanvasRenderer {
       const [x2, y2] = element.points[i + 1];
       const mx = element.x + (x1 + x2) / 2;
       const my = element.y + (y1 + y2) / 2;
+      if (underLabel(mx, my)) continue;
 
       ctx.beginPath();
       ctx.arc(mx, my, radius, 0, Math.PI * 2);
@@ -2468,24 +2466,3 @@ export function elementWorldBounds(el: MavisElement): {
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
 
-/** Point halfway along a polyline given relative to (originX, originY). */
-function polylineMidpoint(originX: number, originY: number, pts: [number, number][]): Point {
-  if (pts.length === 0) return { x: originX, y: originY };
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  }
-  let remaining = total / 2;
-  for (let i = 1; i < pts.length; i++) {
-    const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    if (remaining <= seg && seg > 0) {
-      const t = remaining / seg;
-      return {
-        x: originX + pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t,
-        y: originY + pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t,
-      };
-    }
-    remaining -= seg;
-  }
-  return { x: originX + pts[0][0], y: originY + pts[0][1] };
-}

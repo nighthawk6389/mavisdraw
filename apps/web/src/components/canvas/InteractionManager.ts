@@ -20,6 +20,9 @@ import {
   setHitTestZoom,
   hitTestElbowSegment,
   computeElbowPoints,
+  connectorFractionNear,
+  connectorLabelPoint,
+  distanceToSegment,
   getVisualBounds,
   selectionFrame,
   frameContainsPoint,
@@ -71,6 +74,8 @@ export type InteractionMode =
   | 'moving-waypoint'
   | 'pending-waypoint'
   | 'dragging-elbow-segment'
+  /** A connector's label slid along it. */
+  | 'sliding-label'
   | 'erasing'
   | 'lasso'
   /** A connector drawn point by point: click, click…; double-click, Enter or Escape ends it. */
@@ -342,6 +347,9 @@ export class InteractionManager {
   // Waypoint state (Phase 5)
   private movingWaypointIndex: number = -1;
   private movingWaypointArrowId: string = '';
+  /** The connector whose label is being slid along it, and where it sat before. */
+  private slidingLabelArrowId = '';
+  private slidingLabelFrom: number | undefined;
   private waypointOriginalPoints: [number, number][] = [];
 
   /** Segment whose "+" handle was pressed; a bend is inserted once the pointer moves. */
@@ -688,6 +696,14 @@ export class InteractionManager {
             return;
           }
 
+          // Its label: slides along it (a double-click edits it)
+          if (
+            selectedIds.size === 1 &&
+            this.startLabelSlide(linear, canvasPoint, elements, { x: screenX, y: screenY })
+          ) {
+            return;
+          }
+
           // Phase 5: Midpoint + handle — drag it to add a bend; double-click
           // there (where the label sits) edits the connector's label
           if (linear.routingMode !== 'elbow') {
@@ -736,19 +752,7 @@ export class InteractionManager {
               this.lastClickTime = now;
               this.lastClickId = linear.id;
               this.lastClickPoint = { x: screenX, y: screenY };
-              // The route as drawn; an auto-routed one is only frozen into
-              // these points (with its undo step) once the drag really starts,
-              // so a click on it changes nothing
-              const manual = !!linear.elbowManualRoute && linear.points.length > 2;
-              this.mode = 'dragging-elbow-segment';
-              this.elbowSegmentArrowId = linear.id;
-              this.elbowSegmentIndex = segmentHit.segmentIndex;
-              this.elbowSegmentOrientation = segmentHit.orientation;
-              this.elbowSegmentOriginalPoints = (
-                manual ? linear.points : computeElbowPoints(linear, elementsMap)
-              ).map((p) => [...p] as [number, number]);
-              this.elbowSegmentFreeze = !manual;
-              this.startCanvasPoint = canvasPoint;
+              this.startElbowSegmentDrag(linear, segmentHit, elementsMap, canvasPoint);
               return;
             }
           }
@@ -859,6 +863,12 @@ export class InteractionManager {
           // Pressing one shape of a bigger selection keeps the selection for a
           // drag; a plain click selects just that shape (Figma, tldraw, Excalidraw)
           this.pendingSelectOnly = groupIds;
+        }
+
+        // A connector on its own: its label slides along it, and one joined
+        // at both ends bends where it's pressed instead of coming away
+        if (!event.shiftKey && !event.altKey && this.startConnectorGesture(hitElement, canvasPoint, elements)) {
+          return;
         }
 
         // Start drag (it begins moving once the pointer passes the threshold)
@@ -1169,12 +1179,33 @@ export class InteractionManager {
         break;
       }
 
+      case 'sliding-label': {
+        if (!this.dragActive) {
+          if (!exceedsDragThreshold(this.startScreenPoint, { x: screenX, y: screenY }, this.pointerType)) {
+            break;
+          }
+          this.dragActive = true;
+          this.callbacks.pushHistory();
+        }
+        const elements = this.callbacks.getElements();
+        const map = new Map(elements.map((e) => [e.id, e] as const));
+        const arrow = map.get(this.slidingLabelArrowId) as LinearElement | undefined;
+        if (!arrow) break;
+        // Kept clear of the ends, where the arrowheads are
+        const t = Math.min(0.95, Math.max(0.05, connectorFractionNear(arrow, canvasPoint, map)));
+        this.callbacks.updateElementSilent(arrow.id, { labelPosition: t } as Partial<LinearElement>);
+        this.callbacks.invalidateStatic();
+        break;
+      }
+
       case 'pending-waypoint': {
         const moved = Math.hypot(screenX - this.startScreenPoint.x, screenY - this.startScreenPoint.y);
         if (moved < InteractionManager.DOUBLE_CLICK_SLOP_PX) break;
         const elements = this.callbacks.getElements();
         const arrow = elements.find((e) => e.id === this.movingWaypointArrowId) as LinearElement | undefined;
         if (!arrow) break;
+        // Bending it is a change of its own to undo (a click adds nothing)
+        this.callbacks.pushHistory();
         const newPoints = arrow.points.map((p) => [...p] as [number, number]);
         newPoints.splice(this.pendingWaypointSegment + 1, 0, [
           canvasPoint.x - arrow.x,
@@ -1482,6 +1513,12 @@ export class InteractionManager {
         this.movingWaypointArrowId = '';
         break;
 
+      case 'sliding-label':
+        this.slidingLabelArrowId = '';
+        this.slidingLabelFrom = undefined;
+        this.callbacks.invalidateStatic();
+        break;
+
       case 'panning':
         if (this.rightButtonDown && this.rightButtonTravel < InteractionManager.CLICK_SLOP_PX) {
           this.contextMenuRequested = true;
@@ -1640,6 +1677,12 @@ export class InteractionManager {
     if (mode === 'moving-waypoint') restorePoints(this.movingWaypointArrowId, this.waypointOriginalPoints);
     if (mode === 'dragging-elbow-segment') {
       restorePoints(this.elbowSegmentArrowId, this.elbowSegmentOriginalPoints);
+    }
+    if (mode === 'sliding-label' && this.slidingLabelArrowId && this.dragActive) {
+      this.callbacks.updateElementSilent(this.slidingLabelArrowId, {
+        labelPosition: this.slidingLabelFrom,
+      } as Partial<LinearElement>);
+      this.slidingLabelArrowId = '';
     }
     if (mode === 'selecting' || mode === 'lasso') {
       this.callbacks.selectMultiple(this.selectionAtPress);
@@ -2031,6 +2074,126 @@ export class InteractionManager {
     if (!keepTool && !this.callbacks.isToolLocked()) {
       this.callbacks.resetToSelect();
     }
+  }
+
+  // ─── Connectors pressed on their own ─────────────────────────
+
+  /**
+   * A press on a connector's label as drawn starts sliding it along the
+   * connector (tldraw, Lucidchart, draw.io). A second press there soon after
+   * is a double-click: it edits the label.
+   */
+  private startLabelSlide(
+    linear: LinearElement,
+    canvasPoint: Point,
+    elements: MavisElement[],
+    /** Where on screen, to tell a double-click (none: the caller already did). */
+    click?: Point,
+  ): boolean {
+    if (linear.isLocked) return false;
+    const map = new Map(elements.map((e) => [e.id, e] as const));
+    const label = (linear.boundElements ?? [])
+      .map((b) => map.get(b.id))
+      .find(
+        (el): el is TextElement =>
+          !!el && el.type === 'text' && !el.isDeleted && (el as TextElement).containerId === linear.id,
+      );
+    if (!label || !label.text) return false;
+    const at = connectorLabelPoint(linear, map);
+    const pad = 4 / Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    if (
+      Math.abs(canvasPoint.x - at.x) > label.width / 2 + pad ||
+      Math.abs(canvasPoint.y - at.y) > label.height / 2 + pad
+    ) {
+      return false;
+    }
+    if (click) {
+      const now = Date.now();
+      const isDoubleClick =
+        now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
+        this.lastClickId === linear.id &&
+        Math.hypot(click.x - this.lastClickPoint.x, click.y - this.lastClickPoint.y) <=
+          InteractionManager.DOUBLE_CLICK_SLOP_PX;
+      if (isDoubleClick) {
+        this.resetClickTracking();
+        this.editLabelOf(linear, elements);
+        return true;
+      }
+      this.lastClickTime = now;
+      this.lastClickId = linear.id;
+      this.lastClickPoint = { ...click };
+    }
+    this.mode = 'sliding-label';
+    this.slidingLabelArrowId = linear.id;
+    this.slidingLabelFrom = linear.labelPosition;
+    this.startCanvasPoint = canvasPoint;
+    return true;
+  }
+
+  /**
+   * A connector pressed on its own (just it selected): its label slides; a
+   * connector joined at both ends bends where it's pressed, or for an elbow
+   * one the leg pressed moves, rather than being torn off its shapes
+   * (Lucidchart, Miro, draw.io). False: an ordinary drag.
+   */
+  private startConnectorGesture(
+    hit: MavisElement,
+    canvasPoint: Point,
+    elements: MavisElement[],
+  ): boolean {
+    if ((hit.type !== 'arrow' && hit.type !== 'line') || hit.isLocked) return false;
+    const selected = this.callbacks.getSelectedIds();
+    if (selected.size !== 1 || !selected.has(hit.id)) return false;
+    const linear = hit as LinearElement;
+    if (this.startLabelSlide(linear, canvasPoint, elements)) return true;
+    if (!linear.startBinding || !linear.endBinding || linear.points.length < 2) return false;
+    const map = new Map(elements.map((e) => [e.id, e] as const));
+    if (linear.routingMode === 'elbow') {
+      const segment = hitTestElbowSegment(canvasPoint, linear, map);
+      if (segment) this.startElbowSegmentDrag(linear, segment, map, canvasPoint);
+      // Its first and last legs leave and reach the shapes: nothing to move
+      else this.mode = 'idle';
+      return true;
+    }
+    // Bent at the nearest segment, where it was pressed
+    let nearest = 0;
+    let best = Infinity;
+    for (let i = 0; i < linear.points.length - 1; i++) {
+      const a = { x: linear.x + linear.points[i][0], y: linear.y + linear.points[i][1] };
+      const b = { x: linear.x + linear.points[i + 1][0], y: linear.y + linear.points[i + 1][1] };
+      const d = distanceToSegment(canvasPoint, a, b);
+      if (d < best) {
+        best = d;
+        nearest = i;
+      }
+    }
+    this.mode = 'pending-waypoint';
+    this.pendingWaypointSegment = nearest;
+    this.movingWaypointArrowId = linear.id;
+    this.startCanvasPoint = canvasPoint;
+    return true;
+  }
+
+  /** Start moving one inner leg of an elbow connector (pressed on it). */
+  private startElbowSegmentDrag(
+    linear: LinearElement,
+    segmentHit: NonNullable<ReturnType<typeof hitTestElbowSegment>>,
+    elementsMap: Map<string, MavisElement>,
+    canvasPoint: Point,
+  ): void {
+    // The route as drawn; an auto-routed one is only frozen into these
+    // points (with its undo step) once the drag really starts, so a click on
+    // it changes nothing
+    const manual = !!linear.elbowManualRoute && linear.points.length > 2;
+    this.mode = 'dragging-elbow-segment';
+    this.elbowSegmentArrowId = linear.id;
+    this.elbowSegmentIndex = segmentHit.segmentIndex;
+    this.elbowSegmentOrientation = segmentHit.orientation;
+    this.elbowSegmentOriginalPoints = (
+      manual ? linear.points : computeElbowPoints(linear, elementsMap)
+    ).map((p) => [...p] as [number, number]);
+    this.elbowSegmentFreeze = !manual;
+    this.startCanvasPoint = canvasPoint;
   }
 
   // ─── Moving ────────────────────────────────────────────────

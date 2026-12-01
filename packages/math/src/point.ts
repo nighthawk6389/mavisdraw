@@ -154,3 +154,65 @@ export function simplifyTuplePoints(
   const simplified = simplifyPoints(asPoints, tolerance);
   return simplified.map((p) => [p.x, p.y] as [number, number]);
 }
+
+/** A polyline's length. */
+function polylineLength(points: readonly [number, number][]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  }
+  return total;
+}
+
+/**
+ * The point `t` (0–1) of the way along a polyline, by length: 0.5 is its
+ * middle. Where a connector's label sits.
+ */
+export function pointAlongPolyline(
+  points: readonly [number, number][],
+  t: number,
+): [number, number] {
+  if (points.length === 0) return [0, 0];
+  if (points.length === 1) return [points[0][0], points[0][1]];
+  const target = polylineLength(points) * Math.min(1, Math.max(0, t));
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1];
+    const [bx, by] = points[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len > 0 && walked + len >= target) {
+      const k = (target - walked) / len;
+      return [ax + (bx - ax) * k, ay + (by - ay) * k];
+    }
+    walked += len;
+  }
+  const last = points[points.length - 1];
+  return [last[0], last[1]];
+}
+
+/**
+ * How far along a polyline (0–1, by length) the point on it nearest to `p`
+ * is: where a connector's label goes when it's dragged to `p`.
+ */
+export function fractionAlongPolyline(points: readonly [number, number][], p: Point): number {
+  const total = polylineLength(points);
+  if (points.length < 2 || total === 0) return 0.5;
+  let best = Infinity;
+  let at = 0;
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1];
+    const [bx, by] = points[i];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / len2));
+    const d = Math.hypot(p.x - (ax + dx * k), p.y - (ay + dy * k));
+    if (d < best) {
+      best = d;
+      at = walked + Math.sqrt(len2) * k;
+    }
+    walked += Math.sqrt(len2);
+  }
+  return at / total;
+}

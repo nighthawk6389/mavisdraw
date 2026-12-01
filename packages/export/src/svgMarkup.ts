@@ -7,7 +7,13 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { isElbowObstacle, routeElbow, smoothCurveSegments, type ElbowBox } from '@mavisdraw/math';
+import {
+  isElbowObstacle,
+  pointAlongPolyline,
+  routeElbow,
+  smoothCurveSegments,
+  type ElbowBox,
+} from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
 import {
   cylinderPaths,
@@ -483,39 +489,29 @@ function approxWidth(line: string, size: number, family: string): number {
   return line.length * size * (family === 'sans-serif' ? 0.55 : 0.6);
 }
 
-/** Where a connector's label sits: the middle of the route as drawn. */
-function connectorMidpoint(el: LinearElement): [number, number] {
-  const pts = el.points.map(([x, y]) => [num(x), num(y)] as [number, number]);
+/** Where a connector's label sits: `labelPosition` (the middle when unset) along its route as drawn. */
+function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   const ox = num(el.x);
   const oy = num(el.y);
-  if (pts.length < 2) return [ox, oy];
-  if (el.routingMode === 'curved' && pts.length === 2) {
-    const [[sx, sy], [ex, ey]] = pts;
+  if (el.points.length < 2) return [ox, oy];
+  const t = Math.min(1, Math.max(0, el.labelPosition === undefined ? 0.5 : num(el.labelPosition)));
+  if (el.routingMode === 'curved' && el.points.length === 2) {
+    const [[sx, sy], [ex, ey]] = el.points.map(([x, y]) => [num(x), num(y)]);
     const dx = ex - sx;
     const dy = ey - sy;
     const dist = Math.hypot(dx, dy) || 1;
     const cx = (sx + ex) / 2 + (-dy / dist) * dist * 0.2;
     const cy = (sy + ey) / 2 + (dx / dist) * dist * 0.2;
-    // Quadratic Bézier at t = 0.5
-    return [ox + (sx + 2 * cx + ex) / 4, oy + (sy + 2 * cy + ey) / 4];
+    // On the quadratic Bézier it's drawn as
+    const u = 1 - t;
+    return [
+      ox + u * u * sx + 2 * u * t * cx + t * t * ex,
+      oy + u * u * sy + 2 * u * t * cy + t * t * ey,
+    ];
   }
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  }
-  let walked = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    if (walked + len >= total / 2 && len > 0) {
-      const t = (total / 2 - walked) / len;
-      return [
-        ox + pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t,
-        oy + pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t,
-      ];
-    }
-    walked += len;
-  }
-  return [ox + pts[0][0], oy + pts[0][1]];
+  const route = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
+  const [x, y] = pointAlongPolyline(route, t);
+  return [ox + x, oy + y];
 }
 
 /** A connector's label, centred on its route, on a backdrop so the line doesn't cross it. */
@@ -524,7 +520,7 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
   if (!lines.some((l) => l.trim())) return '';
   const size = num(label.fontSize) || 16;
   const lineHeight = size * (num(label.lineHeight) || 1.25);
-  const [mx, my] = connectorMidpoint(connector);
+  const [mx, my] = connectorMidpoint(connector, ctx);
   const width = Math.max(...lines.map((l) => approxWidth(l, size, label.fontFamily)));
   const height = lines.length * lineHeight;
   const family = FONTS[label.fontFamily] ?? SANS;

@@ -328,4 +328,58 @@ test.describe('Connectors', () => {
     await drag(page, [560, 630], [660, 130]);
     expect(await state()).toEqual({ bends: 0, routing: 'straight', through: false });
   });
+
+  test('dragging a connector’s label slides it along; dragging its line bends it; it stays attached', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]);
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [620, 160]);
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [560, 130]);
+    // Its label
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('HTTP');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const arrow = async () =>
+      (await page.evaluate(() =>
+        (
+          window as unknown as {
+            __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> };
+          }
+        ).__MAVISDRAW__
+          .getActiveElements()
+          .find((e) => e.type === 'arrow'),
+      )) as El & { labelPosition?: number };
+    const before = await arrow();
+    expect(before.startBinding).toBeTruthy();
+    expect(before.endBinding).toBeTruthy();
+
+    // The label (drawn halfway, at x 360) dragged down and to the right
+    await drag(page, [360, 130], [460, 200]);
+    const slid = await arrow();
+    expect(slid.startBinding?.elementId).toBe(before.startBinding?.elementId);
+    expect(slid.endBinding?.elementId).toBe(before.endBinding?.elementId);
+    expect(slid.points).toEqual(before.points);
+    expect(slid.labelPosition).toBeGreaterThan(0.6);
+
+    // Its line dragged: a bend where it was pressed, still on both boxes
+    await page.keyboard.press('Escape');
+    await drag(page, [280, 130], [280, 230]);
+    const bent = await arrow();
+    expect(bent.startBinding?.elementId).toBe(before.startBinding?.elementId);
+    expect(bent.endBinding?.elementId).toBe(before.endBinding?.elementId);
+    expect(bent.points).toHaveLength(3);
+    const bend = bent.points![1];
+    expect(bent.x + bend[0]).toBeCloseTo(280, 0);
+    expect(bent.y + bend[1]).toBeCloseTo(230, 0);
+
+    // Undo takes the bend away, then puts the label back
+    await page.keyboard.press('Control+z');
+    expect((await arrow()).points).toHaveLength(2);
+    await page.keyboard.press('Control+z');
+    expect((await arrow()).labelPosition ?? 0.5).toBeCloseTo(0.5);
+  });
 });

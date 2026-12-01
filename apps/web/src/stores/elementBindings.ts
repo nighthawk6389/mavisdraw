@@ -10,6 +10,7 @@ import {
   anchorSide,
   facingSides,
   isElbowObstacle,
+  pointAlongPolyline,
   segmentCrossesRect,
   sideMidpoint,
 } from '@mavisdraw/math';
@@ -63,25 +64,9 @@ export const ARROW_LABEL_DEFAULT = { width: 120, height: 24 };
 export function linearMidpoint(el: LinearElement): Point {
   const pts = el.points;
   if (pts.length === 0) return { x: el.x, y: el.y };
-  if (pts.length === 1) return { x: el.x + pts[0][0], y: el.y + pts[0][1] };
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  }
-  let remaining = total / 2;
-  for (let i = 1; i < pts.length; i++) {
-    const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    if (remaining <= seg && seg > 0) {
-      const t = remaining / seg;
-      return {
-        x: el.x + pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t,
-        y: el.y + pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t,
-      };
-    }
-    remaining -= seg;
-  }
-  const last = pts[pts.length - 1];
-  return { x: el.x + last[0], y: el.y + last[1] };
+  // Where its label sits: the middle unless it was slid along
+  const [x, y] = pointAlongPolyline(pts, el.labelPosition ?? 0.5);
+  return { x: el.x + x, y: el.y + y };
 }
 
 /** The box a bound label should occupy inside its container. */

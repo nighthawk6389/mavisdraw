@@ -2,8 +2,10 @@ import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } fro
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
   ELBOW_OBSTACLE_REACH,
+  fractionAlongPolyline,
   getCubicControlPoints,
   cubicPoint,
+  pointAlongPolyline,
   getSegmentOrientation,
   isElbowObstacle,
   routeElbow,
@@ -309,6 +311,62 @@ export function computeElbowPoints(
   return points;
 }
 
+/** A two-point curved connector's arc (local coordinates), as drawn. */
+function curveOf(el: LinearElement): [Point, Point, Point, Point] {
+  const [a, b] = el.points;
+  return getCubicControlPoints({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, 0.5);
+}
+
+/**
+ * Where a connector's label is drawn: `labelPosition` (the middle when
+ * unset) of the way along it as drawn: an elbow connector's route, a
+ * two-point curve's arc, otherwise through its points.
+ */
+export function connectorLabelPoint(
+  el: LinearElement,
+  elementsMap?: Map<string, MavisElement>,
+): Point {
+  const t = el.labelPosition ?? 0.5;
+  if (el.points.length === 0) return { x: el.x, y: el.y };
+  if (el.routingMode === 'curved' && el.points.length === 2) {
+    const [p0, c1, c2, p3] = curveOf(el);
+    const at = cubicPoint(p0, c1, c2, p3, t);
+    return { x: el.x + at.x, y: el.y + at.y };
+  }
+  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  const [x, y] = pointAlongPolyline(route, t);
+  return { x: el.x + x, y: el.y + y };
+}
+
+/**
+ * How far along a connector as drawn (0–1) the point on it nearest to `p`
+ * is: where its label goes when slid to `p`.
+ */
+export function connectorFractionNear(
+  el: LinearElement,
+  p: Point,
+  elementsMap?: Map<string, MavisElement>,
+): number {
+  const local = { x: p.x - el.x, y: p.y - el.y };
+  if (el.routingMode === 'curved' && el.points.length === 2) {
+    // Along the arc as its label is placed on it (by its parameter)
+    const [p0, c1, c2, p3] = curveOf(el);
+    let best = Infinity;
+    let at = 0.5;
+    for (let i = 0; i <= 64; i++) {
+      const q = cubicPoint(p0, c1, c2, p3, i / 64);
+      const d = Math.hypot(q.x - local.x, q.y - local.y);
+      if (d < best) {
+        best = d;
+        at = i / 64;
+      }
+    }
+    return at;
+  }
+  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  return fractionAlongPolyline(route, local);
+}
+
 /**
  * Hit test whether a canvas point hits a specific inner segment of an elbow arrow.
  * Returns the segment index and orientation, or null if no segment was hit.
@@ -347,7 +405,7 @@ export function hitTestElbowSegment(
 /**
  * Distance from a point to a line segment.
  */
-function distanceToSegment(p: Point, a: Point, b: Point): number {
+export function distanceToSegment(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lenSq = dx * dx + dy * dy;

@@ -552,19 +552,76 @@ describe('connectors attach where people expect', () => {
     expect(h.callbacks.pushHistory).not.toHaveBeenCalled();
   });
 
-  it('a connector dragged on its own comes away from its shapes and moves', () => {
+  it('a connector joined at both ends, dragged on its own, bends there and stays attached', () => {
     const bound = {
       ...arrow('c', [200, 130], [400, 130]),
       startBinding: { elementId: 'a', gap: 0 },
       endBinding: { elementId: 'b', gap: 0 },
     } as LinearElement;
-    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), bound], {
-      selected: ['c'],
-    });
-    // Off the midpoint handle (that one adds a bend)
+    for (const selected of [['c'], []]) {
+      const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), bound], {
+        selected,
+      });
+      // Off the midpoint handle, selected or not
+      h.drag([250, 130], [250, 280]);
+      expect(h.callbacks.unbindArrow).not.toHaveBeenCalled();
+      const c = h.el('c') as LinearElement;
+      expect(c.points).toHaveLength(3);
+      expect([c.x + c.points[1][0], c.y + c.points[1][1]]).toEqual([250, 280]);
+      // Both ends where they were
+      expect(c.points[0]).toEqual([0, 0]);
+      expect(c.points[2]).toEqual([200, 0]);
+      expect(h.callbacks.pushHistory).toHaveBeenCalled();
+    }
+  });
+
+  it('a click on a connector’s line changes nothing', () => {
+    const bound = {
+      ...arrow('c', [200, 130], [400, 130]),
+      startBinding: { elementId: 'a', gap: 0 },
+      endBinding: { elementId: 'b', gap: 0 },
+    } as LinearElement;
+    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), bound]);
+    h.drag([250, 130], [251, 131]);
+    expect((h.el('c') as LinearElement).points).toHaveLength(2);
+    expect(h.selected()).toEqual(['c']);
+    expect(h.callbacks.pushHistory).not.toHaveBeenCalled();
+  });
+
+  it('a connector joined at one end only, dragged on its own, comes away and moves', () => {
+    const bound = {
+      ...arrow('c', [200, 130], [400, 130]),
+      startBinding: { elementId: 'a', gap: 0 },
+    } as LinearElement;
+    const h = harness([rect('a', 100, 100, 100, 60), bound], { selected: ['c'] });
     h.drag([250, 130], [250, 280]);
     expect(h.callbacks.unbindArrow).toHaveBeenCalledWith('c', 'start', false);
-    expect(h.callbacks.unbindArrow).toHaveBeenCalledWith('c', 'end', false);
+  });
+
+  it('a connector’s label slides along it when dragged, keeping it attached', () => {
+    const bound = {
+      ...arrow('c', [200, 130], [400, 130]),
+      startBinding: { elementId: 'a', gap: 0 },
+      endBinding: { elementId: 'b', gap: 0 },
+      boundElements: [{ id: 'lbl', type: 'text' }],
+    } as LinearElement;
+    const label = {
+      ...rect('lbl', 280, 120, 40, 20),
+      type: 'text',
+      text: 'HTTP',
+      containerId: 'c',
+    } as unknown as MavisElement;
+    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), bound, label]);
+    // Pressed on the label (drawn halfway along), dragged well off the line
+    h.drag([300, 130], [350, 200]);
+    expect(h.callbacks.unbindArrow).not.toHaveBeenCalled();
+    const c = h.el('c') as LinearElement;
+    expect(c.points).toEqual([
+      [0, 0],
+      [200, 0],
+    ]);
+    // Three quarters of the way along: across from where it was let go
+    expect(c.labelPosition).toBeCloseTo(0.75);
   });
 
   it('dragged with one of its shapes, a connector stays attached and stretches', () => {

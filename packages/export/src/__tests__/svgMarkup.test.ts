@@ -117,6 +117,9 @@ describe('renderSvgMarkup', () => {
     );
     expect(svg).toContain('>HTTPS</tspan>');
     expect(svg).not.toContain('translate(999');
+    // Slid along it: a quarter of the way from 120 to 200
+    const slid = { ...onArrow, labelPosition: 0.25 } as MavisElement;
+    expect(renderSvgMarkup([slid, arrowLabel])).toContain('<tspan x="140"');
   });
 
   it('puts labels right above their container, whatever the array order', () => {

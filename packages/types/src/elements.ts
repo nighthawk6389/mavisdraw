@@ -178,6 +178,11 @@ export interface LinearElement extends BaseElement {
    * nothing's in the way). Reshaping it by hand turns this off.
    */
   autoRoute?: boolean;
+  /**
+   * Where its label sits, as a fraction of the way along it as drawn
+   * (0 the start, 1 the end). Absent: the middle. Set by sliding the label.
+   */
+  labelPosition?: number;
 }
 
 export interface TextElement extends BaseElement {
