@@ -13,6 +13,8 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+const BOX = ['x', 'y', 'width', 'height'];
+
 export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
   const existing = elements.get(el.id);
   if (!(existing instanceof Y.Map)) {
@@ -22,9 +24,15 @@ export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
     return;
   }
   const record = el as unknown as Record<string, unknown>;
+  // Where a shape is and how big is one value: written together, so two
+  // people moving it at once end with one person's place (Yjs settles both
+  // keys the same way), not x from one and y from the other
+  const boxChanged = BOX.some(
+    (k) => record[k] !== undefined && !sameValue(existing.get(k), record[k]),
+  );
   for (const [k, v] of Object.entries(record)) {
     if (v === undefined) continue;
-    if (!sameValue(existing.get(k), v)) existing.set(k, v);
+    if ((boxChanged && BOX.includes(k)) || !sameValue(existing.get(k), v)) existing.set(k, v);
   }
   for (const k of Array.from(existing.keys())) {
     if (!(k in record) || record[k] === undefined) existing.delete(k);
