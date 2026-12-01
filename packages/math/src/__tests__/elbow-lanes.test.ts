@@ -83,6 +83,29 @@ describe('elbow connectors between the same two shapes run in lanes', () => {
     expect(left[1][0]).toBe(42);
   });
 
+  it('around a shape in the way, both go round the same side, side by side', () => {
+    const left = box(0, 0);
+    const right = box(500, 0);
+    const between = [box(180, -60, 140, 180)];
+    const request = routeElbow([100, 22], [500, 22], left, right, between, -8);
+    const reply = routeElbow([500, 38], [100, 38], right, left, between, 8);
+    // Both go round it (more than the two ends), never through it, apart all the way
+    expect(request.length).toBeGreaterThan(2);
+    expect(reply.length).toBeGreaterThan(2);
+    apart(request, reply);
+    const through = (route: Pt[]) =>
+      legs(route).some(([p, q]) =>
+        p[1] === q[1]
+          ? p[1] > -60 && p[1] < 120 && Math.max(p[0], q[0]) > 180 && Math.min(p[0], q[0]) < 320
+          : p[0] > 180 && p[0] < 320 && Math.max(p[1], q[1]) > -60 && Math.min(p[1], q[1]) < 120,
+      );
+    expect(through(request)).toBe(false);
+    expect(through(reply)).toBe(false);
+    // The same side of it: both above, or both below
+    const below = (route: Pt[]) => Math.max(...route.map((p) => p[1])) > 120;
+    expect(below(request)).toBe(below(reply));
+  });
+
   it('lane 0 is the route it always was', () => {
     expect(routeElbow([100, 30], [300, 230], a, b, [], 0)).toEqual(
       routeElbow([100, 30], [300, 230], a, b),
