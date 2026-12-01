@@ -1,13 +1,30 @@
 import { nanoid } from 'nanoid';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull } from 'drizzle-orm';
 import type { Diagram, MavisDrawScene } from '@mavisdraw/types';
 import { remapScene } from '@mavisdraw/export/remap';
 import { db } from '../db/client.js';
-import { diagrams, projects } from '../db/schema.js';
+import { diagrams, projects, users } from '../db/schema.js';
 
 const DEFAULT_LAYERS = [
   { id: 'default', name: 'Default', isVisible: true, isLocked: false, opacity: 100, order: 0 },
 ];
+
+/** How many maps a person's coding agents may create in a day, all together. */
+export const AGENT_MAPS_PER_DAY = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A person's agents have created as many maps as a day allows. */
+export class AgentMapLimitError extends Error {
+  /** The message is meant for the agent, to pass on. */
+  readonly userFacing = true;
+  constructor(readonly nextAt: Date) {
+    super(
+      `Your coding agents have created ${AGENT_MAPS_PER_DAY} maps in the last 24 hours, the most allowed in a day. ` +
+        `The next can be created after ${nextAt.toISOString().slice(0, 16).replace('T', ' ')} UTC. ` +
+        'Until then, write the map to a file for the person to import in MavisDraw (Import, Ctrl/⌘+O), or propose changes to a map that exists (propose_map).',
+    );
+  }
+}
 
 /**
  * A new project holding a whole map (an agent's create_map): its top level
@@ -21,6 +38,8 @@ export async function createMapProject(input: {
   name: string;
   workspaceId: string | null;
   scene: MavisDrawScene;
+  /** The agent creating it (its token's name): counted against the daily limit. */
+  agent: string;
 }): Promise<{ projectId: string; rootDiagramId: string }> {
   const projectId = nanoid();
   const rootDiagramId = nanoid();
@@ -49,12 +68,31 @@ export async function createMapProject(input: {
   });
 
   await db.transaction(async (tx) => {
+    // One at a time per person, so two at once can't both take the last one
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, input.ownerId)).for('update');
+    const today = await tx
+      .select({ createdAt: projects.createdAt })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.ownerId, input.ownerId),
+          isNotNull(projects.createdByAgent),
+          gt(projects.createdAt, new Date(now.getTime() - DAY_MS)),
+        ),
+      )
+      .orderBy(asc(projects.createdAt));
+    if (today.length >= AGENT_MAPS_PER_DAY) {
+      // A day after the one that has to drop out of the window first
+      const oldest = today[today.length - AGENT_MAPS_PER_DAY];
+      throw new AgentMapLimitError(new Date(oldest.createdAt.getTime() + DAY_MS));
+    }
     await tx.insert(projects).values({
       id: projectId,
       name: input.name,
       ownerId: input.ownerId,
       workspaceId: input.workspaceId,
       isPublic: false,
+      createdByAgent: input.agent.slice(0, 255),
       createdAt: now,
       updatedAt: now,
     });

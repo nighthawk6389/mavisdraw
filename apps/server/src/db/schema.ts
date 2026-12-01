@@ -93,6 +93,11 @@ export const projects = pgTable(
     /** Check pull requests on the linked repository (the GitHub App; docs/pr-checks.md). */
     prChecksEnabled: boolean('pr_checks_enabled').notNull().default(true),
     thumbnailUrl: text('thumbnail_url'),
+    /**
+     * The coding agent that created it (its token's name: create_map), or
+     * null when a person did. Agents may create only so many maps a day.
+     */
+    createdByAgent: varchar('created_by_agent', { length: 255 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

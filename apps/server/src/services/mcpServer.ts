@@ -83,6 +83,8 @@ export interface McpDeps {
     name: string;
     workspaceId: string | null;
     scene: MavisDrawScene;
+    /** The agent creating it: agents may create only so many maps a day. */
+    agent: string;
   }): Promise<{ projectId: string }>;
 }
 
@@ -988,6 +990,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             name: args.name.trim(),
             workspaceId,
             scene,
+            agent: caller.tokenName,
           });
           const levels = layoutReport(scene).map((l) => {
             const notes = [

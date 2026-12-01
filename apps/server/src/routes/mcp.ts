@@ -74,8 +74,8 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
       const list = await listWorkspacesFor(userId);
       return list.map((w) => ({ id: w.id, name: w.name }));
     },
-    async createMap({ ownerId, name, workspaceId, scene }) {
-      return createMapProject({ ownerId, name, workspaceId, scene });
+    async createMap(input) {
+      return createMapProject(input);
     },
     async createProposal({
       projectId,

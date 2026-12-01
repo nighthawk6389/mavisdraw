@@ -11,6 +11,7 @@ import {
   isConnected,
   openProject,
   registerUser,
+  runSql,
   twoPeople,
   waitForSaved,
 } from './helpers';
@@ -407,6 +408,44 @@ test.describe('Coding agents (MCP)', () => {
       markdown: edited,
     });
     expect(again.text).toContain('nothing to propose');
+  });
+
+  test('an agent creates at most 20 maps a day', async ({ context }) => {
+    const user = await registerUser(context, 'Busy Agent Owner');
+    const res = await context.request.post(`${API_URL}/api/tokens`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: { name: 'Looping agent' },
+    });
+    const { token } = (await res.json()) as { token: string };
+    // 19 made by agents in the last day, one the day before (no longer counted)
+    runSql(
+      `INSERT INTO projects (id, name, owner_id, created_by_agent, created_at)
+       SELECT 'seed-' || g || '-' || u.id, 'Earlier map ' || g, u.id, 'Earlier agent',
+              CASE WHEN g = 0 THEN now() - interval '25 hours' ELSE now() - interval '1 hour' END
+       FROM users u, generate_series(0, 19) g WHERE u.email = $1`,
+      [user.email],
+    );
+    const agent = await connectAgent(token);
+    const markdown = '# Architecture: One\n\n### Elements\n\n- [rectangle] "API"\n';
+    const twentieth = await callTool(agent, 'create_map', { name: 'Twentieth', markdown });
+    expect(twentieth.isError, twentieth.text).toBe(false);
+    const more = await callTool(agent, 'create_map', { name: 'One too many', markdown });
+    expect(more.isError).toBe(true);
+    expect(more.text).toContain('have created 20 maps in the last 24 hours');
+    expect(more.text).toMatch(/after \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+    // Proposing changes to a map is still open
+    const proposed = await callTool(agent, 'propose_map', {
+      project: 'Twentieth',
+      description: 'Add a database',
+      markdown: `${markdown}- [cylinder] "API DB"\n`,
+    });
+    expect(proposed.isError, proposed.text).toBe(false);
+    const list = (await (
+      await context.request.get(`${API_URL}/api/projects`, {
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+      })
+    ).json()) as { projects: Array<{ name: string }> };
+    expect(list.projects.map((p) => p.name)).not.toContain('One too many');
   });
 
   test('a viewer’s agent can read the map but not propose changes', async ({ browser }) => {

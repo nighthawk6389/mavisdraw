@@ -11,6 +11,7 @@ import {
 } from '../services/mcpServer.js';
 import type { BuiltProposal } from '../services/proposalInput.js';
 import type { RepoSource } from '../db/schema.js';
+import { AgentMapLimitError } from '../services/mapCreation.js';
 import { shopScene } from './fixtures/scene.js';
 
 /**
@@ -34,6 +35,7 @@ let maps: Array<{
   name: string;
   workspaceId: string | null;
   scene: MavisDrawScene;
+  agent: string;
 }>;
 
 function deps(): McpDeps {
@@ -556,11 +558,13 @@ describe('create_map', () => {
     expect(text).toContain('- Checkout: 5 shapes, 4 connectors');
     expect(text).toContain('- Orders: 2 shapes, 1 connectors');
     expect(maps).toHaveLength(1);
-    const [{ ownerId, name, workspaceId, scene }] = maps;
-    expect({ ownerId, name, workspaceId }).toEqual({
+    const [{ ownerId, name, workspaceId, scene, agent }] = maps;
+    expect({ ownerId, name, workspaceId, agent }).toEqual({
       ownerId: 'u1',
       name: 'Checkout',
       workspaceId: null,
+      // Counted against the person's agents' daily limit
+      agent: 'Claude Code (laptop)',
     });
     expect(scene.diagrams).toHaveLength(2);
     const byLabel = (label: string) => {
@@ -757,5 +761,33 @@ describe('propose_update with patterns', () => {
     expect(text).toContain('topic');
     expect(text).toContain('No connection between "Web App" and "Orders DB"');
     expect(created).toHaveLength(0);
+  });
+});
+
+describe('create_map limits', () => {
+  it('passes on that the day’s maps are used up, and when the next can be made', async () => {
+    const server = buildMcpServer(
+      { userId: 'u1', tokenName: 'Claude Code (laptop)' },
+      {
+        ...deps(),
+        createMap: async () => {
+          throw new AgentMapLimitError(new Date('2026-12-02T09:30:00Z'));
+        },
+      },
+    );
+    const client = new Client({ name: 'test-agent', version: '1.0.0' });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const result = (await client.callTool({
+      name: 'create_map',
+      arguments: { name: 'Checkout', markdown: CHECKOUT },
+    })) as { content: Array<{ text: string }>; isError?: boolean };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(
+      'Your coding agents have created 20 maps in the last 24 hours, the most allowed in a day. ' +
+        'The next can be created after 2026-12-02 09:30 UTC. Until then, write the map to a file ' +
+        'for the person to import in MavisDraw (Import, Ctrl/⌘+O), or propose changes to a map ' +
+        'that exists (propose_map).',
+    );
   });
 });

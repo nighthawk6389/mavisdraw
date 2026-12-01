@@ -59,7 +59,9 @@ An agent acts as you, within the limits you chose: it sees the maps you can open
 ones) and can propose updates where you can edit, unless it's read-only. A read-only connection
 isn't offered `propose_update`, `propose_map` or `create_map` at all. One that proposes can also
 create new maps (`create_map`), each a project of its own that the person owns; one limited to
-chosen maps can't. Revoke a token in the same dialog; it stops working on the
+chosen maps can't. A person's agents create at most **20 maps a day** between them (over the last
+24 hours); after that `create_map` says when the next can be made, and proposing changes to existing
+maps carries on. Revoke a token in the same dialog; it stops working on the
 next request.
 
 ## Tools
