@@ -66,6 +66,73 @@ test.describe('Collaboration UI', () => {
 });
 
 test.describe('Collaboration Components Structure', () => {
+  test('a teammate’s selection border turns with a turned shape', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const canvas = page.locator('canvas').nth(1);
+    const b = (await canvas.boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.move(b.x + 200, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 400, b.y + 300, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    await page.mouse.move(b.x + 700, b.y + 500);
+    // Turned an eighth, and selected by a teammate
+    const box = await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useCollaborationStore } = await import('/src/stores/collaborationStore.ts');
+      const { useDiagramStore } = await import('/src/stores/diagramStore.ts');
+      const el = Array.from(useElementsStore.getState().elements.values()).find(
+        (e) => e.type === 'rectangle' && !e.isDeleted,
+      )!;
+      useElementsStore.getState().updateElement(el.id, { angle: Math.PI / 4 });
+      const teammate = {
+        id: 'teammate',
+        name: 'Ana',
+        color: '#e03131',
+        cursor: null,
+        selectedElementIds: [el.id],
+        viewport: null,
+        diagramId: useDiagramStore.getState().activeDiagramId,
+        editingElementId: null,
+      };
+      // In the room for the rest of the test (there's no server here to say so)
+      const stay = () => {
+        if (!useCollaborationStore.getState().connectedUsers.some((u) => u.id === teammate.id)) {
+          useCollaborationStore.setState({ connectedUsers: [teammate] });
+        }
+      };
+      useCollaborationStore.subscribe(stay);
+      stay();
+      return { x: el.x, y: el.y, width: el.width, height: el.height };
+    });
+    // Red pixels on the overlay around a point (canvas units are CSS pixels here)
+    const redAround = (x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => {
+          const c = document.querySelectorAll('canvas')[1] as HTMLCanvasElement;
+          const r = c.width / c.clientWidth;
+          const d = c
+            .getContext('2d')!
+            .getImageData(Math.round((px - 3) * r), Math.round((py - 3) * r), 6 * r, 6 * r).data;
+          let red = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i] > 150 && d[i + 1] < 120 && d[i + 3] > 80) red++;
+          }
+          return red;
+        },
+        [x, y],
+      );
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const above = box.height / 2 + 4;
+    // The middle of the border's top edge, turned with the shape...
+    const turn = Math.SQRT1_2;
+    await expect.poll(() => redAround(cx + above * turn, cy - above * turn)).toBeGreaterThan(0);
+    // ...and nothing where an upright border's would be
+    expect(await redAround(cx, cy - above)).toBe(0);
+  });
+
   test('CursorOverlay renders nothing when no remote cursors', async ({ page }) => {
     await mockAuthAndOpenEditor(page);
 

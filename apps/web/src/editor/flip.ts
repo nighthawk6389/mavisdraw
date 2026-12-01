@@ -11,7 +11,9 @@ const TURN = Math.PI * 2;
  * Lines, arrows and drawings are mirrored point by point. Shapes trade
  * places and turn the other way but keep their own orientation: a database
  * stays upright, text stays readable, an image isn't drawn back to front.
- * Labels and attached connectors follow (the store re-attaches them).
+ * A triangle is the exception: flipped top to bottom it points the other
+ * way (for one symmetric side to side, that's a half turn). Labels and
+ * attached connectors follow (the store re-attaches them).
  */
 export function flipChanges(
   elements: MavisElement[],
@@ -35,6 +37,10 @@ export function flipChanges(
         ? { x: twice - el.x, points, angle }
         : { y: twice - el.y, points, angle };
       return { id: el.id, changes: changes as Partial<MavisElement> };
+    }
+    if (el.type === 'triangle' && !horizontal) {
+      const pointing = (((Math.PI - (el.angle ?? 0)) % TURN) + TURN) % TURN;
+      return { id: el.id, changes: { y: twice - el.y - el.height, angle: pointing } };
     }
     const changes = horizontal
       ? { x: twice - el.x - el.width, angle }

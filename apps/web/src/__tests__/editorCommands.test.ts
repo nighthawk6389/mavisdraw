@@ -62,6 +62,17 @@ describe('flipping', () => {
     expect(t.changes.angle).toBeCloseTo(Math.PI * 2 - 0.5);
   });
 
+  it('a triangle flipped top to bottom points the other way; side to side it stays as it is', () => {
+    const tri = store().createElement('triangle', D, 0, 0, 100, 80);
+    expect(flipChanges([tri], 'vertical')[0].changes.angle).toBeCloseTo(Math.PI);
+    expect(flipChanges([tri], 'horizontal')[0].changes.angle ?? 0).toBeCloseTo(0);
+    const turned = { ...tri, angle: 0.5 };
+    expect(flipChanges([turned], 'vertical')[0].changes.angle).toBeCloseTo(Math.PI - 0.5);
+    // Twice: back where it was
+    const once = { ...tri, angle: flipChanges([turned], 'vertical')[0].changes.angle ?? 0 };
+    expect(flipChanges([once], 'vertical')[0].changes.angle).toBeCloseTo(0.5);
+  });
+
   it('leaves locked shapes and labels where they are (labels follow their shape)', () => {
     const a = addRect(0, 0);
     const b = addRect(300, 0);

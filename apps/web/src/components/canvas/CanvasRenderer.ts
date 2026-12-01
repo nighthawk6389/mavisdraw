@@ -2124,18 +2124,29 @@ export class CanvasRenderer {
   ): void {
     const zoom = this.viewport.getViewport().zoom;
     const padding = 4;
+    const angle = element.angle ?? 0;
+    const cx = element.x + element.width / 2;
+    const cy = element.y + element.height / 2;
 
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 / zoom;
     ctx.setLineDash([]);
     ctx.globalAlpha = 0.7;
+    // Around the shape as it's turned, like the person's own selection
+    ctx.save();
+    if (angle) {
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.translate(-cx, -cy);
+    }
     ctx.strokeRect(
       element.x - padding,
       element.y - padding,
       element.width + padding * 2,
       element.height + padding * 2,
     );
+    ctx.restore();
 
     // Draw user name label above the element (none: their cursor says who)
     if (!userName) {
@@ -2151,8 +2162,13 @@ export class CanvasRenderer {
     const metrics = ctx.measureText(labelText);
     const labelPadX = 4 / zoom;
     const labelPadY = 2 / zoom;
-    const labelX = element.x - padding;
-    const labelY = element.y - padding - labelPadY;
+    // Upright, above the top left of what the (turned) border takes up
+    const halfW = element.width / 2 + padding;
+    const halfH = element.height / 2 + padding;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const labelX = cx - (halfW * cos + halfH * sin);
+    const labelY = cy - (halfW * sin + halfH * cos) - labelPadY;
 
     // Background pill for the label
     ctx.globalAlpha = 0.85;

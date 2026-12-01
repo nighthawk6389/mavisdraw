@@ -340,6 +340,12 @@ test.describe('Styles', () => {
     await page.getByTestId('pattern-picker').click();
     await tiles.getByRole('button', { name: 'Triangle', exact: true }).click();
     expect((await first()).type).toBe('triangle');
+
+    // Flipped top to bottom it points down (a half turn); again, up
+    await page.keyboard.press('Shift+V');
+    expect(((await first()) as { angle?: number }).angle).toBeCloseTo(Math.PI);
+    await page.keyboard.press('Shift+V');
+    expect(((await first()) as { angle?: number }).angle ?? 0).toBeCloseTo(0);
   });
 
   test('a locked shape keeps its look and its words until it’s unlocked', async ({ page }) => {
