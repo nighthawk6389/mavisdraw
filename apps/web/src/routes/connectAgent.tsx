@@ -152,7 +152,7 @@ export default function ConnectAgentPage() {
               It wants to use MavisDraw as <strong>{user?.name || user?.email || 'you'}</strong>: to
               read your architecture maps
               {phase.request.requestedAccess === 'propose'
-                ? ' and propose updates for you to review'
+                ? ', propose updates for you to review and create new maps'
                 : ''}
               .
             </p>

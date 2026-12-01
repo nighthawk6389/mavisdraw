@@ -1,4 +1,4 @@
-import type { ComponentInfo } from '@mavisdraw/llm';
+import { isStencilId, STENCIL_KIND, type ComponentInfo } from '@mavisdraw/llm';
 import {
   catalogFor,
   entryLook,
@@ -21,6 +21,23 @@ import type {
  */
 export type ComponentKind = 'component' | 'datastore' | 'queue' | 'system' | 'external';
 
+/** A shape asked for by name, as MavisDraw's Markdown writes it (`[cylinder]`). */
+export type ShapeName = 'rectangle' | 'ellipse' | 'diamond' | 'cylinder' | 'queue';
+export const SHAPE_NAMES: readonly ShapeName[] = [
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'cylinder',
+  'queue',
+];
+
+/** A connector on the diagram, by the components it joins (for disconnect). */
+export interface LinkInfo {
+  elementId: string;
+  from: string;
+  to: string;
+}
+
 export interface ProposalRequest {
   description: string;
   /** `codePath`: the repository folder a new system stands for (PR checks know it). */
@@ -33,8 +50,16 @@ export interface ProposalRequest {
      * code draws it (a topic on RabbitMQ as a topic). Not offered to agents.
      */
     resource?: ResourceLike;
+    /** Drawn as this shape (MavisDraw Markdown's `[cylinder]`), whatever its kind. */
+    shape?: ShapeName;
+    /** Drawn as this pattern (a topic, a gateway, a cache…): a rectangle that says what it is. */
+    pattern?: string;
   }>;
   connect?: Array<{ from: string; to: string; label?: string }>;
+  /** Connectors to take off this diagram, by the components they join. */
+  disconnect?: Array<{ from: string; to: string }>;
+  /** Draw an existing component as a pattern (null: as a plain shape again). */
+  restyle?: Array<{ component: string; pattern: string | null }>;
   rename?: Array<{ component: string; to: string }>;
   /** `everywhere`: every shape of it, on any diagram (it's gone from the code; checks only). */
   remove?: Array<{ component: string; everywhere?: boolean }>;
@@ -86,9 +111,31 @@ function lookOf(
   return { elementType: ELEMENT_TYPE.component };
 }
 
+/**
+ * The shape asked for: a pattern is a rectangle that says what it is; a
+ * shape is that shape, with the icon of what its name says (Postgres's)
+ * when the catalog draws it that way too.
+ */
+function explicitLook(
+  name: string,
+  shape: ShapeName | undefined,
+  pattern: string | undefined,
+): { elementType: string; stencil?: string; icon?: string } {
+  if (pattern) return { elementType: 'rectangle', stencil: pattern };
+  const elementType = shape ?? 'rectangle';
+  const entry = catalogFor(name);
+  const look = entry ? entryLook(entry) : null;
+  if (look && look.shape === elementType && !look.stencil && look.icon) {
+    return { elementType, icon: look.icon };
+  }
+  return { elementType };
+}
+
 export const PROPOSAL_LIMITS = {
   add: 30,
   connect: 60,
+  disconnect: 60,
+  restyle: 30,
   rename: 30,
   remove: 30,
   name: 100,
@@ -96,6 +143,8 @@ export const PROPOSAL_LIMITS = {
 } as const;
 
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+const PATTERNS = `Patterns: ${Object.keys(STENCIL_KIND).join(', ')}.`;
 
 /**
  * Build a proposal against the components of one diagram, or explain what's
@@ -110,15 +159,27 @@ export function buildProposal(
   request: ProposalRequest,
   components: ComponentInfo[],
   model?: ProjectModel,
+  links: LinkInfo[] = [],
 ): { ok: true; proposal: BuiltProposal } | { ok: false; error: string } {
   const add = request.add ?? [];
   const connect = request.connect ?? [];
+  const disconnect = request.disconnect ?? [];
+  const restyle = request.restyle ?? [];
   const rename = request.rename ?? [];
   const remove = request.remove ?? [];
-  if (add.length + connect.length + rename.length + remove.length === 0) {
+  if (
+    add.length +
+      connect.length +
+      disconnect.length +
+      restyle.length +
+      rename.length +
+      remove.length ===
+    0
+  ) {
     return {
       ok: false,
-      error: 'Nothing to propose: give at least one of add, connect, rename or remove.',
+      error:
+        'Nothing to propose: give at least one of add, connect, disconnect, restyle, rename or remove.',
     };
   }
 
@@ -174,6 +235,10 @@ export function buildProposal(
       errors.push(`"${name}" is already on this diagram; connect to it instead of adding it.`);
       continue;
     }
+    if (a.pattern !== undefined && !isStencilId(a.pattern)) {
+      errors.push(`"${name}": there's no pattern "${a.pattern}". ${PATTERNS}`);
+      continue;
+    }
     const other = elsewhere(name);
     const label = other ? other.name : name;
     if (added.has(key(label))) continue;
@@ -190,7 +255,9 @@ export function buildProposal(
                 ? 'queue'
                 : 'component',
           )
-      : lookOf(name, a.kind ?? 'component', a.resource);
+      : (a.shape || a.pattern) && a.kind !== 'system'
+        ? explicitLook(name, a.shape, a.pattern)
+        : lookOf(name, a.kind ?? 'component', a.resource);
     const change: ProposedChangeAdd = { action: 'add', elementType: look.elementType, label };
     if (other) {
       // The same component, shown here too
@@ -215,6 +282,49 @@ export function buildProposal(
       continue;
     }
     changes.push({ action: 'modify', elementId: target.elementId, label: r.to.trim() });
+  }
+
+  for (const r of restyle) {
+    const target = find(r.component);
+    if (!target) {
+      errors.push(`No component "${r.component}" to restyle.`);
+      continue;
+    }
+    if (r.pattern !== null && !isStencilId(r.pattern)) {
+      errors.push(`"${r.component}": there's no pattern "${r.pattern}". ${PATTERNS}`);
+      continue;
+    }
+    if (target.type !== 'rectangle') {
+      errors.push(
+        `"${target.label}" is a ${target.type}: only a rectangle can be drawn as a pattern. Remove it and add it again with its pattern instead.`,
+      );
+      continue;
+    }
+    changes.push({
+      action: 'modify',
+      elementId: target.elementId,
+      properties: { stencil: r.pattern },
+    });
+  }
+
+  const taken = new Set<string>();
+  for (const d of disconnect) {
+    const from = find(d.from);
+    const to = find(d.to);
+    const joins = (a: string, b: string) => (l: LinkInfo) =>
+      !taken.has(l.elementId) && l.from === a && l.to === b;
+    // That way round first; else the other way
+    const link =
+      from && to
+        ? (links.find(joins(from.elementId, to.elementId)) ??
+          links.find(joins(to.elementId, from.elementId)))
+        : undefined;
+    if (link) taken.add(link.elementId);
+    if (!link) {
+      errors.push(`No connection between "${d.from}" and "${d.to}" on this diagram to disconnect.`);
+      continue;
+    }
+    changes.push({ action: 'delete', elementId: link.elementId });
   }
 
   for (const r of remove) {

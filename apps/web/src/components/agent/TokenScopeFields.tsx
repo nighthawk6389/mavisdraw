@@ -49,7 +49,7 @@ export function TokenScopeFields({
                 checked={value.access === 'propose'}
                 onChange={() => setAccess('propose')}
               />
-              Read maps and propose updates for you to review
+              Read maps, propose updates for you to review, and create new maps
             </label>
           )}
           <label className="flex items-center gap-2">

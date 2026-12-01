@@ -15,7 +15,7 @@ import { computeLayout } from '../../layout/autoLayout';
 import { spotBeside } from '../../layout/placement';
 import { showChanges } from '../../editor/showChanges';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
-import { colourNewShape } from '../../editor/patternStyle';
+import { colourNewShape, recolourFor } from '../../editor/patternStyle';
 import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
 import { useModelStore } from '../../stores/modelStore';
@@ -370,6 +370,25 @@ async function applyTo(
         const props: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(change.properties ?? {})) {
           if (MODIFIABLE.has(k)) props[k] = v;
+        }
+        // Drawn as a pattern (or plain again), at least its own size, about its centre
+        const asked = change.properties?.stencil;
+        if (target.type === 'rectangle' && asked !== undefined) {
+          const def = asked === null ? null : stencilById(asked);
+          const now = (target as RectangleElement).stencil ?? null;
+          if ((asked === null || def) && (def?.id ?? null) !== now) {
+            const look = { stencil: def?.id ?? null, type: 'rectangle' };
+            Object.assign(props, recolourFor(target, look));
+            props.stencil = def?.id;
+            if (def) {
+              const width = Math.max(target.width, def.size.width);
+              const height = Math.max(target.height, def.size.height);
+              props.x = target.x - (width - target.width) / 2;
+              props.y = target.y - (height - target.height) / 2;
+              props.width = width;
+              props.height = height;
+            }
+          }
         }
         if (Object.keys(props).length > 0) {
           useElementsStore.getState().updateElement(target.id, props as Partial<MavisElement>);

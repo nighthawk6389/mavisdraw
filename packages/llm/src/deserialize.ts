@@ -445,6 +445,15 @@ class ParseContext {
       if (toEl) toEl.boundElements.push({ id: arrowId, type: 'arrow' });
     }
 
+    // Each nested diagram belongs to the portal that opens into it
+    for (const d of allDiagrams) {
+      if (!d.parentDiagramId) continue;
+      const portal = elements.find(
+        (el) => el.type === 'portal' && (el as PortalElement).targetDiagramId === d.id,
+      );
+      if (portal) d.parentPortalId = portal.id;
+    }
+
     return {
       diagrams: allDiagrams,
       elements,

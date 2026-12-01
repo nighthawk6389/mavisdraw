@@ -1,6 +1,6 @@
 ---
 name: draw-map
-description: Draw an architecture map as a MavisDraw file (.mavisdraw) from scratch, laid out cleanly, with the right shape for each part (a topic for Kafka, a gateway for an API gateway, a database, a cache, an outside system…). Use when asked to draw, create, sketch or diagram a system's architecture, a system design, a service map or a data flow for MavisDraw, from a description, a conversation or a codebase.
+description: Draw an architecture map for MavisDraw from scratch, laid out cleanly, with the right shape for each part (a topic for Kafka, a gateway for an API gateway, a database, a cache, an outside system…), and put it in MavisDraw (a new map) or propose it as changes to the existing map for review. Use when asked to draw, create, sketch, diagram, redraw or update a system's architecture, a system design, a service map or a data flow for MavisDraw, from a description, a conversation or a codebase.
 allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/build.mjs *)
 ---
 
@@ -151,9 +151,45 @@ Then fix the map and build it again, until:
 
 Don't change the layout by hand in the file. Change what's in the map.
 
-## 6. Hand it over
+## 6. Put it in MavisDraw
+
+If the MavisDraw MCP server is connected (its tools include `list_projects`, `create_map` and
+`propose_map`), put the map there; otherwise hand over the file (step 7).
+
+First, find out whether this system has a map already: `list_projects` shows each project's name
+and the repository it was made from. **Never create a second map of a system that has one**: propose
+changes to it instead.
+
+### A new map
+
+Ask the person what to call it (and which workspace, if they have several) before creating it, then
+call `create_map` with the name and the Markdown file's contents. MavisDraw lays it out the same way
+the script does and creates a project the person owns. Give them the link it returns, and pass on
+anything it says came out wrong.
+
+### Changes to an existing map
+
+1. `read_architecture` for the project (or `diagram` for one part of it). The Markdown it returns is
+   the map as it is: **keep its names exactly as written**, since they are how MavisDraw knows which
+   shape is which.
+2. Change that Markdown into the map as it should be, following steps 2 and 3: add shapes (with
+   their type and pattern) and connections, take away what's gone, give a box that is really a
+   Kafka topic its `(pattern: topic)`. Leave alone what you aren't changing.
+3. Save it next to the code as before and build it (step 5) to see how it will read, if you
+   changed more than a few things.
+4. Call `propose_map` with the project, a one or two sentence `description` of what changed and why
+   (reviewers read it), and the edited Markdown (with `diagram` if you read one part). It works out
+   the differences on each diagram and files one proposal per diagram that changes. A rename looks
+   like a removal and an addition to it: propose those with `propose_update`'s `rename` instead.
+5. Tell the person what you proposed and where: proposals wait in MavisDraw (**Proposals** in the
+   editor) until someone who can edit the map applies or dismisses them. Pass on its notes (a shape
+   whose type a proposal can't change, a new system whose insides can only be proposed once it's
+   applied).
+
+## 7. Hand it over
 
 Tell the person where the `.mavisdraw` file is and what is on each level. In MavisDraw, **Import**
 (Ctrl/⌘+O) opens it: choose the file, or paste its contents. Pasting it onto the canvas works too.
 The Markdown imports as well, laid out the same way, so keep it next to the file as the version to
-edit and review.
+edit and review. Connecting MavisDraw to Claude Code (`claude mcp add --transport http mavisdraw
+https://<MavisDraw API host>/api/mcp`) lets you create and update maps there directly next time.

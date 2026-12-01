@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { buildProjectModel } from '@mavisdraw/llm';
+import { buildProjectModel, serializeScene } from '@mavisdraw/llm';
+import type { MavisDrawScene, RectangleElement, TextElement } from '@mavisdraw/types';
 import {
   buildMcpServer,
   type McpCaller,
@@ -28,6 +29,12 @@ interface Created {
 let projects: McpProject[];
 let created: Created[];
 let repoSource: RepoSource | null = null;
+let maps: Array<{
+  ownerId: string;
+  name: string;
+  workspaceId: string | null;
+  scene: MavisDrawScene;
+}>;
 
 function deps(): McpDeps {
   return {
@@ -50,6 +57,14 @@ function deps(): McpDeps {
       return { id: `prop-${created.length}` };
     },
     loadRepoSource: async () => repoSource,
+    listWorkspaces: async () => [
+      { id: 'w1', name: 'Platform' },
+      { id: 'w2', name: 'Payments' },
+    ],
+    createMap: async (input) => {
+      maps.push(input);
+      return { projectId: `new${maps.length}` };
+    },
   };
 }
 
@@ -81,6 +96,7 @@ beforeEach(() => {
   projects = [{ id: 'p1', name: 'Shop', role: 'editor', repo: 'acme/shop' }];
   created = [];
   repoSource = null;
+  maps = [];
 });
 
 describe('MCP server', () => {
@@ -89,9 +105,11 @@ describe('MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'check_code',
+      'create_map',
       'find_component',
       'get_component',
       'list_projects',
+      'propose_map',
       'propose_update',
       'read_architecture',
     ]);
@@ -320,6 +338,8 @@ describe('MCP server', () => {
       const client = await connect({ access: 'read' });
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).not.toContain('propose_update');
+      expect(tools.map((t) => t.name)).not.toContain('propose_map');
+      expect(tools.map((t) => t.name)).not.toContain('create_map');
       expect(tools.map((t) => t.name)).toContain('read_architecture');
       const instructions = client.getInstructions() ?? '';
       expect(instructions).toContain('This connection is read-only');
@@ -496,5 +516,246 @@ describe('MCP server', () => {
     expect(text).toContain(
       '**Local** — id `p3`, your role: owner, generated from the folder "shop"',
     );
+  });
+});
+
+const CHECKOUT = `# Architecture: Checkout
+
+### Elements
+
+- [rectangle] "Shopper" (pattern: person)
+- [rectangle] "API Gateway" (pattern: gateway)
+- [portal] "Orders" → drills into "Orders"
+- [rectangle] "order.placed" (pattern: topic)
+- [rectangle] "Billing"
+
+### Connections
+
+- "Shopper" --> "API Gateway"
+- "API Gateway" -->[REST] "Orders"
+- "Orders" -->[publishes] "order.placed"
+- "order.placed" --> "Billing"
+
+## Orders
+
+### Elements
+
+- [rectangle] "Orders API"
+- [cylinder] "Orders DB"
+
+### Connections
+
+- "Orders API" -->[SQL] "Orders DB"
+`;
+
+describe('create_map', () => {
+  it('creates a project the person owns, laid out, each part as its pattern', async () => {
+    const { text, isError } = await call('create_map', { name: 'Checkout', markdown: CHECKOUT });
+    expect(isError).toBe(false);
+    expect(text).toContain('Created "Checkout": https://app.example/p/new1');
+    expect(text).toContain('- Checkout: 5 shapes, 4 connectors');
+    expect(text).toContain('- Orders: 2 shapes, 1 connectors');
+    expect(maps).toHaveLength(1);
+    const [{ ownerId, name, workspaceId, scene }] = maps;
+    expect({ ownerId, name, workspaceId }).toEqual({
+      ownerId: 'u1',
+      name: 'Checkout',
+      workspaceId: null,
+    });
+    expect(scene.diagrams).toHaveLength(2);
+    const byLabel = (label: string) => {
+      const t = scene.elements.find(
+        (el) => el.type === 'text' && (el as TextElement).text === label,
+      );
+      return scene.elements.find((el) => el.id === (t as TextElement).containerId)!;
+    };
+    expect((byLabel('order.placed') as RectangleElement).stencil).toBe('topic');
+    expect((byLabel('API Gateway') as RectangleElement).stencil).toBe('gateway');
+    expect(byLabel('Orders DB').type).toBe('cylinder');
+    // Laid out: not stacked in the parser's grid of same-size boxes
+    const shopper = byLabel('Shopper');
+    const gateway = byLabel('API Gateway');
+    expect([shopper.x, shopper.y]).not.toEqual([gateway.x, gateway.y]);
+    expect([shopper.width, shopper.height]).not.toEqual([gateway.width, gateway.height]);
+  });
+
+  it('goes in a workspace the person is in, by name or id', async () => {
+    await call('create_map', { name: 'Checkout', markdown: CHECKOUT, workspace: 'payments' });
+    expect(maps[0].workspaceId).toBe('w2');
+    const { text, isError } = await call('create_map', {
+      name: 'Checkout',
+      markdown: CHECKOUT,
+      workspace: 'Marketing',
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('No workspace "Marketing"');
+    expect(text).toContain('"Platform" (w1)');
+    expect(maps).toHaveLength(1);
+  });
+
+  it('says what in the Markdown came out wrong', async () => {
+    const { text } = await call('create_map', {
+      name: 'Checkout',
+      markdown: CHECKOUT.replace('(pattern: topic)', '(pattern: kafka)').concat(
+        '- "Billing" --> "Ledger"\n',
+      ),
+    });
+    expect(text).toContain('Problems in the Markdown');
+    expect(text).toContain('unknown pattern "kafka"');
+    expect(text).toContain('connection to "Ledger", which isn\'t defined');
+  });
+
+  it('refuses Markdown with no shapes, and connections limited to chosen maps', async () => {
+    const empty = await call('create_map', { name: 'X', markdown: 'just some words' });
+    expect(empty.isError).toBe(true);
+    expect(empty.text).toContain('No shapes found');
+    const limited = await call(
+      'create_map',
+      { name: 'X', markdown: CHECKOUT },
+      { projectIds: ['p1'] },
+    );
+    expect(limited.isError).toBe(true);
+    expect(limited.text).toContain("can't create new ones");
+    expect(maps).toHaveLength(0);
+  });
+});
+
+describe('propose_map', () => {
+  // The shop as read_architecture gives it: Web App → API → Orders DB, and API's insides
+  const current = serializeScene(shopScene(), 'Shop');
+
+  it('proposes nothing when the Markdown is the map as it is', async () => {
+    const { text, isError } = await call('propose_map', {
+      project: 'Shop',
+      description: 'No change',
+      markdown: current,
+    });
+    expect(isError).toBe(false);
+    expect(text).toContain('nothing to propose');
+    expect(created).toHaveLength(0);
+  });
+
+  it('proposes what differs, on each diagram that changes', async () => {
+    const edited = current
+      // A topic between the API and the database, and HTTPS on the first hop
+      .replace(
+        '- [rectangle] "Orders DB"',
+        '- [rectangle] "Orders DB"\n- [rectangle] "orders.placed" (pattern: topic)',
+      )
+      .replace('- "Web App" --> "API"', '- "Web App" -->[HTTPS] "API"')
+      .replace('- "API" --> "Orders DB"', '- "API" -->[publishes] "orders.placed"')
+      // Inside the API: Orders is a cache now, and a new worker
+      .replace(
+        '- [rectangle] "Orders"',
+        '- [rectangle] "Orders" (pattern: cache)\n- [rectangle] "Worker"',
+      );
+    const { text, isError } = await call('propose_map', {
+      project: 'Shop',
+      description: 'Orders go through a topic',
+      markdown: edited,
+    });
+    expect(isError).toBe(false);
+    expect(text).toContain('Proposed 2 updates to "Shop"');
+    expect(created.map((c) => c.diagramId)).toEqual(['root', 'api-d']);
+
+    const [top, inside] = created.map((c) => c.proposal);
+    expect(top.description).toBe('Orders go through a topic');
+    expect(top.changes).toEqual(
+      expect.arrayContaining([
+        {
+          action: 'add',
+          elementType: 'rectangle',
+          label: 'orders.placed',
+          properties: { stencil: 'topic' },
+        },
+        // The unlabelled connector, drawn again with its label; the one to the database, gone
+        { action: 'delete', elementId: 'a1' },
+        { action: 'delete', elementId: 'a2' },
+      ]),
+    );
+    expect(top.changes).toHaveLength(3);
+    expect(top.connections).toEqual([
+      { fromLabel: 'Web App', toLabel: 'API', label: 'HTTPS' },
+      { fromLabel: 'API', toLabel: 'orders.placed', label: 'publishes' },
+    ]);
+    expect(inside.changes).toEqual([
+      // What its name says, as the shape library draws it: a worker's cog
+      {
+        action: 'add',
+        elementType: 'rectangle',
+        label: 'Worker',
+        properties: { icon: 'cog' },
+      },
+      { action: 'modify', elementId: 'orders', properties: { stencil: 'cache' } },
+    ]);
+  });
+
+  it('proposes removals, and says what a proposal can’t do', async () => {
+    const edited = current
+      .replace('- [rectangle] "Web App"', '- [ellipse] "Web App"')
+      .replace(/- \[rectangle\] "Orders DB".*\n/, '')
+      .replace('- "API" --> "Orders DB"\n', '');
+    const { text } = await call('propose_map', {
+      project: 'Shop',
+      description: 'No database here',
+      markdown: edited,
+    });
+    expect(created).toHaveLength(1);
+    expect(created[0].proposal.changes).toEqual([{ action: 'delete', elementId: 'db' }]);
+    expect(text).toContain('"Web App" on Shop is a rectangle, written as an ellipse');
+  });
+
+  it('refuses everything if one level can’t be proposed, and viewers', async () => {
+    projects = [{ id: 'p1', name: 'Shop', role: 'viewer', repo: null }];
+    const viewer = await call('propose_map', {
+      project: 'Shop',
+      description: 'x',
+      markdown: current.replace('"Orders"', '"Orders" (pattern: cache)'),
+    });
+    expect(viewer.isError).toBe(true);
+    expect(viewer.text).toContain("can't propose updates");
+    expect(created).toHaveLength(0);
+  });
+});
+
+describe('propose_update with patterns', () => {
+  it('adds as a shape or pattern, restyles, and disconnects', async () => {
+    const { isError, text } = await call('propose_update', {
+      project: 'Shop',
+      description: 'Events through Kafka',
+      add: [
+        { name: 'order.events', pattern: 'topic' },
+        { name: 'Ledger', shape: 'cylinder' },
+      ],
+      restyle: [{ component: 'Orders DB', pattern: 'warehouse' }],
+      disconnect: [{ from: 'API', to: 'Orders DB' }],
+    });
+    expect(isError).toBe(false);
+    expect(text).toContain('waiting for review');
+    expect(created[0].proposal.changes).toEqual([
+      {
+        action: 'add',
+        elementType: 'rectangle',
+        label: 'order.events',
+        properties: { stencil: 'topic' },
+      },
+      { action: 'add', elementType: 'cylinder', label: 'Ledger' },
+      { action: 'modify', elementId: 'db', properties: { stencil: 'warehouse' } },
+      { action: 'delete', elementId: 'a2' },
+    ]);
+  });
+
+  it('explains a pattern that doesn’t exist and a connection that isn’t there', async () => {
+    const { isError, text } = await call('propose_update', {
+      project: 'Shop',
+      description: 'x',
+      add: [{ name: 'Bus', pattern: 'kafka' }],
+      disconnect: [{ from: 'Web App', to: 'Orders DB' }],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('there\'s no pattern "kafka"');
+    expect(text).toContain('topic');
+    expect(text).toContain('No connection between "Web App" and "Orders DB"');
+    expect(created).toHaveLength(0);
   });
 });

@@ -7,104 +7,18 @@
  *   node build.mjs map.md [--out map.mavisdraw] [--direction auto|TB|LR]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { deserializeScene } from '@mavisdraw/llm';
+import { checkMarkdown, deserializeScene, type MarkdownProblem } from '@mavisdraw/llm';
 import {
   layoutReport,
   layoutScene,
   type LayoutDirection,
   type LevelReport,
 } from '@mavisdraw/export/layout';
-import { searchStencils } from '@mavisdraw/export/stencils';
 
-const SHAPE_TYPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
 /** More than this many shapes on one level reads as a wall: group some behind a portal. */
 const CROWDED = 12;
 
-export interface MarkdownProblem {
-  line: number;
-  message: string;
-}
-
-/**
- * What in a map's Markdown won't come out as meant: unknown types and
- * patterns (they'd be drawn as plain boxes), names used twice (connections
- * go to one of them), connections to names nothing defines (dropped), and
- * portals into levels that aren't written.
- */
-export function checkMarkdown(markdown: string): MarkdownProblem[] {
-  const problems: MarkdownProblem[] = [];
-  const patterns = new Set<string>(searchStencils('').map((s) => s.id));
-  const defined = new Map<string, number>();
-  const headings = new Set<string>();
-  const drills: Array<{ title: string; line: number }> = [];
-  const connections: Array<{ from: string; to: string; line: number }> = [];
-  let section: 'elements' | 'connections' | null = null;
-  markdown.split('\n').forEach((raw, i) => {
-    const line = i + 1;
-    const text = raw.trim();
-    const heading = /^(#{1,6})\s+(.*)$/.exec(text);
-    if (heading) {
-      const title = heading[2].trim();
-      if (/^elements$/i.test(title)) section = 'elements';
-      else if (/^connections$/i.test(title)) section = 'connections';
-      else {
-        section = null;
-        headings.add(title.replace(/^Architecture:\s*/i, ''));
-      }
-      return;
-    }
-    if (section === 'elements') {
-      const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
-      if (!el) return;
-      const [, type, name, rest] = el;
-      if (type !== 'portal' && !SHAPE_TYPES.has(type)) {
-        problems.push({ line, message: `"${name}": unknown type [${type}] (drawn as a box)` });
-      }
-      const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
-      if (pattern && !patterns.has(pattern)) {
-        problems.push({
-          line,
-          message: `"${name}": unknown pattern "${pattern}" (drawn as a plain box); patterns: ${[...patterns].join(', ')}`,
-        });
-      }
-      if (pattern && type !== 'rectangle') {
-        problems.push({ line, message: `"${name}": a pattern only applies to [rectangle]` });
-      }
-      if (defined.has(name)) {
-        problems.push({
-          line,
-          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`,
-        });
-      } else {
-        defined.set(name, line);
-      }
-      const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
-      if (drill) drills.push({ title: drill, line });
-    } else if (section === 'connections') {
-      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line });
-    }
-  });
-  for (const c of connections) {
-    for (const name of [c.from, c.to]) {
-      if (!defined.has(name)) {
-        problems.push({
-          line: c.line,
-          message: `connection to "${name}", which isn't defined (dropped)`,
-        });
-      }
-    }
-  }
-  for (const d of drills) {
-    if (!headings.has(d.title)) {
-      problems.push({
-        line: d.line,
-        message: `drills into "${d.title}", but no "## ${d.title}" section follows`,
-      });
-    }
-  }
-  return problems.sort((a, b) => a.line - b.line);
-}
+export { checkMarkdown, type MarkdownProblem };
 
 /** The report, as text for whoever wrote the map to act on. */
 export function describeReport(levels: LevelReport[], problems: MarkdownProblem[]): string {

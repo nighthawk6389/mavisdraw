@@ -6,9 +6,10 @@ for each part (a topic for a Kafka topic, a gateway for an API gateway, a queue,
 cache, an outside system…), and keeps each level small enough to read, with detail on nested
 levels. A script lays it out in layers, picks the direction that crosses fewest connectors, and
 reports what would still read badly (crossings, hubs, loose shapes, names that don't match) so
-Claude can fix the map before you open it. Ask Claude to "draw the architecture of this repo as a
-MavisDraw map", or run `/mavisdraw:draw-map`. It needs no MavisDraw server: import the file (or
-paste it) with **Import** (Ctrl/⌘+O).
+Claude can fix the map before you open it. With MavisDraw connected (step 1 below), Claude creates
+the map there, or, when the system has a map already, proposes the changes to it for someone to
+review and apply. Without it, import the file (or paste it) with **Import** (Ctrl/⌘+O). Ask Claude
+to "draw the architecture of this repo as a MavisDraw map", or run `/mavisdraw:draw-map`.
 
 **check-map** checks the repository you're working in against its MavisDraw architecture map: what
 changed in its services, packages, databases, caches, topics, queues and outside services since the
@@ -30,8 +31,8 @@ claude plugin marketplace add nighthawk6389/mavisdraw
 claude plugin install mavisdraw@mavisdraw
 ```
 
-Then ask Claude to "check the architecture map", or run `/mavisdraw:check-map`. (draw-map only
-needs step 2.)
+Then ask Claude to "check the architecture map", or run `/mavisdraw:check-map`. (draw-map works
+with step 2 alone, writing a file you import.)
 
 ## What runs on your computer
 

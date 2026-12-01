@@ -573,6 +573,49 @@ describe('applying AI proposals', () => {
     expect(byLabel.get('Ledger')).not.toHaveProperty('stencil');
   });
 
+  it('draws an existing box as a pattern, or plain again, and removes a connector', async () => {
+    const bus = store().createElement('rectangle', ROOT, 100, 100, 140, 70);
+    store().addElement(bus);
+    store().createBoundText(bus.id, 'order.events');
+    const db = store().createElement('rectangle', ROOT, 400, 100, 140, 70);
+    store().addElement(db);
+    store().createBoundText(db.id, 'Orders DB');
+    await applyProposal({
+      proposalId: 'p3',
+      description: 'It is a topic',
+      status: 'pending',
+      changes: [
+        { action: 'modify', elementId: bus.id, properties: { stencil: 'topic' } },
+        // Not a pattern: left as it is
+        { action: 'modify', elementId: db.id, properties: { stencil: 'kafka' } },
+      ],
+      connections: [{ fromLabel: 'order.events', toLabel: 'Orders DB' }],
+    });
+    const topic = store().elements.get(bus.id) as RectangleElement;
+    expect(topic.stencil).toBe('topic');
+    // Its own size at least, about its centre, in its colours
+    expect(topic.width).toBeGreaterThanOrEqual(140);
+    expect(topic.x + topic.width / 2).toBeCloseTo(170);
+    expect(topic.strokeColor).not.toBe('#1e1e1e');
+    expect((store().elements.get(db.id) as RectangleElement).stencil).toBeUndefined();
+    const arrow = all().find((e) => e.type === 'arrow')!;
+
+    await applyProposal({
+      proposalId: 'p4',
+      description: 'Plain again, and not connected',
+      status: 'pending',
+      changes: [
+        { action: 'modify', elementId: bus.id, properties: { stencil: null } },
+        { action: 'delete', elementId: arrow.id },
+      ],
+      connections: [],
+    });
+    const plain = store().elements.get(bus.id) as RectangleElement;
+    expect(plain.stencil).toBeUndefined();
+    expect(plain.strokeColor).toBe('#1e1e1e');
+    expect(all().some((e) => e.type === 'arrow')).toBe(false);
+  });
+
   it('applies as one undo step and ignores unsafe property changes', async () => {
     const api = store().createElement('rectangle', ROOT, 0, 0, 140, 70);
     store().addElement(api);

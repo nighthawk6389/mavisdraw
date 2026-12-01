@@ -27,12 +27,28 @@
       "default": "./src/library.ts"
     },
     "./layout": {
+      "node": {
+        "types": "./dist/layoutScene.d.ts",
+        "default": "./dist/layoutScene.js"
+      },
       "types": "./src/layoutScene.ts",
       "default": "./src/layoutScene.ts"
     },
     "./stencils": {
+      "node": {
+        "types": "./dist/stencils.d.ts",
+        "default": "./dist/stencils.js"
+      },
       "types": "./src/stencils.ts",
       "default": "./src/stencils.ts"
+    },
+    "./remap": {
+      "node": {
+        "types": "./dist/remapScene.d.ts",
+        "default": "./dist/remapScene.js"
+      },
+      "types": "./src/remapScene.ts",
+      "default": "./src/remapScene.ts"
     }
   },
   "scripts": {

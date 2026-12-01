@@ -3878,6 +3878,13 @@ var ParseContext = class {
       if (fromEl) fromEl.boundElements.push({ id: arrowId, type: "arrow" });
       if (toEl) toEl.boundElements.push({ id: arrowId, type: "arrow" });
     }
+    for (const d of allDiagrams) {
+      if (!d.parentDiagramId) continue;
+      const portal = elements.find(
+        (el) => el.type === "portal" && el.targetDiagramId === d.id
+      );
+      if (portal) d.parentPortalId = portal.id;
+    }
     return {
       diagrams: allDiagrams,
       elements,
@@ -3885,6 +3892,83 @@ var ParseContext = class {
     };
   }
 };
+
+// ../llm/src/check.ts
+var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
+function checkMarkdown(markdown) {
+  const problems = [];
+  const patterns = new Set(Object.keys(STENCIL_KIND));
+  const defined = /* @__PURE__ */ new Map();
+  const headings = /* @__PURE__ */ new Set();
+  const drills = [];
+  const connections = [];
+  let section = null;
+  markdown.split("\n").forEach((raw, i) => {
+    const line2 = i + 1;
+    const text = raw.trim();
+    const heading = /^(#{1,6})\s+(.*)$/.exec(text);
+    if (heading) {
+      const title = heading[2].trim();
+      if (/^elements$/i.test(title)) section = "elements";
+      else if (/^connections$/i.test(title)) section = "connections";
+      else {
+        section = null;
+        headings.add(title.replace(/^Architecture:\s*/i, ""));
+      }
+      return;
+    }
+    if (section === "elements") {
+      const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
+      if (!el) return;
+      const [, type, name, rest] = el;
+      if (type !== "portal" && !SHAPE_TYPES.has(type)) {
+        problems.push({ line: line2, message: `"${name}": unknown type [${type}] (drawn as a box)` });
+      }
+      const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
+      if (pattern && !patterns.has(pattern)) {
+        problems.push({
+          line: line2,
+          message: `"${name}": unknown pattern "${pattern}" (drawn as a plain box); patterns: ${[...patterns].join(", ")}`
+        });
+      }
+      if (pattern && type !== "rectangle") {
+        problems.push({ line: line2, message: `"${name}": a pattern only applies to [rectangle]` });
+      }
+      if (defined.has(name)) {
+        problems.push({
+          line: line2,
+          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
+        });
+      } else {
+        defined.set(name, line2);
+      }
+      const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
+      if (drill) drills.push({ title: drill, line: line2 });
+    } else if (section === "connections") {
+      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
+      if (c) connections.push({ from: c[1], to: c[2], line: line2 });
+    }
+  });
+  for (const c of connections) {
+    for (const name of [c.from, c.to]) {
+      if (!defined.has(name)) {
+        problems.push({
+          line: c.line,
+          message: `connection to "${name}", which isn't defined (dropped)`
+        });
+      }
+    }
+  }
+  for (const d of drills) {
+    if (!headings.has(d.title)) {
+      problems.push({
+        line: d.line,
+        message: `drills into "${d.title}", but no "## ${d.title}" section follows`
+      });
+    }
+  }
+  return problems.sort((a, b) => a.line - b.line);
+}
 
 // ../export/src/layoutScene.ts
 var dagreNs = __toESM(require_dagre(), 1);
@@ -4652,13 +4736,6 @@ function outlineExit(polys, cx, cy, tx, ty) {
 function stencilInsets(id, w, h) {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS;
 }
-function searchStencils(query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return STENCILS;
-  return STENCILS.filter(
-    (s) => `${s.name} ${s.keywords} ${s.description}`.toLowerCase().includes(q)
-  );
-}
 
 // ../export/src/library.ts
 function cylinderPaths(w, h) {
@@ -5299,82 +5376,7 @@ function layoutReport(scene) {
 }
 
 // src/draw/drawCli.ts
-var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
 var CROWDED = 12;
-function checkMarkdown(markdown) {
-  const problems = [];
-  const patterns = new Set(searchStencils("").map((s) => s.id));
-  const defined = /* @__PURE__ */ new Map();
-  const headings = /* @__PURE__ */ new Set();
-  const drills = [];
-  const connections = [];
-  let section = null;
-  markdown.split("\n").forEach((raw, i) => {
-    const line2 = i + 1;
-    const text = raw.trim();
-    const heading = /^(#{1,6})\s+(.*)$/.exec(text);
-    if (heading) {
-      const title = heading[2].trim();
-      if (/^elements$/i.test(title)) section = "elements";
-      else if (/^connections$/i.test(title)) section = "connections";
-      else {
-        section = null;
-        headings.add(title.replace(/^Architecture:\s*/i, ""));
-      }
-      return;
-    }
-    if (section === "elements") {
-      const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
-      if (!el) return;
-      const [, type, name, rest] = el;
-      if (type !== "portal" && !SHAPE_TYPES.has(type)) {
-        problems.push({ line: line2, message: `"${name}": unknown type [${type}] (drawn as a box)` });
-      }
-      const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
-      if (pattern && !patterns.has(pattern)) {
-        problems.push({
-          line: line2,
-          message: `"${name}": unknown pattern "${pattern}" (drawn as a plain box); patterns: ${[...patterns].join(", ")}`
-        });
-      }
-      if (pattern && type !== "rectangle") {
-        problems.push({ line: line2, message: `"${name}": a pattern only applies to [rectangle]` });
-      }
-      if (defined.has(name)) {
-        problems.push({
-          line: line2,
-          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
-        });
-      } else {
-        defined.set(name, line2);
-      }
-      const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
-      if (drill) drills.push({ title: drill, line: line2 });
-    } else if (section === "connections") {
-      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line: line2 });
-    }
-  });
-  for (const c of connections) {
-    for (const name of [c.from, c.to]) {
-      if (!defined.has(name)) {
-        problems.push({
-          line: c.line,
-          message: `connection to "${name}", which isn't defined (dropped)`
-        });
-      }
-    }
-  }
-  for (const d of drills) {
-    if (!headings.has(d.title)) {
-      problems.push({
-        line: d.line,
-        message: `drills into "${d.title}", but no "## ${d.title}" section follows`
-      });
-    }
-  }
-  return problems.sort((a, b) => a.line - b.line);
-}
 function describeReport(levels, problems) {
   const out = [];
   for (const p of problems) out.push(`problem (line ${p.line}): ${p.message}`);

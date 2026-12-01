@@ -10,6 +10,8 @@ import { listAccessibleProjects, loadProjectScene } from '../services/projectSer
 import { getProjectModel } from '../services/modelService.js';
 import { createProposal } from '../services/proposalService.js';
 import { getDiagramIds } from '../services/diagramService.js';
+import { createMapProject } from '../services/mapCreation.js';
+import { listWorkspacesFor } from '../services/workspaceService.js';
 import { signalDocument } from '../ws/hocuspocus.js';
 import { mcpRateLimit } from '../middleware/rateLimit.js';
 import { resourceMetadataUrl } from './oauth.js';
@@ -67,6 +69,13 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
       });
       if (!project) throw new Error(`Project ${projectId} vanished`);
       return getProjectModel(project, app.hocuspocus.documents, scene);
+    },
+    async listWorkspaces(userId) {
+      const list = await listWorkspacesFor(userId);
+      return list.map((w) => ({ id: w.id, name: w.name }));
+    },
+    async createMap({ ownerId, name, workspaceId, scene }) {
+      return createMapProject({ ownerId, name, workspaceId, scene });
     },
     async createProposal({
       projectId,

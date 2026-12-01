@@ -110,9 +110,11 @@ test.describe('Coding agents (MCP)', () => {
     const { tools } = await agent.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'check_code',
+      'create_map',
       'find_component',
       'get_component',
       'list_projects',
+      'propose_map',
       'propose_update',
       'read_architecture',
     ]);
@@ -261,6 +263,150 @@ test.describe('Coding agents (MCP)', () => {
       page.getByTestId('toast').filter({ hasText: 'can no longer connect' }),
     ).toBeVisible();
     await expect(callTool(agent, 'list_projects')).rejects.toThrow();
+  });
+
+  test('an agent creates a map from Markdown, then proposes changes to it as edited Markdown', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Map Drawer');
+    const res = await context.request.post(`${API_URL}/api/tokens`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: { name: 'Claude Code (draw-map)' },
+    });
+    expect(res.status()).toBe(201);
+    const { token } = (await res.json()) as { token: string };
+    const agent = await connectAgent(token);
+
+    // What the draw-map skill writes
+    const created = await callTool(agent, 'create_map', {
+      name: 'Checkout',
+      markdown: [
+        '# Architecture: Checkout',
+        '',
+        '### Elements',
+        '',
+        '- [rectangle] "Shopper" (pattern: person)',
+        '- [rectangle] "API Gateway" (pattern: gateway)',
+        '- [portal] "Orders" → drills into "Orders"',
+        '- [rectangle] "order.placed" (pattern: topic)',
+        '- [rectangle] "Billing"',
+        '',
+        '### Connections',
+        '',
+        '- "Shopper" --> "API Gateway"',
+        '- "API Gateway" -->[REST] "Orders"',
+        '- "Orders" -->[publishes] "order.placed"',
+        '- "order.placed" --> "Billing"',
+        '',
+        '## Orders',
+        '',
+        '### Elements',
+        '',
+        '- [rectangle] "Orders API"',
+        '- [cylinder] "Orders DB"',
+        '',
+        '### Connections',
+        '',
+        '- "Orders API" -->[SQL] "Orders DB"',
+      ].join('\n'),
+    });
+    expect(created.isError, created.text).toBe(false);
+    expect(created.text).toMatch(/Created "Checkout": \S+\/p\/\S+/);
+    expect(created.text).toContain('- Checkout: 5 shapes, 4 connectors');
+
+    // A project of the person's, laid out, each part as what it is
+    await openProject(page, 'Checkout');
+    await isConnected(page);
+    const top = await getActiveElements(page);
+    expect(labelsOf(top)).toEqual(
+      ['API Gateway', 'Billing', 'Orders', 'REST', 'Shopper', 'order.placed', 'publishes'].sort(),
+    );
+    const shapeNamed = (els: typeof top, name: string) => {
+      const label = els.find((e) => e.type === 'text' && e.text === name)!;
+      return els.find((e) => e.id === label.containerId)!;
+    };
+    expect(shapeNamed(top, 'order.placed').stencil).toBe('topic');
+    expect(shapeNamed(top, 'API Gateway').stencil).toBe('gateway');
+    const boxes = top.filter((e) => e.type === 'rectangle' || e.type === 'portal');
+    for (const a of boxes) {
+      for (const b of boxes) {
+        if (a === b) continue;
+        const apart =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y;
+        expect(apart, `${a.id} on ${b.id}`).toBe(true);
+      }
+    }
+    // Its nested level belongs to its portal
+    const portalId = top.find((e) => e.type === 'portal')!.id;
+    const project = (
+      (await (
+        await context.request.get(`${API_URL}/api/projects`, {
+          headers: { Authorization: `Bearer ${user.accessToken}` },
+        })
+      ).json()) as { projects: Array<{ id: string; name: string }> }
+    ).projects.find((p) => p.name === 'Checkout')!;
+    const orders = (await apiListDiagrams(context.request, user, project.id)).find(
+      (d) => d.title === 'Orders',
+    )!;
+    expect((orders as unknown as { parentPortalId: string }).parentPortalId).toBe(portalId);
+    expect(
+      labelsOf((await apiGetDiagram(context.request, user, orders.id)).diagram?.elements ?? []),
+    ).toEqual(['Orders API', 'Orders DB', 'SQL']);
+
+    // Later: the map as it is, edited, proposed back
+    const read = await callTool(agent, 'read_architecture', { project: 'Checkout' });
+    const edited = read.text
+      .replace(
+        '- [rectangle] "Billing"',
+        '- [rectangle] "Billing" (pattern: function)\n- [rectangle] "Stripe" (pattern: external-system)',
+      )
+      .replace('### Connections\n\n', '### Connections\n\n- "Billing" -->[charges] "Stripe"\n');
+    const proposed = await callTool(agent, 'propose_map', {
+      project: 'Checkout',
+      description: 'Billing is a function that charges through Stripe',
+      markdown: edited,
+    });
+    expect(proposed.isError, proposed.text).toBe(false);
+    expect(proposed.text).toContain('Proposed 1 update to "Checkout"');
+    expect(proposed.text).toContain('Checkout: 1 to add, 1 to restyle, 1 connection to add');
+
+    const button = page.getByRole('button', { name: 'Proposals · 1' });
+    await expect(button).toBeVisible({ timeout: 10_000 });
+    await button.click();
+    const card = page.getByTestId('proposal');
+    await expect(card).toContainText('Billing is a function that charges through Stripe');
+    await card.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('toast')).toContainText('Applied: 1 added');
+    await expect
+      .poll(async () => labelsOf(await getActiveElements(page)))
+      .toEqual(
+        [
+          'API Gateway',
+          'Billing',
+          'Orders',
+          'REST',
+          'Shopper',
+          'Stripe',
+          'charges',
+          'order.placed',
+          'publishes',
+        ].sort(),
+      );
+    const after = await getActiveElements(page);
+    expect(shapeNamed(after, 'Billing').stencil).toBe('function');
+    expect(shapeNamed(after, 'Stripe').stencil).toBe('external-system');
+
+    // Proposing the same again: nothing left to do
+    const again = await callTool(agent, 'propose_map', {
+      project: 'Checkout',
+      description: 'Again',
+      markdown: edited,
+    });
+    expect(again.text).toContain('nothing to propose');
   });
 
   test('a viewer’s agent can read the map but not propose changes', async ({ browser }) => {

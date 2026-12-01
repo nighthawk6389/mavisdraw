@@ -32,7 +32,7 @@ claude mcp add --transport http mavisdraw https://<your-api-host>/api/mcp
 The browser shows which agent is asking and where approving will send you (back to the agent on
 your computer, or the site or app it named). You choose what it may do:
 
-- **Read maps and propose updates** (what agents ask for by default), or **only read maps**;
+- **Read maps, propose updates and create new maps** (what agents ask for by default), or **only read maps**;
 - **every map you can open**, or **only the maps you choose**.
 
 Only approve a sign-in you just started yourself. The connection appears in **Connect a coding
@@ -57,7 +57,9 @@ For agents that can't open a browser (CI jobs, older clients):
 
 An agent acts as you, within the limits you chose: it sees the maps you can open (or only the chosen
 ones) and can propose updates where you can edit, unless it's read-only. A read-only connection
-isn't offered `propose_update` at all. Revoke a token in the same dialog; it stops working on the
+isn't offered `propose_update`, `propose_map` or `create_map` at all. One that proposes can also
+create new maps (`create_map`), each a project of its own that the person owns; one limited to
+chosen maps can't. Revoke a token in the same dialog; it stops working on the
 next request.
 
 ## Tools
@@ -68,7 +70,9 @@ next request.
 | `read_architecture` | A project's map as Markdown — components, connections, nested diagrams, linked folders — or one nested diagram and what's under it                      |
 | `find_component`    | Components by name, or by a file/folder path: returns the component that owns that code (most specific first), where it sits, its links and connections, and its component id |
 | `get_component`     | One component of the architecture model (by id, name or code path): kind, description, technology, owner, links, code, every diagram it's drawn on, what it's part of and contains, and its dependencies and dependents across all levels (see [the model](model-layer.md)) |
-| `propose_update`    | Add, connect, rename or remove components on one diagram, by name or component id. New ones are a `component`, `datastore`, `queue`, `system` (with its own nested diagram) or `external` (someone else's system, drawn as one). Waits for review |
+| `propose_update`    | Add, connect, disconnect, restyle, rename or remove components on one diagram, by name or component id. New ones are a `component`, `datastore`, `queue`, `system` (with its own nested diagram) or `external` (someone else's system, drawn as one), or any shape or pattern (`topic`, `gateway`, `cache`…). Waits for review |
+| `propose_map`       | The map as it should be, as the Markdown `read_architecture` gave, edited: proposes the differences (shapes to add as written, remove or restyle; connections to add, remove or relabel), one proposal per diagram that changes. Waits for review |
+| `create_map`        | A new project the person owns, from a map written in MavisDraw's Markdown, laid out level by level as an import is; returns its link and what reads badly on each level. Not for connections limited to chosen maps |
 | `check_code`        | Check a checkout against the map it was made from: what changed in its architecture, whether the map shows it yet (with the files that say so), and the update it needs; with `propose: true`, files that update for review. Takes what the check-map skill's script prints (below) |
 
 Proposals appear live in the editor under **Proposals** (and ⌘K → _Proposed map updates_), with the
