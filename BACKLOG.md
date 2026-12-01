@@ -226,7 +226,7 @@ Shapes for the messaging, data and systems patterns (`packages/export/src/stenci
 Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/performance) made 68 findings, some overlapping. The fixes went in eight commits on `ccr-742d8f37-6avg4q` (connectors, big selections, text, keys/undo/paste, styles and the floating inspector, chrome and commands, collaboration, polish). Still open:
 
 - **No spatial index; per-move cost grows with the project** (engine #21): the store holds every loaded diagram in one Map copied on each update, the stacking order is re-sorted every frame (`Canvas.tsx` `computeElementList`), and hover, binding, anchor and marquee lookups scan every element. Measured per move: 3.9 ms dragging one shape among 2,000, 11.3 ms among 5,000. Per-diagram maps, a cached stacking order and a grid or R-tree would fix it.
-- ~~**Elbow connectors route through shapes**~~ — fixed: `routeElbow` (`packages/math/src/elbow.ts`) routes around the shapes a connector joins on a sparse grid (fewest bends, then shortest), for the canvas, hit testing and the SVG renderer (which drew auto-routed elbow connectors as diagonals). Still open: other shapes in the way aren't avoided, only the two it joins.
+- ~~**Elbow connectors route through shapes**~~ — fixed: `routeElbow` (`packages/math/src/elbow.ts`) routes around the shapes a connector joins on a sparse grid (fewest bends, then shortest), for the canvas, hit testing and the SVG renderer (which drew auto-routed elbow connectors as diagonals); since 2026-12-01 they also go around other shapes in the way, and connectors the app placed (`autoRoute`) re-route when an end moves. Straight and curved connectors still pass through shapes.
 - ~~**A connector doesn't remember the side it was attached to**~~ — fixed: a binding can carry a fixed point (`anchor`, 0–1 across the shape's box), set when a connector starts from or is dropped on a connection dot, and kept as the shape moves, resizes or turns.
 - **Flip mirrors positions, not every shape** (`editor/flip.ts`): lines, arrows and drawings are mirrored point by point; shapes trade places and turn the other way but keep their own orientation, so a triangle flipped vertically still points up and images aren't drawn mirrored (the renderer can't).
 - **Bending an arrow gives a corner, not a curve** (UX #31): routing is an explicit choice (straight, curved, elbow); Excalidraw curves through bend points by default.
@@ -235,6 +235,27 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 - **Lasso still re-tests shapes at each new point** (engine #32): it's prefiltered by the lasso's box now (5,000 shapes against a 2,000-point lasso in a few ms), but the outline points could be computed once per gesture and only shapes near the new segment re-tested.
 - **Stacking values can run out of room** (`editor/stacking.ts`): reordering gives moved shapes a value between their neighbours; after many moves between the same two shapes they can't fit and the diagram is renumbered (every shape changes once). Excalidraw's string-based fractional indices never run out.
 - ~~**Switching tools while drawing a connector point by point**~~ — fixed: picking another tool ends the connector with the points clicked so far (as Escape does), and the tool picked stays picked.
+
+### Shapes, lines, styling and collaboration audit (2026-12-01) — what's still open
+
+A hands-on audit (`AUDIT.md` from the session's scratchpad; 30 findings) drove the fixes on `ccr-742d8f37-6avg4q`: label drags slide labels and line drags bend connectors (B1), labels stay inside shapes (B2), hatched fills in the clean look (B3), the style panel's next-arrow settings, mixed values and validated fields (B4, B6–B8), pinned ends that let go (B9), style before the component form (U1), live typing with an indicator and deleted-while-typing restore (U2, B5), label colour (U3), shape type switching and rounded corners (U4), type-to-label (U5) and Ctrl+Arrow flows (U6). Still open:
+
+- **Locking is partial** (B10): a locked shape can't move or be deleted but can still be restyled and relabelled (`StylePanel.tsx` has no `isLocked` check; the double-click label path in `InteractionManager.ts`).
+- **Smart guides linger for a shape a teammate deleted mid-drag** (B11): the drag should end, with a short notice.
+- **Dark mode: the hex field disagrees with its swatch** (B12): the field shows the stored colour next to the inverted preview.
+- **The floating inspector can cover the shape just selected** (U7): the view only moves when a side column opens (`keepInView.ts`), not for the floating inspector.
+- **Connector labels don't wrap, sit on a shared elbow trunk, and a reverse connector lies on the forward one** (U8): labels could wrap at a width and default to the connector's own last leg; parallel connectors between the same shapes could be offset.
+- **Free-text side handles scale the font** (U9, `InteractionManager.scaledText`): side handles should set the wrap width, corners scale (tldraw).
+- **Library items can't be dragged onto the canvas** (U10, `LibraryPanel.tsx`): click-to-insert only.
+- **Collaborators see a shape only once it's finished** (U11): the shape being drawn isn't shared until mouse-up.
+- **Bend points are small, and bending gives corners** (U12; see UX #31 above): the waypoint handle is ~5 px; the end handle covers the arrowhead.
+- **Diamonds and ellipses grow only taller to fit labels** (U13, `containerHeightForLabel`): they turn into tall slivers; grow both ways or keep the ratio.
+- **Scaling a group doesn't scale its labels** (U14).
+- **Two people moving one shape at once get x from one and y from the other** (U15): per-property merges; a move could be one value.
+- **Presence: names shown twice; selection vs editing** (U16): the cursor and the selection both carry the name.
+- **Handle clutter on small or hovered shapes** (U17): connection dots sit beside the resize handles; small shapes are hidden by their handles.
+- **Panel polish** (U18): alignment and Arrange glyphs read poorly without hovering; stroke widths are words, not line previews; no "reverse connector".
+- **SVG exports don't wrap labels** (`packages/export/src/svgMarkup.ts`): a long label is one line per paragraph, wider than its shape; the editor wraps (`utils/textLayout.ts` `wrapLines`).
 
 ### Testing / CI
 
