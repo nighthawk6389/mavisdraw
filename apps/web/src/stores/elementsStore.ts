@@ -768,7 +768,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           ],
           startBinding: null,
           endBinding: null,
-          routingMode: 'straight',
+          // The routing last picked (preferredStyle)
+          routingMode: (base as Partial<LinearElement>).routingMode ?? 'straight',
           startArrowhead: 'none',
           endArrowhead: 'none',
         } as LinearElement;
@@ -783,9 +784,10 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           ],
           startBinding: null,
           endBinding: null,
-          routingMode: 'straight',
-          startArrowhead: 'none',
-          endArrowhead: 'arrow',
+          // The routing and arrowheads last picked (preferredStyle)
+          routingMode: (base as Partial<LinearElement>).routingMode ?? 'straight',
+          startArrowhead: (base as Partial<LinearElement>).startArrowhead ?? 'none',
+          endArrowhead: (base as Partial<LinearElement>).endArrowhead ?? 'arrow',
         } as LinearElement;
 
       case 'freedraw':

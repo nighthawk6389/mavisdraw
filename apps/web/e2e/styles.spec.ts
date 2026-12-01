@@ -117,4 +117,114 @@ test.describe('Styles', () => {
     const [a, b] = await shapes(page);
     expect(a.y).toBe(b.y);
   });
+
+  test('arrow routing and heads picked before drawing show, and the next arrow gets them', async ({
+    page,
+  }) => {
+    await page.keyboard.press('a');
+    const style = page.getByTestId('style-panel');
+    await expect(style.getByTestId('next-shape-style')).toBeVisible();
+    // What a new arrow gets, as it is: straight, with an arrowhead at its end
+    await expect(style.getByRole('button', { name: 'Straight' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const endTriangle = style.getByRole('button', { name: 'End Arrowhead: Triangle' });
+    await expect(style.getByRole('button', { name: 'End Arrowhead: Arrow' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await style.getByRole('button', { name: 'Elbow' }).click();
+    await endTriangle.click();
+    await expect(style.getByRole('button', { name: 'Elbow' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(endTriangle).toHaveAttribute('aria-pressed', 'true');
+
+    const b = await canvasBox(page);
+    await page.mouse.move(b.x + 200, b.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 500, b.y + 400, { steps: 6 });
+    await page.mouse.up();
+    const drawn = (await hooks(page, (h) =>
+      h.getActiveElements().find((e) => e.type === 'arrow'),
+    )) as unknown as { routingMode: string; endArrowhead: string };
+    expect(drawn.routingMode).toBe('elbow');
+    expect(drawn.endArrowhead).toBe('triangle');
+  });
+
+  test('shapes that differ show as mixed, not as a default neither has', async ({ page }) => {
+    const style = page.getByTestId('style-panel');
+    await drawBox(page, 200, 200);
+    await style.getByRole('button', { name: 'Stroke colour: Red' }).click();
+    await style.getByRole('button', { name: 'Extra bold' }).click();
+    await drawBox(page, 400, 200);
+    await style.getByRole('button', { name: 'Stroke colour: Blue' }).click();
+    await style.getByRole('button', { name: 'Thin' }).click();
+    await page.keyboard.press(`${mod}+a`);
+    for (const name of [
+      'Stroke colour: Black',
+      'Stroke colour: Red',
+      'Stroke colour: Blue',
+      'Normal',
+      'Thin',
+      'Extra bold',
+    ]) {
+      await expect(style.getByRole('button', { name, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+    }
+    await expect(style.getByRole('textbox', { name: 'Stroke colour (hex)' })).toHaveAttribute(
+      'placeholder',
+      'Mixed',
+    );
+  });
+
+  test('the hex and size fields apply on Enter, only what makes sense, and hand back the keyboard', async ({
+    page,
+  }) => {
+    await drawBox(page, 200, 200);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Label');
+    await page.keyboard.press('Escape');
+    const style = page.getByTestId('style-panel');
+    const hex = style.getByRole('textbox', { name: 'Stroke colour (hex)' });
+    const stroke = async () => (await shapes(page))[0].strokeColor;
+    const before = await stroke();
+
+    // Typing doesn't apply anything yet; nonsense goes back to what it was
+    await hex.fill('banana');
+    expect(await stroke()).toBe(before);
+    await hex.press('Enter');
+    expect(await stroke()).toBe(before);
+    await expect(hex).toHaveValue(before);
+    // A colour does, and the keyboard goes back to the canvas
+    await hex.fill('e03131');
+    await hex.press('Enter');
+    expect(await stroke()).toBe('#e03131');
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('INPUT');
+
+    // A size applies whole and within bounds, on Enter
+    const size = style.getByRole('textbox', { name: 'Font size' });
+    const labelSize = () =>
+      hooks(
+        page,
+        (h) =>
+          (h.getActiveElements().find((e) => e.type === 'text') as unknown as { fontSize: number })
+            .fontSize,
+      );
+    const was = await labelSize();
+    await size.fill('3');
+    expect(await labelSize()).toBe(was);
+    await size.press('Enter');
+    expect(await labelSize()).toBe(8);
+    await size.fill('32');
+    await size.press('Escape');
+    expect(await labelSize()).toBe(8);
+    // Ctrl+Z goes to the drawing, not the field
+    await page.keyboard.press(`${mod}+z`);
+    expect(await labelSize()).toBe(was);
+  });
 });

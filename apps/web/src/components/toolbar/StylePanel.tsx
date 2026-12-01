@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useElementsStore, type AlignmentType, type DistributeDirection } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useUIStore } from '../../stores/uiStore';
@@ -24,6 +24,7 @@ import type {
   RectangleElement,
 } from '@mavisdraw/types';
 import Select from '../ui/Select';
+import { parseColour, parseFontSize } from '../../utils/styleInput';
 import { SectionTitle } from '../ui/Panel';
 
 type Swatch = { value: string; name: string };
@@ -268,7 +269,8 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     [preview, selectedElements],
   );
 
-  // Get common property values from selection
+  // What the selection has in common: null when it differs (shown as mixed,
+  // no option picked, rather than a default that isn't true of any of them)
   const getCommonValue = useCallback(
     <K extends keyof MavisElement>(key: K): MavisElement[K] | null => {
       if (targets.length === 0) return null;
@@ -276,6 +278,10 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       const allSame = targets.every((el) => el[key] === first);
       return allSame ? first : null;
     },
+    [targets],
+  );
+  const isMixed = useCallback(
+    (key: keyof MavisElement) => targets.some((el) => el[key] !== targets[0][key]),
     [targets],
   );
 
@@ -412,16 +418,35 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
     [applyEach, textTargets],
   );
 
-  // Connector-only settings (routing, arrowheads) for the selected lines and arrows
+  // Connector-only settings (routing, arrowheads) for the selected lines and
+  // arrows, or the next one drawn: remembered for new ones (Excalidraw)
+  const linearTargets = useMemo(
+    () => targets.filter((el): el is LinearElement => el.type === 'arrow' || el.type === 'line'),
+    [targets],
+  );
   const applyToLinear = useCallback(
     (updates: Partial<LinearElement>) =>
       applyEach(
-        targets.filter((el) => el.type === 'arrow' || el.type === 'line'),
+        linearTargets,
         () => updates as Partial<MavisElement>,
-        {},
+        updates as Record<string, unknown>,
       ),
-    [applyEach, targets],
+    [applyEach, linearTargets],
   );
+  /** What the connectors share (null when they differ). */
+  const commonLinear = <K extends 'routingMode' | 'startArrowhead' | 'endArrowhead'>(
+    key: K,
+  ): LinearElement[K] | null => {
+    const first = linearTargets[0]?.[key];
+    return first !== undefined && linearTargets.every((el) => el[key] === first) ? first : null;
+  };
+  /** What the text shares (null when it differs). */
+  const commonText = <K extends 'fontFamily' | 'fontSize' | 'textAlign' | 'verticalAlign'>(
+    key: K,
+  ): TextElement[K] | null => {
+    const first = textTargets[0]?.[key];
+    return first !== undefined && textTargets.every((el) => el[key] === first) ? first : null;
+  };
 
   const hasTextSelected = textTargets.length > 0;
   const hasShapeSelected = targets.some((el) => ICON_SHAPES.has(el.type));
@@ -438,14 +463,20 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
   if (!showStylePanel) return null;
   if (!preview && (selectedElements.length === 0 || settledSelectedIds.size === 0)) return null;
 
-  const strokeColor = getCommonValue('strokeColor') ?? '#1e1e1e';
-  const backgroundColor = getCommonValue('backgroundColor') ?? 'transparent';
-  const fillStyle = getCommonValue('fillStyle') ?? 'none';
-  const strokeWidth = getCommonValue('strokeWidth') ?? 2;
-  const strokeStyle = getCommonValue('strokeStyle') ?? 'solid';
-  const opacity = getCommonValue('opacity') ?? 100;
-  const roughness = getCommonValue('roughness') ?? 1;
+  // null: the selection differs (mixed)
+  const valueOf = <K extends keyof MavisElement>(key: K, fallback: NonNullable<MavisElement[K]>) =>
+    isMixed(key) ? null : (getCommonValue(key) ?? fallback);
+  const strokeColor = valueOf('strokeColor', '#1e1e1e');
+  const backgroundColor = valueOf('backgroundColor', 'transparent');
+  const fillStyle = valueOf('fillStyle', 'none');
+  const strokeWidth = valueOf('strokeWidth', 2);
+  const strokeStyle = valueOf('strokeStyle', 'solid');
+  const opacity = valueOf('opacity', 100);
+  const roughness = valueOf('roughness', 1);
   const icon = getCommonValue('icon') ?? '';
+  const routing = commonLinear('routingMode');
+  const startHead = commonLinear('startArrowhead');
+  const endHead = commonLinear('endArrowhead');
 
   return (
     <aside
@@ -591,12 +622,12 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
       )}
 
       {/* Opacity */}
-      <Section label={`Opacity: ${opacity}%`}>
+      <Section label={opacity === null ? 'Opacity: mixed' : `Opacity: ${opacity}%`}>
         <input
           type="range"
           min="0"
           max="100"
-          value={opacity}
+          value={opacity ?? targets[0]?.opacity ?? 100}
           onChange={(e) => applyToAll({ opacity: parseInt(e.target.value, 10) }, 'opacity')}
           aria-label="Opacity"
           className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ui-border accent-[rgb(var(--ui-accent))]"
@@ -605,13 +636,13 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
 
       {/* Roughness (only drawn by hand) */}
       {showRoughness && (
-      <Section label={`Roughness: ${roughness}`}>
+      <Section label={roughness === null ? 'Roughness: mixed' : `Roughness: ${roughness}`}>
         <input
           type="range"
           min="0"
           max="3"
           step="0.5"
-          value={roughness}
+          value={roughness ?? targets[0]?.roughness ?? 1}
           onChange={(e) => applyToAll({ roughness: parseFloat(e.target.value) }, 'roughness')}
           aria-label="Roughness"
           className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ui-border accent-[rgb(var(--ui-accent))]"
@@ -633,36 +664,32 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
         <>
           <Section label="Arrow Routing">
             <div className="flex gap-1">
-              {ROUTING_MODES.map((rm) => {
-                const linearEl = selectedElements.find(
-                  (el) => el.type === 'arrow' || el.type === 'line',
-                ) as LinearElement | undefined;
-                const currentRouting = linearEl?.routingMode ?? 'straight';
-                return (
-                  <button
-                    key={rm.value}
-                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                      currentRouting === rm.value
-                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-                    }`}
-                    onClick={() => applyToLinear({ routingMode: rm.value })}
-                  >
-                    {rm.label}
-                  </button>
-                );
-              })}
+              {ROUTING_MODES.map((rm) => (
+                <button
+                  key={rm.value}
+                  className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                    routing === rm.value
+                      ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
+                      : 'border-ui-border text-ui-muted hover:bg-ui-hover'
+                  }`}
+                  onClick={() => applyToLinear({ routingMode: rm.value })}
+                  aria-pressed={routing === rm.value}
+                >
+                  {rm.label}
+                </button>
+              ))}
             </div>
           </Section>
 
-          <Section label="Start Arrowhead">
-            <div className="flex gap-1">
-              {ARROWHEAD_OPTIONS.map((ah) => {
-                const linearEl = selectedElements.find(
-                  (el) => el.type === 'arrow' || el.type === 'line',
-                ) as LinearElement | undefined;
-                const current = linearEl?.startArrowhead ?? 'none';
-                return (
+          {(
+            [
+              ['Start Arrowhead', 'startArrowhead', startHead],
+              ['End Arrowhead', 'endArrowhead', endHead],
+            ] as const
+          ).map(([title, key, current]) => (
+            <Section key={key} label={title}>
+              <div className="flex gap-1">
+                {ARROWHEAD_OPTIONS.map((ah) => (
                   <button
                     key={ah.value}
                     className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors ${
@@ -670,40 +697,17 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
                         ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
                         : 'border-ui-border text-ui-muted hover:bg-ui-hover'
                     }`}
-                    onClick={() => applyToLinear({ startArrowhead: ah.value })}
+                    onClick={() => applyToLinear({ [key]: ah.value })}
                     title={ah.label}
+                    aria-label={`${title}: ${ah.label}`}
+                    aria-pressed={current === ah.value}
                   >
-                    {ah.icon}
+                    <span aria-hidden="true">{ah.icon}</span>
                   </button>
-                );
-              })}
-            </div>
-          </Section>
-
-          <Section label="End Arrowhead">
-            <div className="flex gap-1">
-              {ARROWHEAD_OPTIONS.map((ah) => {
-                const linearEl = selectedElements.find(
-                  (el) => el.type === 'arrow' || el.type === 'line',
-                ) as LinearElement | undefined;
-                const current = linearEl?.endArrowhead ?? 'none';
-                return (
-                  <button
-                    key={ah.value}
-                    className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors ${
-                      current === ah.value
-                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-                    }`}
-                    onClick={() => applyToLinear({ endArrowhead: ah.value })}
-                    title={ah.label}
-                  >
-                    {ah.icon}
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
+                ))}
+              </div>
+            </Section>
+          ))}
         </>
       )}
 
@@ -718,7 +722,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
             <Select
               label="Font"
               size="sm"
-              value={textTargets[0]?.fontFamily ?? 'hand-drawn'}
+              value={commonText('fontFamily') ?? textTargets[0]?.fontFamily ?? 'hand-drawn'}
               options={FONT_FAMILIES}
               onChange={(fontFamily: FontFamily) => applyToText({ fontFamily })}
             />
@@ -726,19 +730,17 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
 
           {/* Font Size */}
           <Section label="Size">
-            <input
-              type="number"
+            <CommitField
+              inputMode="numeric"
               className="ui-input h-7 rounded-md px-2 text-xs"
-              min="8"
-              max="200"
-              value={
-                textTargets[0]?.fontSize ?? 20
-              }
-              onChange={(e) => {
-                const size = parseInt(e.target.value, 10);
-                if (isNaN(size)) return;
-                applyToText({ fontSize: size }, 'fontSize');
-              }}
+              aria-label="Font size"
+              value={(() => {
+                const size = commonText('fontSize');
+                return size === null ? '' : String(Math.round(size));
+              })()}
+              placeholder="Mixed"
+              parse={parseFontSize}
+              onCommit={(size) => applyToText({ fontSize: Number(size) }, 'fontSize')}
             />
           </Section>
 
@@ -748,7 +750,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
             <div className="flex gap-1 mb-2">
               {TEXT_ALIGNS.map((ta) => {
                 // Selected text, or the labels inside selected shapes
-                const currentAlign = textTargets[0]?.textAlign ?? 'left';
+                const currentAlign = commonText('textAlign');
                 return (
                   <button
                     key={ta.value}
@@ -767,7 +769,7 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
             <div className="text-xs text-ui-subtle mb-0.5">Vertical</div>
             <div className="flex gap-1">
               {VERTICAL_ALIGNS.map((va) => {
-                const currentVertical = textTargets[0]?.verticalAlign ?? 'top';
+                const currentVertical = commonText('verticalAlign');
                 return (
                   <button
                     key={va.value}
@@ -793,6 +795,57 @@ export default function StylePanel({ header }: { header?: React.ReactNode } = {}
 
 // ─── Sub-components ────────────────────────────────────────────
 
+/**
+ * A field that applies what's typed on Enter or when it's left, not on every
+ * keystroke (Figma, Miro): checked first (`parse`), and anything that isn't
+ * a value goes back to what it was. Enter and Escape give the keyboard back
+ * to the canvas, so Delete or Ctrl+Z act on the drawing again.
+ */
+function CommitField({
+  value,
+  parse,
+  onCommit,
+  ...input
+}: {
+  value: string;
+  parse: (raw: string) => string | null;
+  onCommit: (value: string) => void;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // What's typed, for the handlers in the same event (Enter, then blur)
+  const typed = useRef<string | null>(null);
+  const commit = () => {
+    const raw = typed.current;
+    typed.current = null;
+    setDraft(null);
+    if (raw === null) return;
+    const parsed = parse(raw);
+    if (parsed !== null && parsed !== value) onCommit(parsed);
+  };
+  return (
+    <input
+      type="text"
+      {...input}
+      value={draft ?? value}
+      onChange={(e) => {
+        typed.current = e.target.value;
+        setDraft(e.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          commit();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          typed.current = null;
+          setDraft(null);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 function Section({
   label,
   children,
@@ -816,7 +869,8 @@ function ColorPicker({
 }: {
   label: string;
   colors: Swatch[];
-  value: string;
+  /** null: the selection's colours differ */
+  value: string | null;
   onChange: (color: string) => void;
 }) {
   return (
@@ -856,18 +910,19 @@ function ColorPicker({
       <div className="flex gap-1 items-center">
         <input
           type="color"
-          value={value === 'transparent' ? '#ffffff' : value}
+          value={value === null || value === 'transparent' ? '#ffffff' : value}
           onChange={(e) => onChange(e.target.value)}
           className="mavis-color w-6 h-6 cursor-pointer border-0 p-0"
           aria-label={`${label}: pick any`}
         />
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+        <CommitField
+          value={value ?? ''}
+          parse={parseColour}
+          onCommit={onChange}
           className="min-w-0 flex-1 text-xs border border-ui-border rounded px-1 py-0.5"
-          placeholder="#hex"
+          placeholder={value === null ? 'Mixed' : '#hex'}
           aria-label={`${label} (hex)`}
+          spellCheck={false}
         />
       </div>
     </div>

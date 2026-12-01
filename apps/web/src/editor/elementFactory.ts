@@ -60,6 +60,8 @@ export function connectElements(
   ];
   arrow.width = Math.abs(end.x - start.x);
   arrow.height = Math.abs(end.y - start.y);
+  // Not the routing last picked for drawing: placed connectors start straight
+  arrow.routingMode = 'straight';
   arrow.startBinding = { elementId: from.id, gap: 4 };
   arrow.endBinding = { elementId: to.id, gap: 4 };
   // Placed by the app, not drawn: it finds its way around shapes as they move

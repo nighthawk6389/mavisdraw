@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import type { ElementType, FillStyle, FontFamily, StrokeStyle } from '@mavisdraw/types';
+import type {
+  Arrowhead,
+  ElementType,
+  FillStyle,
+  FontFamily,
+  RoutingMode,
+  StrokeStyle,
+} from '@mavisdraw/types';
 
 /**
  * The style new shapes get: the last one chosen (Excalidraw, tldraw), not
@@ -15,6 +22,10 @@ export interface StylePrefs {
   roughness?: number;
   fontFamily?: FontFamily;
   fontSize?: number;
+  /** Connectors: straight, curved or elbow, and their arrowheads. */
+  routingMode?: RoutingMode;
+  startArrowhead?: Arrowhead;
+  endArrowhead?: Arrowhead;
 }
 
 const KEYS: (keyof StylePrefs)[] = [
@@ -27,6 +38,9 @@ const KEYS: (keyof StylePrefs)[] = [
   'roughness',
   'fontFamily',
   'fontSize',
+  'routingMode',
+  'startArrowhead',
+  'endArrowhead',
 ];
 
 const STORAGE_KEY = 'mavisdraw:style';
@@ -65,6 +79,14 @@ export function styleFor(type: ElementType, style: StylePrefs): StylePrefs {
   }
   if (style.strokeWidth !== undefined) out.strokeWidth = style.strokeWidth;
   if (style.strokeStyle) out.strokeStyle = style.strokeStyle;
+  // How connectors run, and an arrow's heads (a line has none unless picked on it)
+  if ((type === 'arrow' || type === 'line') && style.routingMode) {
+    out.routingMode = style.routingMode;
+  }
+  if (type === 'arrow') {
+    if (style.startArrowhead) out.startArrowhead = style.startArrowhead;
+    if (style.endArrowhead) out.endArrowhead = style.endArrowhead;
+  }
   if (!linear && type !== 'image') {
     if (style.backgroundColor) out.backgroundColor = style.backgroundColor;
     if (style.fillStyle) out.fillStyle = style.fillStyle;
