@@ -236,26 +236,14 @@ Two audits (hands-on against Excalidraw, tldraw, Figma and Miro; and engine/perf
 - **Stacking values can run out of room** (`editor/stacking.ts`): reordering gives moved shapes a value between their neighbours; after many moves between the same two shapes they can't fit and the diagram is renumbered (every shape changes once). Excalidraw's string-based fractional indices never run out.
 - ~~**Switching tools while drawing a connector point by point**~~ — fixed: picking another tool ends the connector with the points clicked so far (as Escape does), and the tool picked stays picked.
 
-### Shapes, lines, styling and collaboration audit (2026-12-01) — what's still open
+### Shapes, lines, styling and collaboration audit (2026-12-01) — status
 
-A hands-on audit (`AUDIT.md` from the session's scratchpad; 30 findings) drove the fixes on `ccr-742d8f37-6avg4q`: label drags slide labels and line drags bend connectors (B1), labels stay inside shapes (B2), hatched fills in the clean look (B3), the style panel's next-arrow settings, mixed values and validated fields (B4, B6–B8), pinned ends that let go (B9), style before the component form (U1), live typing with an indicator and deleted-while-typing restore (U2, B5), label colour (U3), shape type switching and rounded corners (U4), type-to-label (U5) and Ctrl+Arrow flows (U6). Still open:
+A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q`. Fixed: label drags slide labels and line drags bend connectors (B1), labels stay inside shapes (B2), hatched fills in the clean look (B3), the style panel's next-arrow settings, mixed values and validated fields (B4, B6–B8), pinned ends that let go (B9), locked shapes keep their look and words (B10), drags end when a teammate deletes their shape (B11), the dark-mode colour preview (B12), style before the component form (U1), live typing with an indicator and deleted-while-typing restore (U2, B5), label colour (U3), shape type switching and rounded corners (U4), type-to-label (U5), Ctrl+Arrow flows (U6), the inspector not covering the selection (U7), wrapped connector labels on their own leg and side-by-side parallel connectors (U8), text side handles that rewrap (U9), library drag and drop (U10), shapes shared while drawn (U11), bigger bend handles and end rings (U12), shapes growing both ways for labels (U13), group scaling labels (U14), concurrent moves resolving whole (U15), names shown once (U16), fewer handles on small shapes (U17), drawn panel buttons and Reverse direction (U18), and label wrapping in SVG exports. Still open:
 
-- **Locking is partial** (B10): a locked shape can't move or be deleted but can still be restyled and relabelled (`StylePanel.tsx` has no `isLocked` check; the double-click label path in `InteractionManager.ts`).
-- **Smart guides linger for a shape a teammate deleted mid-drag** (B11): the drag should end, with a short notice.
-- **Dark mode: the hex field disagrees with its swatch** (B12): the field shows the stored colour next to the inverted preview.
-- **The floating inspector can cover the shape just selected** (U7): the view only moves when a side column opens (`keepInView.ts`), not for the floating inspector.
-- **Connector labels don't wrap, sit on a shared elbow trunk, and a reverse connector lies on the forward one** (U8): labels could wrap at a width and default to the connector's own last leg; parallel connectors between the same shapes could be offset.
-- **Free-text side handles scale the font** (U9, `InteractionManager.scaledText`): side handles should set the wrap width, corners scale (tldraw).
-- **Library items can't be dragged onto the canvas** (U10, `LibraryPanel.tsx`): click-to-insert only.
-- **Collaborators see a shape only once it's finished** (U11): the shape being drawn isn't shared until mouse-up.
-- **Bend points are small, and bending gives corners** (U12; see UX #31 above): the waypoint handle is ~5 px; the end handle covers the arrowhead.
-- **Diamonds and ellipses grow only taller to fit labels** (U13, `containerHeightForLabel`): they turn into tall slivers; grow both ways or keep the ratio.
-- **Scaling a group doesn't scale its labels** (U14).
-- **Two people moving one shape at once get x from one and y from the other** (U15): per-property merges; a move could be one value.
-- **Presence: names shown twice; selection vs editing** (U16): the cursor and the selection both carry the name.
-- **Handle clutter on small or hovered shapes** (U17): connection dots sit beside the resize handles; small shapes are hidden by their handles.
-- **Panel polish** (U18): alignment and Arrange glyphs read poorly without hovering; stroke widths are words, not line previews; no "reverse connector".
-- **SVG exports don't wrap labels** (`packages/export/src/svgMarkup.ts`): a long label is one line per paragraph, wider than its shape; the editor wraps (`utils/textLayout.ts` `wrapLines`).
+- **Bending gives corners unless the connector is set to Curved** (UX #31 above): Excalidraw curves through bend points by default.
+- **Straight and curved connectors still pass through shapes** (only elbow ones route around them, and app-placed ones switch to elbow when blocked).
+- **Parallel connectors only spread when they're straight and unpinned**: elbow connectors between the same two shapes still share a route.
+- **Typing onto a selected shape tells words from tool letters by timing** (`hooks/useKeyboard.ts`, 400 ms): a slow typist's first letter can pick a tool first (it's undone when the second letter comes within the window, not after).
 
 ### Testing / CI
 
