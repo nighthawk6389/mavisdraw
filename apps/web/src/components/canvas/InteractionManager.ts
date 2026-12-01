@@ -471,6 +471,8 @@ export class InteractionManager {
     if (this.mode === 'dragging' || this.mode === 'resizing' || this.mode === 'rotating') {
       return null;
     }
+    // Not on what's selected: its handles are there (Excalidraw, tldraw)
+    if (this.callbacks.getSelectedIds().has(target.id)) return null;
     const current = this.callbacks.getElements().find((e) => e.id === target.id);
     return current && !current.isDeleted ? current : null;
   }

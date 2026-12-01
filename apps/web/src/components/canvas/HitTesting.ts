@@ -864,6 +864,23 @@ export const ROTATION_HANDLE_RADIUS_PX = 5;
  * Uses the same geometry the renderer draws: handles centred on the corners and
  * edge midpoints of the selection outline, sized in screen pixels.
  */
+/**
+ * The resize handles a selection shows: all eight, except on something small
+ * on screen, where side handles would crowd the corners: a side pair goes
+ * when its corners are under 30 px apart, and a tiny selection keeps only
+ * its bottom-right corner, so the shape itself stays visible (Excalidraw).
+ */
+export function shownResizeHandles(bounds: Bounds, zoom = 1): ResizeHandle[] {
+  const pad = SELECTION_PADDING_PX * 2;
+  const across = bounds.width * zoom + pad;
+  const down = bounds.height * zoom + pad;
+  if (across < 24 && down < 24) return ['bottom-right'];
+  const shown: ResizeHandle[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  if (across >= 30) shown.push('top-center', 'bottom-center');
+  if (down >= 30) shown.push('middle-left', 'middle-right');
+  return shown;
+}
+
 export function hitTestResizeHandle(
   canvasPoint: Point,
   selectionBounds: Bounds,
@@ -886,7 +903,9 @@ export function hitTestResizeHandle(
     ['middle-left', x, y + h / 2],
     ['middle-right', x + w, y + h / 2],
   ];
+  const shown = shownResizeHandles(selectionBounds, zoom);
   for (const [handle, cx, cy] of centers) {
+    if (!shown.includes(handle)) continue;
     if (Math.abs(canvasPoint.x - cx) <= half && Math.abs(canvasPoint.y - cy) <= half) {
       return handle;
     }

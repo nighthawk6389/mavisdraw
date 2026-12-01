@@ -21,6 +21,7 @@ import {
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
   connectorLabelPoint,
+  shownResizeHandles,
   rotationHandleCenter,
   selectionFrame,
 } from './HitTesting';
@@ -1985,17 +1986,22 @@ export class CanvasRenderer {
     const w = bounds.width + padding * 2;
     const h = bounds.height + padding * 2;
 
-    // 8 handle positions: 4 corners + 4 midpoints
-    const handles: [number, number][] = [
-      [x, y],                      // top-left
-      [x + w / 2, y],              // top-center
-      [x + w, y],                  // top-right
-      [x + w, y + h / 2],          // middle-right
-      [x + w, y + h],              // bottom-right
-      [x + w / 2, y + h],          // bottom-center
-      [x, y + h],                  // bottom-left
-      [x, y + h / 2],              // middle-left
-    ];
+    // 4 corners + 4 midpoints, fewer on something small (shownResizeHandles)
+    const shown = shownResizeHandles(bounds, zoom);
+    const handles = (
+      [
+        ['top-left', x, y],
+        ['top-center', x + w / 2, y],
+        ['top-right', x + w, y],
+        ['middle-right', x + w, y + h / 2],
+        ['bottom-right', x + w, y + h],
+        ['bottom-center', x + w / 2, y + h],
+        ['bottom-left', x, y + h],
+        ['middle-left', x, y + h / 2],
+      ] as const
+    )
+      .filter(([name]) => shown.includes(name))
+      .map(([, hx, hy]) => [hx, hy] as [number, number]);
 
     ctx.save();
     ctx.fillStyle = CanvasRenderer.HANDLE_FILL;

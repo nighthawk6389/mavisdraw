@@ -4,6 +4,7 @@ import {
   type InteractionCallbacks,
 } from '../../components/canvas/InteractionManager';
 import { ViewportManager } from '../../components/canvas/ViewportManager';
+import { shownResizeHandles } from '../../components/canvas/HitTesting';
 import type { LinearElement, MavisElement, RectangleElement } from '@mavisdraw/types';
 import type { Tool } from '../../stores/toolStore';
 
@@ -513,7 +514,11 @@ describe('connection dots', () => {
     expect(h.mgr.getAnchorTarget()).toBeNull();
     h.mgr.onPointerMove(500, 405);
     h.mgr.onPointerUp(500, 405);
-    // Then on the shape where it is now
+    // Selected now: its handles, not dots, and none left where it was
+    expect(h.mgr.getAnchorTarget()).toBeNull();
+    // Let go of and hovered again: on the shape where it is now
+    h.callbacks.clearSelection();
+    h.mgr.onPointerMove(500, 405);
     expect(h.mgr.getAnchorTarget()).toMatchObject({ id: 'a', x: 400, y: 400 });
   });
 
@@ -565,6 +570,21 @@ describe('connector points snap', () => {
     h.drag([500, 300], [500, 133], { ctrlKey: true });
     const end = (h.el('arr') as LinearElement).points[1];
     expect(300 + end[1]).toBe(133);
+  });
+});
+
+describe('handles on something small', () => {
+  it('side handles go where they’d crowd the corners; a tiny shape keeps one corner', () => {
+    expect(shownResizeHandles({ x: 0, y: 0, width: 200, height: 100 })).toHaveLength(8);
+    // A line of text: its side handles stay (they set where it wraps)
+    expect(shownResizeHandles({ x: 0, y: 0, width: 240, height: 25 })).toContain('middle-right');
+    // Short: no top and bottom middles; narrow: no side middles
+    const flat = shownResizeHandles({ x: 0, y: 0, width: 200, height: 12 });
+    expect(flat).not.toContain('middle-left');
+    expect(flat).toContain('top-center');
+    expect(shownResizeHandles({ x: 0, y: 0, width: 12, height: 12 })).toEqual(['bottom-right']);
+    // At 400% it isn't small any more
+    expect(shownResizeHandles({ x: 0, y: 0, width: 12, height: 12 }, 4)).toHaveLength(8);
   });
 });
 
