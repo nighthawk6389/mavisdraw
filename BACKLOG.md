@@ -243,7 +243,7 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 - **Bending gives corners unless the connector is set to Curved** (UX #31 above): Excalidraw curves through bend points by default.
 - **Straight and curved connectors still pass through shapes** (only elbow ones route around them, and app-placed ones switch to elbow when blocked).
 - ~~**Parallel connectors only spread when they're straight and unpinned**~~ — fixed for elbow connectors too: ones joining the same two shapes (unpinned, routed by the editor) each take a lane, 16 apart at both shapes, and turn so they nest instead of running on top of each other (`elbowLane` in `packages/math/src/elbow.ts`, `laneEdgePoint` in `apps/web/src/stores/elementBindings.ts`). Still open: when they go around another shape in the way they share the legs along its edge, and connectors pinned to the same dot still coincide.
-- **Typing onto a selected shape tells words from tool letters by timing** (`hooks/useKeyboard.ts`, 400 ms): a slow typist's first letter can pick a tool first (it's undone when the second letter comes within the window, not after).
+- ~~**Typing onto a selected shape tells words from tool letters by timing**~~ — improved (`editor/typedWord.ts`): tool letters typed onto a shape are kept until a click, and once a letter that isn't a tool's comes (or one right after the last) they were a word, so a slow typist's "api" is the label and the tools it picked go back. Still timing-based: a short word made only of tool letters typed slowly (say "db") picks tools until another letter or a click settles it.
 
 ### Testing / CI
 

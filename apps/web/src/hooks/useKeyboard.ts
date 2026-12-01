@@ -11,6 +11,7 @@ import { openImportDialog } from '../components/export/ImportHandler';
 import { getCanvasController } from '../components/canvas/canvasController';
 import * as actions from '../editor/actions';
 import { canEdit } from '../stores/permissionStore';
+import { readTypedKey, type TypedWord } from '../editor/typedWord';
 
 const KEY_TO_TOOL: Record<string, Tool> = {
   v: 'select',
@@ -29,10 +30,11 @@ const KEY_TO_TOOL: Record<string, Tool> = {
   c: 'comment',
 };
 
-/** A tool's letter followed this soon by another key was the start of a word. */
-const TYPING_BURST_MS = 400;
-/** The tool letter just pressed onto a selected shape, in case it starts a word. */
-let typingBurst: { id: string; keys: string; at: number; undo: () => void } | null = null;
+/**
+ * The tool letters typed onto a selected shape since the last click, in
+ * case they start a word, with how to put back what each one picked.
+ */
+let typingBurst: { word: TypedWord; undo: Array<() => void> } | null = null;
 if (typeof window !== 'undefined') {
   // A click means the tool was wanted
   window.addEventListener('pointerdown', () => (typingBurst = null), true);
@@ -467,38 +469,41 @@ export function useKeyboard(
       // as in Lucidchart, draw.io and Miro: the first key starts them and
       // they replace what was there (Enter or a double-click edits them).
       // A tool's letter still picks its tool at once (draw a box, press R,
-      // draw another), unless another key follows quickly with no click in
-      // between: then it was typing, and the tool goes back.
+      // draw another); the letters are kept until a click, and once one
+      // that isn't a tool's comes, or one comes right after the last, they
+      // were a word: the tools go back and the word is the label
+      // (editor/typedWord.ts).
       if (editable && !mod && !event.altKey && event.key.length === 1 && event.key !== ' ') {
         const burst = typingBurst;
         typingBurst = null;
-        if (burst && Date.now() - burst.at < TYPING_BURST_MS) {
-          event.preventDefault();
-          burst.undo();
-          getCanvasController()?.editLabel?.(burst.id, burst.keys + event.key);
-          return;
-        }
         const [id] = selectedIds.size === 1 ? Array.from(selectedIds) : [];
         const el = id ? useElementsStore.getState().elements.get(id) : undefined;
-        if (el && !el.isDeleted && !el.isLocked && TYPED_INTO.has(el.type)) {
-          const toolKey = !event.shiftKey && (!!KEY_TO_TOOL[key] || key === 'm' || key === 'q');
-          if (!toolKey) {
-            event.preventDefault();
-            getCanvasController()?.editLabel?.(el.id, event.key);
-            return;
-          }
+        const typeable = el && !el.isDeleted && !el.isLocked && TYPED_INTO.has(el.type);
+        const toolKey = !event.shiftKey && (!!KEY_TO_TOOL[key] || key === 'm' || key === 'q');
+        const read = readTypedKey(
+          burst?.word ?? null,
+          event.key,
+          toolKey,
+          typeable ? el.id : null,
+          Date.now(),
+        );
+        // The letters before this one were part of the same word (same shape)
+        const earlier = burst && burst.word.id === (typeable ? el.id : null) ? burst.undo : [];
+        if (read.action === 'label') {
+          event.preventDefault();
+          for (const undo of [...earlier].reverse()) undo();
+          getCanvasController()?.editLabel?.(read.id, read.text);
+          return;
+        }
+        if (read.action === 'tool') {
           // Picks the tool below; kept in mind in case a word follows
           const tools = useToolStore.getState();
           const before = { activeTool: tools.activeTool, isToolLocked: tools.isToolLocked };
-          typingBurst = {
-            id: el.id,
-            keys: event.key,
-            at: Date.now(),
-            undo: () => {
-              if (key === 'm') useUIStore.getState().toggleMinimap();
-              else useToolStore.setState(before);
-            },
+          const undo = () => {
+            if (key === 'm') useUIStore.getState().toggleMinimap();
+            else useToolStore.setState(before);
           };
+          typingBurst = { word: read.word, undo: [...earlier, undo] };
         }
       }
 

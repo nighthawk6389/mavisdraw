@@ -155,6 +155,41 @@ test.describe('Keyboard, undo and paste', () => {
     expect(await label()).toEqual(['Payments']);
   });
 
+  test('a slow typist’s word is still the label; a tool letter, a pause, another, a drag: that tool', async ({
+    page,
+  }) => {
+    const label = () =>
+      hooks(page, (h) =>
+        (h.getActiveElements() as unknown as Array<{ type: string; text?: string }>)
+          .filter((e) => e.type === 'text')
+          .map((e) => e.text),
+      );
+    const tool = () =>
+      page.evaluate(
+        async () => (await import('/src/stores/toolStore.ts')).useToolStore.getState().activeTool,
+      );
+
+    // a … p … i, well apart: its first letters picked tools on the way, but it's a word
+    await drawBox(page, 200, 200);
+    await page.keyboard.type('api', { delay: 700 });
+    await page.keyboard.press('Escape');
+    expect(await label()).toEqual(['api']);
+    expect(await tool()).toBe('select');
+
+    // R, then (thinking better of it) E, then drawing: an ellipse
+    await page.keyboard.press('r');
+    await page.waitForTimeout(700);
+    await page.keyboard.press('e');
+    expect(await tool()).toBe('ellipse');
+    const b = await canvasBox(page);
+    await page.mouse.move(b.x + 400, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 500, b.y + 260, { steps: 4 });
+    await page.mouse.up();
+    expect((await shapes(page)).map((e) => e.type).sort()).toEqual(['ellipse', 'rectangle']);
+    expect(await label()).toEqual(['api']);
+  });
+
   test('a flow from the keyboard: type a label, Ctrl+Arrow for the next shape, type its label', async ({
     page,
   }) => {
