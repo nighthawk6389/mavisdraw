@@ -180,6 +180,8 @@ export interface InteractionCallbacks {
 
   /** Viewers can look, select and drill in, but not change anything. */
   isReadOnly?: () => boolean;
+  /** Tell the person something happened to what they were doing (a short notice). */
+  notify?: (message: string) => void;
   onPortalCreated?: (portalElement: MavisElement) => void;
 }
 
@@ -1037,6 +1039,16 @@ export class InteractionManager {
           }
           this.beginDrag();
         }
+        // Everything being moved was deleted by someone else meanwhile: the
+        // drag ends (its guides with it) instead of moving nothing
+        if (this.dragStartPositions.size > 0) {
+          const live = new Set(this.callbacks.getElements().map((e) => e.id));
+          if (!Array.from(this.dragStartPositions.keys()).some((id) => live.has(id))) {
+            this.abandonGesture();
+            this.callbacks.notify?.('Someone else deleted what you were moving');
+            break;
+          }
+        }
         this.applyDrag(canvasPoint);
         break;
       }
@@ -1657,6 +1669,20 @@ export class InteractionManager {
    * started (Escape, or a second finger turning it into a pinch). The open
    * undo step ends up empty, so nothing is left to undo.
    */
+  /**
+   * Stop the gesture where it is, without putting anything back (what it
+   * worked on is gone): no guides, no snapping, back to idle.
+   */
+  private abandonGesture(): void {
+    this.mode = 'idle';
+    this.dragActive = false;
+    this.currentSmartGuides = [];
+    this.snapContext = null;
+    this.gestureOriginals = new Map();
+    this.dragStartPositions.clear();
+    this.callbacks.invalidateStatic();
+  }
+
   cancelGesture(): void {
     // Escape ends a connector drawn point by point, keeping what's drawn (Excalidraw)
     if (this.finishPolyline()) return;

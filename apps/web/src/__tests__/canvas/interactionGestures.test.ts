@@ -197,6 +197,23 @@ describe('moving', () => {
     expect(h.mgr.getSmartGuides()).toEqual([]);
   });
 
+  it('ends, guides and all, when what’s moved is deleted by someone else meanwhile', () => {
+    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 300, 80, 80)]);
+    const notify = vi.fn();
+    h.callbacks.notify = notify;
+    h.mgr.onPointerDown(150, 130, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(453, 230);
+    expect(h.mgr.getSmartGuides().length).toBeGreaterThan(0);
+    // A teammate deletes it
+    h.callbacks.discardElements!(['a']);
+    h.mgr.onPointerMove(460, 240);
+    expect(h.mgr.getSmartGuides()).toEqual([]);
+    expect(notify).toHaveBeenCalledWith('Someone else deleted what you were moving');
+    // Nothing comes back when the button is let go
+    h.mgr.onPointerUp(460, 240);
+    expect(h.all().map((e) => e.id)).toEqual(['b']);
+  });
+
   it('Ctrl/Cmd moves freely without snapping', () => {
     const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 300, 80, 80)]);
     h.drag([150, 130], [453, 230], { ctrlKey: true });

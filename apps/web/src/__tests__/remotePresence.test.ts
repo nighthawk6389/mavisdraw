@@ -47,6 +47,8 @@ describe('what the canvas re-renders for', () => {
     ).toBe(before);
     expect(othersOnCanvasKey([user({ selectedElementIds: ['box'] })])).not.toBe(before);
     expect(othersOnCanvasKey([user({ diagramId: 'd2' })])).not.toBe(before);
+    // Their pointer leaving the board (their selection then carries their name)
+    expect(othersOnCanvasKey([user({ cursor: null })])).not.toBe(before);
   });
 
   it('following someone: only their view, not their pointer', () => {

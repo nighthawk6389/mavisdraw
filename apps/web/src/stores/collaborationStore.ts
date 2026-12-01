@@ -59,7 +59,7 @@ import {
 import { usePermissionStore, type ProjectRole } from './permissionStore';
 import { toast } from './toastStore';
 import { navigate } from '../routing';
-import type { MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
+import type { LinearElement, MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
 
 /**
  * WebSocket endpoint of the collaboration server. Accepts VITE_WS_URL or
@@ -146,6 +146,74 @@ export interface CollaborationUser {
   diagramId: string | null;
   /** The shape (or text) whose words they're typing, if any. */
   editingElementId?: string | null;
+  /** The shape they're drawing right now (not yet in the diagram), if any. */
+  drawing?: MavisElement | null;
+}
+
+const DRAWN_TYPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'arrow',
+  'line',
+  'freedraw',
+]);
+const MAX_DRAWING_POINTS = 2000;
+
+/**
+ * Someone's shape in the making, as they sent it: kept only if it's a shape
+ * we can draw, with just the fields drawing it needs (it's another person's
+ * data, never trusted as is).
+ */
+export function drawingFrom(value: unknown): MavisElement | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+  if (typeof v.type !== 'string' || !DRAWN_TYPES.has(v.type)) return null;
+  if (![v.x, v.y, v.width, v.height].every(finite)) return null;
+  const str = (s: unknown, fallback: string) =>
+    typeof s === 'string' && s.length <= 32 ? s : fallback;
+  const points = Array.isArray(v.points)
+    ? v.points
+        .slice(0, MAX_DRAWING_POINTS)
+        .filter((p): p is [number, number] => Array.isArray(p) && finite(p[0]) && finite(p[1]))
+        .map(([x, y]) => [x, y] as [number, number])
+    : undefined;
+  return {
+    id: `drawing:${str(v.id, 'x')}`,
+    type: v.type,
+    x: v.x,
+    y: v.y,
+    width: v.width,
+    height: v.height,
+    angle: 0,
+    strokeColor: str(v.strokeColor, '#1e1e1e'),
+    backgroundColor: str(v.backgroundColor, 'transparent'),
+    fillStyle: str(v.fillStyle, 'none'),
+    strokeWidth: finite(v.strokeWidth) ? Math.min(20, Math.max(0, v.strokeWidth as number)) : 2,
+    strokeStyle: str(v.strokeStyle, 'solid'),
+    roughness: finite(v.roughness) ? (v.roughness as number) : 1,
+    opacity: 100,
+    seed: finite(v.seed) ? (v.seed as number) : 1,
+    roundness: finite(v.roundness) ? (v.roundness as number) : 0,
+    points: points ?? [],
+    startBinding: null,
+    endBinding: null,
+    routingMode: str(v.routingMode, 'straight'),
+    startArrowhead: str(v.startArrowhead, 'none'),
+    endArrowhead: str(v.endArrowhead, v.type === 'arrow' ? 'arrow' : 'none'),
+    groupIds: [],
+    boundElements: [],
+    isDeleted: false,
+    isLocked: false,
+    layerId: 'default',
+    diagramId: '',
+    version: 0,
+    updatedAt: 0,
+  } as unknown as MavisElement;
 }
 
 /** How often, at most, a burst of local changes (a drag) is sent to the room. */
@@ -165,6 +233,8 @@ export function othersOnCanvasKey(users: CollaborationUser[]): string {
       u.selectedElementIds,
       u.diagramId,
       u.editingElementId ?? null,
+      // Whether their cursor is shown (it carries their name), not where it is
+      u.cursor !== null,
     ]),
   );
 }
@@ -200,6 +270,8 @@ interface CollaborationState {
   updateSelection: (elementIds: string[]) => void;
   /** Tell the others whose words we're typing (null: done). */
   updateEditing: (elementId: string | null) => void;
+  /** Show the others the shape being drawn (null: finished or dropped). */
+  updateDrawing: (element: MavisElement | null) => void;
   updateViewport: (viewport: Viewport) => void;
   followUser: (userId: string | null) => void;
   syncElementToYjs: (element: MavisElement) => void;
@@ -310,6 +382,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
         const viewport = state.viewport as Viewport | undefined;
         const remoteDiagramId = state.diagramId as string | undefined;
         const editing = typeof state.editingElementId === 'string' ? state.editingElementId : null;
+        const drawing = drawingFrom(state.drawing);
 
         users.push({
           id: who.userId,
@@ -320,6 +393,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
           viewport: viewport ?? null,
           diagramId: remoteDiagramId ?? null,
           editingElementId: editing,
+          drawing,
         });
 
         if (cursor?.x != null && cursor?.y != null) {
@@ -652,6 +726,36 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     const { provider } = get();
     if (!provider) return;
     provider.setAwarenessField('editingElementId', elementId);
+  },
+
+  updateDrawing: (element: MavisElement | null) => {
+    const { provider } = get();
+    if (!provider) return;
+    if (!element) {
+      throttledAwareness(provider, 'drawing', null);
+      return;
+    }
+    const linear = element as LinearElement;
+    throttledAwareness(provider, 'drawing', {
+      id: element.id,
+      type: element.type,
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+      strokeColor: element.strokeColor,
+      backgroundColor: element.backgroundColor,
+      fillStyle: element.fillStyle,
+      strokeWidth: element.strokeWidth,
+      strokeStyle: element.strokeStyle,
+      roughness: element.roughness,
+      seed: element.seed,
+      roundness: (element as { roundness?: number }).roundness,
+      points: Array.isArray(linear.points) ? linear.points.slice(0, MAX_DRAWING_POINTS) : undefined,
+      routingMode: linear.routingMode,
+      startArrowhead: linear.startArrowhead,
+      endArrowhead: linear.endArrowhead,
+    });
   },
 
   updateViewport: (viewport: Viewport) => {

@@ -70,6 +70,8 @@ export interface RemoteSelectionInfo {
   elementIds: string[];
   /** The one whose words they're typing, if any: its tag says so. */
   editingId?: string | null;
+  /** Their cursor is on this diagram, with their name: the selection needs none. */
+  hasCursor?: boolean;
 }
 
 function portalUsersKey(users: Map<string, number> | undefined): string {
@@ -98,6 +100,8 @@ export interface RenderState {
   boundTextElements?: Map<string, TextElement>;
   /** Remote users' selections for rendering soft-lock borders */
   remoteSelections?: RemoteSelectionInfo[];
+  /** Shapes teammates are drawing right now (not in the diagram yet). */
+  remoteDrawings?: MavisElement[];
   /** Map of targetDiagramId -> active user count for portal badges */
   portalActiveUsers?: Map<string, number>;
   anchorTarget?: MavisElement | null;
@@ -732,7 +736,11 @@ export class CanvasRenderer {
           const el = elements.find((e) => e.id === elementId);
           if (el) {
             const tag =
-              remote.editingId === elementId ? `${remote.userName} is typing…` : remote.userName;
+              remote.editingId === elementId
+                ? `${remote.userName} is typing…`
+                : remote.hasCursor
+                  ? ''
+                  : remote.userName;
             this.renderRemoteSelectionBorder(ctx, el, remote.color, tag);
           }
         }
@@ -747,6 +755,18 @@ export class CanvasRenderer {
     // Element being created (live preview)
     if (state.creatingElement) {
       this.renderElement(ctx, state.creatingElement, state.renderMode);
+    }
+
+    // What teammates are drawing, faint until they let go
+    for (const drawing of state.remoteDrawings ?? []) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      try {
+        this.renderElement(ctx, drawing, state.renderMode);
+      } catch {
+        // Someone else's half-made shape never breaks this canvas
+      }
+      ctx.restore();
     }
 
     // Smart guides
@@ -2102,7 +2122,11 @@ export class CanvasRenderer {
       element.height + padding * 2,
     );
 
-    // Draw user name label above the element
+    // Draw user name label above the element (none: their cursor says who)
+    if (!userName) {
+      ctx.restore();
+      return;
+    }
     const fontSize = 10 / zoom;
     ctx.font = `${fontSize}px "Segoe UI", system-ui, sans-serif`;
     ctx.textBaseline = 'bottom';

@@ -92,8 +92,34 @@ test.describe('Real-time collaboration', () => {
     await connected(pageA);
     await connected(pageB);
 
+    // While Ana is still drawing it, Ben sees the shape take form
+    const peopleOn = (page: Page) =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            __MAVISDRAW__: {
+              getPeople: () => Array<{
+                name: string;
+                editingElementId: string | null;
+                drawing: string | null;
+              }>;
+            };
+          }
+        ).__MAVISDRAW__.getPeople(),
+      );
     await pageA.keyboard.press('r');
-    await dragOnCanvas(pageA, { x: 150, y: 150 }, { x: 330, y: 250 });
+    const canvasA = (await pageA.locator('canvas').nth(1).boundingBox())!;
+    await pageA.mouse.move(canvasA.x + 150, canvasA.y + 150);
+    await pageA.mouse.down();
+    await pageA.mouse.move(canvasA.x + 260, canvasA.y + 220, { steps: 6 });
+    await expect
+      .poll(async () => (await peopleOn(pageB)).find((p) => p.name === 'Ana')?.drawing)
+      .toBe('rectangle');
+    await pageA.mouse.move(canvasA.x + 330, canvasA.y + 250, { steps: 4 });
+    await pageA.mouse.up();
+    await expect
+      .poll(async () => (await peopleOn(pageB)).find((p) => p.name === 'Ana')?.drawing ?? null)
+      .toBeNull();
     let box!: Awaited<ReturnType<typeof getActiveElements>>[number];
     await expect
       .poll(async () => {

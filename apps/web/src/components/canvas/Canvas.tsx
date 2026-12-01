@@ -53,7 +53,14 @@ import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
 import UndoRedoControls from './UndoRedoControls';
 import Minimap from './Minimap';
-import type { MavisElement, TextElement, PortalElement, RenderMode, Point } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  TextElement,
+  PortalElement,
+  RenderMode,
+  Point,
+} from '@mavisdraw/types';
 import { useThemeStore } from '../../stores/themeStore';
 import CanvasAnnouncer from './CanvasAnnouncer';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
@@ -161,6 +168,39 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   handleViewportChangeRef.current = handleViewportChange;
   // Not the users themselves: they change on every pointer move of theirs
   const othersKey = useCollaborationStore((s) => othersOnCanvasKey(s.connectedUsers));
+
+  // Shapes teammates are drawing on this diagram, kept off React's render
+  // path (they change many times a second): the render loop reads them
+  const remoteDrawingsRef = useRef<MavisElement[]>([]);
+  useEffect(
+    () =>
+      useCollaborationStore.subscribe((s, prev) => {
+        if (s.connectedUsers === prev.connectedUsers) return;
+        const here = activeDiagramIdRef.current;
+        const drawings = s.connectedUsers
+          .filter((u) => u.drawing && u.diagramId === here)
+          .map((u) => u.drawing!);
+        if (drawings.length === 0 && remoteDrawingsRef.current.length === 0) return;
+        remoteDrawingsRef.current = drawings;
+        rendererRef.current?.invalidateInteractive();
+        rendererRef.current?.wake();
+      }),
+    [],
+  );
+  // ...and what's drawn here, for them (sent when it changes, null when done)
+  const sentDrawingRef = useRef('');
+  const shareDrawing = (element: MavisElement | null) => {
+    const linear = element as LinearElement | null;
+    const last = linear?.points?.[linear.points.length - 1];
+    const key = element
+      ? [element.id, element.x, element.y, element.width, element.height]
+          .concat([linear?.points?.length ?? 0, last?.[0] ?? 0, last?.[1] ?? 0])
+          .join(':')
+      : '';
+    if (key === sentDrawingRef.current) return;
+    sentDrawingRef.current = key;
+    useCollaborationStore.getState().updateDrawing(element);
+  };
   const saveViewport = useDiagramStore((s) => s.saveViewport);
   const getViewport = useDiagramStore((s) => s.getViewport);
   const createDiagram = useDiagramStore((s) => s.createDiagram);
@@ -190,15 +230,18 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       string[],
       string | null,
       string | null,
+      boolean,
     ][];
     const selections: RemoteSelectionInfo[] = [];
     const inPortals = new Map<string, number>();
-    for (const [userId, userName, color, selected, diagramId, editingId] of others) {
+    for (const [userId, userName, color, selected, diagramId, editingId, cursor] of others) {
       // What they're typing into shows as theirs, selected or not
       const elementIds =
         editingId && !selected.includes(editingId) ? [...selected, editingId] : selected;
       if (elementIds.length > 0) {
-        selections.push({ userId, userName, color, elementIds, editingId });
+        // Their cursor, here, already says who they are
+        const hasCursor = cursor && diagramId === activeDiagramIdRef.current;
+        selections.push({ userId, userName, color, elementIds, editingId, hasCursor });
       }
       if (diagramId) inPortals.set(diagramId, (inPortals.get(diagramId) ?? 0) + 1);
     }
@@ -853,6 +896,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         useCollaborationStore.getState().connectedUsers.map((u) => ({
           name: u.name,
           editingElementId: u.editingElementId ?? null,
+          drawing: u.drawing?.type ?? null,
         })),
     });
 
@@ -874,6 +918,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const mgr = interactionRef.current;
         const state = stateRef.current;
         state.creatingElement = mgr?.getCreatingElement() ?? null;
+        shareDrawing(state.creatingElement);
+        state.remoteDrawings = remoteDrawingsRef.current;
         state.smartGuides = mgr?.getSmartGuides() ?? [];
         state.anchorTarget = mgr?.getAnchorTarget() ?? null;
         state.hoveredAnchor = mgr?.getHoveredAnchor() ?? null;
@@ -1178,6 +1224,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           handlePortalCreated(portalElement);
         },
         isReadOnly: () => !usePermissionStore.getState().canEdit,
+        notify: (message) => toast(message, 'info'),
       },
       activeDiagramIdRef.current,
     );

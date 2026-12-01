@@ -27,7 +27,12 @@ export interface MavisDrawTestHooks {
   /** The shape whose connection dots show, and where it is (null: none). */
   getConnectionDots: () => { id: string; x: number; y: number } | null;
   /** Who else is here, and what each is typing into (null: nothing). */
-  getPeople: () => Array<{ name: string; editingElementId: string | null }>;
+  getPeople: () => Array<{
+    name: string;
+    editingElementId: string | null;
+    /** The kind of shape they're drawing right now, if any. */
+    drawing: string | null;
+  }>;
 }
 
 interface TestWindow {
