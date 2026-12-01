@@ -5,7 +5,14 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { anchorPoint, anchorSide, facingSides, sideMidpoint } from '@mavisdraw/math';
+import {
+  anchorPoint,
+  anchorSide,
+  facingSides,
+  isElbowObstacle,
+  segmentCrossesRect,
+  sideMidpoint,
+} from '@mavisdraw/math';
 import {
   cylinderPaths,
   outlineExit,
@@ -370,6 +377,7 @@ function glueEndpoints(
   const last = points.length - 1;
   const start = arrow.startBinding ? targetFor(arrow.startBinding.elementId) : null;
   const end = arrow.endBinding ? targetFor(arrow.endBinding.elementId) : null;
+  if (arrow.autoRoute && (start || end) && rerouteAround(next, arrow, always)) return;
   // An auto-routed elbow connector leaves and arrives through the sides that
   // face each other, so its route runs between the shapes, not through them
   const autoElbow =
@@ -418,6 +426,112 @@ function glueEndpoints(
     next.set(arrow.id, updated);
     syncConnectorLabels(next, updated);
   }
+}
+
+/**
+ * A connector the app placed (`autoRoute`), routed again for where its
+ * shapes are now: straight between them when nothing's in the way (as a
+ * layout leaves neighbours), otherwise an elbow connector, which steers
+ * around the shapes in between as they move. Bends a layout gave it stay
+ * until one of its ends moves. False when it isn't joined at both ends
+ * (then it's glued as any other connector).
+ */
+function rerouteAround(
+  next: Map<string, MavisElement>,
+  arrow: LinearElement,
+  always: boolean,
+): boolean {
+  const live = (binding: LinearElement['startBinding']) => {
+    const el = binding ? next.get(binding.elementId) : undefined;
+    return el && !el.isDeleted && el.type !== 'text' && !isLinear(el) ? el : null;
+  };
+  const from = live(arrow.startBinding);
+  const to = live(arrow.endBinding);
+  if (!from || !to || !arrow.startBinding || !arrow.endBinding) return false;
+  const startBinding = arrow.startBinding;
+  const endBinding = arrow.endBinding;
+  const endTowards = (
+    shape: MavisElement,
+    binding: NonNullable<LinearElement['startBinding']>,
+    toward: Point,
+  ) =>
+    binding.anchor
+      ? anchoredPoint(shape, binding.anchor, binding.gap)
+      : getBindingEdgePoint(shape, toward.x, toward.y, binding.gap);
+  const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+  const n = arrow.points.length;
+  if (n > 2) {
+    // A layout's bends, its ends still where its shapes would put them:
+    // neither moved (a restyle, a label), so it keeps them
+    const at = (i: number) => ({
+      x: arrow.x + arrow.points[i][0],
+      y: arrow.y + arrow.points[i][1],
+    });
+    const near = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
+    if (
+      near(at(0), endTowards(from, startBinding, at(1))) &&
+      near(at(n - 1), endTowards(to, endBinding, at(n - 2)))
+    ) {
+      if (always) next.set(arrow.id, bump(arrow, {}));
+      return true;
+    }
+  }
+  const holds = (el: MavisElement, p: Point) =>
+    p.x > el.x && p.x < el.x + el.width && p.y > el.y && p.y < el.y + el.height;
+  const straight = [
+    endTowards(from, startBinding, centre(to)),
+    endTowards(to, endBinding, centre(from)),
+  ];
+  let blocked = false;
+  for (const el of next.values()) {
+    if (el.id === from.id || el.id === to.id || el.diagramId !== arrow.diagramId) continue;
+    // Not a box drawn around either end
+    if (!isElbowObstacle(el) || holds(el, centre(from)) || holds(el, centre(to))) continue;
+    if (segmentCrossesRect(straight[0], straight[1], el, 8)) {
+      blocked = true;
+      break;
+    }
+  }
+  let path = straight;
+  let routingMode: LinearElement['routingMode'] = 'straight';
+  if (blocked && !from.angle && !to.angle) {
+    // Leaving and arriving through the sides that face each other, as an
+    // elbow connector does; its route around the rest is worked out as drawn
+    const [fromSide, toSide] = facingSides(from, to);
+    const endAt = (
+      shape: MavisElement,
+      binding: NonNullable<LinearElement['startBinding']>,
+      side: ReturnType<typeof anchorSide>,
+    ) => {
+      const [x, y] = binding.anchor
+        ? anchorPoint(shape, binding.anchor, binding.gap)
+        : sideMidpoint(shape, side, binding.gap);
+      return { x, y };
+    };
+    path = [endAt(from, startBinding, fromSide), endAt(to, endBinding, toSide)];
+    routingMode = 'elbow';
+  }
+  const origin = path[0];
+  const points = path.map((p) => [p.x - origin.x, p.y - origin.y] as [number, number]);
+  const same =
+    arrow.x === origin.x &&
+    arrow.y === origin.y &&
+    arrow.routingMode === routingMode &&
+    n === points.length &&
+    arrow.points.every((p, i) => p[0] === points[i][0] && p[1] === points[i][1]);
+  if (same && !always) return true;
+  const updated = bump(arrow, {
+    x: origin.x,
+    y: origin.y,
+    points,
+    routingMode,
+    elbowManualRoute: false,
+    width: Math.abs(points[1][0]),
+    height: Math.abs(points[1][1]),
+  });
+  next.set(arrow.id, updated);
+  syncConnectorLabels(next, updated);
+  return true;
 }
 
 /**

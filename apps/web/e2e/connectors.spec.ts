@@ -259,4 +259,63 @@ test.describe('Connectors', () => {
     await drag(page, [400, 175], [400, 475]);
     await expect.poll(async () => (await route()).length).toBe(2);
   });
+
+  test('a connector the app placed goes around a shape when its end is dragged past it', async ({
+    page,
+  }) => {
+    // Three boxes and a connector as an import or the map makes them
+    const ids = await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useDiagramStore } = await import('/src/stores/diagramStore.ts');
+      const { connectElements } = await import('/src/editor/elementFactory.ts');
+      const store = useElementsStore.getState();
+      const diagram = useDiagramStore.getState().activeDiagramId;
+      const box = (x: number, y: number) =>
+        store.createElement('rectangle', diagram, x, y, 120, 60);
+      const a = box(100, 100);
+      const b = box(600, 100);
+      const c = box(300, 300);
+      const arrow = connectElements(diagram, a, b);
+      for (const el of [a, b, c, arrow]) store.addElement(el);
+      return { b: b.id, c: c.id, arrow: arrow.id };
+    });
+    const state = () =>
+      page.evaluate(async (ids) => {
+        const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+        const els = useElementsStore.getState().elements;
+        const arrow = els.get(ids.arrow) as unknown as {
+          x: number;
+          y: number;
+          points: [number, number][];
+          routingMode: string;
+        };
+        const c = els.get(ids.c)!;
+        // As drawn: an elbow connector along its route
+        const { computeElbowPoints } = await import('/src/components/canvas/HitTesting.ts');
+        const local =
+          arrow.routingMode === 'elbow' ? computeElbowPoints(arrow as never, els) : arrow.points;
+        const pts = local.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+        let through = false;
+        for (let i = 0; i < pts.length - 1; i++) {
+          for (let t = 0; t <= 1; t += 0.02) {
+            const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t;
+            const y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t;
+            if (x > c.x && x < c.x + c.width && y > c.y && y < c.y + c.height) through = true;
+          }
+        }
+        return { bends: pts.length - 2, routing: arrow.routingMode, through };
+      }, ids);
+    expect(await state()).toEqual({ bends: 0, routing: 'straight', through: false });
+
+    // Drag B down past C: the straight line from A would cross C, so it
+    // becomes an elbow connector that goes around it
+    await drag(page, [660, 130], [560, 630]);
+    const bent = await state();
+    expect(bent.bends).toBeGreaterThan(0);
+    expect(bent.routing).toBe('elbow');
+    expect(bent.through).toBe(false);
+    // Back beside A: straight again
+    await drag(page, [560, 630], [660, 130]);
+    expect(await state()).toEqual({ bends: 0, routing: 'straight', through: false });
+  });
 });

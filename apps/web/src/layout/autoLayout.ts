@@ -186,13 +186,18 @@ export async function tidyUpDiagram(
   for (const [id, p] of positions) {
     updates.push({ id, changes: { x: originX + p.x, y: originY + p.y } });
   }
-  // Straighten connectors; endpoints are re-glued to the moved shapes
+  // Straighten connectors; endpoints are re-glued to the moved shapes (and
+  // ones the app routes keep finding their way)
   for (const a of arrows) {
     const first = a.points[0];
     const last = a.points[a.points.length - 1];
     updates.push({
       id: a.id,
-      changes: { points: [first, last], elbowManualRoute: false } as Partial<MavisElement>,
+      changes: {
+        points: [first, last],
+        elbowManualRoute: false,
+        autoRoute: a.autoRoute,
+      } as Partial<MavisElement>,
     });
   }
   useElementsStore.getState().updateElements(updates);

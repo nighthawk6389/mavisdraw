@@ -62,6 +62,8 @@ export function connectElements(
   arrow.height = Math.abs(end.y - start.y);
   arrow.startBinding = { elementId: from.id, gap: 4 };
   arrow.endBinding = { elementId: to.id, gap: 4 };
+  // Placed by the app, not drawn: it finds its way around shapes as they move
+  arrow.autoRoute = true;
   arrow.startArrowhead = edge.arrowStart ? 'arrow' : 'none';
   arrow.endArrowhead = edge.arrowEnd === false ? 'none' : 'arrow';
   if (edge.style === 'dotted') arrow.strokeStyle = 'dashed';

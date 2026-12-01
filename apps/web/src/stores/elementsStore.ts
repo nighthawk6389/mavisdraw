@@ -344,6 +344,16 @@ export function isApplyingUnrecorded(): boolean {
   return unrecordedDepth > 0;
 }
 
+/**
+ * A connector the app routes (`autoRoute`) that someone reshapes by hand,
+ * or gives another routing, keeps their shape from then on.
+ */
+function handEdited(current: MavisElement, changes: Partial<MavisElement>): Partial<MavisElement> {
+  if (!(current as LinearElement).autoRoute || isApplyingUnrecorded()) return changes;
+  if ('autoRoute' in changes || !('points' in changes || 'routingMode' in changes)) return changes;
+  return { ...changes, autoRoute: false } as Partial<MavisElement>;
+}
+
 /** Shared logic for updating a single element (keeps labels and arrows attached). */
 function applyElementUpdate(
   set: (fn: (prev: ElementsState) => Partial<ElementsState>) => void,
@@ -357,7 +367,7 @@ function applyElementUpdate(
 
     const merged = {
       ...current,
-      ...updates,
+      ...handEdited(current, updates),
       version: current.version + 1,
       updatedAt: Date.now(),
     } as MavisElement;
@@ -473,7 +483,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         if (!current) continue;
         next.set(id, {
           ...current,
-          ...changes,
+          ...handEdited(current, changes),
           version: current.version + 1,
           updatedAt: now,
         } as MavisElement);
@@ -515,7 +525,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         if (current) {
           next.set(id, {
             ...current,
-            ...changes,
+            ...handEdited(current, changes),
             version: current.version + 1,
             updatedAt: Date.now(),
           } as MavisElement);

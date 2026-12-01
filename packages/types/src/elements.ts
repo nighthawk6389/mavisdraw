@@ -172,6 +172,12 @@ export interface LinearElement extends BaseElement {
   endArrowhead: Arrowhead;
   /** When true, elbow routing uses stored points rather than computing on-the-fly. */
   elbowManualRoute?: boolean;
+  /**
+   * Bent around shapes by a layout (an import's, a generated map's), not by
+   * hand: when an end moves, its bends are worked out again (straight when
+   * nothing's in the way). Reshaping it by hand turns this off.
+   */
+  autoRoute?: boolean;
 }
 
 export interface TextElement extends BaseElement {
