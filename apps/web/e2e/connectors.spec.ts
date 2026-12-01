@@ -314,6 +314,16 @@ test.describe('Connectors', () => {
     expect(bent.bends).toBeGreaterThan(0);
     expect(bent.routing).toBe('elbow');
     expect(bent.through).toBe(false);
+    // The dots shown over B are on B where it is now, not where it was
+    const dots = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getConnectionDots: () => { id: string; y: number } | null };
+        }
+      ).__MAVISDRAW__.getConnectionDots(),
+    );
+    expect(dots === null || (dots.id === ids.b && dots.y === 600)).toBe(true);
+
     // Back beside A: straight again
     await drag(page, [560, 630], [660, 130]);
     expect(await state()).toEqual({ bends: 0, routing: 'straight', through: false });

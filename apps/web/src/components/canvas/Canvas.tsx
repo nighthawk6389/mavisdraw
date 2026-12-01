@@ -795,6 +795,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       redrawStatic: () => renderer.invalidateStatic(true),
       getConnectionStatus: () => useCollaborationStore.getState().connectionStatus,
       isRenderLoopAwake: () => renderer.isAwake(),
+      getConnectionDots: () => {
+        const target = interactionRef.current?.getAnchorTarget();
+        return target ? { id: target.id, x: target.x, y: target.y } : null;
+      },
     });
 
     // Publish pan/zoom to React UI (zoom readout) and collaborators

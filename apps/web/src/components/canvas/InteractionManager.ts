@@ -446,8 +446,19 @@ export class InteractionManager {
     return this.enteredGroupIds;
   }
 
+  /**
+   * The shape whose connection dots show, as it is now: it may have moved
+   * since the pointer was last over it (dragged, or by someone else). None
+   * while shapes are being moved, resized or turned.
+   */
   getAnchorTarget(): MavisElement | null {
-    return this.anchorTarget;
+    const target = this.anchorTarget;
+    if (!target) return null;
+    if (this.mode === 'dragging' || this.mode === 'resizing' || this.mode === 'rotating') {
+      return null;
+    }
+    const current = this.callbacks.getElements().find((e) => e.id === target.id);
+    return current && !current.isDeleted ? current : null;
   }
 
   getHoveredAnchor(): AnchorPosition | null {
@@ -745,10 +756,11 @@ export class InteractionManager {
       }
 
       // Phase 3: Check anchor point hit for edge-initiated connections
-      if (this.anchorTarget) {
-        const anchorHit = hitTestAnchorPoint(canvasPoint, this.anchorTarget, this.anchorHitRadius(), this.anchorDotOffset());
+      const dotsOn = this.getAnchorTarget();
+      if (dotsOn) {
+        const anchorHit = hitTestAnchorPoint(canvasPoint, dotsOn, this.anchorHitRadius(), this.anchorDotOffset());
         if (anchorHit) {
-          const sourceElement = this.anchorTarget;
+          const sourceElement = dotsOn;
           const anchors = getAnchorPoints(sourceElement);
           const anchor = anchors.find((a) => a.position === anchorHit);
           if (anchor) {

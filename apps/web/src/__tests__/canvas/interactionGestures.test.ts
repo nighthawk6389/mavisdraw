@@ -433,6 +433,21 @@ describe('connection dots', () => {
     expect(h.el('a').y).toBe(250);
   });
 
+  it('follow the shape when it’s dragged away, not left where it was', () => {
+    const h = harness([rect('a', 200, 200, 200, 100)]);
+    // Near its top edge: the dots show
+    h.mgr.onPointerMove(300, 205);
+    expect(h.mgr.getAnchorTarget()?.x).toBe(200);
+    h.mgr.onPointerDown(300, 205, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(400, 305);
+    // None while it moves
+    expect(h.mgr.getAnchorTarget()).toBeNull();
+    h.mgr.onPointerMove(500, 405);
+    h.mgr.onPointerUp(500, 405);
+    // Then on the shape where it is now
+    expect(h.mgr.getAnchorTarget()).toMatchObject({ id: 'a', x: 400, y: 400 });
+  });
+
   it('answer at the same distance on screen at any zoom', () => {
     const h = harness([rect('a', 200, 200, 200, 100)]);
     h.callbacks.getViewport().setViewport({ scrollX: 0, scrollY: 0, zoom: 4 });

@@ -24,6 +24,8 @@ export interface MavisDrawTestHooks {
   getConnectionStatus: () => string;
   /** Is the render loop asking for frames (it sleeps when nothing changes)? */
   isRenderLoopAwake: () => boolean;
+  /** The shape whose connection dots show, and where it is (null: none). */
+  getConnectionDots: () => { id: string; x: number; y: number } | null;
 }
 
 interface TestWindow {
