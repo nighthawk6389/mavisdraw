@@ -335,11 +335,12 @@ function offsetRoute(
 }
 
 /**
- * The lane an elbow connector runs in beside others joining the same two
- * shapes: how far both its ends sit beside the middles of the sides
- * they're on, when that's the same at both (the editor puts them there).
- * 0 for one with an end at a connection dot or placed by the app
- * (`autoRoute`), on a turned shape, or not joined at both ends.
+ * The lane an elbow connector runs in beside others attached to the same
+ * two shapes the same way: how far both its ends sit beside where they'd
+ * otherwise be (the middles of their sides, or the connection dots they're
+ * pinned to), when that's the same at both (the editor puts them there).
+ * 0 for one placed by the app (`autoRoute`), on a turned shape, or not
+ * joined at both ends.
  */
 export function elbowLane(
   el: Pick<LinearElement, 'startBinding' | 'endBinding' | 'autoRoute'>,
@@ -349,18 +350,24 @@ export function elbowLane(
   endShape: (ElbowBox & { angle?: number }) | null | undefined,
 ): number {
   if (!startShape || !endShape || startShape.angle || endShape.angle || el.autoRoute) return 0;
-  if (!el.startBinding || !el.endBinding || el.startBinding.anchor || el.endBinding.anchor) {
-    return 0;
-  }
+  if (!el.startBinding || !el.endBinding) return 0;
   const sideOf = (p: [number, number], b: ElbowBox) =>
     getConnectionSide(p[0], p[1], b.x, b.y, b.width, b.height);
   const s = sideOf(start, startShape);
   const e = sideOf(end, endShape);
   if (isVertical(s) !== isVertical(e)) return 0;
-  const beside = (p: [number, number], b: ElbowBox, side: ConnectionSide) =>
-    isVertical(side) ? p[0] - (b.x + b.width / 2) : p[1] - (b.y + b.height / 2);
-  const a = beside(start, startShape, s);
-  const b = beside(end, endShape, e);
+  // How far beside its side's middle, or the dot it's pinned to
+  const beside = (
+    p: [number, number],
+    b: ElbowBox,
+    side: ConnectionSide,
+    dot: [number, number] | undefined,
+  ) =>
+    isVertical(side)
+      ? p[0] - (b.x + (dot ? dot[0] : 0.5) * b.width)
+      : p[1] - (b.y + (dot ? dot[1] : 0.5) * b.height);
+  const a = beside(start, startShape, s, el.startBinding.anchor);
+  const b = beside(end, endShape, e, el.endBinding.anchor);
   return Math.abs(a - b) < 0.5 && Math.abs(a) >= 1 ? a : 0;
 }
 

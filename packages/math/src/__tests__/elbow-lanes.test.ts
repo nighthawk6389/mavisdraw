@@ -126,11 +126,14 @@ describe('which lane a connector is in', () => {
     expect(elbowLane(joined, [42, 60], [300, 222], a, b)).toBe(0);
   });
 
-  it('none when the ends sit differently, at a connection dot, placed by the app or turned', () => {
+  it('none when the ends sit differently, placed by the app or turned; from the dot when pinned', () => {
     expect(elbowLane(joined, [100, 22], [300, 230], a, b)).toBe(0);
     expect(elbowLane(joined, [100, 30], [300, 230], a, b)).toBe(0);
     const pinned = { ...joined, endBinding: { elementId: 'b', gap: 0, anchor: [0, 0.3] as Pt } };
     expect(elbowLane(pinned, [100, 22], [300, 222], a, b)).toBe(0);
+    // At its dot (y 218): no lane; beside it as far as beside A's middle: that lane
+    expect(elbowLane(pinned, [100, 30], [300, 218], a, b)).toBe(0);
+    expect(elbowLane(pinned, [100, 22], [300, 210], a, b)).toBe(-8);
     expect(elbowLane({ ...joined, autoRoute: true }, [100, 22], [300, 222], a, b)).toBe(0);
     expect(elbowLane(joined, [100, 22], [300, 222], { ...a, angle: 0.3 }, b)).toBe(0);
     expect(elbowLane(joined, [100, 22], [300, 222], a, null)).toBe(0);

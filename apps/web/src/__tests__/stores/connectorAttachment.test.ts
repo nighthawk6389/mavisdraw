@@ -330,3 +330,153 @@ describe('elbow connectors joining the same two shapes', () => {
     expect(lanes).toEqual([22, 38]);
   });
 });
+
+describe('connectors drawn from connection dots that would lie on top of each other', () => {
+  const join = (
+    points: [number, number][],
+    from: string,
+    to: string,
+    dots: { start?: [number, number]; end?: [number, number] },
+    elbow = false,
+  ) => {
+    const arrow = addArrow(points);
+    if (elbow) store().updateElement(arrow.id, { routingMode: 'elbow' } as Partial<MavisElement>);
+    store().bindArrow(arrow.id, 'start', from, 0, dots.start);
+    store().bindArrow(arrow.id, 'end', to, 0, dots.end);
+    return arrow.id;
+  };
+
+  it('a request from one shape’s dot and its reply from the other’s run side by side', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 0);
+    // A's right dot to B, then B's left dot to A: both would rest at (100, 30)-(400, 30)
+    const request = join(
+      [
+        [100, 30],
+        [400, 30],
+      ],
+      a.id,
+      b.id,
+      { start: [1, 0.5] },
+    );
+    const reply = join(
+      [
+        [400, 30],
+        [100, 30],
+      ],
+      b.id,
+      a.id,
+      { start: [0, 0.5] },
+    );
+    const r = ends(request);
+    const p = ends(reply);
+    // 16 apart at both shapes, still on the sides that face
+    expect(Math.abs(r.start[1] - p.end[1])).toBeCloseTo(16);
+    expect(Math.abs(r.end[1] - p.start[1])).toBeCloseTo(16);
+    expect(r.start[0]).toBeCloseTo(100);
+    expect(p.start[0]).toBeCloseTo(400);
+    // Each still pinned to its dot (kept in mind for when the shapes move)
+    expect((get(request) as LinearElement).startBinding?.anchor).toEqual([1, 0.5]);
+  });
+
+  it('two from the same dot to the same dot spread too', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, 0);
+    const one = join(
+      [
+        [100, 30],
+        [400, 30],
+      ],
+      a.id,
+      b.id,
+      { start: [1, 0.5], end: [0, 0.5] },
+    );
+    const two = join(
+      [
+        [100, 30],
+        [400, 30],
+      ],
+      a.id,
+      b.id,
+      { start: [1, 0.5], end: [0, 0.5] },
+    );
+    expect(Math.abs(ends(one).start[1] - ends(two).start[1])).toBeCloseTo(16);
+  });
+
+  it('one resting somewhere else is left on the dot it was pinned to', () => {
+    const a = addRect(0, 0);
+    const b = addRect(400, -300);
+    // From A's top dot (it holds: B is up and to the right) and one floating
+    const top = join(
+      [
+        [50, 0],
+        [400, -270],
+      ],
+      a.id,
+      b.id,
+      { start: [0.5, 0] },
+    );
+    join(
+      [
+        [100, 0],
+        [400, -270],
+      ],
+      a.id,
+      b.id,
+      {},
+    );
+    expect(ends(top).start).toEqual([50, 0]);
+  });
+
+  it('elbow ones too, drawn apart', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 200);
+    const request = join(
+      [
+        [100, 30],
+        [300, 230],
+      ],
+      a.id,
+      b.id,
+      { start: [1, 0.5] },
+      true,
+    );
+    const reply = join(
+      [
+        [300, 230],
+        [100, 30],
+      ],
+      b.id,
+      a.id,
+      { start: [0, 0.5] },
+      true,
+    );
+    const r = ends(request);
+    const p = ends(reply);
+    expect(Math.abs(r.start[1] - p.end[1])).toBeCloseTo(16);
+    const drawn = (id: string) => {
+      const el = get(id) as LinearElement;
+      return computeElbowPoints(el, store().elements).map(([x, y]) => [el.x + x, el.y + y]);
+    };
+    // No leg of one on a leg of the other
+    const legs = (pts: number[][]) => pts.slice(1).map((q, i) => [pts[i], q]);
+    const overlapping = legs(drawn(request)).some(([p1, q1]) =>
+      legs(drawn(reply)).some(
+        ([p2, q2]) =>
+          (p1[0] === q1[0] &&
+            p2[0] === q2[0] &&
+            p1[0] === p2[0] &&
+            Math.min(Math.max(p1[1], q1[1]), Math.max(p2[1], q2[1])) -
+              Math.max(Math.min(p1[1], q1[1]), Math.min(p2[1], q2[1])) >
+              0.5) ||
+          (p1[1] === q1[1] &&
+            p2[1] === q2[1] &&
+            p1[1] === p2[1] &&
+            Math.min(Math.max(p1[0], q1[0]), Math.max(p2[0], q2[0])) -
+              Math.max(Math.min(p1[0], q1[0]), Math.min(p2[0], q2[0])) >
+              0.5),
+      ),
+    );
+    expect(overlapping).toBe(false);
+  });
+});

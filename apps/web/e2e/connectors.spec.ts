@@ -715,4 +715,37 @@ test.describe('Connectors', () => {
     await style.getByRole('button', { name: 'Straight' }).click();
     expect(await state()).toMatchObject({ routing: 'straight', auto: false, through: true });
   });
+
+  test('a request dragged out of one box’s dot and its reply out of the other’s run side by side', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A: right dot at (234, 130)
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [620, 160]); // B: left dot at (486, 130)
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    const fromDot = async (
+      hover: [number, number],
+      dot: [number, number],
+      to: [number, number],
+    ) => {
+      await page.mouse.move(b.x + hover[0], b.y + hover[1]);
+      await page.mouse.move(b.x + dot[0], b.y + dot[1], { steps: 4 });
+      await page.mouse.down();
+      await page.mouse.move(b.x + to[0], b.y + to[1], { steps: 10 });
+      await page.mouse.up();
+      await page.keyboard.press('Escape');
+    };
+    await fromDot([200, 130], [234, 130], [560, 130]); // request, onto B
+    await fromDot([520, 130], [486, 130], [160, 130]); // reply, onto A
+    const arrows = (await elements(page)).filter((e) => e.type === 'arrow');
+    expect(arrows).toHaveLength(2);
+    const [request, reply] = arrows;
+    const at = (a: El, i: number) => [a.x + a.points![i][0], a.y + a.points![i][1]];
+    // Both joined, and apart at both boxes
+    expect(request.startBinding?.elementId).toBe(reply.endBinding?.elementId);
+    expect(Math.abs(at(request, 0)[1] - at(reply, 1)[1])).toBeGreaterThan(10);
+    expect(Math.abs(at(request, 1)[1] - at(reply, 0)[1])).toBeGreaterThan(10);
+  });
 });
