@@ -18,13 +18,24 @@ describe('two people moving one shape at once', () => {
       writeElement(ana.getMap('elements'), box as unknown as MavisElement);
       sync(ana, ben);
       // Ana drags right; Ben, at the same moment, drags down
-      writeElement(ana.getMap('elements'), { ...box, x: 300, version: 2 } as unknown as MavisElement);
-      writeElement(ben.getMap('elements'), { ...box, y: 300, version: 2 } as unknown as MavisElement);
+      writeElement(ana.getMap('elements'), {
+        ...box,
+        x: 300,
+        version: 2,
+      } as unknown as MavisElement);
+      writeElement(ben.getMap('elements'), {
+        ...box,
+        y: 300,
+        version: 2,
+      } as unknown as MavisElement);
       sync(ana, ben);
       const a = readElement(ana.getMap('elements').get('b'))!;
       const b = readElement(ben.getMap('elements').get('b'))!;
       expect([a.x, a.y]).toEqual([b.x, b.y]);
-      expect([[300, 100], [100, 300]]).toContainEqual([a.x, a.y]);
+      expect([
+        [300, 100],
+        [100, 300],
+      ]).toContainEqual([a.x, a.y]);
     }
   });
 });
