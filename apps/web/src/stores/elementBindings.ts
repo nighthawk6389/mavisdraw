@@ -17,13 +17,15 @@ import {
 } from '@mavisdraw/math';
 import {
   cylinderPaths,
+  iconById,
+  iconPlacement,
   outlineExit,
   pointInOutline,
   queuePaths,
   stencilInsets,
   stencilOutline,
 } from '@mavisdraw/export/library';
-import { wrappedTextHeight } from '../utils/textLayout';
+import { wrappedTextSize } from '../utils/textLayout';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -108,6 +110,78 @@ export function boundTextBox(
   };
 }
 
+/** Room kept between a label and its shape's icon. */
+const ICON_GAP = 4;
+
+/** What of a label decides where it goes in its shape. */
+type LabelLayout = Pick<TextElement, 'text' | 'fontSize' | 'fontFamily' | 'lineHeight'> &
+  Partial<Pick<TextElement, 'textAlign' | 'verticalAlign'>>;
+
+/**
+ * How far down into a shape's label box its icon reaches, when a label
+ * `labelWidth` wide (aligned as `align` says) would run into it from the
+ * side; 0 when it's clear of it, or the shape draws no icon.
+ */
+function iconReach(
+  shape: MavisElement,
+  box: { x: number; y: number; width: number },
+  labelWidth: number,
+  align: TextElement['textAlign'] | undefined,
+): number {
+  if (!shape.icon || !iconById(shape.icon)) return 0;
+  const at = iconPlacement({ ...shape, stencil: stencilOf(shape) });
+  if (!at) return 0;
+  const left =
+    align === 'left'
+      ? box.x
+      : align === 'right'
+        ? box.x + box.width - labelWidth
+        : box.x + (box.width - labelWidth) / 2;
+  const iconLeft = shape.x + at.x - ICON_GAP;
+  const iconRight = shape.x + at.x + at.size + ICON_GAP;
+  if (left + labelWidth <= iconLeft || left >= iconRight) return 0;
+  return Math.max(0, shape.y + at.y + at.size + ICON_GAP - box.y);
+}
+
+/** A label's lines once wrapped in its box, and how far its shape's icon reaches into them. */
+function labelFit(shape: MavisElement, label: LabelLayout) {
+  const box = boundTextBox(shape);
+  const size = wrappedTextSize(
+    label.text,
+    box.width,
+    label.fontSize,
+    label.fontFamily,
+    label.lineHeight,
+  );
+  return { box, size, reach: iconReach(shape, box, size.width, label.textAlign) };
+}
+
+/**
+ * Where a shape's label goes: its box in the shape, but clear of the
+ * shape's icon. When the text, laid out as it would be, runs into the
+ * icon, it starts below it (as far as there's room: the shape grows to
+ * fit when the label is next edited, or the icon is picked).
+ */
+export function labelBoxFor(
+  shape: MavisElement,
+  label: LabelLayout,
+): { x: number; y: number; width: number; height: number } {
+  if (!shape.icon || !label.text || isLinear(shape)) return boundTextBox(shape);
+  const { box, size, reach } = labelFit(shape, label);
+  if (reach <= 0) return box;
+  const top =
+    label.verticalAlign === 'top'
+      ? box.y
+      : label.verticalAlign === 'bottom'
+        ? box.y + box.height - size.height
+        : box.y + (box.height - size.height) / 2;
+  if (top >= box.y + reach) return box;
+  // Below the icon, kept inside the shape
+  const down = Math.max(0, Math.min(reach, box.height - size.height));
+  if (down <= 0) return box;
+  return { ...box, y: box.y + down, height: box.height - down };
+}
+
 /**
  * What a shape's curved ends take from its label area: a cylinder's lid (the
  * top ellipse, drawn whole) and the curve of its base; a queue's rounded left
@@ -173,16 +247,13 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
  */
 export function sizeToFitLabel(
   shape: MavisElement,
-  label: Pick<TextElement, 'text' | 'fontSize' | 'fontFamily' | 'lineHeight'>,
+  label: LabelLayout,
 ): { width: number; height: number } {
-  const needed = (width: number, height: number) =>
-    wrappedTextHeight(
-      label.text,
-      boundTextBox({ ...shape, width, height } as MavisElement).width,
-      label.fontSize,
-      label.fontFamily,
-      label.lineHeight,
-    );
+  // The label's lines, below the shape's icon if they'd run into it
+  const needed = (width: number, height: number) => {
+    const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
+    return size.height + reach;
+  };
   if (labelBoxScale(shape.type) === 1) {
     return {
       width: shape.width,
@@ -212,15 +283,11 @@ export function labelledShapeMinHeight(
   label: TextElement,
 ): number {
   if (!label.text) return 0;
-  const box = boundTextBox({ ...shape, width } as MavisElement);
-  const needed = wrappedTextHeight(
-    label.text,
-    box.width,
-    label.fontSize,
-    label.fontFamily,
-    label.lineHeight,
+  const { size, reach } = labelFit({ ...shape, width } as MavisElement, label);
+  return containerHeightForLabel(
+    { ...shape, width, height: 0 } as MavisElement,
+    size.height + reach,
   );
-  return containerHeightForLabel({ ...shape, width, height: 0 } as MavisElement, needed);
 }
 
 function bump<T extends MavisElement>(el: T, changes: Partial<T>): T {
@@ -361,7 +428,7 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
     if (el.type === 'text') {
       const text = el as TextElement;
       if (text.containerId !== id) continue;
-      const box = boundTextBox(shape);
+      const box = labelBoxFor(shape, text);
       // The label shares the shape's centre, so turning it by the same angle keeps it inside
       const angle = shape.angle ?? 0;
       if (

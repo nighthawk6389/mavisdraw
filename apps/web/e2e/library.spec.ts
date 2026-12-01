@@ -103,6 +103,59 @@ test.describe('Shapes and icons for architecture', () => {
       .toBe('');
   });
 
+  test('a long label goes below a shape’s icon, the shape growing to hold it; a short one stays put', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await clickCanvas(page, 300, 250);
+    await page.keyboard.type('Payments service gateway');
+    await page.keyboard.press('Escape');
+    const state = () =>
+      page.evaluate(async () => {
+        const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+        const { boundTextBox } = await import('/src/stores/elementBindings.ts');
+        const els = Array.from(useElementsStore.getState().elements.values()).filter(
+          (e) => !e.isDeleted,
+        );
+        const shape = els.find((e) => e.type === 'rectangle')!;
+        const label = els.find((e) => e.type === 'text')!;
+        return {
+          height: shape.height,
+          labelTop: label.y,
+          boxTop: boundTextBox(shape).y,
+          labelBottom: label.y + label.height,
+          shapeBottom: shape.y + shape.height,
+        };
+      });
+    const before = await state();
+    expect(before.labelTop).toBe(before.boxTop);
+
+    // An icon in its corner: the words go below it, and the box grows to hold them
+    await page.getByTestId('icon-picker').click();
+    const grid = page.getByRole('group', { name: 'Choose an icon' });
+    await grid.getByRole('searchbox', { name: 'Search icons' }).fill('datab');
+    await grid.getByRole('button', { name: 'Database' }).click();
+    await expect.poll(async () => (await state()).height).toBeGreaterThan(before.height);
+    const after = await state();
+    expect(after.labelTop).toBeGreaterThan(after.boxTop + 10);
+    expect(after.labelBottom).toBeLessThanOrEqual(after.shapeBottom);
+
+    // Renamed to something short: back in the middle, clear of the icon
+    const centre = await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const shape = Array.from(useElementsStore.getState().elements.values()).find(
+        (e) => e.type === 'rectangle' && !e.isDeleted,
+      )!;
+      return { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
+    });
+    await clickCanvas(page, centre.x, centre.y);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('API');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await state()).labelTop).toBe((await state()).boxTop);
+  });
+
   test('a library item dragged onto the canvas lands where it’s dropped', async ({ page }) => {
     await page.getByTestId('library-button').click();
     const panel = page.getByTestId('library-panel');

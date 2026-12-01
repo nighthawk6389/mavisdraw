@@ -26,7 +26,7 @@ import type {
 } from '@mavisdraw/types';
 import Select from '../ui/Select';
 import { parseColour, parseFontSize } from '../../utils/styleInput';
-import { labelledShapeMinHeight } from '../../stores/elementBindings';
+import { labelledShapeMinHeight, sizeToFitLabel } from '../../stores/elementBindings';
 import { SectionTitle } from '../ui/Panel';
 
 type Swatch = { value: string; name: string };
@@ -504,6 +504,40 @@ export default function StylePanel({
     [applyEach, linearTargets],
   );
   /**
+   * An icon for the selected shapes: a labelled one grows (about its
+   * middle) when its label has to go below the icon to stay clear of it.
+   */
+  const setIcon = useCallback(
+    (icon: string) => {
+      const elements = useElementsStore.getState().elements;
+      applyEach(
+        targets,
+        (el) => {
+          const labelId = el.boundElements.find((b) => b.type === 'text')?.id;
+          const label = labelId ? (elements.get(labelId) as TextElement | undefined) : undefined;
+          const linear = el.type === 'arrow' || el.type === 'line';
+          if (!label || label.isDeleted || !label.text || linear) {
+            return { icon } as Partial<MavisElement>;
+          }
+          const { width, height } = sizeToFitLabel({ ...el, icon } as MavisElement, label);
+          if (width <= el.width + 0.5 && height <= el.height + 0.5) {
+            return { icon } as Partial<MavisElement>;
+          }
+          return {
+            icon,
+            width,
+            height,
+            x: el.x - (width - el.width) / 2,
+            y: el.y - (height - el.height) / 2,
+          } as Partial<MavisElement>;
+        },
+        { icon },
+      );
+    },
+    [applyEach, targets],
+  );
+
+  /**
    * How the connectors run. Auto hands them to the app: any bends of their
    * own go, and they're straight while the way is clear, around shapes
    * when it isn't. The others take them back.
@@ -832,7 +866,7 @@ export default function StylePanel({
         <Section label="Icon">
           <IconPicker
             value={icon}
-            onChange={(next) => applyToAll({ icon: next } as Partial<MavisElement>)}
+            onChange={(next) => setIcon(next)}
           />
         </Section>
       )}

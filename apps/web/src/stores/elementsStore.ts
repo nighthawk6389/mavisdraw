@@ -27,6 +27,7 @@ import {
   reglueArrowEndpoints,
   reglueParallels,
   rerouteAroundChanged,
+  labelBoxFor,
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
@@ -381,6 +382,9 @@ function applyElementUpdate(
       if (container && !container.isDeleted) {
         if (isLinear(container)) {
           containerToSync = container.id;
+        } else if (container.icon) {
+          // Clear of the shape's icon, for the words it has now
+          Object.assign(merged, labelBoxFor(container, merged as TextElement));
         } else {
           Object.assign(
             merged,
@@ -507,6 +511,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           const container = next.get(el.containerId);
           if (container && !container.isDeleted && isLinear(container)) {
             connectorsWithLabels.add(container.id);
+          } else if (container && !container.isDeleted && container.icon) {
+            // Clear of the shape's icon, for the words it has now
+            next.set(id, { ...el, ...labelBoxFor(container, el as TextElement) } as MavisElement);
           } else if (container && !container.isDeleted) {
             next.set(id, {
               ...el,
