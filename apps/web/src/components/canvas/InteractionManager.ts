@@ -1,6 +1,7 @@
 import type { MavisElement, Point, Bounds, LinearElement, TextElement } from '@mavisdraw/types';
 import type { Tool } from '../../stores/toolStore';
 import { labelledShapeMinHeight } from '../../stores/elementBindings';
+import { wrappedTextHeight } from '../../utils/textLayout';
 import type { ViewportManager } from './ViewportManager';
 import {
   hitTestElements,
@@ -284,6 +285,8 @@ export class InteractionManager {
   private resizeStartBounds: Bounds | null = null;
   /** Angle of a single rotated shape being resized (its frame turns with it). */
   private resizeAngle = 0;
+  /** Labels in the shapes being scaled together, and their size of type when it began. */
+  private resizeLabelFonts: Map<string, number> | null = null;
   /** Pivot of a rotation gesture (centre of the selection frame). */
   private rotationCentre: Point = { x: 0, y: 0 };
   /** Angle of a single shape when its rotation started (Shift snaps its result). */
@@ -803,6 +806,7 @@ export class InteractionManager {
         if (hit?.kind === 'resize') {
           this.mode = 'resizing';
           this.resizeHandle = hit.handle;
+          this.resizeLabelFonts = null;
           this.resizeStartBounds = frame.bounds;
           this.resizeAngle = frame.angle;
           this.captureElementPositions(elements, selectedIds);
@@ -1366,6 +1370,7 @@ export class InteractionManager {
         this.resizeHandle = null;
         this.resizeStartBounds = null;
         this.resizeAngle = 0;
+        this.resizeLabelFonts = null;
         this.endTransformGesture();
         break;
       }
@@ -1676,6 +1681,16 @@ export class InteractionManager {
     };
     if (mode === 'rebinding-endpoint') restorePoints(this.rebindingArrowId, this.rebindingOriginalPoints);
     if (mode === 'moving-waypoint') restorePoints(this.movingWaypointArrowId, this.waypointOriginalPoints);
+    if (mode === 'resizing' && this.resizeLabelFonts) {
+      // Labels scaled with the shapes go back to their size of type
+      this.callbacks.updateElementsSilent(
+        Array.from(this.resizeLabelFonts, ([id, fontSize]) => ({
+          id,
+          changes: { fontSize } as Partial<MavisElement>,
+        })),
+      );
+      this.resizeLabelFonts = null;
+    }
     if (mode === 'dragging-elbow-segment') {
       restorePoints(this.elbowSegmentArrowId, this.elbowSegmentOriginalPoints);
     }
@@ -2601,6 +2616,31 @@ export class InteractionManager {
     const keepAspect = this.mods.shiftKey || (allImages && isCorner) || allText || anyTurned;
     const fromCenter = this.mods.altKey;
 
+    // A text box's side handle sets the width it wraps at, keeping its size
+    // of type (tldraw, Excalidraw); its corners scale it
+    if (
+      !this.resizeAngle &&
+      originals.length === 1 &&
+      isFreeText(originals[0]) &&
+      (handle === 'middle-left' || handle === 'middle-right')
+    ) {
+      const text = originals[0] as TextElement;
+      const minWidth = text.fontSize;
+      const width = Math.max(
+        minWidth,
+        handle === 'middle-right' ? sb.width + delta.x : sb.width - delta.x,
+      );
+      const x = handle === 'middle-left' ? sb.x + sb.width - width : sb.x;
+      const height = Math.max(
+        wrappedTextHeight(text.text, width, text.fontSize, text.fontFamily, text.lineHeight),
+        text.fontSize * text.lineHeight,
+      );
+      this.callbacks.updateElementsSilent([
+        { id: text.id, changes: { x, width, height, autoResize: false } as Partial<MavisElement> },
+      ]);
+      return;
+    }
+
     this.currentSmartGuides = [];
     if (this.resizeAngle) {
       // A single rotated shape: resize in its own frame, opposite handle stays put
@@ -2677,8 +2717,11 @@ export class InteractionManager {
       this.currentSmartGuides = alignmentGuides(this.snapContext, result.box, { only: { xs, ys } });
     }
 
-    // Shapes' labels: a shape can't be made too small to hold its label
+    // Shapes' labels: a shape on its own can't be made too small to hold its
+    // label; several scaled together scale their labels' type with them
+    // (Excalidraw, Figma's K)
     const labels = new Map<string, TextElement>();
+    const together = originals.length > 1;
     if (originals.some((el) => el.boundElements?.some((b) => b.type === 'text'))) {
       const byId = new Map(this.callbacks.getElements().map((e) => [e.id, e] as const));
       for (const el of originals) {
@@ -2710,7 +2753,7 @@ export class InteractionManager {
         });
         continue;
       }
-      if (original && labels.has(id)) {
+      if (original && labels.has(id) && !together) {
         // No shorter than its label needs, from the side being dragged
         const min = labelledShapeMinHeight(original, next.width, labels.get(id)!);
         if (next.height < min) {
@@ -2724,6 +2767,18 @@ export class InteractionManager {
         }
       }
       updates.push({ id, changes: next as Partial<MavisElement> });
+    }
+    if (together && labels.size > 0) {
+      if (!this.resizeLabelFonts) {
+        this.resizeLabelFonts = new Map(
+          Array.from(labels.values(), (label) => [label.id, label.fontSize] as const),
+        );
+      }
+      const scale = Math.min(Math.abs(result.scaleX), Math.abs(result.scaleY));
+      for (const [labelId, fontSize] of this.resizeLabelFonts) {
+        const size = Math.max(MIN_FONT_SIZE, Math.round(fontSize * scale * 10) / 10);
+        updates.push({ id: labelId, changes: { fontSize: size } as Partial<MavisElement> });
+      }
     }
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
   }

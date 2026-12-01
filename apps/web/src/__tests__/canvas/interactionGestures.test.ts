@@ -406,6 +406,32 @@ describe('resizing', () => {
     expect(b.height).toBeGreaterThan(40);
   });
 
+  it('a text box’s side handle sets where it wraps, keeping its size of type; a corner scales it', () => {
+    const text = {
+      ...rect('t', 100, 100, 240, 25),
+      type: 'text',
+      text: 'Authentication service handles login',
+      fontSize: 20,
+      fontFamily: 'sans-serif',
+      lineHeight: 1.25,
+      containerId: null,
+      textAlign: 'left',
+      verticalAlign: 'top',
+    } as unknown as MavisElement;
+    const h = harness([text], { selected: ['t'] });
+    // Right-middle handle (at the padded edge) dragged in by 140
+    h.drag([344, 112.5], [204, 112.5]);
+    const t = h.el('t') as unknown as { width: number; height: number; fontSize: number; autoResize?: boolean };
+    expect(t.fontSize).toBe(20);
+    expect(t.width).toBe(100);
+    expect(t.autoResize).toBe(false);
+    expect(t.height).toBeGreaterThan(25);
+    // A corner still scales the type
+    const g = harness([text], { selected: ['t'] });
+    g.drag([344, 129], [224, 117]);
+    expect((g.el('t') as unknown as { fontSize: number }).fontSize).toBeLessThan(20);
+  });
+
   it('the dragged edge snaps to other shapes', () => {
     const h = harness([rect('a', 100, 100, 200, 100), rect('b', 500, 400, 50, 50)], {
       selected: ['a'],
@@ -522,6 +548,35 @@ describe('connector points snap', () => {
     h.drag([500, 300], [500, 133], { ctrlKey: true });
     const end = (h.el('arr') as LinearElement).points[1];
     expect(300 + end[1]).toBe(133);
+  });
+});
+
+describe('resizing several labelled shapes together', () => {
+  it('scales their labels’ type with them; Escape puts it back', () => {
+    const label = (id: string, container: string) =>
+      ({
+        ...rect(id, 0, 0, 80, 20),
+        type: 'text',
+        text: 'API',
+        fontSize: 20,
+        fontFamily: 'sans-serif',
+        lineHeight: 1.25,
+        containerId: container,
+      }) as unknown as MavisElement;
+    const a = { ...rect('a', 100, 100, 100, 60), boundElements: [{ id: 'la', type: 'text' }] };
+    const b = { ...rect('b', 300, 100, 100, 60), boundElements: [{ id: 'lb', type: 'text' }] };
+    const h = harness([a, b, label('la', 'a'), label('lb', 'b')], { selected: ['a', 'b'] });
+    // The frame is (100,100)–(400,160); its bottom-right handle, dragged to double it
+    h.drag([404, 164], [704, 224], { shiftKey: true });
+    expect((h.el('la') as unknown as { fontSize: number }).fontSize).toBe(40);
+    expect((h.el('lb') as unknown as { fontSize: number }).fontSize).toBe(40);
+
+    const g = harness([a, b, label('la', 'a'), label('lb', 'b')], { selected: ['a', 'b'] });
+    g.mgr.onPointerDown(404, 164, { button: 0, shiftKey: true });
+    g.mgr.onPointerMove(704, 224, { shiftKey: true });
+    expect((g.el('la') as unknown as { fontSize: number }).fontSize).toBe(40);
+    g.mgr.cancelGesture();
+    expect((g.el('la') as unknown as { fontSize: number }).fontSize).toBe(20);
   });
 });
 

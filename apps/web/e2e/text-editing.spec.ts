@@ -182,4 +182,44 @@ test.describe('Editing text', () => {
     await page.keyboard.press('Control+z');
     expect(await label()).toBe('Payments');
   });
+
+  test('narrowing a text box from its side wraps it; a diamond grows both ways for a long label', async ({
+    page,
+  }) => {
+    const b = await canvasBox(page);
+    // Free text, double-clicked onto empty canvas
+    await page.mouse.dblclick(b.x + 200, b.y + 150);
+    await expect(editor(page)).toBeVisible();
+    await page.keyboard.type('Authentication service handles login');
+    await page.keyboard.press('Escape');
+    const textEl = async () =>
+      (await state(page)).elements.find((e) => e.type === 'text' && !e.containerId) as El & {
+        fontSize: number;
+      };
+    const before = await textEl();
+    // Its right side handle, dragged in to half the width
+    const right = { x: b.x + before.x + before.width + 4, y: b.y + before.y + before.height / 2 };
+    await page.mouse.move(right.x, right.y);
+    await page.mouse.down();
+    await page.mouse.move(right.x - before.width / 2, right.y, { steps: 6 });
+    await page.mouse.up();
+    const after = await textEl();
+    expect(after.fontSize).toBe(before.fontSize);
+    expect(after.width).toBeLessThan(before.width * 0.6);
+    expect(after.height).toBeGreaterThan(before.height * 1.5);
+
+    // A diamond with a long label: wider and taller, its proportions kept
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('d');
+    await page.mouse.move(b.x + 200, b.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 340, b.y + 420, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Is the user signed in to their account?');
+    await page.keyboard.press('Escape');
+    const diamond = (await state(page)).elements.find((e) => e.type === 'diamond')!;
+    expect(diamond.width).toBeGreaterThan(140);
+    expect(diamond.width / diamond.height).toBeCloseTo(140 / 120, 1);
+  });
 });

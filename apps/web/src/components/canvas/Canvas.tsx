@@ -27,7 +27,7 @@ import { installTestHooks } from '../../utils/testHooks';
 import { cssFont, measureText, whenFontsReady } from '../../utils/fonts';
 import { wrappedTextHeight, wrappedTextSize } from '../../utils/textLayout';
 import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
-import { containerHeightForLabel, isLinear } from '../../stores/elementBindings';
+import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
@@ -465,7 +465,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           ? useElementsStore.getState().elements.get(el.containerId)
           : undefined;
         const isConnectorLabel = container?.type === 'arrow' || container?.type === 'line';
-        if (!el.containerId || isConnectorLabel) {
+        if (!el.containerId && el.autoResize === false) {
+          // Free text with a width of its own: wraps at it, as tall as it needs
+          updates.height = Math.max(
+            wrappedTextHeight(text, el.width, el.fontSize, el.fontFamily, el.lineHeight),
+            el.fontSize * el.lineHeight,
+          );
+        } else if (!el.containerId || isConnectorLabel) {
           // Standalone text and connector labels fit their content (a
           // connector's wrapped at its width)
           const size = isConnectorLabel
@@ -475,12 +481,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           updates.height = Math.max(size.height, el.fontSize * el.lineHeight);
         } else if (container) {
           // A shape grows (about its centre) to fit its label instead of
-          // letting it spill out (Excalidraw, tldraw)
-          const needed = wrappedTextHeight(text, el.width, el.fontSize, el.fontFamily, el.lineHeight);
-          const height = containerHeightForLabel(container, needed);
-          if (height > container.height) {
+          // letting it spill out (Excalidraw, tldraw): an ellipse or a
+          // diamond both ways
+          const { width, height } = sizeToFitLabel(container, { ...el, text });
+          if (height > container.height + 0.5 || width > container.width + 0.5) {
             updateElement(container.id, {
+              width,
               height,
+              x: container.x - (width - container.width) / 2,
               y: container.y - (height - container.height) / 2,
             });
           }
@@ -1819,7 +1827,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const container = textEl.containerId
       ? useElementsStore.getState().elements.get(textEl.containerId)
       : undefined;
-    const inShape = !!container && !isLinear(container);
+    // Free text with a width of its own wraps at it, as in a shape
+    const inShape =
+      (!!container && !isLinear(container)) || (!container && textEl.autoResize === false);
     const onConnector = !!container && isLinear(container);
     const vertical = textEl.verticalAlign ?? 'top';
 

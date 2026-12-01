@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import { wrapLines } from '../utils/textLayout';
-import { boundTextBox, containerHeightForLabel } from '../stores/elementBindings';
+import { boundTextBox, containerHeightForLabel, sizeToFitLabel } from '../stores/elementBindings';
 
 /** Every character 10 units wide. */
 const measure = (s: string) => s.length * 10;
@@ -91,3 +91,35 @@ describe('a label’s box inside its shape', () => {
     expect(boundTextBox(shape('cylinder', 200, height)).height).toBe(150);
   });
 });
+
+describe('a shape growing to fit its label', () => {
+  const shape = (type: string, w: number, h: number) =>
+    ({ type, x: 0, y: 0, width: w, height: h, angle: 0 }) as unknown as MavisElement;
+  const label = {
+    text: 'Is the user signed in to the account?',
+    fontSize: 20,
+    fontFamily: 'sans-serif' as const,
+    lineHeight: 1.25,
+  };
+
+  it('a box grows taller, keeping its width', () => {
+    const size = sizeToFitLabel(shape('rectangle', 140, 60), label);
+    expect(size.width).toBe(140);
+    expect(size.height).toBeGreaterThan(60);
+  });
+
+  it('a diamond grows both ways, keeping its proportions, not into a sliver', () => {
+    const size = sizeToFitLabel(shape('diamond', 140, 120), label);
+    expect(size.width).toBeGreaterThan(140);
+    expect(size.width / size.height).toBeCloseTo(140 / 120, 5);
+    expect(size.height).toBeLessThan(400);
+  });
+
+  it('a label that already fits changes nothing', () => {
+    expect(sizeToFitLabel(shape('ellipse', 300, 200), { ...label, text: 'Yes' })).toEqual({
+      width: 300,
+      height: 200,
+    });
+  });
+});
+

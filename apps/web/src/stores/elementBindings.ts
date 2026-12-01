@@ -165,6 +165,43 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
 }
 
 /**
+ * The size a shape grows to so its label fits inside: a box grows taller;
+ * an ellipse or a diamond, whose middle holds less, grows both ways and
+ * keeps its proportions rather than turning into a tall sliver (tldraw).
+ * Never smaller than it is.
+ */
+export function sizeToFitLabel(
+  shape: MavisElement,
+  label: Pick<TextElement, 'text' | 'fontSize' | 'fontFamily' | 'lineHeight'>,
+): { width: number; height: number } {
+  const needed = (width: number, height: number) =>
+    wrappedTextHeight(
+      label.text,
+      boundTextBox({ ...shape, width, height } as MavisElement).width,
+      label.fontSize,
+      label.fontFamily,
+      label.lineHeight,
+    );
+  if (labelBoxScale(shape.type) === 1) {
+    return {
+      width: shape.width,
+      height: containerHeightForLabel(shape, needed(shape.width, shape.height)),
+    };
+  }
+  let k = 1;
+  for (let i = 0; i < 60; i++) {
+    const width = shape.width * k;
+    const height = shape.height * k;
+    const probe = { ...shape, width, height } as MavisElement;
+    if (containerHeightForLabel(probe, needed(width, height)) <= height + 0.5) {
+      return { width, height };
+    }
+    k *= 1.06;
+  }
+  return { width: shape.width * k, height: shape.height * k };
+}
+
+/**
  * The least height a shape `width` wide can have and still hold its label:
  * resizing stops there instead of leaving the label hanging out (Excalidraw).
  */

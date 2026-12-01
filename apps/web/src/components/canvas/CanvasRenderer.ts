@@ -1516,8 +1516,8 @@ export class CanvasRenderer {
     ctx.textAlign = textAlign;
     ctx.textBaseline = 'top';
 
-    // For container-bound text, wrap within bounds
-    const maxWidth = containerId ? width : undefined;
+    // Text in a shape, or free text given a width, wraps within it
+    const maxWidth = containerId || element.autoResize === false ? width : undefined;
     const lines = maxWidth ? this.wrapText(ctx, text, maxWidth) : text.split('\n');
     const lineHeightPx = fontSize * lineHeight;
 

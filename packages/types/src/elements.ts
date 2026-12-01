@@ -194,6 +194,11 @@ export interface TextElement extends BaseElement {
   verticalAlign: VerticalAlign;
   containerId: string | null;
   lineHeight: number;
+  /**
+   * Free text: false once its width was set by hand (a side handle), so it
+   * wraps at that width; absent or true, it's as wide as its longest line.
+   */
+  autoResize?: boolean;
 }
 
 export interface ImageElement extends BaseElement {
