@@ -147,6 +147,8 @@ export interface AuthResponse {
     avatarUrl: string | null;
     /** Has the account confirmed its email? Invites to it wait until then. */
     emailVerified?: boolean;
+    /** Settings that follow them across devices (the canvas style). */
+    preferences?: { canvasStyle?: 'paper' | 'board' };
     createdAt: string;
     updatedAt: string;
   };
@@ -186,6 +188,16 @@ export async function apiLogout(): Promise<void> {
 
 export async function apiGetMe(): Promise<{ user: AuthResponse['user'] }> {
   return apiFetch('/api/auth/me');
+}
+
+/** Save some of the signed-in person's preferences (the others stay as they are). */
+export async function apiUpdatePreferences(
+  preferences: NonNullable<AuthResponse['user']['preferences']>,
+): Promise<{ user: AuthResponse['user'] }> {
+  return apiFetch('/api/auth/me/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(preferences),
+  });
 }
 
 export interface ServerConfig {

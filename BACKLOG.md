@@ -255,6 +255,13 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 - **Contents of a new system** can only be proposed once the proposal adding it is applied (its nested diagram doesn't exist before). Proposals that carry a nested diagram's contents would make it one step.
 - **Shapes added by a proposal** are placed beside what they connect to (`layout/placement`), not by the layered layout a new map gets; a large `propose_map` can still crowd one side of a level.
 
+### Canvas looks (paper / board, 2026-12-02) — what's still open
+
+- **Shared links, embeds and README images** always draw in paper (`apps/web/src/editor/canvasStyle.ts` is applied by the editor's renderer and the Export dialog only). A per-project default look, or `?look=board` on embeds, would let a team that works on the board share it that way.
+- **SVG and PDF exports have no card shadows** (the board's shadow is drawn by the canvas renderer, not the SVG markup); colours, fills and corners do carry over.
+- **The minimap, the in-place text editor and portal cards** keep paper colours on the board (portal cards draw their own frame in `PortalRenderer.ts`).
+- **Only two looks**, with fixed palettes. Theme definitions as data (a palette per look) would make more, or a company's own, easy to add.
+
 ### Testing / CI
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.

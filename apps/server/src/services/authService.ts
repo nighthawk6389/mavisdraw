@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { nanoid } from 'nanoid';
 import { eq, or } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { users, sessions } from '../db/schema.js';
+import { users, sessions, type UserPreferences } from '../db/schema.js';
 import { config } from '../config.js';
 import { issuedTokenRevoked } from './accessRevocation.js';
 import { releaseAbandonedAddress } from './unconfirmedAccounts.js';
@@ -34,6 +34,8 @@ export interface UserResponse {
   avatarUrl: string | null;
   /** Confirmed ownership of the email (see services/emailVerification.ts). */
   emailVerified: boolean;
+  /** Their settings that follow them across devices (the canvas style). */
+  preferences: UserPreferences;
   createdAt: string;
   updatedAt: string;
 }
@@ -45,6 +47,7 @@ function toUserResponse(user: typeof users.$inferSelect): UserResponse {
     name: user.name,
     avatarUrl: user.avatarUrl,
     emailVerified: user.emailVerifiedAt !== null,
+    preferences: user.preferences ?? {},
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
@@ -167,6 +170,21 @@ export async function logout(refreshToken: string): Promise<void> {
     .where(
       or(eq(sessions.refreshToken, refreshToken), eq(sessions.previousRefreshToken, refreshToken)),
     );
+}
+
+/** Change some of a person's preferences (the rest stay); their account as it is now. */
+export async function updatePreferences(
+  userId: string,
+  changes: UserPreferences,
+): Promise<UserResponse | null> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  if (!user) return null;
+  const [updated] = await db
+    .update(users)
+    .set({ preferences: { ...(user.preferences ?? {}), ...changes } })
+    .where(eq(users.id, userId))
+    .returning();
+  return updated ? toUserResponse(updated) : null;
 }
 
 export async function getUserById(userId: string): Promise<UserResponse | null> {

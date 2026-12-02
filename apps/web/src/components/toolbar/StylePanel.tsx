@@ -5,6 +5,8 @@ import { useUIStore } from '../../stores/uiStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
 import { useStylePrefs } from '../../stores/stylePrefsStore';
 import { useThemeStore } from '../../stores/themeStore';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
+import { styleColor } from '../../editor/canvasStyle';
 import * as actions from '../../editor/actions';
 import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
@@ -736,6 +738,7 @@ export default function StylePanel({
         <ColorPicker
           label={onlyText ? 'Text colour' : 'Stroke colour'}
           colors={STROKE_COLORS}
+          role="stroke"
           value={strokeColor}
           onChange={(color) => applyToAll({ strokeColor: color }, 'strokeColor')}
         />
@@ -748,6 +751,7 @@ export default function StylePanel({
         <ColorPicker
           label="Background colour"
           colors={BACKGROUND_COLORS}
+          role="fill"
           value={backgroundColor}
           onChange={setBackground}
         />
@@ -935,6 +939,7 @@ export default function StylePanel({
               <ColorPicker
                 label="Text colour"
                 colors={STROKE_COLORS}
+                role="stroke"
                 value={
                   textTargets.every((t) => t.strokeColor === textTargets[0].strokeColor)
                     ? textTargets[0].strokeColor
@@ -1121,16 +1126,20 @@ function Section({
 function ColorPicker({
   label,
   colors,
+  role,
   value,
   onChange,
 }: {
   label: string;
   colors: Swatch[];
+  /** What the colour is for: the board look shows each palette colour its own way. */
+  role: 'stroke' | 'fill';
   /** null: the selection's colours differ */
   value: string | null;
   onChange: (color: string) => void;
 }) {
   const dark = useThemeStore((s) => s.theme === 'dark');
+  const canvasStyle = useCanvasStyleStore((s) => s.style);
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap gap-1">
@@ -1140,7 +1149,8 @@ function ColorPicker({
             className={`mavis-color h-6 w-6 rounded-md border transition-transform duration-100 hover:scale-110 ${
               value === color ? 'border-ui-accent ring-2 ring-ui-accent/30' : 'border-black/10'
             }`}
-            style={{ backgroundColor: color }}
+            // As the canvas draws it for you; what's stored is the palette's colour
+            style={{ backgroundColor: styleColor(color, role, canvasStyle) }}
             onClick={() => onChange(color)}
             title={name}
             aria-label={`${label}: ${name}`}

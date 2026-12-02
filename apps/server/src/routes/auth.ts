@@ -7,6 +7,7 @@ import {
   refreshTokens,
   logout,
   getUserById,
+  updatePreferences,
   signInUser,
   AuthError,
 } from '../services/authService.js';
@@ -40,6 +41,9 @@ const loginSchema = z.object({
 const refreshSchema = z.object({
   refreshToken: z.string().min(1),
 });
+
+/** Preferences a person can set; anything else is refused. */
+const preferencesSchema = z.object({ canvasStyle: z.enum(['paper', 'board']).optional() }).strict();
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   // With SSO_ONLY, everyone signs in through the provider: no passwords
@@ -232,6 +236,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!user) {
       return reply.code(404).send({ error: 'User not found' });
     }
+    return reply.code(200).send({ user });
+  });
+
+  // Change their preferences (the canvas style): only the ones given
+  app.patch('/api/auth/me/preferences', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = preferencesSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Validation failed', details: parsed.error.issues });
+    }
+    const user = await updatePreferences(request.user!.userId, parsed.data);
+    if (!user) return reply.code(404).send({ error: 'User not found' });
     return reply.code(200).send({ user });
   });
 }

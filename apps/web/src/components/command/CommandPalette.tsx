@@ -6,6 +6,7 @@ import { useDiagramStore } from '../../stores/diagramStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useRepoStore } from '../../repo/repoStore';
 import { useUIStore } from '../../stores/uiStore';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { useProposalsStore } from '../../stores/proposalsStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { loadDiagramElements } from '../../services/diagramSync';
@@ -188,6 +189,16 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         title: 'Export…',
         hint: shortcut('Mod+Shift+E'),
         run: () => useUIStore.getState().toggleExportDialog(),
+      },
+      {
+        id: 'cmd-canvas-style',
+        kind: 'command',
+        title: 'Toggle board look',
+        subtitle: 'Cards on a grey board, or ink on white paper: only for you',
+        run: () => {
+          const store = useCanvasStyleStore.getState();
+          store.setStyle(store.style === 'board' ? 'paper' : 'board');
+        },
       },
       {
         id: 'cmd-sketchy',

@@ -3,6 +3,7 @@ import { exportToPng } from '@mavisdraw/export';
 import { CanvasRenderer } from '../components/canvas/CanvasRenderer';
 import { sortByStacking } from '../stores/elementsStore';
 import { whenFontsReady } from './fonts';
+import type { CanvasStyle } from '../editor/canvasStyle';
 
 let offscreen: CanvasRenderer | null = null;
 
@@ -21,6 +22,8 @@ export interface PngOptions {
   background?: string | null;
   /** Embed the scene so the PNG can be re-imported as an editable diagram. */
   embedScene?: { diagrams: Diagram[]; rootDiagramId: string } | null;
+  /** The look to draw it in (the embedded scene keeps its stored colours). Default paper. */
+  canvasStyle?: CanvasStyle;
 }
 
 /** Render elements (one diagram) to a PNG blob exactly as they look on the canvas. */
@@ -30,6 +33,7 @@ export async function renderElementsToPng(
 ): Promise<Blob> {
   await whenFontsReady();
   const renderer = exportRenderer();
+  renderer.setCanvasStyle(options.canvasStyle ?? 'paper');
   const ordered = sortByStacking(elements.filter((el) => !el.isDeleted));
   renderer.setElementsContext(ordered);
   return exportToPng(

@@ -45,6 +45,18 @@ import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
 import { wrapLines } from '../../utils/textLayout';
 import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
+import { CANVAS_BACKGROUND, dressElement, type CanvasStyle } from '../../editor/canvasStyle';
+
+/** Shapes that sit on the board as cards (the board style's shadow). */
+const CARD_TYPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'portal',
+]);
 
 /** A hex colour at an opacity (rough.js fills take one colour). */
 function withAlpha(hex: string, alpha: number): string {
@@ -162,6 +174,10 @@ export class CanvasRenderer {
    * are drawn inverted so they show as they are.
    */
   private darkMode = false;
+  /** How this person sees the canvas (editor/canvasStyle.ts): colours, fills, the board. */
+  private canvasStyle: CanvasStyle = 'paper';
+  /** Each element as the style draws it, made once per element object. */
+  private dressed = new WeakMap<MavisElement, MavisElement>();
   /** The rough.js canvas that draws into each context (bitmaps have their own). */
   private roughByCtx = new Map<CanvasRenderingContext2D, RoughCanvas>();
   private needsInteractiveRedraw = true;
@@ -279,6 +295,31 @@ export class CanvasRenderer {
     this.needsStaticRedraw = true;
     this.needsFullStaticRedraw = true;
     this.wake();
+  }
+
+  /** Paper or board: how shapes and the background are coloured for this person. */
+  setCanvasStyle(style: CanvasStyle): void {
+    if (style === this.canvasStyle) return;
+    this.canvasStyle = style;
+    this.dressed = new WeakMap();
+    this.needsStaticRedraw = true;
+    this.needsFullStaticRedraw = true;
+    this.wake();
+  }
+
+  getCanvasStyle(): CanvasStyle {
+    return this.canvasStyle;
+  }
+
+  /** An element as this person's style draws it (the same object on paper). */
+  private dress<T extends MavisElement>(element: T, style: CanvasStyle): T {
+    if (style === 'paper') return element;
+    let dressed = this.dressed.get(element);
+    if (!dressed) {
+      dressed = dressElement(element, style);
+      this.dressed.set(element, dressed);
+    }
+    return dressed as T;
   }
 
   invalidateStatic(full = false): void {
@@ -526,7 +567,14 @@ export class CanvasRenderer {
     background: boolean,
   ): number {
     const vp = this.viewport.getViewport();
-    if (background) ctx.clearRect(0, 0, width, height);
+    if (background) {
+      ctx.clearRect(0, 0, width, height);
+      // The board is a colour of its own; paper is the page behind the canvas
+      if (this.canvasStyle !== 'paper') {
+        ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
+        ctx.fillRect(0, 0, width, height);
+      }
+    }
 
     // Apply viewport transform
     ctx.save();
@@ -535,7 +583,15 @@ export class CanvasRenderer {
 
     // Draw grid
     if (background) {
-      this.gridRenderer.render(ctx, vp, width, height, state.gridSize, state.showGrid);
+      this.gridRenderer.render(
+        ctx,
+        vp,
+        width,
+        height,
+        state.gridSize,
+        state.showGrid,
+        CANVAS_BACKGROUND[this.canvasStyle].dots,
+      );
     }
 
     // Draw each committed element that intersects the visible area
@@ -832,10 +888,13 @@ export class CanvasRenderer {
 
   renderElement(
     ctx: CanvasRenderingContext2D,
-    element: MavisElement,
+    stored: MavisElement,
     renderMode: RenderMode,
     portalActiveUsers?: Map<string, number>,
+    /** The look to draw it in: this person's, unless asked (thumbnails are always paper). */
+    style: CanvasStyle = this.canvasStyle,
   ): void {
+    const element = this.dress(stored, style);
     // Connector labels are positioned by their connector, not by themselves
     if (element.type === 'text' && element.containerId) {
       const container = this.elementsMap.get(element.containerId);
@@ -872,6 +931,20 @@ export class CanvasRenderer {
     const dependsOnOthers = element.type === 'portal';
     this.cacheElement = renderMode === 'sketchy' && !dependsOnOthers ? element : null;
     this.cachePart = 0;
+
+    // On the board, cards sit on it with a soft shadow (clean lines only:
+    // a sketch's many strokes would each cast one)
+    const card =
+      style === 'board' &&
+      renderMode === 'clean' &&
+      CARD_TYPES.has(element.type) &&
+      element.backgroundColor !== 'transparent' &&
+      element.fillStyle !== 'none';
+    if (card) {
+      ctx.shadowColor = 'rgba(16, 24, 40, 0.12)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+    }
 
     switch (element.type) {
       case 'rectangle':
@@ -918,6 +991,11 @@ export class CanvasRenderer {
         break;
     }
 
+    if (card) {
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+    }
     if (element.icon) this.renderIcon(ctx, element);
 
     this.cacheElement = null;

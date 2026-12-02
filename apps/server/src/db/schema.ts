@@ -15,6 +15,12 @@ import { relations } from 'drizzle-orm';
 
 // ── Users ────────────────────────────────────────────────────
 
+/** A person's settings that follow them across devices. */
+export interface UserPreferences {
+  /** How they see the canvas: 'paper' (ink on white) or 'board' (cards on a grey board). */
+  canvasStyle?: 'paper' | 'board';
+}
+
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
   email: varchar('email', { length: 255 }).notNull().unique(),
@@ -28,6 +34,8 @@ export const users = pgTable('users', {
    * sent to it). Until then, invites to the address aren't granted to them.
    */
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  /** How they like MavisDraw (the canvas style), following them across devices. */
+  preferences: jsonb('preferences').$type<UserPreferences>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

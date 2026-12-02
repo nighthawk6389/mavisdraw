@@ -1,5 +1,12 @@
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
+import {
+  CANVAS_BACKGROUND,
+  CANVAS_STYLES,
+  dressElement,
+  type CanvasStyle,
+} from '../../editor/canvasStyle';
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -73,6 +80,11 @@ export default function ExportDialog() {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalDialog(dialogRef, toggleExportDialog, showExportDialog);
   const renderMode = useUIStore((s) => s.renderMode);
+  // Pictures come out in the look chosen here: yours, unless you pick the other
+  const viewerStyle = useCanvasStyleStore((s) => s.style);
+  const [pickedLook, setPickedLook] = useState<CanvasStyle | null>(null);
+  const look = pickedLook ?? viewerStyle;
+  const lookBackground = CANVAS_BACKGROUND[look].background;
 
   const [format, setFormatState] = useState<ExportFormat>(lastFormat);
   const setFormat = (next: ExportFormat) => {
@@ -125,14 +137,15 @@ export default function ExportDialog() {
         }
 
         case 'svg': {
-          const svgString = exportToSvg(currentElements, {
+          const dressed = currentElements.map((el) => dressElement(el, look));
+          const svgString = exportToSvg(dressed, {
             format: 'svg',
             includeBackground,
             scale: 1,
             includeNestedDiagrams: includeNested,
             renderMode,
             padding: 20,
-          }, includeBackground ? '#ffffff' : undefined);
+          }, includeBackground ? lookBackground : undefined);
           const blob = new Blob([svgString], { type: 'image/svg+xml' });
           downloadBlob(blob, `${filename}.svg`);
           break;
@@ -221,8 +234,9 @@ export default function ExportDialog() {
           const blob = await renderElementsToPng(visible, {
             renderMode,
             scale,
-            background: includeBackground ? '#ffffff' : null,
+            background: includeBackground ? lookBackground : null,
             embedScene: embedScene ? { diagrams, rootDiagramId } : null,
+            canvasStyle: look,
           });
           downloadBlob(blob, `${filename}.png`);
           break;
@@ -242,11 +256,12 @@ export default function ExportDialog() {
           }
           for (const [id, els] of elementsByDiagram) elementsByDiagram.set(id, sortByStacking(els));
           renderer.setElementsContext(allElements.filter((el) => !el.isDeleted));
+          renderer.setCanvasStyle(look);
           // Active diagram first, then the rest of the hierarchy (one page each)
           const ordered = [
             ...diagrams.filter((d) => d.id === activeDiagramId),
             ...diagrams.filter((d) => d.id !== activeDiagramId),
-          ];
+          ].map((d) => ({ ...d, viewBackgroundColor: lookBackground }));
           const blob = await exportToPdf(
             ordered,
             elementsByDiagram,
@@ -273,7 +288,17 @@ export default function ExportDialog() {
     } finally {
       setIsExporting(false);
     }
-  }, [format, includeBackground, scale, embedScene, includeNested, renderMode, toggleExportDialog]);
+  }, [
+    format,
+    includeBackground,
+    scale,
+    embedScene,
+    includeNested,
+    renderMode,
+    look,
+    lookBackground,
+    toggleExportDialog,
+  ]);
 
   // What a picture of the diagram on screen will look like
   const isImage = format === 'png' || format === 'svg' || format === 'pdf';
@@ -285,7 +310,7 @@ export default function ExportDialog() {
     );
     if (onScreen.length === 0) return null;
     const svg = exportToSvg(
-      onScreen,
+      onScreen.map((el) => dressElement(el, look)),
       {
         format: 'svg',
         includeBackground,
@@ -294,10 +319,18 @@ export default function ExportDialog() {
         renderMode,
         padding: 20,
       },
-      includeBackground ? '#ffffff' : undefined,
+      includeBackground ? lookBackground : undefined,
     );
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  }, [showExportDialog, isImage, includeBackground, renderMode, activeDiagramId]);
+  }, [
+    showExportDialog,
+    isImage,
+    includeBackground,
+    renderMode,
+    activeDiagramId,
+    look,
+    lookBackground,
+  ]);
 
   if (!showExportDialog) return null;
 
@@ -339,6 +372,21 @@ export default function ExportDialog() {
           )}
 
           {/* Format-specific options */}
+          {isImage && (
+            <div>
+              <label className="block text-xs font-medium text-ui-muted mb-1">Look</label>
+              <Select
+                data-testid="export-look"
+                label="Look"
+                value={look}
+                options={CANVAS_STYLES.map((s) => ({
+                  value: s.id,
+                  label: s.id === viewerStyle ? `${s.name} (as you see it)` : s.name,
+                }))}
+                onChange={(v) => setPickedLook(v as CanvasStyle)}
+              />
+            </div>
+          )}
           {(format === 'png' || format === 'svg' || format === 'pdf') && (
             <label className="flex items-center gap-2 text-sm text-ui-fg">
               <input

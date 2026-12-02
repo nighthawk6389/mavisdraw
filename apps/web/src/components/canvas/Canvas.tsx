@@ -65,6 +65,7 @@ import type {
   Point,
 } from '@mavisdraw/types';
 import { useThemeStore } from '../../stores/themeStore';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import CanvasAnnouncer from './CanvasAnnouncer';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -163,6 +164,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const endSelectionBox = useSelectionStore((s) => s.endSelectionBox);
 
   const renderMode = useUIStore((s) => s.renderMode);
+  const canvasStyle = useCanvasStyleStore((s) => s.style);
   const theme = useThemeStore((s) => s.theme);
   const showGrid = useUIStore((s) => s.showGrid);
   const gridSize = useUIStore((s) => s.gridSize);
@@ -587,7 +589,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         visibleElements,
         currentRenderMode,
         (ctx: CanvasRenderingContext2D, element: MavisElement, mode: RenderMode) => {
-          renderer.renderElement(ctx, element, mode);
+          // In the default look: a thumbnail is kept on the map, seen by everyone
+          renderer.renderElement(ctx, element, mode, undefined, 'paper');
         },
       );
 
@@ -854,6 +857,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const renderer = new CanvasRenderer(staticCanvas, interactiveCanvas);
     rendererRef.current = renderer;
     renderer.setDarkMode(useThemeStore.getState().theme === 'dark');
+    renderer.setCanvasStyle(useCanvasStyleStore.getState().style);
 
     const { width, height } = container.getBoundingClientRect();
     renderer.resize(width, height);
@@ -1302,6 +1306,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   useEffect(() => {
     rendererRef.current?.setDarkMode(theme === 'dark');
   }, [theme]);
+
+  // Paper or board: this person's look (the map's colours stay as stored)
+  useEffect(() => {
+    rendererRef.current?.setCanvasStyle(canvasStyle);
+  }, [canvasStyle]);
 
   useEffect(
     () =>

@@ -19,6 +19,8 @@ export interface AuthUser {
   avatarUrl: string | null;
   /** Has the account confirmed its email? Invites to it wait until then. */
   emailVerified?: boolean;
+  /** Settings that follow them across devices (the canvas style). */
+  preferences?: { canvasStyle?: 'paper' | 'board' };
   createdAt: string;
   updatedAt: string;
 }

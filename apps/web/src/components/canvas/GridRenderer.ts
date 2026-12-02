@@ -27,6 +27,8 @@ export class GridRenderer {
     canvasHeight: number,
     gridSize: number,
     showGrid: boolean,
+    /** The dots' colour (the canvas style's). */
+    dotColor = '#e0e0e0',
   ): void {
     if (!showGrid) return;
 
@@ -62,7 +64,7 @@ export class GridRenderer {
     const baseRadius = 1;
     const radius = Math.max(0.5, Math.min(2, baseRadius / zoom));
 
-    ctx.fillStyle = '#e0e0e0';
+    ctx.fillStyle = dotColor;
 
     // We draw directly in canvas-space (the viewport transform is already
     // applied on the context before this method is called).

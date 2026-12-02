@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import ToolButton, { type ToolTip } from './ToolButton';
 import { useUIStore } from '../../stores/uiStore';
 import { useThemeStore } from '../../stores/themeStore';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { shortcut } from '../../utils/platform';
 import { SlidersIcon } from './icons';
 
@@ -37,6 +38,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
     renderMode: useUIStore((s) => s.renderMode),
   };
   const theme = useThemeStore((s) => s.theme);
+  const canvasStyle = useCanvasStyleStore((s) => s.style);
 
   const toggles: Toggle[] = [
     {
@@ -84,6 +86,14 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
         const state = useUIStore.getState();
         state.setRenderMode(state.renderMode === 'sketchy' ? 'clean' : 'sketchy');
       },
+    },
+    {
+      id: 'board',
+      label: 'Board look',
+      checked: canvasStyle === 'board',
+      toggle: () =>
+        useCanvasStyleStore.getState().setStyle(canvasStyle === 'board' ? 'paper' : 'board'),
+      testId: 'board-look-toggle',
     },
     {
       id: 'dark',
