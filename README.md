@@ -326,4 +326,4 @@ auto-laid out — a flat README diagram becomes a navigable, multi-level map.
 
 ## License
 
-Private — not yet open sourced.
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

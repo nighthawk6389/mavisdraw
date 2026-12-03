@@ -1,6 +1,7 @@
 {
   "name": "mavisdraw",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Draw an architecture map from scratch, laid out, with the right shape for each part, and create it in MavisDraw or propose it as changes for review; and check a repository against its MavisDraw architecture map: what changed in its services, databases, topics and calls, whether the map shows it, and the update it needs, proposed for review.",
   "author": {
     "name": "MavisDraw"
