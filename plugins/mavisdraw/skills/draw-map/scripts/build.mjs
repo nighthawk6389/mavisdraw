@@ -3973,6 +3973,422 @@ function checkMarkdown(markdown) {
 // ../export/src/layoutScene.ts
 var dagreNs = __toESM(require_dagre(), 1);
 
+// ../math/dist/elbow.js
+function getConnectionSide(px, py, x, y, width, height) {
+  const distTop = Math.abs(py - y);
+  const distBottom = Math.abs(py - (y + height));
+  const distLeft = Math.abs(px - x);
+  const distRight = Math.abs(px - (x + width));
+  const min = Math.min(distTop, distBottom, distLeft, distRight);
+  if (min === distTop)
+    return "top";
+  if (min === distBottom)
+    return "bottom";
+  if (min === distLeft)
+    return "left";
+  return "right";
+}
+function facingSides(a, b) {
+  const gapX = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const gapY = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
+  const acx = a.x + a.width / 2;
+  const acy = a.y + a.height / 2;
+  const bcx = b.x + b.width / 2;
+  const bcy = b.y + b.height / 2;
+  if (gapX >= gapY)
+    return bcx >= acx ? ["right", "left"] : ["left", "right"];
+  return bcy >= acy ? ["bottom", "top"] : ["top", "bottom"];
+}
+function anchorSide(anchor) {
+  return getConnectionSide(anchor[0], anchor[1], 0, 0, 1, 1);
+}
+function anchorPoint(box, anchor, gap = 0) {
+  let x = box.x + anchor[0] * box.width;
+  let y = box.y + anchor[1] * box.height;
+  switch (anchorSide(anchor)) {
+    case "top":
+      y -= gap;
+      break;
+    case "bottom":
+      y += gap;
+      break;
+    case "left":
+      x -= gap;
+      break;
+    default:
+      x += gap;
+  }
+  return [x, y];
+}
+function sideMidpoint(box, side, gap = 0) {
+  switch (side) {
+    case "top":
+      return [box.x + box.width / 2, box.y - gap];
+    case "bottom":
+      return [box.x + box.width / 2, box.y + box.height + gap];
+    case "left":
+      return [box.x - gap, box.y + box.height / 2];
+    default:
+      return [box.x + box.width + gap, box.y + box.height / 2];
+  }
+}
+var MARGIN = 20;
+var ALIGN_THRESHOLD = 5;
+function calculateElbowRoute(start, end, startDir, endDir) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  if (Math.abs(dx) < ALIGN_THRESHOLD && Math.abs(dy) < ALIGN_THRESHOLD) {
+    return [start, end];
+  }
+  if (Math.abs(dx) < ALIGN_THRESHOLD) {
+    return [start, end];
+  }
+  if (Math.abs(dy) < ALIGN_THRESHOLD) {
+    return [start, end];
+  }
+  if (startDir && endDir) {
+    return routeBothDirections(start, end, startDir, endDir);
+  }
+  if (startDir) {
+    return routeStartDirection(start, end, startDir);
+  }
+  if (endDir) {
+    return routeEndDirection(start, end, endDir);
+  }
+  if (Math.abs(dx) > Math.abs(dy)) {
+    const midX = start[0] + dx / 2;
+    return [start, [midX, start[1]], [midX, end[1]], end];
+  } else {
+    const midY = start[1] + dy / 2;
+    return [start, [start[0], midY], [end[0], midY], end];
+  }
+}
+var BEND_COST = 60;
+var OFF_CENTRE_COST = 1e-4;
+var DIRS = [
+  [1, 0],
+  // right
+  [0, 1],
+  // down
+  [-1, 0],
+  // left
+  [0, -1]
+  // up
+];
+var DIR_OF_SIDE = { right: 0, bottom: 1, left: 2, top: 3 };
+var ELBOW_OBSTACLE_REACH = 160;
+var OBSTACLE_REACH = ELBOW_OBSTACLE_REACH;
+var MAX_OBSTACLES = 24;
+function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0) {
+  if (lane && startBox && endBox)
+    return laneRoute(start, end, startBox, endBox, obstacles, lane);
+  const startDir = startBox ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height) : null;
+  const endDir = endBox ? getConnectionSide(end[0], end[1], endBox.x, endBox.y, endBox.width, endBox.height) : null;
+  const joined = [startBox, endBox].filter((b) => !!b);
+  const from = startDir ? departPoint(start, startDir) : start;
+  const to = endDir ? departPoint(end, endDir) : end;
+  const others = obstaclesInTheWay(from, to, joined, obstacles);
+  if (others.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others);
+    if (around)
+      return around;
+  }
+  if (joined.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined, []);
+    if (around)
+      return around;
+  }
+  return calculateElbowRoute(start, end, startDir, endDir);
+}
+function laneRoute(start, end, startBox, endBox, obstacles, lane) {
+  const side = getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height);
+  const along = isVertical(side) ? [1, 0] : [0, 1];
+  const middle = (p) => [
+    p[0] - lane * along[0],
+    p[1] - lane * along[1]
+  ];
+  const a = middle(start);
+  const b = middle(end);
+  const backwards = a[0] > b[0] || a[0] === b[0] && a[1] > b[1];
+  const route = backwards ? routeElbow(b, a, endBox, startBox, obstacles).reverse() : routeElbow(a, b, startBox, endBox, obstacles);
+  return offsetRoute(route, lane, along, start, end);
+}
+function offsetRoute(route, lane, along, start, end) {
+  if (route.length <= 2)
+    return [start, end];
+  const left = route.slice(1).map((q, i) => {
+    const p = route[i];
+    return [Math.sign(q[1] - p[1]), -Math.sign(q[0] - p[0])];
+  });
+  const by = lane * (left[0][0] * along[0] + left[0][1] * along[1]);
+  if (!by)
+    return route;
+  const moved = route.map((p, i) => {
+    const before = left[i - 1];
+    const after = left[i];
+    let [x, y] = p;
+    if (after)
+      [x, y] = [x + by * after[0], y + by * after[1]];
+    if (before && after && before[0] * after[0] + before[1] * after[1] === 0) {
+      [x, y] = [x + by * before[0], y + by * before[1]];
+    } else if (before && !after) {
+      [x, y] = [x + by * before[0], y + by * before[1]];
+    }
+    return [x, y];
+  });
+  moved[0] = start;
+  moved[moved.length - 1] = end;
+  return simplifyRoute(moved);
+}
+function obstaclesInTheWay(from, to, joined, obstacles) {
+  if (obstacles.length === 0)
+    return [];
+  const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
+  const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
+  const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
+  const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
+  const pad = MARGIN - 1;
+  const holds = (b, x, y, by = pad) => x > b.x - by && x < b.x + b.width + by && y > b.y - by && y < b.y + b.height + by;
+  const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const cx = (from[0] + to[0]) / 2;
+  const cy = (from[1] + to[1]) / 2;
+  const near = [];
+  for (const b of obstacles) {
+    if (b.width <= 0 || b.height <= 0)
+      continue;
+    if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0)
+      continue;
+    if (joined.some((j) => j === b || overlaps(j, b)))
+      continue;
+    if (holds(b, from[0], from[1]) || holds(b, to[0], to[1]))
+      continue;
+    const d = Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) + Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
+    near.push({ box: b, d });
+  }
+  near.sort((p, q) => p.d - q.d);
+  return near.slice(0, MAX_OBSTACLES).map((n) => n.box);
+}
+var Frontier = class {
+  items = [];
+  get size() {
+    return this.items.length;
+  }
+  push(item) {
+    const a = this.items;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const parent = i - 1 >> 1;
+      if (a[parent].f <= a[i].f)
+        break;
+      [a[parent], a[i]] = [a[i], a[parent]];
+      i = parent;
+    }
+  }
+  pop() {
+    const a = this.items;
+    const top = a[0];
+    const last = a.pop();
+    if (a.length > 0 && last) {
+      a[0] = last;
+      let i = 0;
+      for (; ; ) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l].f < a[m].f)
+          m = l;
+        if (r < a.length && a[r].f < a[m].f)
+          m = r;
+        if (m === i)
+          break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
+};
+function routeAroundBoxes(start, startDir, end, endDir, joined, others) {
+  const boxes = [...joined, ...others];
+  if (boxes.length === 0)
+    return null;
+  const pad = MARGIN - 1;
+  const walls = boxes.map((b) => ({
+    x0: b.x - pad,
+    y0: b.y - pad,
+    x1: b.x + b.width + pad,
+    y1: b.y + b.height + pad
+  }));
+  const from = startDir ? departPoint(start, startDir) : start;
+  const to = endDir ? departPoint(end, endDir) : end;
+  const inside = (x, y) => walls.some((w) => x > w.x0 && x < w.x1 && y > w.y0 && y < w.y1);
+  if (inside(from[0], from[1]) || inside(to[0], to[1]))
+    return null;
+  const crosses = (x1, y1, x2, y2) => walls.some((w) => y1 === y2 ? y1 > w.y0 && y1 < w.y1 && Math.max(x1, x2) > w.x0 && Math.min(x1, x2) < w.x1 : x1 > w.x0 && x1 < w.x1 && Math.max(y1, y2) > w.y0 && Math.min(y1, y2) < w.y1);
+  const xs = /* @__PURE__ */ new Set([from[0], to[0], (from[0] + to[0]) / 2]);
+  const ys = /* @__PURE__ */ new Set([from[1], to[1], (from[1] + to[1]) / 2]);
+  for (const b of boxes) {
+    xs.add(b.x - MARGIN);
+    xs.add(b.x + b.width + MARGIN);
+    ys.add(b.y - MARGIN);
+    ys.add(b.y + b.height + MARGIN);
+  }
+  for (const a of boxes) {
+    let right = null;
+    let below = null;
+    for (const b of boxes) {
+      if (b.x > a.x + a.width && (!right || b.x < right.x))
+        right = b;
+      if (b.y > a.y + a.height && (!below || b.y < below.y))
+        below = b;
+    }
+    if (right)
+      xs.add((a.x + a.width + right.x) / 2);
+    if (below)
+      ys.add((a.y + a.height + below.y) / 2);
+  }
+  const X = Array.from(xs).sort((p, q) => p - q);
+  const Y = Array.from(ys).sort((p, q) => p - q);
+  const fi = X.indexOf(from[0]);
+  const fj = Y.indexOf(from[1]);
+  const ti = X.indexOf(to[0]);
+  const tj = Y.indexOf(to[1]);
+  const midX = (from[0] + to[0]) / 2;
+  const midY = (from[1] + to[1]) / 2;
+  const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
+  const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
+  const key = (i, j, d) => (i * Y.length + j) * 5 + (d + 1);
+  const best = /* @__PURE__ */ new Map();
+  const cameFrom = /* @__PURE__ */ new Map();
+  const heuristic = (i, j) => Math.abs(X[i] - to[0]) + Math.abs(Y[j] - to[1]);
+  const open = new Frontier();
+  open.push({ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) });
+  best.set(key(fi, fj, firstDir), 0);
+  let goal = null;
+  while (open.size > 0) {
+    const node = open.pop();
+    if (node.g > (best.get(key(node.i, node.j, node.d)) ?? Infinity))
+      continue;
+    if (goal && node.f >= goal.g)
+      break;
+    if (node.i === ti && node.j === tj) {
+      const total = node.g + (lastDir >= 0 && node.d !== lastDir ? BEND_COST : 0);
+      if (!goal || total < goal.g)
+        goal = { ...node, g: total };
+      continue;
+    }
+    for (let d = 0; d < 4; d++) {
+      if (node.d >= 0 && d === (node.d + 2) % 4)
+        continue;
+      const i = node.i + DIRS[d][0];
+      const j = node.j + DIRS[d][1];
+      if (i < 0 || j < 0 || i >= X.length || j >= Y.length)
+        continue;
+      if (inside(X[i], Y[j]) || crosses(X[node.i], Y[node.j], X[i], Y[j]))
+        continue;
+      const length = Math.abs(X[i] - X[node.i]) + Math.abs(Y[j] - Y[node.j]);
+      const offCentre = d % 2 === 0 ? Math.abs(Y[j] - midY) : Math.abs(X[i] - midX);
+      const g = node.g + length * (1 + offCentre * OFF_CENTRE_COST) + (node.d >= 0 && d !== node.d ? BEND_COST : 0);
+      const k2 = key(i, j, d);
+      if (g >= (best.get(k2) ?? Infinity))
+        continue;
+      best.set(k2, g);
+      cameFrom.set(k2, key(node.i, node.j, node.d));
+      open.push({ i, j, d, g, f: g + heuristic(i, j) });
+    }
+  }
+  if (!goal)
+    return null;
+  const path = [];
+  let k = key(goal.i, goal.j, goal.d);
+  while (k !== void 0) {
+    const cell = Math.floor(k / 5);
+    path.unshift([X[Math.floor(cell / Y.length)], Y[cell % Y.length]]);
+    k = cameFrom.get(k);
+  }
+  return simplifyRoute([start, ...path, end]);
+}
+function simplifyRoute(points) {
+  const out = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1])
+      continue;
+    const before = out[out.length - 2];
+    if (before && last && (before[0] === last[0] && last[0] === p[0] || before[1] === last[1] && last[1] === p[1])) {
+      out[out.length - 1] = p;
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
+}
+function departPoint(pt, dir) {
+  switch (dir) {
+    case "top":
+      return [pt[0], pt[1] - MARGIN];
+    case "bottom":
+      return [pt[0], pt[1] + MARGIN];
+    case "left":
+      return [pt[0] - MARGIN, pt[1]];
+    case "right":
+      return [pt[0] + MARGIN, pt[1]];
+  }
+}
+function isVertical(dir) {
+  return dir === "top" || dir === "bottom";
+}
+function routeBothDirections(start, end, startDir, endDir) {
+  const depart = departPoint(start, startDir);
+  const approach = departPoint(end, endDir);
+  if (isVertical(startDir) && isVertical(endDir)) {
+    const midY = (depart[1] + approach[1]) / 2;
+    return [
+      start,
+      depart,
+      [depart[0], midY],
+      [approach[0], midY],
+      approach,
+      end
+    ];
+  }
+  if (!isVertical(startDir) && !isVertical(endDir)) {
+    const midX = (depart[0] + approach[0]) / 2;
+    return [
+      start,
+      depart,
+      [midX, depart[1]],
+      [midX, approach[1]],
+      approach,
+      end
+    ];
+  }
+  if (isVertical(startDir)) {
+    const corner = [depart[0], approach[1]];
+    return [start, depart, corner, approach, end];
+  } else {
+    const corner = [approach[0], depart[1]];
+    return [start, depart, corner, approach, end];
+  }
+}
+function routeStartDirection(start, end, startDir) {
+  const depart = departPoint(start, startDir);
+  if (isVertical(startDir)) {
+    return [start, depart, [end[0], depart[1]], end];
+  } else {
+    return [start, depart, [depart[0], end[1]], end];
+  }
+}
+function routeEndDirection(start, end, endDir) {
+  const approach = departPoint(end, endDir);
+  if (isVertical(endDir)) {
+    return [start, [start[0], approach[1]], approach, end];
+  } else {
+    return [start, [approach[0], start[1]], approach, end];
+  }
+}
+
 // ../export/src/stencils.ts
 var f = (n) => String(Math.round(n * 100) / 100);
 var clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -4633,106 +5049,6 @@ var BY_ID = new Map(STENCILS.map((s) => [s.id, s]));
 function stencilById(id) {
   return typeof id === "string" ? BY_ID.get(id) ?? null : null;
 }
-function pathPolygons(d, stepsPerArc = 10) {
-  const t = d.trim().split(/\s+/);
-  const out = [];
-  let poly2 = [];
-  let x = 0;
-  let y = 0;
-  for (let i = 0; i < t.length; ) {
-    const cmd = t[i++];
-    if (cmd === "M") {
-      if (poly2.length > 1) out.push(poly2);
-      x = Number(t[i++]);
-      y = Number(t[i++]);
-      poly2 = [[x, y]];
-    } else if (cmd === "L") {
-      x = Number(t[i++]);
-      y = Number(t[i++]);
-      poly2.push([x, y]);
-    } else if (cmd === "A") {
-      const rx = Math.abs(Number(t[i++]));
-      const ry = Math.abs(Number(t[i++]));
-      i++;
-      const large = t[i++] === "1";
-      const sweep = t[i++] === "1";
-      const x2 = Number(t[i++]);
-      const y2 = Number(t[i++]);
-      poly2.push(...arcPoints(x, y, rx, ry, large, sweep, x2, y2, stepsPerArc));
-      x = x2;
-      y = y2;
-    } else if (cmd === "Z") {
-      continue;
-    } else {
-      throw new Error(`Unexpected path command "${cmd}"`);
-    }
-  }
-  if (poly2.length > 1) out.push(poly2);
-  return out;
-}
-function arcPoints(x1, y1, rx, ry, large, sweep, x2, y2, steps) {
-  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) return [[x2, y2]];
-  const dx = (x1 - x2) / 2;
-  const dy = (y1 - y2) / 2;
-  const lambda = dx * dx / (rx * rx) + dy * dy / (ry * ry);
-  if (lambda > 1) {
-    rx *= Math.sqrt(lambda);
-    ry *= Math.sqrt(lambda);
-  }
-  const num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx;
-  const den = rx * rx * dy * dy + ry * ry * dx * dx;
-  const coef = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
-  const cxp = coef * rx * dy / ry;
-  const cyp = -coef * ry * dx / rx;
-  const cx = cxp + (x1 + x2) / 2;
-  const cy = cyp + (y1 + y2) / 2;
-  const angle = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-  const start = angle(1, 0, (dx - cxp) / rx, (dy - cyp) / ry);
-  let delta = angle((dx - cxp) / rx, (dy - cyp) / ry, (-dx - cxp) / rx, (-dy - cyp) / ry);
-  if (!sweep && delta > 0) delta -= 2 * Math.PI;
-  if (sweep && delta < 0) delta += 2 * Math.PI;
-  const n = Math.max(2, Math.ceil(steps * Math.abs(delta) / Math.PI));
-  const pts = [];
-  for (let k = 1; k <= n; k++) {
-    const a = start + delta * k / n;
-    pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
-  }
-  pts[pts.length - 1] = [x2, y2];
-  return pts;
-}
-var silhouettes = /* @__PURE__ */ new Map();
-function stencilOutline(id, w, h) {
-  const def = stencilById(id);
-  if (!def || !(w > 0) || !(h > 0)) return null;
-  const key = `${def.id}:${w}:${h}`;
-  let polys = silhouettes.get(key);
-  if (!polys) {
-    polys = pathPolygons(def.outline?.(w, h) ?? def.paths(w, h).body);
-    if (silhouettes.size > 500) silhouettes.clear();
-    silhouettes.set(key, polys);
-  }
-  return polys;
-}
-function outlineExit(polys, cx, cy, tx, ty) {
-  const dx = tx - cx;
-  const dy = ty - cy;
-  if (dx === 0 && dy === 0) return null;
-  let best = -1;
-  for (const poly2 of polys) {
-    for (let i = 0; i < poly2.length; i++) {
-      const [ax, ay] = poly2[i];
-      const [bx, by] = poly2[(i + 1) % poly2.length];
-      const ex = bx - ax;
-      const ey = by - ay;
-      const den = dx * ey - dy * ex;
-      if (Math.abs(den) < 1e-9) continue;
-      const t = ((ax - cx) * ey - (ay - cy) * ex) / den;
-      const u = ((ax - cx) * dy - (ay - cy) * dx) / den;
-      if (t > 0 && u >= 0 && u <= 1 && t > best) best = t;
-    }
-  }
-  return best > 0 ? [cx + dx * best, cy + dy * best] : null;
-}
 function stencilInsets(id, w, h) {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS;
 }
@@ -5075,45 +5391,6 @@ function heightFor(el, size, label) {
   const caps = insetsOf(probe);
   return Math.ceil((needed + LABEL_PADDING * 2) / k + caps.top + caps.bottom);
 }
-function exitPoint(el, to, gap = END_GAP) {
-  const cx = el.x + el.width / 2;
-  const cy = el.y + el.height / 2;
-  const dx = to.x - cx;
-  const dy = to.y - cy;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  let t;
-  const stencil = stencilOf(el);
-  const polys = stencil ? stencilOutline(stencil, el.width, el.height) : null;
-  const hit = polys ? outlineExit(polys, el.width / 2, el.height / 2, to.x - el.x, to.y - el.y) : null;
-  if (hit) {
-    return { x: el.x + hit[0] + ux * gap, y: el.y + hit[1] + uy * gap };
-  }
-  const hw = el.width / 2;
-  const hh = el.height / 2;
-  if (el.type === "ellipse") {
-    t = 1 / Math.sqrt(ux * ux / (hw * hw) + uy * uy / (hh * hh));
-  } else if (el.type === "diamond") {
-    t = 1 / (Math.abs(ux) / hw + Math.abs(uy) / hh);
-  } else {
-    t = Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity);
-  }
-  return { x: cx + ux * (t + gap), y: cy + uy * (t + gap) };
-}
-function segmentCrossesBox(a, b, el, margin) {
-  const x0 = el.x - margin;
-  const y0 = el.y - margin;
-  const x1 = el.x + el.width + margin;
-  const y1 = el.y + el.height + margin;
-  const steps = Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6));
-  for (let i = 1; i < steps; i++) {
-    const x = a.x + (b.x - a.x) * i / steps;
-    const y = a.y + (b.y - a.y) * i / steps;
-    if (x > x0 && x < x1 && y > y0 && y < y1) return true;
-  }
-  return false;
-}
 function midpointOf(path) {
   let total = 0;
   for (let i = 1; i < path.length; i++) {
@@ -5175,48 +5452,49 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     const label = labelOf(n.id);
     if (label) Object.assign(label, labelBox(n));
   }
-  const centre = (el) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
-  const straight = [];
-  const routed = [];
-  arrows.forEach((a, i) => {
+  const ends = arrows.map((a) => {
     const from = byId.get(a.startBinding.elementId);
     const to = byId.get(a.endBinding.elementId);
-    const laid = g.edge({ v: from.id, w: to.id, name: `e${i}` });
-    const bends = (laid?.points ?? []).map(shift).slice(1, -1);
-    straight.push([exitPoint(from, centre(to)), exitPoint(to, centre(from))]);
-    routed.push(
-      bends.length > 0 ? [exitPoint(from, bends[0]), ...bends, exitPoint(to, bends[bends.length - 1])] : null
-    );
+    const [fromSide, toSide] = facingSides(from, to);
+    return { from, to, fromSide, toSide };
   });
-  const paths = arrows.map((_, i) => routed[i] ?? straight[i]);
-  const crossingsOf = (i, path) => paths.reduce((n, other, j) => j !== i && pathsCross(path, other) ? n + 1 : n, 0);
-  const labelAt = (i, path) => {
-    const mid = midpointOf(path);
-    const width = estimateTextWidth(labelled[i], 14) + 10;
-    const height = 14 * 1.25;
-    return { x: mid.x - width / 2, y: mid.y - height / 2, width, height };
-  };
-  const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  arrows.forEach((a, i) => {
-    if (!routed[i]) return;
-    const from = a.startBinding.elementId;
-    const to = a.endBinding.elementId;
-    const [start, end] = straight[i];
-    const blocked = nodes.some(
-      (n) => n.id !== from && n.id !== to && segmentCrossesBox(start, end, n, 8)
-    );
-    let crowdedLabel = false;
-    if (labelled[i]) {
-      const box = labelAt(i, straight[i]);
-      crowdedLabel = nodes.some((n) => n.id !== from && n.id !== to && overlaps(box, n)) || arrows.some((_, j) => j !== i && !!labelled[j] && overlaps(box, labelAt(j, paths[j])));
+  const onSide = /* @__PURE__ */ new Map();
+  ends.forEach((e, i) => {
+    const centre = (el) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+    for (const [shape, side, end, other] of [
+      [e.from, e.fromSide, "start", e.to],
+      [e.to, e.toSide, "end", e.from]
+    ]) {
+      const key = `${shape.id}:${side}`;
+      onSide.set(key, [...onSide.get(key) ?? [], { arrow: i, end, toward: centre(other) }]);
     }
-    if (!blocked && !crowdedLabel && crossingsOf(i, straight[i]) <= crossingsOf(i, routed[i])) {
-      paths[i] = straight[i];
-    }
+  });
+  const pinned = /* @__PURE__ */ new Map();
+  for (const [key, list] of onSide) {
+    if (list.length < 2) continue;
+    const side = key.slice(key.lastIndexOf(":") + 1);
+    const across = side === "top" || side === "bottom";
+    list.sort((p, q) => across ? p.toward.x - q.toward.x : p.toward.y - q.toward.y);
+    list.forEach((entry, k) => {
+      const f2 = 0.2 + 0.6 * (k + 1) / (list.length + 1);
+      const anchor = side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
+      pinned.set(`${entry.arrow}:${entry.end}`, anchor);
+    });
+  }
+  const paths = arrows.map((a, i) => {
+    const { from, to, fromSide, toSide } = ends[i];
+    const startAnchor = pinned.get(`${i}:start`);
+    const endAnchor = pinned.get(`${i}:end`);
+    const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
+    const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
+    if (startAnchor) a.startBinding = { ...a.startBinding, anchor: startAnchor };
+    if (endAnchor) a.endBinding = { ...a.endBinding, anchor: endAnchor };
+    const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
+    return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
   arrows.forEach((a, i) => {
     const path = paths[i];
-    a.routingMode = path.length > 2 ? "curved" : "straight";
+    a.routingMode = "elbow";
     a.x = path[0].x;
     a.y = path[0].y;
     a.points = path.map((p) => [p.x - path[0].x, p.y - path[0].y]);

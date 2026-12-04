@@ -7,9 +7,9 @@ allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/build.mjs *)
 # Draw an architecture map for MavisDraw
 
 You write the map as MavisDraw's Markdown: what the parts are and how they connect, no positions.
-The script lays it out the way MavisDraw does (in layers, connectors kept from crossing, each part
-drawn as its pattern in its colours) and writes the `.mavisdraw` file. It also reports what will read
-badly, so you can fix the map before anyone opens it.
+The script lays it out the way MavisDraw does (in layers, right-angled connectors kept from
+crossing, each part drawn as its pattern in its colours) and writes the `.mavisdraw` file. It also
+reports what will read badly, so you can fix the map before anyone opens it.
 
 How good the map looks depends far more on **what you put in it** than on the layout. Follow the
 rules in step 3: they are what keeps a map from turning into spaghetti.

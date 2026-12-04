@@ -7,14 +7,15 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { cylinderPaths, queuePaths } from './library.js';
 import {
-  outlineExit,
-  patternColors,
-  stencilById,
-  stencilInsets,
-  stencilOutline,
-} from './stencils.js';
+  anchorPoint,
+  facingSides,
+  routeElbow,
+  sideMidpoint,
+  type ConnectionSide,
+} from '@mavisdraw/math';
+import { cylinderPaths, queuePaths } from './library.js';
+import { patternColors, stencilById, stencilInsets } from './stencils.js';
 
 const dagre = (dagreNs as unknown as { default?: typeof dagreNs }).default ?? dagreNs;
 
@@ -159,51 +160,6 @@ function heightFor(
   return Math.ceil((needed + LABEL_PADDING * 2) / k + caps.top + caps.bottom);
 }
 
-/** Where a line from a shape's middle toward `to` leaves its outline, `gap` beyond it. */
-function exitPoint(el: MavisElement, to: Point, gap = END_GAP): Point {
-  const cx = el.x + el.width / 2;
-  const cy = el.y + el.height / 2;
-  const dx = to.x - cx;
-  const dy = to.y - cy;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  let t: number;
-  const stencil = stencilOf(el);
-  const polys = stencil ? stencilOutline(stencil, el.width, el.height) : null;
-  const hit = polys
-    ? outlineExit(polys, el.width / 2, el.height / 2, to.x - el.x, to.y - el.y)
-    : null;
-  if (hit) {
-    return { x: el.x + hit[0] + ux * gap, y: el.y + hit[1] + uy * gap };
-  }
-  const hw = el.width / 2;
-  const hh = el.height / 2;
-  if (el.type === 'ellipse') {
-    t = 1 / Math.sqrt((ux * ux) / (hw * hw) + (uy * uy) / (hh * hh));
-  } else if (el.type === 'diamond') {
-    t = 1 / (Math.abs(ux) / hw + Math.abs(uy) / hh);
-  } else {
-    t = Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity);
-  }
-  return { x: cx + ux * (t + gap), y: cy + uy * (t + gap) };
-}
-
-function segmentCrossesBox(a: Point, b: Point, el: MavisElement, margin: number): boolean {
-  const x0 = el.x - margin;
-  const y0 = el.y - margin;
-  const x1 = el.x + el.width + margin;
-  const y1 = el.y + el.height + margin;
-  // Sampled: short segments, small boxes; exact enough to decide on a bend
-  const steps = Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6));
-  for (let i = 1; i < steps; i++) {
-    const x = a.x + ((b.x - a.x) * i) / steps;
-    const y = a.y + ((b.y - a.y) * i) / steps;
-    if (x > x0 && x < x1 && y > y0 && y < y1) return true;
-  }
-  return false;
-}
-
 /** The point halfway along a path (by length). */
 function midpointOf(path: Point[]): Point {
   let total = 0;
@@ -281,65 +237,62 @@ function layoutLevel(
     if (label) Object.assign(label, labelBox(n));
   }
 
-  // Each connector's path: the layout's route around what's between (it
-  // keeps crossings down), or straight where that's clear
-  const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
-  const straight: Point[][] = [];
-  const routed: Array<Point[] | null> = [];
-  arrows.forEach((a, i) => {
+  // Each connector at right angles, as the editor routes one (elbow): from
+  // the middle of the side facing the other shape to the middle of the side
+  // facing back, around the shapes in the way. Shapes in line get a straight
+  // one (the route is a single leg).
+  // Which side of each shape each end leaves from or arrives at
+  const ends = arrows.map((a) => {
     const from = byId.get(a.startBinding!.elementId)!;
     const to = byId.get(a.endBinding!.elementId)!;
-    const laid = g.edge({ v: from.id, w: to.id, name: `e${i}` }) as
-      | { points?: Point[] }
-      | undefined;
-    const bends = (laid?.points ?? []).map(shift).slice(1, -1);
-    straight.push([exitPoint(from, centre(to)), exitPoint(to, centre(from))]);
-    routed.push(
-      bends.length > 0
-        ? [exitPoint(from, bends[0]), ...bends, exitPoint(to, bends[bends.length - 1])]
-        : null,
-    );
+    const [fromSide, toSide] = facingSides(from, to);
+    return { from, to, fromSide, toSide };
   });
-  const paths: Point[][] = arrows.map((_, i) => routed[i] ?? straight[i]);
-  const crossingsOf = (i: number, path: Point[]) =>
-    paths.reduce((n, other, j) => (j !== i && pathsCross(path, other) ? n + 1 : n), 0);
-  // Where a label would sit on a path (its middle), and whether it'd land on
-  // a shape or another label there
-  const labelAt = (i: number, path: Point[]) => {
-    const mid = midpointOf(path);
-    const width = estimateTextWidth(labelled[i], 14) + 10;
-    const height = 14 * 1.25;
-    return { x: mid.x - width / 2, y: mid.y - height / 2, width, height };
-  };
-  const overlaps = (
-    a: { x: number; y: number; width: number; height: number },
-    b: { x: number; y: number; width: number; height: number },
-  ) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  arrows.forEach((a, i) => {
-    if (!routed[i]) return;
-    const from = a.startBinding!.elementId;
-    const to = a.endBinding!.elementId;
-    const [start, end] = straight[i];
-    // Kept on its route when a straight line would cut through a shape, put
-    // its label on something, or cross more connectors
-    const blocked = nodes.some(
-      (n) => n.id !== from && n.id !== to && segmentCrossesBox(start, end, n, 8),
-    );
-    let crowdedLabel = false;
-    if (labelled[i]) {
-      const box = labelAt(i, straight[i]);
-      crowdedLabel =
-        nodes.some((n) => n.id !== from && n.id !== to && overlaps(box, n)) ||
-        arrows.some((_, j) => j !== i && !!labelled[j] && overlaps(box, labelAt(j, paths[j])));
+  // Several on one side spread along it, in the order of where they go, so
+  // they don't share a stub or stack their labels; one alone is in the middle
+  const onSide = new Map<string, Array<{ arrow: number; end: 'start' | 'end'; toward: Point }>>();
+  ends.forEach((e, i) => {
+    const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+    for (const [shape, side, end, other] of [
+      [e.from, e.fromSide, 'start', e.to],
+      [e.to, e.toSide, 'end', e.from],
+    ] as const) {
+      const key = `${shape.id}:${side}`;
+      onSide.set(key, [...(onSide.get(key) ?? []), { arrow: i, end, toward: centre(other) }]);
     }
-    if (!blocked && !crowdedLabel && crossingsOf(i, straight[i]) <= crossingsOf(i, routed[i]!)) {
-      paths[i] = straight[i];
-    }
+  });
+  const pinned = new Map<string, [number, number]>();
+  for (const [key, list] of onSide) {
+    if (list.length < 2) continue;
+    const side = key.slice(key.lastIndexOf(':') + 1) as ConnectionSide;
+    const across = side === 'top' || side === 'bottom';
+    list.sort((p, q) => (across ? p.toward.x - q.toward.x : p.toward.y - q.toward.y));
+    list.forEach((entry, k) => {
+      // Kept off the corners: spread over the middle of the side
+      const f = 0.2 + (0.6 * (k + 1)) / (list.length + 1);
+      const anchor: [number, number] =
+        side === 'top' ? [f, 0] : side === 'bottom' ? [f, 1] : side === 'left' ? [0, f] : [1, f];
+      pinned.set(`${entry.arrow}:${entry.end}`, anchor);
+    });
+  }
+  const paths: Point[][] = arrows.map((a, i) => {
+    const { from, to, fromSide, toSide } = ends[i];
+    const startAnchor = pinned.get(`${i}:start`);
+    const endAnchor = pinned.get(`${i}:end`);
+    const start = startAnchor
+      ? anchorPoint(from, startAnchor, END_GAP)
+      : sideMidpoint(from, fromSide, END_GAP);
+    const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
+    // Pinned where they're spread, so the editor keeps them apart
+    if (startAnchor) a.startBinding = { ...a.startBinding!, anchor: startAnchor };
+    if (endAnchor) a.endBinding = { ...a.endBinding!, anchor: endAnchor };
+    const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
+    return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
 
   arrows.forEach((a, i) => {
     const path = paths[i];
-    a.routingMode = path.length > 2 ? 'curved' : 'straight';
+    a.routingMode = 'elbow';
     a.x = path[0].x;
     a.y = path[0].y;
     a.points = path.map((p) => [p.x - path[0].x, p.y - path[0].y] as [number, number]);

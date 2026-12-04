@@ -211,7 +211,7 @@ When MavisDraw **exports** a diagram to this format:
 When MavisDraw **imports** from this format:
 
 1. **Shapes keep their type** — `[ellipse]`, `[diamond]`, `[cylinder]` and `[queue]` are drawn as such, `[portal]` as a portal, anything else as a rectangle; `(pattern: …)` on a `[rectangle]` draws that pattern (topic, gateway, cache…).
-2. **Each level is laid out in layers along its connections** (`layoutScene` in `@mavisdraw/export`, the same layout the draw-map skill uses): each pattern at its own size and in its colours, top to bottom or left to right, whichever crosses fewer connectors, and connectors straight unless that would cut through a shape or cross another. `deserializeScene` alone places shapes in a 4-column grid (250px by 150px from (100, 100)); importing in the app lays them out.
+2. **Each level is laid out in layers along its connections** (`layoutScene` in `@mavisdraw/export`, the same layout the draw-map skill uses): each pattern at its own size and in its colours, top to bottom or left to right, whichever crosses fewer connectors, and connectors at right angles (straight when the shapes line up), routed around shapes in the way and spread along a side when several share it. `deserializeScene` alone places shapes in a 4-column grid (250px by 150px from (100, 100)); importing in the app lays them out.
 3. **Connection labels create bound text elements** on the arrow.
 4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title.
 5. **Unresolved labels in connections are silently skipped** — if a connection references a label that doesn't exist in the Elements section, the arrow is not created.

@@ -147,6 +147,26 @@ describe('laying out a map written in Markdown', () => {
     ]);
   });
 
+  it('draws connectors at right angles, spread along a side they share', () => {
+    const arrows = live.filter((el) => el.type === 'arrow') as LinearElement[];
+    for (const a of arrows) {
+      expect(a.routingMode).toBe('elbow');
+      // Every leg horizontal or vertical
+      for (let k = 1; k < a.points.length; k++) {
+        const [x0, y0] = a.points[k - 1];
+        const [x1, y1] = a.points[k];
+        expect(Math.abs(x1 - x0) < 0.5 || Math.abs(y1 - y0) < 0.5).toBe(true);
+      }
+    }
+    // The topic's two subscribers leave it from different points, pinned there
+    const topic = named(live, 'order.placed');
+    const out = arrows.filter((a) => a.startBinding?.elementId === topic.id);
+    expect(out).toHaveLength(2);
+    const starts = out.map((a) => `${a.x},${a.y}`);
+    expect(new Set(starts).size).toBe(2);
+    expect(out.every((a) => !!a.startBinding?.anchor)).toBe(true);
+  });
+
   it('picks the direction that crosses least, unless told', () => {
     // A level where top to bottom tangles: auto does at least as well as either
     const crossings = (direction: 'auto' | 'TB' | 'LR') =>
