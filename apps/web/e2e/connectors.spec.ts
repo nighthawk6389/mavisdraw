@@ -608,6 +608,51 @@ test.describe('Connectors', () => {
     expect(await boxes()).toHaveLength(2);
   });
 
+  test('a connector dragged from a hovered shape’s arrow is pulled onto a box it comes near', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // its right arrow is at (258, 130)
+    await page.keyboard.press('r');
+    await drag(page, [500, 60], [640, 220]);
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    const [first, second] = (await elements(page)).filter((e) => e.type === 'rectangle');
+
+    // Grab the arrow and let go 30 px short of the other box, away from its side's dot
+    await page.mouse.move(b.x + 160, b.y + 130);
+    await page.mouse.move(b.x + 245, b.y + 130, { steps: 6 });
+    await page.mouse.move(b.x + 258, b.y + 130, { steps: 4 });
+    await page.mouse.down();
+    await page.mouse.move(b.x + 400, b.y + 100, { steps: 8 });
+    await page.mouse.move(b.x + 470, b.y + 90, { steps: 6 });
+    await page.mouse.up();
+
+    // Caught: attached to it, its end on the box's outline (not where it was let go)
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+    expect(arrow.startBinding?.elementId).toBe(first.id);
+    expect(arrow.endBinding?.elementId).toBe(second.id);
+    const end = arrow.points![arrow.points!.length - 1];
+    expect(arrow.x + end[0]).toBeCloseTo(second.x, 0);
+    await expect(page.getByTestId('shape-offer')).toHaveCount(0);
+
+    // With Ctrl held, the same drag stays where it's let go
+    await page.keyboard.press('Escape');
+    await page.mouse.move(b.x + 160, b.y + 130);
+    await page.mouse.move(b.x + 245, b.y + 130, { steps: 6 });
+    await page.mouse.move(b.x + 258, b.y + 130, { steps: 4 });
+    await page.mouse.down();
+    await page.keyboard.down('Control');
+    await page.mouse.move(b.x + 400, b.y + 100, { steps: 8 });
+    await page.mouse.move(b.x + 470, b.y + 90, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    const free = (await elements(page))
+      .filter((e) => e.type === 'arrow')
+      .find((e) => e.id !== arrow.id)!;
+    expect(free.endBinding ?? null).toBeNull();
+  });
+
   test('the first bend of a straight connector curves it; Straight puts the corner back', async ({
     page,
   }) => {

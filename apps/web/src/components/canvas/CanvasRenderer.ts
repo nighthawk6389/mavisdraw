@@ -2336,7 +2336,8 @@ export class CanvasRenderer {
     };
     for (const p of getQuickAddPoints(element, zoom)) {
       const isHovered = hovered === p.position;
-      const size = (isHovered ? 8 : 6) / zoom;
+      // Big and solid enough to read as something to grab (Miro), larger under the pointer
+      const size = (isHovered ? 11 : 9) / zoom;
       const [dx, dy] = away[p.position];
       // Tip ahead, base behind, square to the direction
       const tip = { x: p.x + dx * size, y: p.y + dy * size };
@@ -2347,12 +2348,16 @@ export class CanvasRenderer {
       ctx.lineTo(back.x - dy * size, back.y + dx * size);
       ctx.lineTo(back.x + dy * size, back.y - dx * size);
       ctx.closePath();
-      ctx.globalAlpha = isHovered ? 1 : 0.55;
-      ctx.fillStyle = isHovered ? '#2563eb' : '#4a90d9';
+      ctx.globalAlpha = isHovered ? 1 : 0.9;
+      ctx.shadowColor = 'rgba(16, 24, 40, 0.25)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+      ctx.fillStyle = isHovered ? '#2563eb' : '#3b82f6';
       ctx.fill();
+      ctx.shadowColor = 'transparent';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5 / zoom;
+      ctx.lineWidth = 2 / zoom;
       ctx.stroke();
       ctx.restore();
     }

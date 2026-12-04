@@ -1,3 +1,4 @@
+import { getBindingEdgePoint } from '../../stores/elementBindings';
 import { describe, it, expect, vi } from 'vitest';
 import {
   InteractionManager,
@@ -648,12 +649,57 @@ describe('connectors attach where people expect', () => {
   });
 
   it('attaches just outside a shape at the same distance on screen at any zoom', () => {
-    const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
+    // Big enough on screen that the pointer is well away from its side's dot
+    const h = harness([rect('b', 400, 100, 400, 400)], { tool: 'arrow' });
     h.callbacks.getViewport().setViewport({ scrollX: 0, scrollY: 0, zoom: 0.25 });
     // 12 screen px left of b's left edge (48 canvas units), away from its
-    // connection dot (that would fix the side): still attaches
+    // connection dot (that would fix the side): still attaches, onto the outline
     h.drag([0, 28], [400 * 0.25 - 12, 28]);
-    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 48);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
+  });
+
+  it('shows a shape’s arrows when hovering anywhere over it, not only near its edge', () => {
+    const h = harness([rect('big', 100, 100, 400, 300)]);
+    // The middle of a big box: 150 px from every edge
+    h.mgr.onPointerMove(300, 250, { shiftKey: false });
+    expect(h.mgr.getQuickAddTarget()?.id).toBe('big');
+    // Far off it: nothing
+    h.mgr.onPointerMove(900, 900, { shiftKey: false });
+    expect(h.mgr.getQuickAddTarget()).toBeNull();
+  });
+
+  it('pulls a dragged end onto a shape from a wide reach, before letting go (Miro)', () => {
+    const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
+    h.mgr.onPointerDown(100, 140, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(250, 140, { shiftKey: false });
+    // 30 px short of b, away from its side dot: drawn touching b already,
+    // where it will stay (on the outline, facing the start)
+    h.mgr.onPointerMove(370, 140, { shiftKey: false });
+    const drawing = h.mgr.getCreatingElement() as LinearElement;
+    const end = drawing.points[drawing.points.length - 1];
+    const at = getBindingEdgePoint(h.el('b'), 100, 140, 0);
+    expect(drawing.x + end[0]).toBeCloseTo(at.x);
+    expect(drawing.y + end[1]).toBeCloseTo(at.y);
+    expect(at.x).toBeCloseTo(400);
+    h.mgr.onPointerUp(370, 140);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
+  });
+
+  it('snaps onto a side dot it comes near, and stays loose with Ctrl/Cmd held', () => {
+    const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
+    // Near the middle of b's left side (its dot): fixed to that side
+    h.drag([100, 170], [385, 186]);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0, [0, 0.5]);
+
+    const free = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
+    free.drag([100, 140], [380, 140], { ctrlKey: true });
+    expect(free.callbacks.bindArrow).not.toHaveBeenCalled();
+  });
+
+  it('lets an end go free beyond the reach', () => {
+    const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
+    h.drag([100, 140], [350, 140]);
+    expect(h.callbacks.bindArrow).not.toHaveBeenCalled();
   });
 
   it('a click on an elbow connector’s segment changes nothing (only a drag reshapes it)', () => {

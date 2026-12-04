@@ -997,6 +997,11 @@ const BINDABLE_TYPES = new Set([
   'image',
 ]);
 
+/** Can connectors attach to it (shapes and pictures, not lines or text)? */
+export function isBindable(element: MavisElement): boolean {
+  return BINDABLE_TYPES.has(element.type);
+}
+
 /**
  * The shape an arrow endpoint here connects to, and how far outside its
  * outline the end sits (`gap`). Anywhere over a shape connects to it
@@ -1354,7 +1359,7 @@ export function getAnchorDots(
 /** How far outside the outline the add-next arrows sit (screen px): beyond the dots. */
 export const QUICK_ADD_OFFSET_PX = 38;
 /** How close to one of them a press counts (screen px). */
-const QUICK_ADD_HIT_PX = 10;
+const QUICK_ADD_HIT_PX = 14;
 /** Shapes that offer them: the ones a flow step can follow (as Ctrl/Cmd+Arrow adds from). */
 const QUICK_ADD_TYPES = new Set([
   'rectangle',
