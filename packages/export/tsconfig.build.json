@@ -4,5 +4,11 @@
     "noEmit": false,
     "declaration": true
   },
-  "include": ["src/svgMarkup.ts", "src/library.ts", "src/layoutScene.ts", "src/remapScene.ts"]
+  "include": [
+    "src/svgMarkup.ts",
+    "src/library.ts",
+    "src/layoutScene.ts",
+    "src/remapScene.ts",
+    "src/rightAngle.ts"
+  ]
 }

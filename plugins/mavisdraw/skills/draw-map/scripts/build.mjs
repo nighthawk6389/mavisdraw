@@ -4389,6 +4389,61 @@ function routeEndDirection(start, end, endDir) {
   }
 }
 
+// ../export/src/rightAngle.ts
+function rightAngleEnds(boxes, connectors) {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const sides = connectors.map((c) => {
+    const [fromSide, toSide] = facingSides(byId.get(c.from), byId.get(c.to));
+    return { fromSide, toSide };
+  });
+  const onSide = /* @__PURE__ */ new Map();
+  connectors.forEach((c, index) => {
+    const from = byId.get(c.from);
+    const to = byId.get(c.to);
+    const { fromSide, toSide } = sides[index];
+    const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
+    const route = routeElbow(
+      sideMidpoint(from, fromSide),
+      sideMidpoint(to, toSide),
+      from,
+      to,
+      others
+    );
+    const approach = (points, side, fallback) => {
+      const across = side === "top" || side === "bottom";
+      const [x0, y0] = points[0];
+      const turn = points.find(
+        ([x, y]) => across ? Math.abs(x - x0) > 0.5 : Math.abs(y - y0) > 0.5
+      );
+      return turn ? { x: turn[0], y: turn[1] } : fallback;
+    };
+    const starts = approach(route, fromSide, centre(to));
+    const ends = approach([...route].reverse(), toSide, centre(from));
+    for (const [shape, side, end, toward] of [
+      [from, fromSide, "start", starts],
+      [to, toSide, "end", ends]
+    ]) {
+      const key = `${shape.id}\0${side}`;
+      onSide.set(key, [...onSide.get(key) ?? [], { index, end, toward }]);
+    }
+  });
+  const result = sides.map((s) => ({ ...s }));
+  for (const [key, list] of onSide) {
+    if (list.length < 2) continue;
+    const side = key.slice(key.indexOf("\0") + 1);
+    const across = side === "top" || side === "bottom";
+    list.sort((p, q) => across ? p.toward.x - q.toward.x : p.toward.y - q.toward.y);
+    list.forEach((entry, k) => {
+      const f2 = 0.2 + 0.6 * (k + 1) / (list.length + 1);
+      const anchor = side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
+      if (entry.end === "start") result[entry.index].startAnchor = anchor;
+      else result[entry.index].endAnchor = anchor;
+    });
+  }
+  return result;
+}
+
 // ../export/src/stencils.ts
 var f = (n) => String(Math.round(n * 100) / 100);
 var clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -5452,39 +5507,14 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     const label = labelOf(n.id);
     if (label) Object.assign(label, labelBox(n));
   }
-  const ends = arrows.map((a) => {
+  const ends = rightAngleEnds(
+    nodes,
+    arrows.map((a) => ({ from: a.startBinding.elementId, to: a.endBinding.elementId }))
+  );
+  const paths = arrows.map((a, i) => {
     const from = byId.get(a.startBinding.elementId);
     const to = byId.get(a.endBinding.elementId);
-    const [fromSide, toSide] = facingSides(from, to);
-    return { from, to, fromSide, toSide };
-  });
-  const onSide = /* @__PURE__ */ new Map();
-  ends.forEach((e, i) => {
-    const centre = (el) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
-    for (const [shape, side, end, other] of [
-      [e.from, e.fromSide, "start", e.to],
-      [e.to, e.toSide, "end", e.from]
-    ]) {
-      const key = `${shape.id}:${side}`;
-      onSide.set(key, [...onSide.get(key) ?? [], { arrow: i, end, toward: centre(other) }]);
-    }
-  });
-  const pinned = /* @__PURE__ */ new Map();
-  for (const [key, list] of onSide) {
-    if (list.length < 2) continue;
-    const side = key.slice(key.lastIndexOf(":") + 1);
-    const across = side === "top" || side === "bottom";
-    list.sort((p, q) => across ? p.toward.x - q.toward.x : p.toward.y - q.toward.y);
-    list.forEach((entry, k) => {
-      const f2 = 0.2 + 0.6 * (k + 1) / (list.length + 1);
-      const anchor = side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
-      pinned.set(`${entry.arrow}:${entry.end}`, anchor);
-    });
-  }
-  const paths = arrows.map((a, i) => {
-    const { from, to, fromSide, toSide } = ends[i];
-    const startAnchor = pinned.get(`${i}:start`);
-    const endAnchor = pinned.get(`${i}:end`);
+    const { fromSide, toSide, startAnchor, endAnchor } = ends[i];
     const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
     if (startAnchor) a.startBinding = { ...a.startBinding, anchor: startAnchor };
@@ -5513,6 +5543,16 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
       Object.assign(label, { x: mid.x - width / 2, y: mid.y - height / 2, width, height });
     }
   });
+}
+function crossingsOf(arrows) {
+  const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
+  let crossings = 0;
+  for (let i = 0; i < paths.length; i++) {
+    for (let j = i + 1; j < paths.length; j++) {
+      if (pathsCross(paths[i], paths[j])) crossings += 1;
+    }
+  }
+  return crossings;
 }
 function scoreLevel(nodes, arrows) {
   const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
@@ -5577,6 +5617,15 @@ function layoutScene(scene, options = {}) {
     const candidates = direction === "auto" ? ["TB", "LR"].flatMap(
       (d) => RANKERS.map((ranker) => ({ direction: d, ranker }))
     ) : [{ direction, ranker: "network-simplex" }];
+    const rank = (r) => [
+      r.crossings,
+      r.across ? 0 : 1,
+      r.score
+    ];
+    const better = (p, q) => {
+      for (let k = 0; k < p.length; k++) if (p[k] !== q[k]) return p[k] < q[k];
+      return false;
+    };
     let best = null;
     for (const c of candidates) {
       const copies = /* @__PURE__ */ new Map();
@@ -5592,8 +5641,13 @@ function layoutScene(scene, options = {}) {
         return label ? copies.get(label.id) : void 0;
       };
       layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin);
-      const score = scoreLevel(copyNodes, copyArrows);
-      if (!best || score < best.score) best = { score, laid: copies };
+      const found = {
+        score: scoreLevel(copyNodes, copyArrows),
+        crossings: crossingsOf(copyArrows),
+        across: c.direction === "LR" || c.direction === "RL",
+        laid: copies
+      };
+      if (!best || better(rank(found), rank(best))) best = found;
     }
     for (const [id, laid] of best.laid) Object.assign(byId.get(id), laid);
   }

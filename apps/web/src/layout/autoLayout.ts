@@ -1,4 +1,5 @@
 import type { LinearElement, MavisElement, Point } from '@mavisdraw/types';
+import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { useElementsStore } from '../stores/elementsStore';
 
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
@@ -118,7 +119,10 @@ const NODE_TYPES = new Set([
   'image',
 ]);
 
-/** Guess the flow direction of an existing diagram from its connectors. */
+/**
+ * Guess the flow direction of an existing diagram from its connectors:
+ * left to right unless most of them clearly run up or down.
+ */
 function inferDirection(nodes: Map<string, MavisElement>, arrows: LinearElement[]): LayoutDirection {
   let horizontal = 0;
   let vertical = 0;
@@ -127,17 +131,20 @@ function inferDirection(nodes: Map<string, MavisElement>, arrows: LinearElement[
     const to = nodes.get(a.endBinding!.elementId)!;
     const dx = to.x + to.width / 2 - (from.x + from.width / 2);
     const dy = to.y + to.height / 2 - (from.y + from.height / 2);
-    if (Math.abs(dx) > Math.abs(dy)) horizontal += dx >= 0 ? 1 : -1;
+    // A diagonal one counts as across
+    if (Math.abs(dx) >= Math.abs(dy)) horizontal += dx >= 0 ? 1 : -1;
     else vertical += dy >= 0 ? 1 : -1;
   }
-  if (Math.abs(horizontal) > Math.abs(vertical)) return horizontal >= 0 ? 'LR' : 'RL';
-  return vertical >= 0 ? 'TB' : 'BT';
+  // Across unless it clearly runs up and down: a system's data moves across
+  if (Math.abs(vertical) > 2 * Math.abs(horizontal)) return vertical >= 0 ? 'TB' : 'BT';
+  return horizontal >= 0 ? 'LR' : 'RL';
 }
 
 /**
  * "Tidy up": re-lay out the shapes of a diagram (or just `onlyIds`) along
- * their connections, as one undoable step. Labels and arrows follow their
- * shapes; connector bends are reset so routes stay clean.
+ * their connections, as one undoable step, left to right unless it clearly
+ * runs up and down. Labels follow their shapes; connectors become right
+ * angled (elbow), routed afresh.
  */
 export async function tidyUpDiagram(
   diagramId: string,
@@ -163,7 +170,7 @@ export async function tidyUpDiagram(
     arrows.push(el);
   }
 
-  const dir = direction ?? (arrows.length > 0 ? inferDirection(nodes, arrows) : 'TB');
+  const dir = direction ?? (arrows.length > 0 ? inferDirection(nodes, arrows) : 'LR');
   const positions = await computeLayout(
     Array.from(nodes.values()).map((n) => ({ id: n.id, width: n.width, height: n.height })),
     arrows.map((a) => ({
@@ -183,23 +190,40 @@ export async function tidyUpDiagram(
   }
 
   const updates: { id: string; changes: Partial<MavisElement> }[] = [];
+  const laid: LaidBox[] = [];
   for (const [id, p] of positions) {
     updates.push({ id, changes: { x: originX + p.x, y: originY + p.y } });
+    const n = nodes.get(id)!;
+    laid.push({ id, x: originX + p.x, y: originY + p.y, width: n.width, height: n.height });
   }
-  // Straighten connectors; endpoints are re-glued to the moved shapes (and
-  // ones the app routes keep finding their way)
-  for (const a of arrows) {
-    const first = a.points[0];
-    const last = a.points[a.points.length - 1];
+  // Connectors at right angles (elbow), as an imported map's: each between
+  // the sides of its shapes that face each other, several on one side spread
+  // along it and fixed there. The editor routes them around what's in the
+  // way once every shape is in place (re-glued below).
+  const ends = rightAngleEnds(
+    laid,
+    arrows.map((a) => ({ from: a.startBinding!.elementId, to: a.endBinding!.elementId })),
+  );
+  arrows.forEach((a, i) => {
+    const { startAnchor, endAnchor } = ends[i];
+    const binding = (b: NonNullable<LinearElement['startBinding']>, anchor?: [number, number]) => {
+      const { anchor: _old, ...rest } = b;
+      void _old;
+      return anchor ? { ...rest, anchor } : rest;
+    };
     updates.push({
       id: a.id,
       changes: {
-        points: [first, last],
+        routingMode: 'elbow',
+        points: [a.points[0], a.points[a.points.length - 1]],
         elbowManualRoute: false,
-        autoRoute: a.autoRoute,
+        // Its own choice of straight or around would undo the right angles
+        autoRoute: false,
+        startBinding: binding(a.startBinding!, startAnchor),
+        endBinding: binding(a.endBinding!, endAnchor),
       } as Partial<MavisElement>,
     });
-  }
+  });
   useElementsStore.getState().updateElements(updates);
   // Once every shape is in place, each connector's ends again: one end is
   // glued facing where the other was, which may have moved after it

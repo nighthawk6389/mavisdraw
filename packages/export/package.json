@@ -43,6 +43,14 @@
       "types": "./src/stencils.ts",
       "default": "./src/stencils.ts"
     },
+    "./right-angle": {
+      "node": {
+        "types": "./dist/rightAngle.d.ts",
+        "default": "./dist/rightAngle.js"
+      },
+      "types": "./src/rightAngle.ts",
+      "default": "./src/rightAngle.ts"
+    },
     "./remap": {
       "node": {
         "types": "./dist/remapScene.d.ts",

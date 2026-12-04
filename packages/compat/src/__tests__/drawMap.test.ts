@@ -167,6 +167,13 @@ describe('laying out a map written in Markdown', () => {
     expect(out.every((a) => !!a.startBinding?.anchor)).toBe(true);
   });
 
+  it('lays a level out left to right when that crosses no more than top to bottom', () => {
+    // The checkout crosses nothing either way: across, as a system's data moves
+    const shopper = named(live, 'Shopper');
+    const storefront = named(live, 'Storefront');
+    expect(storefront.x).toBeGreaterThan(shopper.x + shopper.width);
+  });
+
   it('picks the direction that crosses least, unless told', () => {
     // A level where top to bottom tangles: auto does at least as well as either
     const crossings = (direction: 'auto' | 'TB' | 'LR') =>

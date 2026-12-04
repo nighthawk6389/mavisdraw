@@ -7,13 +7,8 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import {
-  anchorPoint,
-  facingSides,
-  routeElbow,
-  sideMidpoint,
-  type ConnectionSide,
-} from '@mavisdraw/math';
+import { anchorPoint, routeElbow, sideMidpoint } from '@mavisdraw/math';
+import { rightAngleEnds } from './rightAngle.js';
 import { cylinderPaths, queuePaths } from './library.js';
 import { patternColors, stencilById, stencilInsets } from './stencils.js';
 
@@ -241,44 +236,14 @@ function layoutLevel(
   // the middle of the side facing the other shape to the middle of the side
   // facing back, around the shapes in the way. Shapes in line get a straight
   // one (the route is a single leg).
-  // Which side of each shape each end leaves from or arrives at
-  const ends = arrows.map((a) => {
+  const ends = rightAngleEnds(
+    nodes,
+    arrows.map((a) => ({ from: a.startBinding!.elementId, to: a.endBinding!.elementId })),
+  );
+  const paths: Point[][] = arrows.map((a, i) => {
     const from = byId.get(a.startBinding!.elementId)!;
     const to = byId.get(a.endBinding!.elementId)!;
-    const [fromSide, toSide] = facingSides(from, to);
-    return { from, to, fromSide, toSide };
-  });
-  // Several on one side spread along it, in the order of where they go, so
-  // they don't share a stub or stack their labels; one alone is in the middle
-  const onSide = new Map<string, Array<{ arrow: number; end: 'start' | 'end'; toward: Point }>>();
-  ends.forEach((e, i) => {
-    const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
-    for (const [shape, side, end, other] of [
-      [e.from, e.fromSide, 'start', e.to],
-      [e.to, e.toSide, 'end', e.from],
-    ] as const) {
-      const key = `${shape.id}:${side}`;
-      onSide.set(key, [...(onSide.get(key) ?? []), { arrow: i, end, toward: centre(other) }]);
-    }
-  });
-  const pinned = new Map<string, [number, number]>();
-  for (const [key, list] of onSide) {
-    if (list.length < 2) continue;
-    const side = key.slice(key.lastIndexOf(':') + 1) as ConnectionSide;
-    const across = side === 'top' || side === 'bottom';
-    list.sort((p, q) => (across ? p.toward.x - q.toward.x : p.toward.y - q.toward.y));
-    list.forEach((entry, k) => {
-      // Kept off the corners: spread over the middle of the side
-      const f = 0.2 + (0.6 * (k + 1)) / (list.length + 1);
-      const anchor: [number, number] =
-        side === 'top' ? [f, 0] : side === 'bottom' ? [f, 1] : side === 'left' ? [0, f] : [1, f];
-      pinned.set(`${entry.arrow}:${entry.end}`, anchor);
-    });
-  }
-  const paths: Point[][] = arrows.map((a, i) => {
-    const { from, to, fromSide, toSide } = ends[i];
-    const startAnchor = pinned.get(`${i}:start`);
-    const endAnchor = pinned.get(`${i}:end`);
+    const { fromSide, toSide, startAnchor, endAnchor } = ends[i];
     const start = startAnchor
       ? anchorPoint(from, startAnchor, END_GAP)
       : sideMidpoint(from, fromSide, END_GAP);
@@ -312,6 +277,18 @@ function layoutLevel(
       Object.assign(label, { x: mid.x - width / 2, y: mid.y - height / 2, width, height });
     }
   });
+}
+
+/** How many pairs of a level's connectors cross. */
+function crossingsOf(arrows: LinearElement[]): number {
+  const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
+  let crossings = 0;
+  for (let i = 0; i < paths.length; i++) {
+    for (let j = i + 1; j < paths.length; j++) {
+      if (pathsCross(paths[i], paths[j])) crossings += 1;
+    }
+  }
+  return crossings;
 }
 
 /** How a laid-out level reads: crossings first, then total connector length, then fit on a 16:10 screen. */
@@ -409,7 +386,23 @@ export function layoutScene(
             RANKERS.map((ranker) => ({ direction: d, ranker })),
           )
         : [{ direction, ranker: 'network-simplex' }];
-    let best: { score: number; laid: Map<string, MavisElement> } | null = null;
+    // Left to right unless top to bottom crosses fewer connectors: a system's
+    // data moves across, not usually up and down; then whichever reads best
+    const rank = (r: { crossings: number; across: boolean; score: number }) => [
+      r.crossings,
+      r.across ? 0 : 1,
+      r.score,
+    ];
+    const better = (p: number[], q: number[]) => {
+      for (let k = 0; k < p.length; k++) if (p[k] !== q[k]) return p[k] < q[k];
+      return false;
+    };
+    let best: {
+      score: number;
+      crossings: number;
+      across: boolean;
+      laid: Map<string, MavisElement>;
+    } | null = null;
     for (const c of candidates) {
       // Laid out on copies; the best one's positions are kept
       const copies = new Map<string, MavisElement>();
@@ -425,8 +418,13 @@ export function layoutScene(
         return label ? (copies.get(label.id) as TextElement) : undefined;
       };
       layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin);
-      const score = scoreLevel(copyNodes, copyArrows);
-      if (!best || score < best.score) best = { score, laid: copies };
+      const found = {
+        score: scoreLevel(copyNodes, copyArrows),
+        crossings: crossingsOf(copyArrows),
+        across: c.direction === 'LR' || c.direction === 'RL',
+        laid: copies,
+      };
+      if (!best || better(rank(found), rank(best))) best = found;
     }
     for (const [id, laid] of best!.laid) Object.assign(byId.get(id)!, laid);
   }

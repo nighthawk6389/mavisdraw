@@ -151,6 +151,40 @@ describe('auto-layout', () => {
     expect(Math.min(...Array.from(tb.values()).map((p) => p.x))).toBe(0);
   });
 
+  it('tidy up lays a flow out left to right, its connectors at right angles', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      // Piled up: no direction to keep
+      const el = store().createElement('rectangle', ROOT, 10 * i, 10 * i, 120, 80);
+      store().addElement(el);
+      ids.push(el.id);
+    }
+    // Two from the first: they leave its right side at different points
+    const links: Array<[number, number]> = [
+      [0, 1],
+      [0, 2],
+    ];
+    const arrows = links.map(([a, b]) => {
+      const arrow = store().createElement('arrow', ROOT, 0, 0, 10, 10);
+      store().addElement(arrow);
+      store().updateElement(arrow.id, { autoRoute: true } as Partial<MavisElement>);
+      store().bindArrow(arrow.id, 'start', ids[a], 0);
+      store().bindArrow(arrow.id, 'end', ids[b], 0);
+      return arrow.id;
+    });
+    expect(await tidyUpDiagram(ROOT)).toBe(true);
+    const [first, second, third] = ids.map((id) => store().elements.get(id)!);
+    expect(second.x).toBeGreaterThan(first.x + first.width);
+    expect(third.x).toBeGreaterThan(first.x + first.width);
+    const laid = arrows.map((id) => store().elements.get(id) as LinearElement);
+    for (const a of laid) {
+      expect(a.routingMode).toBe('elbow');
+      expect(a.autoRoute).toBe(false);
+      expect(a.startBinding?.anchor?.[0]).toBe(1);
+    }
+    expect(laid[0].startBinding!.anchor![1]).not.toBe(laid[1].startBinding!.anchor![1]);
+  });
+
   it('tidy up separates overlapping connected shapes in one undo step', async () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {

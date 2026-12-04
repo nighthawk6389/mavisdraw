@@ -136,8 +136,9 @@ It needs Node 18 or later. It writes `checkout.mavisdraw` next to the Markdown (
 shapes nothing connects to, plus any problem in the Markdown (an unknown pattern, a name defined
 twice, a connection to a name that doesn't exist: those come out wrong or are dropped).
 
-The script tries each level top to bottom and left to right and keeps whichever reads best.
-`--direction LR` or `--direction TB` forces one, for a pipeline that should read left to right, say.
+The script lays each level out left to right (data moves across a system), unless top to bottom
+crosses fewer connectors.
+`--direction TB` or `--direction LR` forces one: TB for a hierarchy that reads top down, say.
 
 Then fix the map and build it again, until:
 
