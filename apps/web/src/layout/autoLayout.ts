@@ -1,6 +1,8 @@
-import type { LinearElement, MavisElement, Point } from '@mavisdraw/types';
+import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
+import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
+import { wrappedTextSize } from '../utils/textLayout';
 
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -140,6 +142,29 @@ function inferDirection(nodes: Map<string, MavisElement>, arrows: LinearElement[
   return horizontal >= 0 ? 'LR' : 'RL';
 }
 
+/** Space between a connector's label and the shapes at its ends. */
+const LABEL_MARGIN = 24;
+
+/** How much room a connector's label takes as it's drawn (undefined without one). */
+function labelSize(
+  connector: LinearElement,
+  elements: Map<string, MavisElement>,
+): { width: number; height: number } | undefined {
+  for (const bound of connector.boundElements) {
+    const label = elements.get(bound.id) as TextElement | undefined;
+    if (label?.type !== 'text' || label.isDeleted || !label.text.trim()) continue;
+    const size = wrappedTextSize(
+      label.text,
+      CONNECTOR_LABEL_WIDTH,
+      label.fontSize,
+      label.fontFamily,
+      label.lineHeight,
+    );
+    return { width: size.width + LABEL_MARGIN, height: size.height + LABEL_MARGIN / 2 };
+  }
+  return undefined;
+}
+
 /**
  * "Tidy up": re-lay out the shapes of a diagram (or just `onlyIds`) along
  * their connections, as one undoable step, left to right unless it clearly
@@ -176,7 +201,7 @@ export async function tidyUpDiagram(
     arrows.map((a) => ({
       from: a.startBinding!.elementId,
       to: a.endBinding!.elementId,
-      labelled: a.boundElements.some((b) => b.type === 'text'),
+      label: labelSize(a, all),
     })),
     dir,
   );
