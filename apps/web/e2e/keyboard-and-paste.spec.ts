@@ -67,6 +67,17 @@ test.describe('Keyboard, undo and paste', () => {
     await expect.poll(async () => (await shapes(page)).length).toBe(2);
   });
 
+  test('the context menu keeps your place when the canvas behind it changes', async ({ page }) => {
+    await drawBox(page, 200, 200);
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + 260, b.y + 230, { button: 'right' });
+    const duplicate = page.getByRole('menuitem', { name: 'Duplicate' });
+    await duplicate.focus();
+    await page.keyboard.press('Shift+Alt+D');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(duplicate).toBeFocused();
+  });
+
   test('undo of a delete brings the shape back selected', async ({ page }) => {
     await drawBox(page, 200, 200);
     const [box] = await shapes(page);

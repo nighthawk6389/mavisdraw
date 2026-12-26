@@ -388,9 +388,16 @@ export default function ContextMenu({
   }, [state.x, state.y, items.length]);
 
   // Focus the first item, for keyboard users (highlighted only when the menu
-  // was opened from the keyboard: focus-visible); close on outside click / Escape
+  // was opened from the keyboard: focus-visible). Once: again on a later
+  // render, it would take the arrow keys back to the top
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus({ preventScroll: true });
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')
+      ?.focus({ preventScroll: true });
+  }, []);
+
+  // Close on outside click / Escape
+  useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) onClose();
     };
