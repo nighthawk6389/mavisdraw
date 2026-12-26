@@ -2,6 +2,7 @@ import type { LinearElement, MavisDrawScene, RectangleElement } from '@mavisdraw
 import {
   deserializeScene,
   getBoundText,
+  labelDetails,
   indexComponents,
   parseLink,
   type ComponentInfo,
@@ -85,6 +86,13 @@ function edgesOf(scene: MavisDrawScene, components: ComponentInfo[], diagramId: 
   return edges;
 }
 
+/** The list under a component's name, comparable between a scene and one read from Markdown. */
+function listOf(scene: MavisDrawScene, elementId: string): string {
+  const byId = new Map(scene.elements.map((el) => [el.id, el]));
+  const el = byId.get(elementId);
+  return key(labelDetails((el && getBoundText(el, byId)) ?? ''));
+}
+
 /** Where an element's link goes, comparable between a scene and one read from Markdown. */
 function linkOf(scene: MavisDrawScene, elementId: string): string | null {
   const link = parseLink(scene.elements.find((el) => el.id === elementId)?.link);
@@ -138,6 +146,12 @@ export function diffMap(
       if (link !== (h ? linkOf(scene, h.elementId) : null)) {
         notes.push(
           `"${w.label}" on ${path.join(' › ')}: a proposal can't ${link ? `set its link (${link})` : 'remove its link'}. Change it in the editor.`,
+        );
+      }
+      const list = listOf(desired, w.elementId);
+      if (list !== (h ? listOf(scene, h.elementId) : '')) {
+        notes.push(
+          `"${w.label}" on ${path.join(' › ')}: a proposal can't change the text under its name. Change it in the editor.`,
         );
       }
       if (!h) {

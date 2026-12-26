@@ -271,7 +271,6 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 **Text formatting, still to do**:
 
 - **Pasting from another page or app brings in the words only** (`apps/web/src/editor/richTextField.ts`): `readRuns` could read its bold and italic, and lists need turning into markers (as `packages/compat/src/html.ts` does for draw.io).
-- **A shape's whole label is its component's name**, list and all, on one line in panels, search and the Markdown. Its first line would do when a list follows, but a rename writes the whole label (`packages/llm/src/labels.ts`, `apps/web/src/services/modelSync.ts`).
 - **No strikethrough, code or links on words**, and names of nested systems and frames can't be formatted.
 - **Labels on draw.io connectors aren't imported** (`packages/compat/src/drawio/import.ts` makes a label for a `vertex` only; draw.io also keeps them in `edgeLabel` children).
 

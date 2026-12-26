@@ -6,6 +6,7 @@ import type {
   PortalElement,
   TextElement,
 } from '@mavisdraw/types';
+import { nameIn } from '@mavisdraw/llm';
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -482,12 +483,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         if (el.isDeleted || el.type === 'portal') continue;
         const label = labelOf(el, elements);
         if (!label) continue;
-        const s = score(label, q);
+        // By its name; else by a word in the list under it
+        const name = (el.type === 'text' ? label : nameIn(el, label)) ?? label;
+        const s = score(name, q) || score(label, q) / 2;
         if (s > 0) {
           out.push({
             id: `e-${el.id}`,
             kind: 'element',
-            title: label.replace(/\s+/g, ' '),
+            title: name.replace(/\s+/g, ' '),
             subtitle: (el.type === 'frame' ? 'Frame in ' : '') + pathTitle(diagrams, el.diagramId),
             score: s,
             run: () => goToElement(el),

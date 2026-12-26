@@ -9,7 +9,7 @@ import type {
   RectangleElement,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
-import { getBoundText, getElementLabel } from './labels.js';
+import { getBoundText, getElementLabel, isNote, labelDetails } from './labels.js';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -124,6 +124,10 @@ function serializeDiagram(
       }
       lines.push(line);
       pushLink(el, diagramMap, lines);
+      // The list under its name
+      const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
+      const details = text ? labelDetails(text) : '';
+      if (details) for (const said of details.split('\n')) lines.push(`  - text: ${said}`);
     }
 
     for (const portal of portals) {

@@ -3948,6 +3948,15 @@ function routeEndDirection(start, end, endDir) {
   }
 }
 
+// ../math/dist/text.js
+function listMarker(line2) {
+  const found = /^( *)(?:(•)|(\d{1,3})\.) +/.exec(line2);
+  if (!found)
+    return null;
+  const [all, spaces, bullet, number] = found;
+  return bullet ? { kind: "bullet", indent: spaces.length, length: all.length } : { kind: "number", indent: spaces.length, length: all.length, number: Number(number) };
+}
+
 // ../math/dist/links.js
 var DIAGRAM = "diagram:";
 var MAX_LENGTH = 2048;
@@ -3977,6 +3986,26 @@ function webAddress(typed) {
   if (host.toLowerCase() === "localhost")
     return safeUrl(`http://${text}`);
   return /\.[a-z][a-z0-9-]*$/i.test(host) ? safeUrl(`https://${text}`) : null;
+}
+
+// ../llm/src/labels.ts
+function titleEnd(text) {
+  let at = 0;
+  for (const line2 of text.split("\n")) {
+    if (listMarker(line2)) return text.slice(0, at).trim() ? text.slice(0, at).trimEnd().length : 0;
+    at += line2.length + 1;
+  }
+  return text.length;
+}
+function labelName(text) {
+  const end = titleEnd(text);
+  if (end > 0) return text.slice(0, end).trim();
+  for (const line2 of text.split("\n")) {
+    const marker = listMarker(line2);
+    const words = line2.slice(marker?.length ?? 0).trim();
+    if (words) return marker?.kind === "number" ? line2.trim() : words;
+  }
+  return "";
 }
 
 // ../llm/src/stencils.ts
@@ -4066,6 +4095,14 @@ function deserializeScene(markdown) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
       continue;
     }
+    const textMatch = line2.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
+    if (textMatch) {
+      const shape = ctx.last;
+      if (shape && "connectedTo" in shape) {
+        (shape.details ??= []).push(textMatch[1] ?? "");
+      }
+      continue;
+    }
     const connMatch = trimmed.match(
       /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/
     );
@@ -4084,6 +4121,13 @@ function parseConnectedTo(rest) {
 var nextId = 1;
 function genId() {
   return `parsed_${nextId++}`;
+}
+function labelText({ label, details }) {
+  const under = details?.join("\n") ?? "";
+  if (!under.trim()) return label;
+  const plain = (s) => s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+  return plain(labelName(under)) === plain(label) ? under : `${label}
+${under}`;
 }
 var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "cylinder", "queue"]);
 var ParseContext = class {
@@ -4264,7 +4308,7 @@ var ParseContext = class {
         y: y + 20,
         width: 160,
         height: 40,
-        text: s.label,
+        text: labelText(s),
         fontSize: 16,
         fontFamily: "sans-serif",
         textAlign: "center",

@@ -11,8 +11,9 @@ import type {
   RectangleElement,
   StoredComponent,
   StoredRelationship,
+  TextElement,
 } from '@mavisdraw/types';
-import { getBoundText, getGivenLabel } from './labels.js';
+import { getBoundText, getGivenLabel, isNote, renamedLabel } from './labels.js';
 import { isStencilId, STENCIL_KIND } from './stencils.js';
 
 /**
@@ -36,9 +37,7 @@ export const relationshipId = (sourceId: string, targetId: string) => `${sourceI
 /** Shapes that can show a component (not wiring, text or doodles). */
 const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
 
-/** A sticky note: words beside the diagram, whatever they're in. */
-export const isNote = (el: Pick<MavisElement, 'type'>): boolean =>
-  el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';
+export { isNote };
 
 export const canShowComponent = (el: Pick<MavisElement, 'type'>) =>
   !NOT_COMPONENTS.has(el.type) && !isNote(el);
@@ -394,7 +393,8 @@ export interface RenameEdits {
 /**
  * What renaming a component touches: the label of every appearance on every
  * diagram, and the title of the diagram it opens into. Labels that already
- * read `name` are left alone (no needless version bumps).
+ * read `name` are left alone (no needless version bumps), and the list under
+ * a name stays: it's that drawing's own.
  */
 export function renameEdits(
   scene: Pick<MavisDrawScene, 'diagrams' | 'elements'>,
@@ -422,9 +422,10 @@ export function renameEdits(
     const label = el.boundElements
       .filter((b) => b.type === 'text')
       .map((b) => byId.get(b.id))
-      .find((t) => t?.type === 'text');
-    if (label && (label as { text: string }).text !== name) {
-      out.elements.push({ id: label.id, diagramId: label.diagramId, changes: { text: name } });
+      .find((t): t is TextElement => t?.type === 'text');
+    const text = label && renamedLabel(label.text, name);
+    if (label && text !== undefined && text !== label.text) {
+      out.elements.push({ id: label.id, diagramId: label.diagramId, changes: { text } });
     }
   }
   return out;

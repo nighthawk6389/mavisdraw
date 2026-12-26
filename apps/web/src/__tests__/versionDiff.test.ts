@@ -45,6 +45,14 @@ describe('version diff', () => {
     });
   });
 
+  it('tells a list under a name from the name', () => {
+    const box = make('rectangle');
+    const label = make('text', { containerId: box.id, text: 'Auth\n• a' } as Partial<MavisElement>);
+    const listed = { ...label, text: 'Auth\n• a\n• b', version: 3 } as MavisElement;
+    const [change] = diffDiagrams([box, label], [box, listed]).changes;
+    expect(change).toMatchObject({ name: 'Auth', details: ['List changed'] });
+  });
+
   it('describes style, connection and lock changes; ignores bookkeeping', () => {
     const box = make('rectangle');
     const diff = diffDiagrams(

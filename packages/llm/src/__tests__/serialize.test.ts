@@ -669,8 +669,8 @@ describe('datastores, queues and icons', () => {
   });
 });
 
-describe('labels over several lines (lists)', () => {
-  it('are one line each, and read back as components with their connections', () => {
+describe('labels with a list under their name', () => {
+  it('are called by the name, say the list below it, and read back the same', () => {
     const label = (id: string, containerId: string, text: string) =>
       ({ ...makeBase(), id, type: 'text', containerId, text }) as unknown as TextElement;
     const box = (id: string, labelId: string) =>
@@ -684,7 +684,7 @@ describe('labels over several lines (lists)', () => {
       rootDiagramId: 'root',
       elements: [
         box('a', 'ta'),
-        label('ta', 'a', 'Orders "v2"\n• pays\n• ships'),
+        label('ta', 'a', 'Orders "v2"\n• pays\n   • "card"\n• ships'),
         box('b', 'tb'),
         label('tb', 'b', 'DB'),
         {
@@ -699,9 +699,23 @@ describe('labels over several lines (lists)', () => {
     } as unknown as MavisDrawScene;
 
     const markdown = serializeScene(scene);
-    expect(markdown).toContain(`- "Orders 'v2' • pays • ships" --> "DB"`);
+    expect(markdown).toContain(`- "Orders 'v2'" --> "DB"`);
+    expect(markdown).toContain(
+      `- [rectangle] "Orders 'v2'" → connected to "DB"\n  - text: • pays\n  - text:    • "card"\n  - text: • ships\n`,
+    );
     const read = deserializeScene(markdown);
     expect(read.elements.filter((el) => el.type === 'rectangle')).toHaveLength(2);
     expect(read.elements.filter((el) => el.type === 'arrow')).toHaveLength(1);
+    expect((read.elements.find((el) => el.type === 'text') as TextElement).text).toBe(
+      `Orders 'v2'\n• pays\n   • "card"\n• ships`,
+    );
+  });
+
+  it('that are only a list read back as one', () => {
+    const markdown = '### Elements\n\n- [rectangle] "pay"\n  - text: • pay\n  - text: • ship';
+    const read = deserializeScene(markdown);
+    expect((read.elements.find((el) => el.type === 'text') as TextElement).text).toBe(
+      '• pay\n• ship',
+    );
   });
 });

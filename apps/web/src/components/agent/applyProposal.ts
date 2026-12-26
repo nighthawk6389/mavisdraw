@@ -7,6 +7,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
+import { nameIn, renamedLabel } from '@mavisdraw/llm';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
@@ -73,7 +74,7 @@ function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string 
   for (const b of el.boundElements) {
     if (b.type !== 'text') continue;
     const t = elements.get(b.id) as TextElement | undefined;
-    if (t && !t.isDeleted && t.text.trim()) return t.text.trim();
+    if (t && !t.isDeleted && t.text.trim()) return nameIn(el, t.text);
   }
   return null;
 }
@@ -400,7 +401,11 @@ async function applyTo(
           } else {
             const labelRef = target.boundElements.find((b) => b.type === 'text');
             if (labelRef) {
-              useElementsStore.getState().updateElement(labelRef.id, { text: change.label } as Partial<MavisElement>);
+              const { elements: now, updateElement } = useElementsStore.getState();
+              const label = now.get(labelRef.id) as TextElement | undefined;
+              // (The list under its name stays)
+              const text = renamedLabel(label?.text ?? '', change.label);
+              updateElement(labelRef.id, { text } as Partial<MavisElement>);
             }
           }
         }

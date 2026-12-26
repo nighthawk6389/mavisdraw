@@ -1,4 +1,6 @@
 import type { LinearElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import { labelDetails, nameIn } from '@mavisdraw/llm';
+import { isNote } from '../editor/notes';
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
 
@@ -60,8 +62,8 @@ function labelsOf(elements: MavisElement[]): Map<string, TextElement> {
 }
 
 export function displayName(el: MavisElement, labels: Map<string, TextElement>): string {
-  const label = labels.get(el.id)?.text?.trim();
-  if (label) return label;
+  const name = nameIn(el, labels.get(el.id)?.text);
+  if (name) return name;
   if (el.type === 'portal' && (el as PortalElement).label) return (el as PortalElement).label;
   if (el.type === 'text' && (el as TextElement).text) return (el as TextElement).text;
   if (el.type === 'frame' && el.name) return el.name;
@@ -86,12 +88,17 @@ function describe(
   }
 
   const details: string[] = [];
-  const oldName = labelBefore?.text ?? ownName(before);
-  const newName = labelAfter?.text ?? ownName(after);
+  const oldName = nameIn(before, labelBefore?.text) ?? ownName(before);
+  const newName = nameIn(after, labelAfter?.text) ?? ownName(after);
   if ((oldName ?? '') !== (newName ?? '')) {
     if (!oldName) details.push(`Labeled ${quote(newName!)}`);
     else if (!newName) details.push('Label removed');
     else details.push(`Renamed ${quote(oldName)} → ${quote(newName)}`);
+  }
+  // (What's under its name: a note is all name)
+  if (oldName && newName && !isNote(after)) {
+    const listed = (label?: TextElement) => labelDetails(label?.text ?? '');
+    if (listed(labelBefore) !== listed(labelAfter)) details.push('List changed');
   }
   if (after.type === 'text' && changed.has('text')) {
     details.push(`Text ${quote(String(b.text ?? ''))} → ${quote(String(a.text ?? ''))}`);

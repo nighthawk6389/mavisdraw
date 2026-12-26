@@ -26,6 +26,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
+import { nameIn } from '@mavisdraw/llm';
 import { nanoid } from 'nanoid';
 import { resourceLook, stencilById } from '@mavisdraw/export/library';
 import {
@@ -380,9 +381,8 @@ const portalInto = (diagramId: string) =>
 
 function labelOf(el: MavisElement): string | undefined {
   const id = el.boundElements.find((b) => b.type === 'text')?.id;
-  return id
-    ? (useElementsStore.getState().elements.get(id) as TextElement | undefined)?.text
-    : undefined;
+  const label = id ? (useElementsStore.getState().elements.get(id) as TextElement) : undefined;
+  return nameIn(el, label?.text) ?? undefined;
 }
 
 /** Make sure every level of the project is loaded (portals may be anywhere). */

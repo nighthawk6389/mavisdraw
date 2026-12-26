@@ -139,6 +139,19 @@ Any element can open a web page or another diagram of the map, as an indented su
 | An address | `http`, `https` or `mailto`; without a scheme (`acme.com/x`), `https` is assumed. Anything else is left out. |
 | `"{Diagram title}"` | Another diagram of the map, by its title. For what's *inside* an element, use a portal instead. |
 
+### Text under a name
+
+A shape's name is its label's title. A list under it (and any lines after that) goes below the element, a line each:
+
+```markdown
+- [rectangle] "Orders API"
+  - text: • takes payments
+  - text:    • by card
+  - text: • ships orders
+```
+
+List items start with `• ` or `1. `, and are nested by three spaces. Connections use the name alone.
+
 ### Connections Section
 
 ```
@@ -188,7 +201,7 @@ connections-heading = heading-prefix , " Connections" , newline
 heading         = heading-prefix , " " , text , newline
 heading-prefix  = "##" | "###" | "####" | "#####" | "######"
 
-element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ]
+element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line }
 type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "portal"
 label           = text  (* no double quotes *)
 connection-hint = " → connected to " , label-list
@@ -196,6 +209,7 @@ connection-hint = " → connected to " , label-list
 label-list      = "\"" , label , "\"" , { ", \"" , label , "\"" }
 
 github-line     = "  - github: " , owner , "/" , repo , [ " @ " , path ] , [ " (" , ref , ")" ] , newline
+text-line       = "  - text: " , text , newline
 link-line       = "  - link: " , ( address | "\"" , text , "\"" ) , newline
 
 connection-line = "- \"" , label , "\" " , arrow , [ "[" , text , "]" ] , " \"" , label , "\"" , newline

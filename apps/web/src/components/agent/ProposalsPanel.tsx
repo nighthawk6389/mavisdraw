@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import { nameIn } from '@mavisdraw/llm';
 import { useProposalsStore } from '../../stores/proposalsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useElementsStore } from '../../stores/elementsStore';
@@ -21,8 +22,8 @@ function labelsById(elements: Map<string, MavisElement>): Map<string, string> {
     }
     for (const b of el.boundElements) {
       if (b.type !== 'text') continue;
-      const text = (elements.get(b.id) as TextElement | undefined)?.text.trim();
-      if (text) names.set(el.id, text);
+      const name = nameIn(el, (elements.get(b.id) as TextElement | undefined)?.text);
+      if (name) names.set(el.id, name);
     }
   }
   return names;

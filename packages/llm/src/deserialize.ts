@@ -10,6 +10,7 @@ import type {
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { diagramLink, webAddress } from '@mavisdraw/math';
+import { labelName } from './labels.js';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -99,6 +100,16 @@ export function deserializeScene(markdown: string): MavisDrawScene {
       continue;
     }
 
+    // What the element above says under its name, a line of it each: - text: • item
+    const textMatch = line.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
+    if (textMatch) {
+      const shape = ctx.last;
+      if (shape && 'connectedTo' in shape) {
+        (shape.details ??= []).push(textMatch[1] ?? '');
+      }
+      continue;
+    }
+
     // Connection line: - "from" --> "to" or - "from" -->[label] "to"
     const connMatch = trimmed.match(
       /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/,
@@ -138,6 +149,16 @@ interface ParsedShape {
   stencil?: StencilId;
   /** As written: an address, or a diagram's title in quotes. */
   link?: string;
+  /** Lines under its name: a list. */
+  details?: string[];
+}
+
+/** All a shape's label says: its name and what's under it (whose first item may be the name). */
+function labelText({ label, details }: ParsedShape): string {
+  const under = details?.join('\n') ?? '';
+  if (!under.trim()) return label;
+  const plain = (s: string) => s.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+  return plain(labelName(under)) === plain(label) ? under : `${label}\n${under}`;
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
@@ -375,7 +396,7 @@ class ParseContext {
         y: y + 20,
         width: 160,
         height: 40,
-        text: s.label,
+        text: labelText(s),
         fontSize: 16,
         fontFamily: 'sans-serif',
         textAlign: 'center',

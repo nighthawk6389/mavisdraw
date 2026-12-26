@@ -392,6 +392,18 @@ describe('renaming', () => {
     ]);
   });
 
+  it("keeps the list each drawing has under the name, and doesn't call it by that", () => {
+    const scene = shopScene();
+    const label = scene.elements.find((el) => el.id === 'pg-t') as unknown as { text: string };
+    label.text += '\n• orders\n• refunds';
+    const model = buildProjectModel(scene);
+    expect(componentById(model, 'pg')!.name).not.toContain('•');
+    expect(renameEdits(scene, 'pg', 'Orders DB').elements).toEqual([
+      { id: 'pg-t', diagramId: 'root', changes: { text: 'Orders DB\n• orders\n• refunds' } },
+      { id: 'pg2-t', diagramId: 'api-d', changes: { text: 'Orders DB' } },
+    ]);
+  });
+
   it('leaves labels that already say so alone', () => {
     expect(renameEdits(shopScene(), 'c-api', 'API')).toEqual({ elements: [], diagrams: [] });
   });

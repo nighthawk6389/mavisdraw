@@ -1,5 +1,6 @@
 import { frameContents } from '@mavisdraw/math';
 import type { Diagram, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import { nameIn } from '@mavisdraw/llm';
 import type { TourStop } from '../services/api';
 import { framesInOrder } from '../editor/frames';
 
@@ -15,14 +16,15 @@ export function componentNames(elements: MavisElement[], diagramId: string, limi
   const labels = new Map<string, string>();
   for (const el of live) {
     if (el.type === 'text' && (el as TextElement).containerId && (el as TextElement).text.trim()) {
-      labels.set((el as TextElement).containerId!, (el as TextElement).text.trim());
+      labels.set((el as TextElement).containerId!, (el as TextElement).text);
     }
   }
   const named = live
     .filter((el) => el.type !== 'text' && el.type !== 'arrow' && el.type !== 'line')
     .map((el) => ({
       el,
-      name: labels.get(el.id) ?? (el.type === 'portal' ? (el as PortalElement).label : ''),
+      name:
+        nameIn(el, labels.get(el.id)) ?? (el.type === 'portal' ? (el as PortalElement).label : ''),
     }))
     .filter((x) => x.name)
     .sort((a, b) => Math.round(a.el.y / 80) - Math.round(b.el.y / 80) || a.el.x - b.el.x);

@@ -159,6 +159,69 @@ test.describe('The model in the editor', () => {
       .toEqual(['Web App:2']);
   });
 
+  test('a list under a name is its own drawing’s: renames on either level leave it there', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Lister');
+    await apiCreateProject(context.request, user, 'Listed');
+    await openProject(page, 'Listed');
+    await pasteMermaid(page, [
+      'flowchart LR',
+      '  web[Web App] --> api',
+      '  subgraph platform [Platform]',
+      '    api[API]',
+      '  end',
+    ]);
+    await waitForSaved(page);
+    await isConnected(page);
+    const there = (label: string) =>
+      expect
+        .poll(
+          () =>
+            shape(page, label).then(
+              () => true,
+              () => false,
+            ),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+    const relabel = async (label: string, text: string) => {
+      await click(page, label, 2);
+      await page.keyboard.press(`${mod}+a`);
+      await page.keyboard.type(text);
+      await page.keyboard.press('Escape');
+      await waitForSaved(page);
+    };
+
+    // The same component on both levels
+    await click(page, 'Web App');
+    await page.keyboard.press(`${mod}+c`);
+    await click(page, 'Platform', 2);
+    await there('API');
+    const box = (await interactiveCanvas(page).boundingBox())!;
+    await page.mouse.move(box.x + 120, box.y + 120);
+    await page.keyboard.press(`${mod}+v`);
+    await there('Web App');
+    await waitForSaved(page);
+    await click(page, 'Web App');
+    // (its panel says so once the server knows)
+    await page.getByRole('button', { name: 'All styles' }).click();
+    const panel = page.getByTestId('component-panel');
+    await expect(panel).toContainText('Appears in 2 diagrams', { timeout: 10_000 });
+    await page.getByRole('button', { name: 'All styles' }).click();
+
+    // Renamed here, with a list: the other level gets the name only
+    await relabel('Web App', 'Storefront\n- browse\nbuy');
+    await page.getByTestId('breadcrumb').getByRole('button').first().click();
+    await there('Storefront');
+
+    // Renamed there: the list here stays under the new name
+    await relabel('Storefront', 'Shop');
+    await click(page, 'Platform', 2);
+    await there('Shop\n• browse\n• buy');
+  });
+
   test('details are recorded, and a same-named shape elsewhere can be linked', async ({
     page,
     context,

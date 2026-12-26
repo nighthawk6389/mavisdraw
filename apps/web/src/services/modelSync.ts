@@ -7,7 +7,7 @@ import type {
   ProjectModel,
   TextElement,
 } from '@mavisdraw/types';
-import { canShowComponent, componentById, getGivenLabel } from '@mavisdraw/llm';
+import { canShowComponent, componentById, getGivenLabel, renamedLabel } from '@mavisdraw/llm';
 import { onHistoryApplied, useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -21,7 +21,7 @@ import { apiListDiagrams, apiUpdateComponent } from './api';
  * component a shape shows, and the edits that keep shapes and model in step.
  */
 
-/** A shape's given label (portal label or bound text), or null. */
+/** What a shape's label calls it (portal label, or the name in its text), or null. */
 export function labelFor(elements: Map<string, MavisElement>, id: string): string | null {
   const el = elements.get(id);
   if (!el || el.isDeleted) return null;
@@ -44,7 +44,7 @@ function boundLabel(el: MavisElement, elements: Map<string, MavisElement>): Text
   return null;
 }
 
-/** Set a shape's label text (its portal label or bound text). */
+/** Name a shape in its label (its portal label or bound text); a list under the name stays. */
 function setLabel(el: MavisElement, name: string) {
   const store = useElementsStore.getState();
   if (el.type === 'portal') {
@@ -52,7 +52,11 @@ function setLabel(el: MavisElement, name: string) {
     return;
   }
   const label = boundLabel(el, store.elements);
-  if (label) store.updateElement(label.id, { text: name } as Partial<TextElement>);
+  if (label) {
+    store.updateElement(label.id, {
+      text: renamedLabel(label.text, name),
+    } as Partial<TextElement>);
+  }
 }
 
 /** This shape now shows `component` (and reads its name). One undo step. */

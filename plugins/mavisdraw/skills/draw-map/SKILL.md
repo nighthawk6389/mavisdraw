@@ -127,6 +127,10 @@ When you know the page people need for a component (a runbook, a dashboard, its 
 it on an indented line under it: `  - link: https://…`. Only addresses you were given or found in the
 code: never guess one. `  - link: "Payments"` goes to another diagram of the map.
 
+A box can say more under its name, one indented line each: `  - text: • takes payments` for a list
+(`   • ` for an item inside another, `1. ` for a numbered one). Keep it to two or three short lines; the
+name in quotes stays the name alone, and connections use that.
+
 The full syntax, including GitHub links on portals, is in MavisDraw's `docs/llm-markdown-syntax.md`.
 
 ## 5. Build it and read the report
