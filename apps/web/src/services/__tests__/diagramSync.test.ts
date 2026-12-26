@@ -172,6 +172,21 @@ describe('loading contents', () => {
     expect(sync.isDiagramLoaded('fresh')).toBe(true);
   });
 
+  it('a load begun for a project since left (or opened again) changes nothing', async () => {
+    const pending = deferred<{ diagram: never }>();
+    getDiagram.mockReturnValueOnce(pending.promise);
+    const late = sync.loadDiagramElements('root');
+    sync.resetDiagramSync(['root']);
+    pending.resolve({ diagram: serverDiagram(diagram('root'), [box('late', 1)]) });
+    await late;
+    expect(useElementsStore.getState().elements.has('late')).toBe(false);
+    // Not taken for loaded: it loads when it's next asked for
+    expect(sync.isDiagramLoaded('root')).toBe(false);
+    getDiagram.mockResolvedValueOnce({ diagram: serverDiagram(diagram('root'), [box('x', 1)]) });
+    await sync.loadDiagramElements('root');
+    expect(useElementsStore.getState().elements.has('x')).toBe(true);
+  });
+
   it('any other failure is reported and the load can be retried', async () => {
     getDiagram.mockRejectedValueOnce(new api.ApiError('Access denied', 403));
     await expect(sync.loadDiagramElements('root')).rejects.toMatchObject({ statusCode: 403 });

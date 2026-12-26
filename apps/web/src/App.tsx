@@ -401,26 +401,36 @@ function AgentAccessHost() {
   );
 }
 
-/** Load a project into the editor stores; optionally open a nested diagram. */
-async function loadProject(projectId: string, diagramId: string | null): Promise<void> {
+/**
+ * Load a project into the editor stores; optionally open a nested diagram.
+ * Once it's no longer `wanted` (left, or another opened, while it loaded) it
+ * stops: the stores hold what's open now.
+ */
+async function loadProject(
+  projectId: string,
+  diagramId: string | null,
+  wanted: () => boolean,
+): Promise<void> {
   stopJournal();
   const { project } = await apiGetProject(projectId);
+  if (!wanted()) return;
   if (!project.rootDiagramId) throw new Error('Project has no root diagram');
   usePermissionStore.getState().setRole((project.role as ProjectRole | undefined) ?? 'viewer');
 
   // The whole hierarchy (titles/structure); elements load per diagram on open
   const response = await apiListDiagrams(projectId);
+  if (!wanted()) return;
   const newDiagrams = new Map<string, Diagram>();
   for (const d of response.diagrams) {
     const diagram = toDiagram(d);
     newDiagrams.set(diagram.id, diagram);
   }
 
-  resetDiagramSync(newDiagrams.keys());
-  resetSaveTracking();
-
   const rootId = project.rootDiagramId;
   const rootResponse = await apiGetDiagram(rootId);
+  if (!wanted()) return;
+  resetDiagramSync(newDiagrams.keys());
+  resetSaveTracking();
   const elements = rootResponse.diagram.elements as MavisElement[];
   useElementsStore.getState().setElements(elements);
   markDiagramLoaded(rootId);
@@ -442,6 +452,7 @@ async function loadProject(projectId: string, diagramId: string | null): Promise
   const userId = useAuthStore.getState().user?.id;
   if (userId) {
     const journal = await readJournal(userId, projectId);
+    if (!wanted()) return;
     // Nested diagrams drawn here that never reached the server come back
     // first, so the shapes drawn in them have somewhere to go
     const recreated = recreateDiagrams(journal.diagrams);
@@ -454,6 +465,7 @@ async function loadProject(projectId: string, diagramId: string | null): Promise
     // A level that doesn't load keeps its edits until it does
     const failed = new Set<string>();
     await Promise.all(levels.map((d) => loadDiagramElements(d).catch(() => failed.add(d))));
+    if (!wanted()) return;
     const { pending, result } = applyJournal(saved, (d) => !failed.has(d));
     startJournal(userId, projectId, pending, journal.adopted, recreated);
     // Created on the server meanwhile? Then the journal can let go of them
@@ -573,7 +585,7 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated || !routeProjectId || routeProjectId === openedProjectId) return;
     let cancelled = false;
-    loadProject(routeProjectId, routeDiagramId)
+    loadProject(routeProjectId, routeDiagramId, () => !cancelled)
       .then(() => {
         if (!cancelled) {
           setOpenError(null);

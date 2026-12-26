@@ -24,8 +24,11 @@ const loaded = new Set<string>();
 const loading = new Map<string, Promise<void>>();
 const creating = new Map<string, Promise<void>>();
 const known = new Set<string>();
+/** Which opened project this is: a load begun for an earlier one has nowhere to go. */
+let opened = 0;
 
 export function resetDiagramSync(serverDiagramIds: Iterable<string> = []): void {
+  opened += 1;
   loaded.clear();
   loading.clear();
   creating.clear();
@@ -118,9 +121,11 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
   const pending = loading.get(diagramId);
   if (pending) return pending;
 
+  const openedFor = opened;
   const promise = (async () => {
     try {
       const { diagram } = await apiGetDiagram(diagramId);
+      if (openedFor !== opened) return;
       known.add(diagramId);
       const serverElements = (diagram.elements ?? []) as MavisElement[];
       mergeServerElements(serverElements);
@@ -136,12 +141,14 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
     } catch (err) {
       // Created locally and not yet on the server: nothing to load
       if (err instanceof ApiError && err.statusCode === 404) {
-        loaded.add(diagramId);
+        if (openedFor === opened) loaded.add(diagramId);
         return;
       }
       throw err;
     }
-  })().finally(() => loading.delete(diagramId));
+  })().finally(() => {
+    if (openedFor === opened) loading.delete(diagramId);
+  });
 
   loading.set(diagramId, promise);
   return promise;
@@ -231,7 +238,7 @@ export function recreateDiagrams(journaled: Diagram[]): Diagram[] {
   const recreated: Diagram[] = [];
   let waiting = journaled.filter((d) => !useDiagramStore.getState().diagrams.has(d.id));
   // A child can only come back once its parent is there
-  for (let progress = true; progress && waiting.length > 0; ) {
+  for (let progress = true; progress && waiting.length > 0;) {
     progress = false;
     const still: Diagram[] = [];
     for (const d of waiting) {
