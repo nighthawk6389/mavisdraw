@@ -6,7 +6,7 @@ import type { MavisElement, PortalElement } from '@mavisdraw/types';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 import { renderSvgMarkup } from '@mavisdraw/export/svg-markup';
 import { requireAuth } from '../middleware/auth.js';
-import { embedRateLimit } from '../middleware/rateLimit.js';
+import { embedRateLimit, viewLinkRateLimit } from '../middleware/rateLimit.js';
 import {
   checkProjectAccess,
   getDiagramElements,
@@ -15,6 +15,7 @@ import {
   getElementsOf,
 } from '../services/diagramService.js';
 import { getEmbed, publishEmbed, resolveEmbed, unpublishEmbed } from '../services/embedService.js';
+import { resolveViewLink } from '../services/sharingService.js';
 import { loadedRoom } from '../ws/hocuspocus.js';
 import { readLiveElements } from '../ws/ydocElements.js';
 
@@ -117,9 +118,20 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
 
   // ── Public, read-only (the token is the key) ──────────────
 
-  /** A diagram of the embedded project as it is right now (live room first). */
-  const embeddedDiagram = async (token: string, diagramId: string | undefined) => {
-    const project = await resolveEmbed(token);
+  type ViewedProject = NonNullable<Awaited<ReturnType<typeof resolveEmbed>>>;
+
+  /** A project's levels, by title: what a read-only viewer needs to find its way. */
+  const outline = async (project: ViewedProject) => ({
+    rootDiagramId: project.rootDiagramId,
+    diagrams: (await getDiagramSummaries(project.id)).map((d) => ({
+      id: d.id,
+      title: d.title,
+      parentDiagramId: d.parentDiagramId,
+    })),
+  });
+
+  /** A diagram of a project someone may view, as it is right now (live room first). */
+  const viewedDiagram = async (project: ViewedProject | null, diagramId: string | undefined) => {
     if (!project) return null;
     const id = diagramId || project.rootDiagramId;
     if (!id) return null;
@@ -136,6 +148,19 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
         (
           (live ? readLiveElements(live) : await getDiagramElements(diagram.id)) as MavisElement[]
         ).filter((el) => !el.isDeleted),
+    };
+  };
+
+  /** A diagram as the read-only viewer draws it: its shapes and nothing about anyone. */
+  const forViewer = async (found: NonNullable<Awaited<ReturnType<typeof viewedDiagram>>>) => {
+    const elements = await found.elements();
+    return {
+      id: found.diagram.id,
+      title: found.diagram.title,
+      renderMode: found.diagram.renderMode,
+      viewBackgroundColor: found.diagram.viewBackgroundColor,
+      elements,
+      contents: await nestedContents(found.project.id, elements),
     };
   };
 
@@ -200,15 +225,9 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     const { token } = request.params as { token: string };
     const project = await resolveEmbed(token);
     if (!project) return gone(reply);
-    const diagrams = await getDiagramSummaries(project.id);
     return reply.header('Cache-Control', 'no-cache').send({
       project: { id: project.id, name: project.name },
-      rootDiagramId: project.rootDiagramId,
-      diagrams: diagrams.map((d) => ({
-        id: d.id,
-        title: d.title,
-        parentDiagramId: d.parentDiagramId,
-      })),
+      ...(await outline(project)),
     });
   });
 
@@ -217,19 +236,9 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [embedRateLimit] },
     async (request, reply) => {
       const { token, diagramId } = request.params as { token: string; diagramId: string };
-      const found = await embeddedDiagram(token, diagramId);
+      const found = await viewedDiagram(await resolveEmbed(token), diagramId);
       if (!found) return gone(reply);
-      const elements = await found.elements();
-      return reply.header('Cache-Control', 'no-cache').send({
-        diagram: {
-          id: found.diagram.id,
-          title: found.diagram.title,
-          renderMode: found.diagram.renderMode,
-          viewBackgroundColor: found.diagram.viewBackgroundColor,
-          elements,
-          contents: await nestedContents(found.project.id, elements),
-        },
-      });
+      return reply.header('Cache-Control', 'no-cache').send({ diagram: await forViewer(found) });
     },
   );
 
@@ -237,7 +246,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     const { token } = request.params as { token: string };
     const query = svgQuerySchema.safeParse(request.query ?? {});
     if (!query.success) return reply.code(400).send({ error: 'Invalid options' });
-    const found = await embeddedDiagram(token, query.data.d);
+    const found = await viewedDiagram(await resolveEmbed(token), query.data.d);
     if (!found) return gone(reply);
     const theme = query.data.theme ?? 'light';
     // Clean, as the editor shows a map (its hand-drawn look is each person's
@@ -264,4 +273,43 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     }
     return svgHeaders(reply, etag).send(svg);
   });
+
+  // ── View-only share links, without an account ─────────────
+
+  /** Why a link shows nothing (null: it does). Says nothing about the project. */
+  const refusal = (reply: FastifyReply, status: 'account_required' | 'expired' | 'unknown') => {
+    void reply.header('Cache-Control', 'no-store');
+    if (status === 'expired') {
+      return reply.code(410).send({
+        code: 'expired',
+        error: 'This link has expired. Ask whoever sent it for a new one.',
+      });
+    }
+    if (status === 'account_required') {
+      return reply.code(403).send({ code: status, error: 'Sign in to open this link' });
+    }
+    return reply.code(404).send({ code: 'unknown', error: 'This link no longer works' });
+  };
+
+  app.get('/api/share/:token', { preHandler: [viewLinkRateLimit] }, async (request, reply) => {
+    const link = await resolveViewLink((request.params as { token: string }).token);
+    if (link.status !== 'ok') return refusal(reply, link.status);
+    return reply.header('Cache-Control', 'no-store').send({
+      project: { name: link.project.name },
+      ...(await outline(link.project)),
+    });
+  });
+
+  app.get(
+    '/api/share/:token/diagrams/:diagramId',
+    { preHandler: [viewLinkRateLimit] },
+    async (request, reply) => {
+      const { token, diagramId } = request.params as { token: string; diagramId: string };
+      const link = await resolveViewLink(token);
+      if (link.status !== 'ok') return refusal(reply, link.status);
+      const found = await viewedDiagram(link.project, diagramId);
+      if (!found) return refusal(reply, 'unknown');
+      return reply.header('Cache-Control', 'no-store').send({ diagram: await forViewer(found) });
+    },
+  );
 }

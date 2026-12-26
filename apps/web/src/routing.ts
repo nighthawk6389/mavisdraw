@@ -5,7 +5,9 @@ import { useSyncExternalStore } from 'react';
  *   /                          dashboard
  *   /p/:projectId              a project's root diagram
  *   /p/:projectId/d/:diagramId a nested diagram (deep link)
- *   /share/:token              accept a share link, then open the project
+ *   /share/:token              open a share link: a view link shows the map as it is;
+ *                              signed in, it joins the project
+ *   /share/:token/sign-in      sign in first, then join it
  *   /invite/:token             accept an email invite (project or workspace)
  *   /verify-email?token=…      confirm the account's email address
  *   /reset-password?token=…    choose a new password (from the emailed link)
@@ -14,7 +16,7 @@ import { useSyncExternalStore } from 'react';
 export type Route =
   | { name: 'dashboard' }
   | { name: 'project'; projectId: string; diagramId: string | null }
-  | { name: 'share'; token: string }
+  | { name: 'share'; token: string; signIn: boolean }
   | { name: 'invite'; token: string }
   | { name: 'verifyEmail' }
   | { name: 'resetPassword' }
@@ -29,7 +31,9 @@ export function parseRoute(pathname: string): Route {
       diagramId: parts[2] === 'd' && parts[3] ? parts[3] : null,
     };
   }
-  if (parts[0] === 'share' && parts[1]) return { name: 'share', token: parts[1] };
+  if (parts[0] === 'share' && parts[1]) {
+    return { name: 'share', token: parts[1], signIn: parts[2] === 'sign-in' };
+  }
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', token: parts[1] };
   if (parts[0] === 'verify-email') return { name: 'verifyEmail' };
   if (parts[0] === 'reset-password') return { name: 'resetPassword' };

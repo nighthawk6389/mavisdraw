@@ -10,6 +10,8 @@ export interface EmbedDiagram {
 }
 
 export interface EmbedOptions {
+  /** A published embed inside someone's page, or a view-only share link filling its own. */
+  source: 'embed' | 'share';
   token: string;
   /** Diagram to start on (default: the top-level map). */
   diagramId: string | null;
@@ -18,13 +20,18 @@ export interface EmbedOptions {
   style: 'clean' | 'sketchy';
 }
 
-/** `?t=<token>&d=<diagram>&theme=dark&style=sketchy` → options, or null without a token. */
+/**
+ * `?t=<token>&d=<diagram>&theme=dark&style=sketchy` → options, or null without a token.
+ * A share link's own page opens the viewer with `?share=<token>`.
+ */
 export function parseEmbedUrl(search: string): EmbedOptions | null {
   const params = new URLSearchParams(search);
-  const token = params.get('t');
+  const source = params.has('share') ? 'share' : 'embed';
+  const token = params.get(source === 'share' ? 'share' : 't');
   if (!token || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const theme = params.get('theme');
   return {
+    source,
     token,
     diagramId: params.get('d'),
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',

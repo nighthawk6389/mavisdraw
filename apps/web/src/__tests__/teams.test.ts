@@ -35,7 +35,8 @@ describe('routing', () => {
       projectId: 'abc',
       diagramId: 'xyz',
     });
-    expect(parseRoute('/share/tok123')).toEqual({ name: 'share', token: 'tok123' });
+    expect(parseRoute('/share/tok123')).toEqual({ name: 'share', token: 'tok123', signIn: false });
+    expect(parseRoute('/share/tok123/sign-in')).toMatchObject({ token: 'tok123', signIn: true });
     // The confirmation link (its token is in the query string)
     expect(parseRoute('/verify-email')).toEqual({ name: 'verifyEmail' });
     expect(parseRoute('/reset-password')).toEqual({ name: 'resetPassword' });

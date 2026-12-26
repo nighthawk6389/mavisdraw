@@ -64,6 +64,7 @@ import { useUIStore } from './stores/uiStore';
 import { useDiagramStore } from './stores/diagramStore';
 import LoginPage from './routes/login';
 import VerifyEmailPage from './routes/verifyEmail';
+import SharedMapPage from './routes/sharedMap';
 import ResetPasswordPage from './routes/resetPassword';
 import ConnectAgentPage from './routes/connectAgent';
 import Dashboard from './routes/dashboard';
@@ -619,6 +620,10 @@ export default function App() {
         <Toaster />
       </>
     );
+  }
+
+  if (!isAuthenticated && route.name === 'share' && !route.signIn) {
+    return <SharedMapPage key={route.token} token={route.token} />;
   }
 
   if (!isAuthenticated) {

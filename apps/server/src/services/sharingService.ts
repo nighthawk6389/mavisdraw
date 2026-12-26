@@ -108,6 +108,44 @@ export async function resolveShareToken(
   return { projectId: permission.projectId, role: permission.role };
 }
 
+/** What a share token lets someone without an account do. */
+export type ViewLink =
+  | { status: 'ok'; project: { id: string; name: string; rootDiagramId: string | null } }
+  /** It lets people edit: that takes an account, so changes have a name to them. */
+  | { status: 'account_required' }
+  | { status: 'expired' }
+  | { status: 'unknown' };
+
+/**
+ * A share link opened without signing in. Looking only: a link that lets
+ * people edit gives nothing away until they sign in, and nobody is added to
+ * the project. Checked on every request, so revoking the link, turning it
+ * into an edit link or its expiry ends the viewing too.
+ */
+export async function resolveViewLink(shareToken: string): Promise<ViewLink> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(shareToken)) return { status: 'unknown' };
+  const [link] = await db
+    .select({
+      role: projectPermissions.role,
+      userId: projectPermissions.userId,
+      expiresAt: projectPermissions.expiresAt,
+      id: projects.id,
+      name: projects.name,
+      rootDiagramId: projects.rootDiagramId,
+    })
+    .from(projectPermissions)
+    .innerJoin(projects, eq(projects.id, projectPermissions.projectId))
+    .where(eq(projectPermissions.shareToken, shareToken));
+  // A person's own row is never a link
+  if (!link || link.userId) return { status: 'unknown' };
+  if (!shareLinkOpen(link.expiresAt)) return { status: 'expired' };
+  if (link.role !== 'viewer') return { status: 'account_required' };
+  return {
+    status: 'ok',
+    project: { id: link.id, name: link.name, rootDiagramId: link.rootDiagramId },
+  };
+}
+
 export async function getProjectPermissions(projectId: string) {
   const permissions = await db.query.projectPermissions.findMany({
     where: eq(projectPermissions.projectId, projectId),

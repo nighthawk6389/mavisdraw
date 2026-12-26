@@ -107,7 +107,7 @@ export default function LoginPage({
             role="status"
             className="mb-4 w-full max-w-md animate-pop-in rounded-xl border border-ui-accent/25 bg-ui-accent-soft px-4 py-2.5 text-center text-sm text-ui-accent"
           >
-            Someone shared a diagram with you. Sign in or create an account to open it.
+            Someone shared a map with you. Sign in or create an account to open it.
           </p>
         )}
 

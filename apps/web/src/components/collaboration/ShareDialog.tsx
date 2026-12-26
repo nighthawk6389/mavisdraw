@@ -286,6 +286,12 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
               </button>
             </div>
 
+            <p className="mt-1.5 text-xs text-ui-muted" data-testid="share-link-hint">
+              {shareRole === 'viewer'
+                ? 'Anyone with the link can look around, without an account.'
+                : 'Anyone with the link can edit, once signed in.'}
+            </p>
+
             {shareLink && (
               <div className="mt-2 flex items-center gap-2">
                 <input

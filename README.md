@@ -296,7 +296,9 @@ auto-laid out — a flat README diagram becomes a navigable, multi-level map.
 
 - **Every project and nested diagram has a URL** (`/p/:project/d/:diagram`) — paste it in Slack and
   teammates land on the same level.
-- **Share links** (`Share` → copy link) add whoever opens them to the project with the chosen role.
+- **Share links** (`Share` → Create Link): a view link opens the map read-only for anyone who has it,
+  without an account; an edit link adds whoever opens it, once signed in. Links can expire
+  or be revoked, which ends viewing through them; people they already added keep their access.
 - **Invite by email** (in Share, or a workspace's Members): people with an account get access at
   once; anyone else gets an invite link that works only for their address and is claimed when they
   sign up.

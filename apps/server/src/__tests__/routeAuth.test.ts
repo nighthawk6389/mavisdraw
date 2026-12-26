@@ -64,6 +64,9 @@ const PUBLIC = new Set([
   'GET /api/embed/:token',
   'GET /api/embed/:token/diagrams/:diagramId',
   'GET /api/embed/:token/svg',
+  // View-only share links (the link's token is the key; an edit link shows nothing)
+  'GET /api/share/:token',
+  'GET /api/share/:token/diagrams/:diagramId',
   // GitHub App: signed webhooks and the one-time setup pages
   'POST /api/github-app/webhook',
   'GET /api/github-app/setup',

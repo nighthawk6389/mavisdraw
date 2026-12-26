@@ -770,6 +770,11 @@ export function apiGetInvite(token: string): Promise<{ invite: InviteInfo }> {
   return apiFetch(`/api/invites/${token}`);
 }
 
+/** A view-only share link, opened without an account (the token is the key). */
+export function apiGetSharedMap(token: string): Promise<{ project: { name: string } }> {
+  return apiFetch(`/api/share/${encodeURIComponent(token)}`);
+}
+
 export function apiAcceptInvite(
   token: string,
 ): Promise<{ kind: 'project' | 'workspace'; targetId: string }> {

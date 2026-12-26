@@ -7,12 +7,14 @@ import { ancestry, fitView, parseEmbedUrl, zoomAt, type EmbedDiagram, type View 
 /**
  * The public, read-only map viewer that runs inside iframes (docs, wikis,
  * Notion…): no editor, no sign-in. Click a nested system to look inside,
- * drag to pan, Ctrl/⌘ + scroll (or the buttons) to zoom. Plain scrolling is
- * left to the page around the iframe.
+ * drag to pan, pinch, Ctrl/⌘ + scroll or the buttons to zoom. Plain scrolling
+ * is left to the page around the iframe. View-only share links use it too, as
+ * a page of their own (`routes/sharedMap.tsx`), where scrolling pans the map.
  */
 
 interface EmbedProject {
-  project: { id: string; name: string };
+  /** No id through a share link: there's nothing to open with it. */
+  project: { id?: string; name: string };
   rootDiagramId: string;
   diagrams: EmbedDiagram[];
 }
@@ -66,11 +68,22 @@ function applyTheme(theme: 'light' | 'dark' | 'auto'): 'light' | 'dark' {
   return resolved;
 }
 
+/** The link shows nothing (any more), and why. */
 class NotAvailable extends Error {}
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
-  if (res.status === 404) throw new NotAvailable();
+  if (res.status === 404) {
+    throw new NotAvailable(
+      options?.source === 'share'
+        ? 'This link no longer works.'
+        : 'This embed is no longer available.',
+    );
+  }
+  if (res.status === 410 || res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new NotAvailable(body.error ?? 'This link no longer works.');
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -89,13 +102,14 @@ async function start() {
     return;
   }
   const theme = applyTheme(options.theme);
-  const { token, style } = options;
+  const { source, token, style } = options;
+  const api = `/api/${source}/${token}`;
 
   let project: EmbedProject;
   try {
-    project = await getJson<EmbedProject>(`/api/embed/${token}`);
+    project = await getJson<EmbedProject>(api);
   } catch (err) {
-    if (err instanceof NotAvailable) showMessage('This embed is no longer available.');
+    if (err instanceof NotAvailable) showMessage(err.message);
     else showMessage("Couldn't load this map.", () => void start());
     return;
   }
@@ -122,7 +136,8 @@ async function start() {
     { class: 'open', target: '_blank', rel: 'noopener', title: 'Open in MavisDraw' },
     'Open in MavisDraw ↗',
   );
-  actions.append(zoomOut, fit, zoomIn, open);
+  actions.append(zoomOut, fit, zoomIn);
+  if (project.project.id) actions.append(open);
   bar.append(crumbs, actions);
   const canvas = el('div', { class: 'canvas', tabindex: '0', 'aria-label': 'Diagram' });
   const stage = el('div', { class: 'stage' });
@@ -151,8 +166,16 @@ async function start() {
   canvas.addEventListener(
     'wheel',
     (e) => {
-      // Plain scrolling belongs to the page around the iframe
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!e.ctrlKey && !e.metaKey) {
+        // Plain scrolling belongs to the page around the iframe; on a page of
+        // its own, it moves the map, as in the editor
+        if (source !== 'share') return;
+        e.preventDefault();
+        const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+        view = { ...view, x: view.x - dx, y: view.y - dy };
+        applyView();
+        return;
+      }
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       view = zoomAt(view, Math.exp(-e.deltaY * 0.01), e.clientX - rect.left, e.clientY - rect.top);
@@ -170,11 +193,33 @@ async function start() {
     moved: boolean;
     target: EventTarget | null;
   } | null = null;
+  // Fingers down, by pointer: two of them zoom and pan together
+  const touches = new Map<number, { x: number; y: number }>();
+  const pinch = () => {
+    const [a, b] = [...touches.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+  };
   canvas.addEventListener('pointerdown', (e) => {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size > 1) {
+      drag = null;
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, target: e.target };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (touches.size === 2 && touches.has(e.pointerId)) {
+      const before = pinch();
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const after = pinch();
+      const rect = canvas.getBoundingClientRect();
+      view = zoomAt(view, after.gap / before.gap, before.x - rect.left, before.y - rect.top);
+      view = { ...view, x: view.x + after.x - before.x, y: view.y + after.y - before.y };
+      applyView();
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -184,7 +229,13 @@ async function start() {
     view = { ...view, x: drag.vx + dx, y: drag.vy + dy };
     applyView();
   });
-  canvas.addEventListener('pointerup', () => {
+  canvas.addEventListener('pointercancel', (e) => {
+    touches.delete(e.pointerId);
+    drag = null;
+    canvas.classList.remove('panning');
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    touches.delete(e.pointerId);
     const pressed = drag;
     drag = null;
     canvas.classList.remove('panning');
@@ -212,6 +263,7 @@ async function start() {
       }
     });
     const diagramPart = currentId() === rootId ? '' : `/d/${currentId()}`;
+    if (!project.project.id) return;
     open.setAttribute('href', `${window.location.origin}/p/${project.project.id}${diagramPart}`);
   };
 
@@ -257,7 +309,7 @@ async function start() {
     const cached = cache.get(id);
     if (cached && !fresh) return cached;
     const { diagram } = await getJson<{ diagram: DiagramData }>(
-      `/api/embed/${token}/diagrams/${encodeURIComponent(id)}`,
+      `${api}/diagrams/${encodeURIComponent(id)}`,
     );
     cache.set(id, diagram);
     return diagram;
@@ -270,7 +322,7 @@ async function start() {
     try {
       draw(await load(currentId()), true);
     } catch (err) {
-      if (err instanceof NotAvailable) showMessage('This embed is no longer available.');
+      if (err instanceof NotAvailable) showMessage(err.message);
       else showMessage("Couldn't load this diagram.", () => void start());
       return;
     } finally {
@@ -293,8 +345,10 @@ async function start() {
       const before = cache.get(id);
       const data = await load(id, true);
       if (currentId() === id && JSON.stringify(data) !== JSON.stringify(before)) draw(data, false);
-    } catch {
-      // Keep showing what we have
+    } catch (err) {
+      // Withdrawn, expired, or this level was deleted: start over, which says
+      // so or shows what's left. Anything else: keep showing what we have.
+      if (err instanceof NotAvailable) void start();
     }
   };
   const timer = window.setInterval(() => {

@@ -7,6 +7,7 @@ const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWx';
 describe('embed viewer', () => {
   it('reads the token, start diagram and theme from the URL', () => {
     expect(parseEmbedUrl(`?t=${TOKEN}&d=child&theme=dark`)).toEqual({
+      source: 'embed',
       token: TOKEN,
       diagramId: 'child',
       theme: 'dark',
@@ -19,6 +20,13 @@ describe('embed viewer', () => {
     expect(parseEmbedUrl('?t=short')).toBeNull();
     expect(parseEmbedUrl('?t=<script>alert(1)</script>xxxxxxxx')).toBeNull();
     expect(parseEmbedUrl('')).toBeNull();
+    // A view-only share link's own page
+    expect(parseEmbedUrl(`?share=${TOKEN}&theme=light`)).toMatchObject({
+      source: 'share',
+      token: TOKEN,
+      theme: 'light',
+    });
+    expect(parseEmbedUrl('?share=../../projects/x')).toBeNull();
   });
 
   it('knows the path from the top-level map down to a nested diagram', () => {

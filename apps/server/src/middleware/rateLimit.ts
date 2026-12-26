@@ -65,3 +65,5 @@ export const oauthRateLimit = createRateLimiter(AUTH_MAX_REQUESTS, WINDOW_MS, 'o
 export const mcpRateLimit = createRateLimiter(120, WINDOW_MS, 'mcp');
 /** Public embeds: viewers drilling around, and image proxies fetching README SVGs. */
 export const embedRateLimit = createRateLimiter(600, WINDOW_MS, 'embed');
+/** View-only share links opened without an account. */
+export const viewLinkRateLimit = createRateLimiter(300, WINDOW_MS, 'view-link');
