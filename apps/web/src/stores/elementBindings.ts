@@ -19,6 +19,7 @@ import {
   cylinderPaths,
   iconById,
   iconPlacement,
+  isStickyNote,
   outlineExit,
   pointInOutline,
   queuePaths,
@@ -143,13 +144,56 @@ function iconReach(
   return Math.max(0, shape.y + at.y + at.size + ICON_GAP - box.y);
 }
 
+/** The smallest a sticky note's words get before the note grows instead. */
+const NOTE_MIN_FONT = 10;
+/** …and the largest, on a big note. */
+const NOTE_MAX_FONT = 72;
+const noteFonts = new Map<string, number>();
+
+/**
+ * The size of the words on a sticky note: as large as reads well on a note
+ * that size, smaller the more there is to fit (Miro, FigJam). Words aren't
+ * broken to make them larger.
+ */
+export function noteFontSize(note: MavisElement, label: LabelLayout): number {
+  const box = boundTextBox(note);
+  const { text, fontFamily, lineHeight } = label;
+  const key = `${box.width}|${box.height}|${fontFamily}|${lineHeight}|${text}`;
+  const known = noteFonts.get(key);
+  if (known !== undefined) return known;
+  const words = text.split(/\s+/).filter(Boolean);
+  const fits = (size: number) =>
+    wrappedTextSize(text, box.width, size, fontFamily, lineHeight).height <= box.height &&
+    words.every(
+      (w) => wrappedTextSize(w, Infinity, size, fontFamily, lineHeight).width <= box.width,
+    );
+  let low = NOTE_MIN_FONT;
+  let high = Math.round(Math.min(note.width, note.height) * 0.15);
+  high = Math.max(low, Math.min(NOTE_MAX_FONT, high));
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  if (noteFonts.size > 500) noteFonts.clear();
+  noteFonts.set(key, low);
+  return low;
+}
+
+const isNote = (el: MavisElement) => isStickyNote(el as RectangleElement);
+
+/** What the shape a label is in decides of its look: on a sticky note, how large it is. */
+export function labelSizeIn(shape: MavisElement, label: LabelLayout): { fontSize?: number } {
+  return isNote(shape) ? { fontSize: noteFontSize(shape, label) } : {};
+}
+
 /** A label's lines once wrapped in its box, and how far its shape's icon reaches into them. */
 function labelFit(shape: MavisElement, label: LabelLayout) {
   const box = boundTextBox(shape);
   const size = wrappedTextSize(
     label.text,
     box.width,
-    label.fontSize,
+    labelSizeIn(shape, label).fontSize ?? label.fontSize,
     label.fontFamily,
     label.lineHeight,
   );
@@ -283,7 +327,9 @@ export function labelledShapeMinHeight(
   label: TextElement,
 ): number {
   if (!label.text) return 0;
-  const { size, reach } = labelFit({ ...shape, width } as MavisElement, label);
+  // A note's words shrink before the note has to stay taller for them
+  const height = isNote(shape) ? 0 : shape.height;
+  const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
   return containerHeightForLabel(
     { ...shape, width, height: 0 } as MavisElement,
     size.height + reach,
@@ -431,14 +477,16 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
       const box = labelBoxFor(shape, text);
       // The label shares the shape's centre, so turning it by the same angle keeps it inside
       const angle = shape.angle ?? 0;
+      const sized = labelSizeIn(shape, text);
       if (
+        (sized.fontSize !== undefined && sized.fontSize !== text.fontSize) ||
         text.x !== box.x ||
         text.y !== box.y ||
         text.width !== box.width ||
         text.height !== box.height ||
         (text.angle ?? 0) !== angle
       ) {
-        next.set(text.id, bump(text, { ...box, angle }));
+        next.set(text.id, bump(text, { ...box, ...sized, angle }));
       }
       continue;
     }

@@ -396,3 +396,27 @@ describe('renaming', () => {
     expect(renameEdits(shopScene(), 'c-api', 'API')).toEqual({ elements: [], diagrams: [] });
   });
 });
+
+describe('sticky notes', () => {
+  it('are words about the diagram, never components of it', () => {
+    const note = {
+      ...base,
+      id: 'n',
+      type: 'rectangle',
+      stencil: 'sticky-note',
+      diagramId: 'root',
+      boundElements: [{ id: 'nt', type: 'text' }],
+    } as unknown as MavisElement;
+    const words = {
+      ...base,
+      id: 'nt',
+      type: 'text',
+      diagramId: 'root',
+      containerId: 'n',
+      text: 'Who owns this?',
+    } as unknown as MavisElement;
+    const byId = new Map([note, words].map((el) => [el.id, el]));
+    expect(componentKeyOf(note, byId)).toBeNull();
+    expect(componentKeyOf({ ...note, stencil: null } as MavisElement, byId)).toBe('n');
+  });
+});

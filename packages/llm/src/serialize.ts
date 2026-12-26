@@ -8,6 +8,7 @@ import type {
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { getBoundText, getElementLabel } from './labels.js';
+import { isNote } from './model.js';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -101,7 +102,9 @@ function serializeDiagram(
     lines.push('');
 
     for (const el of shapes) {
-      const label = getElementLabel(el, elementMap);
+      const given = getElementLabel(el, elementMap);
+      // A note can run over several lines, and quote things: one line here
+      const label = isNote(el) ? given.replace(/\s+/g, ' ').replace(/"/g, "'") : given;
       const connectedTo = getConnections(el.id, connections, elementMap);
       let line = `- [${el.type}] "${label}"`;
       // What it stands for: a topic, a cache, a dead-letter queue…

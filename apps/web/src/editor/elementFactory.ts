@@ -1,6 +1,6 @@
 import type { LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
-import { boundTextBox, getBindingEdgePoint } from '../stores/elementBindings';
+import { boundTextBox, getBindingEdgePoint, labelSizeIn } from '../stores/elementBindings';
 import { measureText } from '../utils/fonts';
 
 /**
@@ -30,16 +30,17 @@ export function makeLabel(
   const box = isConnector
     ? boundTextBox(container, { width: size.width + 10, height: size.height })
     : boundTextBox(container);
-  return {
+  const label = {
     ...base,
     ...box,
     text,
     fontSize,
-    textAlign: 'center',
-    verticalAlign: 'middle',
+    textAlign: 'center' as const,
+    verticalAlign: 'middle' as const,
     containerId: container.id,
     zIndex: container.zIndex,
   };
+  return { ...label, ...labelSizeIn(container, label) };
 }
 
 export function connectElements(

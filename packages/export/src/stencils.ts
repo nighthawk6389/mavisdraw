@@ -13,7 +13,14 @@ export type { StencilId };
 export type StencilCategory = 'Messaging' | 'Data' | 'Systems';
 
 /** What a pattern is, by colour: a glance tells a topic from a store from a client. */
-export type PatternTone = 'messaging' | 'data' | 'compute' | 'client' | 'external' | 'failure';
+export type PatternTone =
+  | 'messaging'
+  | 'data'
+  | 'compute'
+  | 'client'
+  | 'external'
+  | 'failure'
+  | 'note';
 
 export interface StencilPaths {
   /** The outline: filled and stroked (subpaths allowed). */
@@ -62,6 +69,9 @@ export interface StencilDefinition {
    */
   outline?: (w: number, h: number) => string;
 }
+
+/** Anything drawn as a stencil: a pattern, or a sticky note (which is in no category). */
+export type StencilShape = Omit<StencilDefinition, 'category'>;
 
 // ── Path helpers ──────────────────────────────────────────────────────
 
@@ -765,6 +775,7 @@ export const PATTERN_TONES: Record<PatternTone, { strokeColor: string; backgroun
     client: { strokeColor: '#7048e8', backgroundColor: '#f3f0ff' },
     external: { strokeColor: '#868e96', backgroundColor: '#f8f9fa' },
     failure: { strokeColor: '#e03131', backgroundColor: '#fff5f5' },
+    note: { strokeColor: '#1e1e1e', backgroundColor: '#ffec99' },
   };
 
 /** What each kind of component is, by colour, when it has no pattern of its own. */
@@ -795,17 +806,67 @@ export function patternColors(look: {
 
 /** Whether a shape wears one of the tones (so picking another pattern may recolour it). */
 export function hasPatternTone(el: { strokeColor: string; backgroundColor: string }): boolean {
-  return Object.values(PATTERN_TONES).some(
-    (t) =>
+  return Object.entries(PATTERN_TONES).some(
+    ([tone, t]) =>
+      // A note's paper is a swatch anyone can pick for a shape
+      tone !== 'note' &&
       t.strokeColor === el.strokeColor.toLowerCase() &&
       t.backgroundColor === el.backgroundColor.toLowerCase(),
   );
 }
 
-const BY_ID = new Map(STENCILS.map((s) => [s.id, s]));
+/** How much of a sticky note's corner is folded over. */
+const noteFold = (w: number, h: number) => clamp(Math.min(w, h) * 0.12, 6, 28);
+
+/**
+ * A sticky note: a square of paper with a folded corner. Drawn like a
+ * pattern, but not one of them (`STENCILS`): it says something about the
+ * diagram rather than being a part of what's drawn.
+ */
+export const STICKY_NOTE: StencilShape = {
+  id: 'sticky-note',
+  name: 'Sticky note',
+  description: 'Words beside the diagram: an idea, a question, a decision.',
+  tone: 'note',
+  size: { width: 160, height: 160 },
+  keywords: 'sticky note post-it postit comment idea',
+  paths: (w, h) => {
+    const c = noteFold(w, h);
+    return {
+      body: poly(
+        [
+          [0, 0],
+          [w, 0],
+          [w, h - c],
+          [w - c, h],
+          [0, h],
+        ],
+        true,
+      ),
+      details: [],
+      shade: [
+        poly(
+          [
+            [w, h - c],
+            [w - c, h - c],
+            [w - c, h],
+          ],
+          true,
+        ),
+      ],
+    };
+  },
+  insets: () => NO_INSETS,
+};
+
+/** Is this shape a sticky note (a box drawn as one)? */
+export const isStickyNote = (el: { type: string; stencil?: string | null }): boolean =>
+  el.type === 'rectangle' && el.stencil === 'sticky-note';
+
+const BY_ID = new Map<StencilId, StencilShape>([...STENCILS, STICKY_NOTE].map((s) => [s.id, s]));
 
 /** A stencil by id (null for anything else, from a file or an older version). */
-export function stencilById(id: unknown): StencilDefinition | null {
+export function stencilById(id: unknown): StencilShape | null {
   return typeof id === 'string' ? (BY_ID.get(id as StencilId) ?? null) : null;
 }
 

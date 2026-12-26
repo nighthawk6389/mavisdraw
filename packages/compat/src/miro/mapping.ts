@@ -25,6 +25,42 @@ export function mapShapeToMiro(
   }
 }
 
+/** The colours Miro has for sticky notes. */
+const NOTE_COLORS: Record<string, [number, number, number]> = {
+  gray: [245, 246, 248],
+  light_yellow: [255, 249, 177],
+  yellow: [245, 209, 40],
+  orange: [255, 157, 72],
+  light_green: [213, 246, 146],
+  green: [201, 223, 86],
+  dark_green: [147, 210, 117],
+  cyan: [103, 198, 192],
+  light_pink: [255, 206, 224],
+  pink: [234, 148, 187],
+  violet: [190, 136, 199],
+  red: [240, 147, 157],
+  light_blue: [166, 204, 245],
+  blue: [108, 216, 250],
+  dark_blue: [159, 169, 255],
+};
+
+/** The nearest of Miro's sticky note colours (light yellow for anything that isn't a hex colour). */
+export function mapNoteColorToMiro(color: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!m) return 'light_yellow';
+  const rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  let best = 'light_yellow';
+  let nearest = Infinity;
+  for (const [name, c] of Object.entries(NOTE_COLORS)) {
+    const d = c.reduce((sum, v, i) => sum + (v - rgb[i]) ** 2, 0);
+    if (d < nearest) {
+      nearest = d;
+      best = name;
+    }
+  }
+  return best;
+}
+
 /**
  * Map MavisDraw routing mode to Miro connector shape.
  */

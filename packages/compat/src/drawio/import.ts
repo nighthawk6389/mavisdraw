@@ -305,6 +305,16 @@ function convertCell(
         ...base,
         type: 'rectangle',
         roundness: mapRoundness(style),
+        // draw.io's note: paper with a folded corner
+        ...(/^note2?$/.test(style.get('shape') ?? '')
+          ? {
+              stencil: 'sticky-note' as const,
+              roundness: 0,
+              ...(style.get('strokeColor') === 'none'
+                ? { strokeWidth: 0, strokeColor: '#1e1e1e' }
+                : {}),
+            }
+          : {}),
       } as RectangleElement;
 
     case 'ellipse':

@@ -3554,7 +3554,9 @@ var STENCIL_KIND = {
   "web-client": "service",
   "mobile-client": "service",
   function: "service",
-  "scheduled-job": "service"
+  "scheduled-job": "service",
+  // Never a component (canShowComponent): words beside the diagram
+  "sticky-note": "other"
 };
 var isStencilId = (id) => typeof id === "string" && Object.hasOwn(STENCIL_KIND, id);
 
@@ -5087,7 +5089,8 @@ var PATTERN_TONES = {
   compute: { strokeColor: "#2f9e44", backgroundColor: "#ebfbee" },
   client: { strokeColor: "#7048e8", backgroundColor: "#f3f0ff" },
   external: { strokeColor: "#868e96", backgroundColor: "#f8f9fa" },
-  failure: { strokeColor: "#e03131", backgroundColor: "#fff5f5" }
+  failure: { strokeColor: "#e03131", backgroundColor: "#fff5f5" },
+  note: { strokeColor: "#1e1e1e", backgroundColor: "#ffec99" }
 };
 var KIND_TONE = {
   service: "compute",
@@ -5100,7 +5103,43 @@ function patternColors(look) {
   const tone = stencilById(look.stencil)?.tone ?? (look.type === "cylinder" ? "data" : look.type === "queue" ? "messaging" : void 0) ?? (look.kind ? KIND_TONE[look.kind] : void 0);
   return tone ? PATTERN_TONES[tone] : null;
 }
-var BY_ID = new Map(STENCILS.map((s) => [s.id, s]));
+var noteFold = (w, h) => clamp(Math.min(w, h) * 0.12, 6, 28);
+var STICKY_NOTE = {
+  id: "sticky-note",
+  name: "Sticky note",
+  description: "Words beside the diagram: an idea, a question, a decision.",
+  tone: "note",
+  size: { width: 160, height: 160 },
+  keywords: "sticky note post-it postit comment idea",
+  paths: (w, h) => {
+    const c = noteFold(w, h);
+    return {
+      body: poly(
+        [
+          [0, 0],
+          [w, 0],
+          [w, h - c],
+          [w - c, h],
+          [0, h]
+        ],
+        true
+      ),
+      details: [],
+      shade: [
+        poly(
+          [
+            [w, h - c],
+            [w - c, h - c],
+            [w - c, h]
+          ],
+          true
+        )
+      ]
+    };
+  },
+  insets: () => NO_INSETS
+};
+var BY_ID = new Map([...STENCILS, STICKY_NOTE].map((s) => [s.id, s]));
 function stencilById(id) {
   return typeof id === "string" ? BY_ID.get(id) ?? null : null;
 }
@@ -5612,6 +5651,7 @@ function layoutScene(scene, options = {}) {
         n.strokeColor = colors.strokeColor;
         n.backgroundColor = colors.backgroundColor;
         n.fillStyle = "solid";
+        if (stencilOf(n) === "sticky-note") n.strokeWidth = 0;
       }
     }
     const candidates = direction === "auto" ? ["TB", "LR"].flatMap(

@@ -1,4 +1,5 @@
-import type { MavisElement, TextElement } from '@mavisdraw/types';
+import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import { isStickyNote } from '@mavisdraw/export/library';
 import { useElementsStore } from '../stores/elementsStore';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 
@@ -64,7 +65,12 @@ export function applyStyle(
   remembered: Record<string, unknown>,
   undoKey: string,
 ): void {
-  useStylePrefs.getState().remember(remembered);
+  // A note's paper is for the next note, not for the next shape
+  const notes = elements.length > 0 && elements.every((el) => isStickyNote(el as RectangleElement));
+  const paper = remembered.backgroundColor;
+  useStylePrefs
+    .getState()
+    .remember(!notes ? remembered : paper && paper !== 'transparent' ? { noteColor: paper } : {});
   const store = useElementsStore.getState();
   const open = elements.filter((el) => !isLockedIn(store.elements, el));
   if (open.length === 0) return;

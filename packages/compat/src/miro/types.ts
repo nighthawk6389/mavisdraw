@@ -85,7 +85,24 @@ export interface MiroConnectorItem {
   endItem?: { id: string };
 }
 
-export type MiroItem = MiroShapeItem | MiroTextItem | MiroConnectorItem;
+export interface MiroStickyNoteItem {
+  type: 'sticky_note';
+  data: {
+    content: string;
+    shape: 'square' | 'rectangle';
+  };
+  style: {
+    /** One of Miro's note colours, by name. */
+    fillColor: string;
+    textAlign: string;
+    textAlignVertical: string;
+  };
+  position: MiroPosition;
+  /** Miro keeps a note's proportions: its width alone sizes it. */
+  geometry: { width: number };
+}
+
+export type MiroItem = MiroStickyNoteItem | MiroShapeItem | MiroTextItem | MiroConnectorItem;
 
 export interface MiroBoardExport {
   type: 'miro-board';

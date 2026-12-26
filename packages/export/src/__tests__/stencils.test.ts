@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import {
   hasPatternTone,
+  isStickyNote,
   outlineExit,
   pathPolygons,
   pointInOutline,
@@ -289,5 +290,64 @@ describe('pattern silhouettes', () => {
     const fn = stencilOutline('function', 160, 70)!;
     expect(pointInOutline(fn, 3, 3)).toBe(false);
     expect(pointInOutline(fn, 80, 35)).toBe(true);
+  });
+});
+
+describe('sticky notes', () => {
+  const note = { type: 'rectangle', stencil: 'sticky-note' };
+
+  it('are drawn like a pattern but are not one of them', () => {
+    expect(stencilById('sticky-note')).toMatchObject({ name: 'Sticky note' });
+    expect(STENCILS.some((s) => s.id === 'sticky-note')).toBe(false);
+    expect(searchStencils('sticky')).toEqual([]);
+    expect(isStickyNote(note)).toBe(true);
+    expect(isStickyNote({ type: 'rectangle', stencil: 'cache' })).toBe(false);
+    expect(isStickyNote({ type: 'ellipse', stencil: 'sticky-note' })).toBe(false);
+  });
+
+  it('keep their yellow a colour anyone can pick for a shape', () => {
+    expect(hasPatternTone(PATTERN_TONES.note)).toBe(false);
+  });
+
+  it('are paper: a fold, no outline, and dark words even on a dark page', () => {
+    const el = {
+      id: 'n',
+      diagramId: 'd',
+      x: 0,
+      y: 0,
+      width: 160,
+      height: 160,
+      angle: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: '#ffec99',
+      fillStyle: 'solid',
+      strokeWidth: 0,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      seed: 1,
+      groupIds: [],
+      boundElements: [{ id: 't', type: 'text' }],
+      ...note,
+    } as unknown as MavisElement;
+    const words = {
+      ...el,
+      id: 't',
+      type: 'text',
+      text: 'Ask first',
+      fontSize: 16,
+      fontFamily: 'sans-serif',
+      textAlign: 'center',
+      verticalAlign: 'middle',
+      lineHeight: 1.25,
+      containerId: 'n',
+      boundElements: [],
+    } as unknown as MavisElement;
+    const dark = renderSvgMarkup([el, words], { theme: 'dark' });
+    expect(dark).toContain('fill="#ffec99"');
+    expect(dark).toMatch(/<text[^>]*fill="#1e1e1e"/);
+    // Hand-drawn, there's no hairline round it either
+    const sketch = renderSvgMarkup([el], { renderMode: 'sketchy' });
+    expect(sketch).not.toContain('stroke="#1e1e1e"');
   });
 });

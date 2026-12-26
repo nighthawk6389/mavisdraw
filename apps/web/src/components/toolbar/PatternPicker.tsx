@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import {
   PATTERN_TONES,
   searchStencils,
+  stencilById,
   STENCILS,
   type StencilDefinition,
 } from '@mavisdraw/export/library';
@@ -124,7 +125,9 @@ export default function PatternPicker({
   const current = value?.stencil ? STENCILS.find((s) => s.id === value.stencil) : undefined;
   const plain =
     value && !value.stencil ? PLAIN.find((p) => p.choice.type === value.type) : undefined;
-  const currentLabel = current ? current.name : (plain?.label ?? 'Mixed');
+  // A sticky note isn't one of the patterns, but it can become one
+  const other = value?.stencil && !current ? stencilById(value.stencil) : null;
+  const currentLabel = (current ?? other)?.name ?? plain?.label ?? 'Mixed';
 
   const shown = useMemo(() => searchStencils(query), [query]);
 

@@ -7,6 +7,7 @@ export type Tool =
   | 'diamond'
   | 'cylinder'
   | 'queue'
+  | 'note'
   | 'line'
   | 'arrow'
   | 'freedraw'

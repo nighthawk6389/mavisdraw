@@ -18,6 +18,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   eraser: 'Eraser',
   text: 'Text',
   portal: 'Nested diagram',
+  note: 'Sticky note',
   comment: 'Comment',
 };
 

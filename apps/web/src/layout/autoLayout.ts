@@ -4,6 +4,7 @@ import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
+import { isNote } from '../editor/notes';
 
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -96,7 +97,10 @@ const NODE_TYPES = new Set([
  * Guess the flow direction of an existing diagram from its connectors:
  * left to right unless most of them clearly run up or down.
  */
-function inferDirection(nodes: Map<string, MavisElement>, arrows: LinearElement[]): LayoutDirection {
+function inferDirection(
+  nodes: Map<string, MavisElement>,
+  arrows: LinearElement[],
+): LayoutDirection {
   let horizontal = 0;
   let vertical = 0;
   for (const a of arrows) {
@@ -136,6 +140,48 @@ function labelSize(
   return undefined;
 }
 
+/** The sticky notes no connector is attached to. */
+function looseNotes(
+  nodes: Map<string, MavisElement>,
+  all: Map<string, MavisElement>,
+): MavisElement[] {
+  const notes = Array.from(nodes.values()).filter(isNote);
+  if (notes.length === 0) return notes;
+  const joined = new Set<string>();
+  for (const el of all.values()) {
+    if (el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) continue;
+    if (el.startBinding) joined.add(el.startBinding.elementId);
+    if (el.endBinding) joined.add(el.endBinding.elementId);
+  }
+  return notes.filter((n) => !joined.has(n.id));
+}
+
+/** Space left between the laid-out shapes and what's moved out of their way. */
+const ASIDE_GAP = 60;
+
+/** Moves the notes the new layout landed on below it, together, as they were arranged. */
+function clearOf(
+  laid: LaidBox[],
+  notes: MavisElement[],
+): { id: string; changes: Partial<MavisElement> }[] {
+  const covered = notes.filter((n) =>
+    laid.some(
+      (b) =>
+        n.x < b.x + b.width && b.x < n.x + n.width && n.y < b.y + b.height && b.y < n.y + n.height,
+    ),
+  );
+  if (covered.length === 0) return [];
+  const left = Math.min(...laid.map((b) => b.x));
+  const bottom = Math.max(
+    ...laid.map((b) => b.y + b.height),
+    // …and clear of the notes that stay
+    ...notes.filter((n) => !covered.includes(n)).map((n) => n.y + n.height),
+  );
+  const dx = left - Math.min(...covered.map((n) => n.x));
+  const dy = bottom + ASIDE_GAP - Math.min(...covered.map((n) => n.y));
+  return covered.map((n) => ({ id: n.id, changes: { x: n.x + dx, y: n.y + dy } }));
+}
+
 /**
  * "Tidy up": re-lay out the shapes of a diagram (or just `onlyIds`) along
  * their connections, as one undoable step, left to right unless it clearly
@@ -155,6 +201,10 @@ export async function tidyUpDiagram(
     if (onlyIds && !onlyIds.has(el.id)) continue;
     nodes.set(el.id, el);
   }
+  // Sticky notes nobody joined to anything aren't part of the flow: they stay
+  // where they are (picked out on their own, they're what's being arranged)
+  const aside = looseNotes(nodes, all);
+  if (aside.length < nodes.size) for (const n of aside) nodes.delete(n.id);
   if (nodes.size < 2) return false;
 
   const arrows: LinearElement[] = [];
@@ -192,6 +242,7 @@ export async function tidyUpDiagram(
     const n = nodes.get(id)!;
     laid.push({ id, x: originX + p.x, y: originY + p.y, width: n.width, height: n.height });
   }
+  updates.push(...clearOf(laid, onlyIds ? [] : aside));
   // Connectors at right angles (elbow), as an imported map's: each between
   // the sides of its shapes that face each other, several on one side spread
   // along it and fixed there. The editor routes them around what's in the
@@ -223,9 +274,7 @@ export async function tidyUpDiagram(
   useElementsStore.getState().updateElements(updates);
   // Once every shape is in place, each connector's ends again: one end is
   // glued facing where the other was, which may have moved after it
-  useElementsStore
-    .getState()
-    .updateElementsSilent(arrows.map((a) => ({ id: a.id, changes: {} })));
+  useElementsStore.getState().updateElementsSilent(arrows.map((a) => ({ id: a.id, changes: {} })));
   // …then the labels, each where it can be read (one someone had moved along
   // its old route goes back to the middle first)
   const now = useElementsStore.getState().elements;

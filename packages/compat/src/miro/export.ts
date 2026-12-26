@@ -8,10 +8,12 @@ import type {
   MiroBoardExport,
   MiroItem,
   MiroShapeItem,
+  MiroStickyNoteItem,
   MiroTextItem,
   MiroConnectorItem,
 } from './types';
 import {
+  mapNoteColorToMiro,
   mapShapeToMiro,
   mapRoutingToMiro,
   mapArrowheadToMiro,
@@ -35,6 +37,13 @@ import {
  */
 export function exportToMiro(elements: MavisElement[]): MiroBoardExport {
   const items: MiroItem[] = [];
+  // A shape's label is part of the shape in Miro
+  const labels = new Map<string, TextElement>();
+  for (const el of elements) {
+    if (el.type !== 'text' || el.isDeleted) continue;
+    const text = el as TextElement;
+    if (text.containerId) labels.set(text.containerId, text);
+  }
 
   for (const el of elements) {
     if (el.isDeleted) continue;
@@ -42,7 +51,7 @@ export function exportToMiro(elements: MavisElement[]): MiroBoardExport {
     // Skip bound text (handled as part of parent shape)
     if (el.type === 'text' && (el as TextElement).containerId) continue;
 
-    const item = convertElement(el);
+    const item = convertElement(el, labels.get(el.id));
     if (item) items.push(item);
   }
 
@@ -53,7 +62,7 @@ export function exportToMiro(elements: MavisElement[]): MiroBoardExport {
   };
 }
 
-function convertElement(el: MavisElement): MiroItem | null {
+function convertElement(el: MavisElement, label?: TextElement): MiroItem | null {
   switch (el.type) {
     case 'rectangle':
     case 'ellipse':
@@ -61,7 +70,9 @@ function convertElement(el: MavisElement): MiroItem | null {
     case 'triangle':
     case 'cylinder':
     case 'queue':
-      return convertShape(el);
+      return (el as RectangleElement).stencil === 'sticky-note' && el.type === 'rectangle'
+        ? convertNote(el, label)
+        : convertShape(el, label);
     case 'text':
       return convertText(el as TextElement);
     case 'line':
@@ -72,22 +83,36 @@ function convertElement(el: MavisElement): MiroItem | null {
   }
 }
 
-function convertShape(el: MavisElement): MiroShapeItem | null {
+const paragraphs = (text: string | undefined) =>
+  text ? `<p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>` : '';
+
+function convertNote(el: MavisElement, label?: TextElement): MiroStickyNoteItem {
+  return {
+    type: 'sticky_note',
+    data: {
+      content: paragraphs(label?.text),
+      shape: el.width > el.height * 1.25 ? 'rectangle' : 'square',
+    },
+    style: {
+      fillColor: mapNoteColorToMiro(el.backgroundColor),
+      textAlign: label?.textAlign ?? 'center',
+      textAlignVertical: label?.verticalAlign ?? 'middle',
+    },
+    position: { x: el.x + el.width / 2, y: el.y + el.height / 2 },
+    geometry: { width: el.width },
+  };
+}
+
+function convertShape(el: MavisElement, label?: TextElement): MiroShapeItem | null {
   const roundness = el.type === 'rectangle' ? (el as RectangleElement).roundness : 0;
   const miroShape = mapShapeToMiro(el.type, roundness);
   if (!miroShape) return null;
-
-  // Find bound text content
-  // Note: bound text is filtered out in the main loop, so we can't look it up here.
-  // The caller should pass text content via element's boundElements, but for simplicity
-  // we just use empty content. The bound text is separately exported if standalone.
-  const content = '';
 
   return {
     type: 'shape',
     data: {
       shape: miroShape,
-      content,
+      content: paragraphs(label?.text),
     },
     style: {
       fillColor: el.backgroundColor === 'transparent' ? '#ffffff' : el.backgroundColor,

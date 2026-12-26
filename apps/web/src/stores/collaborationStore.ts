@@ -60,6 +60,7 @@ import { usePermissionStore, type ProjectRole } from './permissionStore';
 import { toast } from './toastStore';
 import { navigate } from '../routing';
 import type { LinearElement, MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
+import { stencilById } from '@mavisdraw/export/library';
 import { personColor } from '../utils/personColor';
 
 /**
@@ -202,6 +203,8 @@ export function drawingFrom(value: unknown): MavisElement | null {
     opacity: 100,
     seed: finite(v.seed) ? (v.seed as number) : 1,
     roundness: finite(v.roundness) ? (v.roundness as number) : 0,
+    // A pattern or a sticky note; one we don't know is a box
+    stencil: stencilById(v.stencil)?.id ?? null,
     points: points ?? [],
     startBinding: null,
     endBinding: null,

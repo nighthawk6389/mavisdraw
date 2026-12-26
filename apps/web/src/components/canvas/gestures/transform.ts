@@ -1,4 +1,5 @@
 import type { Bounds, Point } from '@mavisdraw/types';
+import { STICKY_NOTE } from '@mavisdraw/export/library';
 
 /**
  * Pure geometry behind pointer gestures: how a box grows while it's drawn or
@@ -182,6 +183,8 @@ export function defaultShapeSize(type: string): { width: number; height: number 
       return { width: 200, height: 70 };
     case 'portal':
       return { width: 200, height: 140 };
+    case 'note':
+      return { ...STICKY_NOTE.size };
     default:
       // A service / component box: wider than tall, room for a two-word label
       return { width: 160, height: 80 };

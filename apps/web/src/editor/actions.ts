@@ -13,6 +13,7 @@ import { useLayerStore } from '../stores/layerStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
+import { addNoteBeside, isNote } from './notes';
 import { flipChanges, type FlipAxis } from './flip';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 
@@ -213,6 +214,8 @@ export function addConnectedShape(
   const [source] = sourceId ? (given && !given.isDeleted ? [given] : []) : selectedElements();
   if (!sourceId && selectedIds().length !== 1) return false;
   if (!source || source.isLocked || !FLOW_SHAPES.has(source.type)) return false;
+  // From a sticky note: another note, on its own
+  if (isNote(source)) return addNoteBeside(source.id, direction) !== null;
   const store = useElementsStore.getState();
   const { width, height } = source;
   const base = {
@@ -370,6 +373,12 @@ export function copyStyle(): boolean {
   const source = selectedElements().find((el) => !(el.type === 'text' && el.containerId));
   if (!source) return false;
   const style = pick(source as unknown as Record<string, unknown>);
+  // A note has no outline: a shape given its look keeps its own
+  if (isNote(source)) {
+    delete style.strokeColor;
+    delete style.strokeWidth;
+    delete style.strokeStyle;
+  }
   const label = labelOf(source);
   if (label) {
     style.fontFamily = label.fontFamily;
@@ -397,7 +406,21 @@ export function pasteStyle(): void {
   };
   for (const el of selectedElements()) {
     const isLabel = el.type === 'text' && !!el.containerId;
-    add(el, isLabel ? pick(font as Record<string, unknown>) : styleFor(el.type, style));
+    const { backgroundColor, fillStyle, opacity } = style;
+    add(
+      el,
+      isLabel
+        ? pick(font as Record<string, unknown>)
+        : isNote(el)
+          ? // Paper stays paper: a colour, no outline
+            pick({
+              opacity,
+              ...(backgroundColor !== 'transparent' && fillStyle !== 'none'
+                ? { backgroundColor }
+                : {}),
+            })
+          : styleFor(el.type, style),
+    );
     const label = labelOf(el);
     if (label) add(label, pick(font as Record<string, unknown>));
   }

@@ -19,6 +19,7 @@ import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
 import { recolourFor } from '../../editor/patternStyle';
 import { stencilById } from '@mavisdraw/export/library';
+import { isNote } from '../../editor/notes';
 import type {
   MavisElement,
   FillStyle,
@@ -546,7 +547,12 @@ export default function StylePanel({
   // Only the controls that apply: fill for shapes, outline width and style
   // for what has an outline, roughness when hand-drawn
   const canFill = targets.some((el) => FILLABLE.has(el.type));
-  const hasOutline = targets.some((el) => el.type !== 'text' && el.type !== 'image');
+  const hasOutline = targets.some(
+    (el) => el.type !== 'text' && el.type !== 'image' && !isNote(el),
+  );
+  const onlyNotes = targets.length > 0 && targets.every(isNote);
+  // A sticky note's words are as large as they fit
+  const sizesItself = onlyNotes;
   const onlyText = targets.every((el) => el.type === 'text');
   const showRoughness = renderMode === 'sketchy' && hasOutline;
   const canPattern =
@@ -715,6 +721,7 @@ export default function StylePanel({
       )}
 
       {/* Stroke Color */}
+      {!onlyNotes && (
       <Section label={onlyText ? 'Text colour' : 'Stroke'}>
         <ColorPicker
           label={onlyText ? 'Text colour' : 'Stroke colour'}
@@ -724,6 +731,7 @@ export default function StylePanel({
           onChange={(color) => applyToAll({ strokeColor: color }, 'strokeColor')}
         />
       </Section>
+      )}
 
       {canFill && (
         <>
@@ -946,6 +954,7 @@ export default function StylePanel({
           </Section>
 
           {/* Font Size */}
+          {!sizesItself && (
           <Section label="Size">
             <CommitField
               inputMode="numeric"
@@ -960,6 +969,7 @@ export default function StylePanel({
               onCommit={(size) => applyToText({ fontSize: Number(size) }, 'fontSize')}
             />
           </Section>
+          )}
 
           {/* Text Alignment */}
           <Section label="Alignment">

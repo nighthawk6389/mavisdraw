@@ -23,6 +23,8 @@ export const STENCIL_KIND: Record<StencilId, ModelComponentKind> = {
   'mobile-client': 'service',
   function: 'service',
   'scheduled-job': 'service',
+  // Never a component (canShowComponent): words beside the diagram
+  'sticky-note': 'other',
 };
 
 /** A pattern MavisDraw has (names from anywhere else are ignored). */

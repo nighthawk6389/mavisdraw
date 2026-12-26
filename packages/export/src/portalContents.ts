@@ -1,4 +1,5 @@
-import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type { MavisElement, PortalElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import { isStickyNote } from './stencils.js';
 
 const cache = new WeakMap<Map<string, MavisElement>, Map<string, string[]>>();
 
@@ -45,6 +46,8 @@ export function portalContents(
     const shape = elements.get(container);
     // Connector labels say how, not what
     if (!shape || shape.isDeleted || shape.type === 'arrow' || shape.type === 'line') continue;
+    // …and sticky notes are about the diagram, not in the system
+    if (isStickyNote(shape as RectangleElement)) continue;
     if (shape.componentId && itself.has(shape.componentId)) continue;
     const text = (el as TextElement).text.trim().split('\n')[0];
     if (text) named.push({ name: text, x: shape.x, y: shape.y });

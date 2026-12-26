@@ -75,6 +75,18 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
   switch (el.type) {
     case 'rectangle': {
       const rect = el as RectangleElement;
+      // Excalidraw has no sticky notes: a square of paper, no outline
+      if (rect.stencil === 'sticky-note') {
+        return {
+          ...base,
+          type: 'rectangle',
+          strokeColor: 'transparent',
+          strokeWidth: 1,
+          fillStyle: 'solid',
+          roughness: 0,
+          roundness: null,
+        } as ExcalidrawElement;
+      }
       return {
         ...base,
         type: 'rectangle',

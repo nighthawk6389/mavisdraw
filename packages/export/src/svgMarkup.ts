@@ -248,7 +248,8 @@ function roughPaths(
   const gen = ctx.gen!;
   const fill = fillOf(el);
   const options: Record<string, unknown> = {
-    stroke: strokeOf(el, ctx),
+    // No outline at all, not a hairline (a sticky note)
+    stroke: num(el.strokeWidth) > 0 ? strokeOf(el, ctx) : 'none',
     strokeWidth: num(el.strokeWidth),
     roughness: Math.max(0, Math.min(5, num(el.roughness))),
     seed: Math.abs(Math.trunc(num(el.seed))) || 1,
@@ -605,7 +606,12 @@ function text(el: TextElement, ctx: Ctx): string {
     )
     .join('');
   const family = FONTS[el.fontFamily] ?? SANS;
-  return `<text font-family="${family}" font-size="${size}" fill="${strokeOf(el, ctx)}" text-anchor="${anchor}">${tspans}</text>`;
+  // Dark ink on a light fill (a sticky note) stays dark on a dark page
+  const holder = el.containerId ? ctx.byId.get(el.containerId) : undefined;
+  const paper = holder ? luminance(fillOf(holder) ?? '') : null;
+  const ink =
+    paper !== null && paper > 0.5 ? safeColor(el.strokeColor, '#1e1e1e') : strokeOf(el, ctx);
+  return `<text font-family="${family}" font-size="${size}" fill="${ink}" text-anchor="${anchor}">${tspans}</text>`;
 }
 
 /** A nested system's card, as the editor draws it (PortalRenderer). */

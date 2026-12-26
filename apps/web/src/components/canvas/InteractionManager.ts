@@ -205,6 +205,7 @@ const SHAPE_TOOLS = new Set<Tool>([
   'diamond',
   'cylinder',
   'queue',
+  'note',
   'line',
   'arrow',
   'freedraw',
@@ -241,7 +242,15 @@ const ANCHOR_PROXIMITY_PX = 30;
 const ERASER_TRAIL_MS = 200;
 
 /** Tools that draw a box: a click places one at its default size. */
-const BOX_TOOLS = new Set<Tool>(['rectangle', 'ellipse', 'diamond', 'cylinder', 'queue', 'portal']);
+const BOX_TOOLS = new Set<Tool>([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'cylinder',
+  'queue',
+  'portal',
+  'note',
+]);
 
 /** Direction each handle pulls in, degrees clockwise from "right" (y points down). */
 const HANDLE_DIRECTION_DEG: Record<ResizeHandle, number> = {
@@ -2269,7 +2278,12 @@ export class InteractionManager {
     if (element.type === 'portal' && this.callbacks.onPortalCreated) {
       this.callbacks.onPortalCreated(element);
     }
-    if (!keepTool && !this.callbacks.isToolLocked()) {
+    const locked = this.callbacks.isToolLocked();
+    // A note is for writing on: straight into its words (Miro, FigJam)
+    if (!locked && this.callbacks.getActiveTool() === 'note') {
+      this.callbacks.startTextEditing(element, true);
+    }
+    if (!keepTool && !locked) {
       this.callbacks.resetToSelect();
     }
   }

@@ -26,6 +26,7 @@ const KEY_TO_TOOL: Record<string, Tool> = {
   p: 'freedraw',
   x: 'eraser',
   t: 'text',
+  n: 'note',
   o: 'portal',
   c: 'comment',
 };

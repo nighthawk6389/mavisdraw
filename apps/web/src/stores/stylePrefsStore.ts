@@ -26,6 +26,8 @@ export interface StylePrefs {
   routingMode?: RoutingMode;
   /** Connectors the app routes: straight when the way is clear, around shapes when not. */
   autoRoute?: boolean;
+  /** A new sticky note's paper (shapes keep a fill of their own). */
+  noteColor?: string;
   startArrowhead?: Arrowhead;
   endArrowhead?: Arrowhead;
 }
@@ -42,6 +44,7 @@ const KEYS: (keyof StylePrefs)[] = [
   'fontSize',
   'routingMode',
   'autoRoute',
+  'noteColor',
   'startArrowhead',
   'endArrowhead',
 ];

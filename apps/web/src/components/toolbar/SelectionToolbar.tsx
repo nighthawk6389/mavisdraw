@@ -9,6 +9,7 @@ import { useViewportStore } from '../../stores/viewportStore';
 import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { styleColor } from '../../editor/canvasStyle';
 import * as actions from '../../editor/actions';
+import { isNote } from '../../editor/notes';
 import {
   applyStyle,
   BACKGROUND_COLORS,
@@ -184,15 +185,18 @@ export default function SelectionToolbar({
   const locked = selected.every((el) => el.isLocked);
   const { elements } = useElementsStore.getState();
   const fillable = selected.filter((el) => FILLABLE.has(el.type));
-  const inked = selected.filter((el) => el.type !== 'image');
+  // A sticky note has no outline to colour, and sizes its words itself
+  const inked = selected.filter((el) => el.type !== 'image' && !isNote(el));
   const connectors = selected.filter(isConnector);
   const texts = selected.flatMap((el): TextElement[] => {
     if (el.type === 'text') return [el];
+    if (isNote(el)) return [];
     return el.boundElements
       .map((b) => elements.get(b.id))
       .filter((t): t is TextElement => t?.type === 'text' && !t.isDeleted);
   });
   const onlyText = selected.every((el) => el.type === 'text');
+  const fillName = selected.every(isNote) ? 'Note colour' : 'Fill colour';
   const strokeName = onlyText ? 'Text colour' : 'Line colour';
   const fill = common(fillable, (el) => (el.fillStyle === 'none' ? 'none' : el.backgroundColor));
   const stroke = common(inked, (el) => el.strokeColor);
@@ -243,7 +247,7 @@ export default function SelectionToolbar({
         <>
           {fillable.length > 0 && (
             <SwatchButton
-              label="Fill colour"
+              label={fillName}
               open={picking === 'fill'}
               color={
                 fill === null
@@ -332,7 +336,7 @@ export default function SelectionToolbar({
         >
           {picking === 'fill' ? (
             <ColorPicker
-              label="Fill colour"
+              label={fillName}
               colors={BACKGROUND_COLORS}
               role="fill"
               value={common(fillable, (el) => el.backgroundColor)}

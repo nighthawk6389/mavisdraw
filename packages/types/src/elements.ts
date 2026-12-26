@@ -117,7 +117,9 @@ export type StencilId =
   | 'web-client'
   | 'mobile-client'
   | 'function'
-  | 'scheduled-job';
+  | 'scheduled-job'
+  /** A sticky note: words beside the diagram, not a component of the system. */
+  | 'sticky-note';
 
 export interface RectangleElement extends BaseElement {
   type: 'rectangle';

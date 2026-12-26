@@ -28,6 +28,7 @@ import {
   reglueParallels,
   rerouteAroundChanged,
   labelBoxFor,
+  labelSizeIn,
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
@@ -390,6 +391,8 @@ function applyElementUpdate(
           Object.assign(
             merged,
             clampBoundTextToContainer(merged.x, merged.y, merged.width, merged.height, container),
+            // On a sticky note, as large as its words leave room for
+            labelSizeIn(container, merged as TextElement),
           );
         }
       }
@@ -519,6 +522,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
             next.set(id, {
               ...el,
               ...clampBoundTextToContainer(el.x, el.y, el.width, el.height, container),
+              ...labelSizeIn(container, el as TextElement),
             } as MavisElement);
           }
         }
@@ -1030,6 +1034,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       strokeWidth: 0,
       updatedAt: Date.now(),
     };
+    Object.assign(textEl, labelSizeIn(container, textEl));
 
     state.pushHistory();
     set((prev) => {

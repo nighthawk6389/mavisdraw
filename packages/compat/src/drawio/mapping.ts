@@ -145,9 +145,11 @@ export function mapColors(style: Map<string, string>): {
   strokeColor: string;
   backgroundColor: string;
 } {
+  // "none" is draw.io's word for no colour at all
+  const fill = style.get('fillColor');
   return {
     strokeColor: style.get('strokeColor') || '#000000',
-    backgroundColor: style.get('fillColor') || 'transparent',
+    backgroundColor: fill && fill !== 'none' ? fill : 'transparent',
   };
 }
 

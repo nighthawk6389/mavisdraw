@@ -13,6 +13,7 @@ export {
 export {
   buildProjectModel,
   canShowComponent,
+  isNote,
   componentById,
   componentKeyOf,
   dependenciesOf,

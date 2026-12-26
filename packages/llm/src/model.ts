@@ -36,7 +36,12 @@ export const relationshipId = (sourceId: string, targetId: string) => `${sourceI
 /** Shapes that can show a component (not wiring, text or doodles). */
 const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image']);
 
-export const canShowComponent = (el: Pick<MavisElement, 'type'>) => !NOT_COMPONENTS.has(el.type);
+/** A sticky note: words beside the diagram, whatever they're in. */
+export const isNote = (el: Pick<MavisElement, 'type'>): boolean =>
+  el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';
+
+export const canShowComponent = (el: Pick<MavisElement, 'type'>) =>
+  !NOT_COMPONENTS.has(el.type) && !isNote(el);
 
 /**
  * Which component a shape shows: its componentId, or — for a labelled shape

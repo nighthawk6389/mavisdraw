@@ -377,6 +377,8 @@ export function layoutScene(
         n.strokeColor = colors.strokeColor;
         n.backgroundColor = colors.backgroundColor;
         n.fillStyle = 'solid';
+        // Paper has no outline
+        if (stencilOf(n) === 'sticky-note') n.strokeWidth = 0;
       }
     }
 

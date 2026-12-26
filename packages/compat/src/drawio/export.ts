@@ -137,7 +137,10 @@ function shapeToMxCell(
       break;
     case 'rectangle': {
       const rect = el as RectangleElement;
-      if (rect.roundness > 0) styles.set('rounded', '1');
+      if (rect.stencil === 'sticky-note') {
+        styles.set('shape', 'note');
+        styles.set('size', '18');
+      } else if (rect.roundness > 0) styles.set('rounded', '1');
       else styles.set('rounded', '0');
       break;
     }
@@ -149,8 +152,8 @@ function shapeToMxCell(
   if (el.backgroundColor !== 'transparent') {
     styles.set('fillColor', el.backgroundColor);
   }
-  styles.set('strokeColor', el.strokeColor);
-  styles.set('strokeWidth', String(el.strokeWidth));
+  styles.set('strokeColor', el.strokeWidth > 0 ? el.strokeColor : 'none');
+  styles.set('strokeWidth', String(Math.max(1, el.strokeWidth)));
   if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
 

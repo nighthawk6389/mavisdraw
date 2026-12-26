@@ -34,6 +34,7 @@ import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibra
 import ShapeOffer from './ShapeOffer';
 import SelectionToolbar from '../toolbar/SelectionToolbar';
 import { addConnectedShape, shapeAtConnectorEnd } from '../../editor/actions';
+import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -1180,6 +1181,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         updateSelectionBox,
         endSelectionBox: () => { endSelectionBox(); },
         createElement: (type, _diagramId, x, y, w, h) => {
+          if (type === 'note') return newNote(activeDiagramIdRef.current, x, y, w, h);
           const elementType = type as Parameters<typeof createElement>[0];
           return useElementsStore
             .getState()
@@ -1896,9 +1898,23 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         e.preventDefault();
         e.stopPropagation();
         finalizeTextEdit();
+        return;
+      }
+      // Tab on a sticky note: another beside it, ready to write on (Miro)
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && textEditState) {
+        const { elements } = useElementsStore.getState();
+        const label = elements.get(textEditState.elementId);
+        const noteId = label?.type === 'text' ? (label as TextElement).containerId : null;
+        if (!noteId || !isNote(elements.get(noteId))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        finalizeTextEdit();
+        const next = addNoteBeside(noteId, { x: e.shiftKey ? -1 : 1, y: 0 });
+        const note = next ? useElementsStore.getState().elements.get(next) : undefined;
+        if (note) startTextEditing(note, true);
       }
     },
-    [finalizeTextEdit],
+    [finalizeTextEdit, startTextEditing, textEditState],
   );
 
   /** Pasting brings in the text only, never another page's formatting. */
@@ -2018,9 +2034,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         outline: 'none',
         // An edge that takes no room: the text wraps at exactly the label's width
         border: 'none',
-        boxShadow: '0 0 0 1px rgba(74, 144, 217, 0.4)',
+        boxShadow: isNote(container) ? 'none' : '0 0 0 1px rgba(74, 144, 217, 0.4)',
         borderRadius: '2px',
-        background: 'rgba(255, 255, 255, 0.8)',
+        // A note's paper shows through: writing on it, not on a form
+        background: isNote(container) ? 'transparent' : 'rgba(255, 255, 255, 0.8)',
         padding: '0',
         margin: '0',
         // Wrapped at the label's width like the canvas (long words kept whole)
@@ -2185,6 +2202,7 @@ function inspectorInset(): number {
   const [id] = selectedIds;
   const el = useElementsStore.getState().elements.get(id);
   if (!el || el.type === 'arrow' || el.type === 'line' || el.type === 'text') return 0;
+  if (isNote(el)) return 0;
   const named = el.type === 'portal' || el.boundElements.some((b) => b.type === 'text');
   return named ? INSPECTOR_INSET : 0;
 }

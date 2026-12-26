@@ -5,7 +5,7 @@ import {
   stencilById,
   type CatalogEntry,
   type LibraryShape,
-  type StencilDefinition,
+  type StencilShape,
 } from '@mavisdraw/export/library';
 import type { MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
@@ -48,7 +48,7 @@ export function insertFromLibrary(entry: CatalogEntry, at?: { x: number; y: numb
 }
 
 /** Put a pattern (a topic, a cache…) on the canvas, labelled with its short name. */
-export function insertPattern(stencil: StencilDefinition, at?: { x: number; y: number }): string {
+export function insertPattern(stencil: StencilShape, at?: { x: number; y: number }): string {
   return insertShape(
     { type: 'rectangle', stencil: stencil.id, label: stencil.name.replace(/\s*\(.*\)$/, '') },
     at,

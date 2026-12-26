@@ -1,4 +1,5 @@
-import type { MavisElement } from '@mavisdraw/types';
+import type { MavisElement, RectangleElement } from '@mavisdraw/types';
+import { isStickyNote } from '@mavisdraw/export/library';
 import { labelFor } from '../../services/modelSync';
 
 /** Shapes Tab moves between: everything on the diagram except labels (they go with their shape). */
@@ -48,7 +49,9 @@ export function describeSelection(
   const [id] = Array.from(selected);
   const el = elements.get(id);
   if (!el) return '';
-  const kind = TYPE_NAMES[el.type] ?? 'Shape';
+  const kind = isStickyNote(el as RectangleElement)
+    ? 'Sticky note'
+    : (TYPE_NAMES[el.type] ?? 'Shape');
   const label = el.type === 'text' ? (el as { text?: string }).text : labelFor(elements, id);
   const short = label ? label.trim().slice(0, 80) : '';
   return short ? `${kind} “${short}” selected` : `${kind} selected`;

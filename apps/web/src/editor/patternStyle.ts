@@ -1,5 +1,5 @@
-import type { MavisElement } from '@mavisdraw/types';
-import { hasPatternTone, patternColors, tintOf } from '@mavisdraw/export/library';
+import type { MavisElement, RectangleElement } from '@mavisdraw/types';
+import { hasPatternTone, isStickyNote, patternColors, tintOf } from '@mavisdraw/export/library';
 
 /** The outline and fill a shape has when nobody has styled it. */
 const PLAIN = { strokeColor: '#1e1e1e', backgroundColor: 'transparent' };
@@ -25,6 +25,7 @@ export function colourNewShape(
   shape.strokeColor = colors.strokeColor;
   shape.backgroundColor = colors.backgroundColor;
   shape.fillStyle = 'solid';
+  if (look.stencil === 'sticky-note') shape.strokeWidth = 0;
 }
 
 /**
@@ -36,6 +37,13 @@ export function recolourFor(
   el: MavisElement,
   look: { stencil?: string | null; type?: string },
 ): Partial<MavisElement> {
+  // Paper has no outline, and its colour says nothing of what it turns into
+  if (isStickyNote(el as RectangleElement) && look.stencil !== 'sticky-note') {
+    const colors = patternColors(look);
+    return colors
+      ? { ...colors, fillStyle: 'solid', strokeWidth: 2 }
+      : { ...PLAIN, fillStyle: 'none', strokeWidth: 2 };
+  }
   const plain =
     el.strokeColor.toLowerCase() === PLAIN.strokeColor && el.backgroundColor === 'transparent';
   if (!plain && !hasPatternTone(el)) return {};

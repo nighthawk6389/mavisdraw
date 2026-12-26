@@ -13,6 +13,9 @@ export interface MermaidExportOptions {
 
 const SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
 
+const isNote = (el: MavisElement) =>
+  el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';
+
 /** A label in Mermaid's quoted form: quotes, angle brackets and line breaks escaped. */
 function quoted(text: string): string {
   return `"${text
@@ -113,7 +116,8 @@ export function exportToMermaid(
     }
     // Top to bottom, left to right: the order a reader would list them
     const shapes = elements
-      .filter((el) => SHAPES.has(el.type) || el.type === 'portal')
+      // Sticky notes are about the diagram, not in the flow
+      .filter((el) => (SHAPES.has(el.type) && !isNote(el)) || el.type === 'portal')
       .sort((a, b) => a.y - b.y || a.x - b.x);
     for (const el of shapes) {
       if (el.type === 'portal') {

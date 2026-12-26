@@ -57,6 +57,13 @@ export const DiamondIcon = () => (
   </Icon>
 );
 
+export const NoteIcon = () => (
+  <Icon>
+    <path d="M5 3.5h14A1.5 1.5 0 0 1 20.5 5v9l-6.5 6.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z" />
+    <path d="M20.5 14H15.5a1.5 1.5 0 0 0-1.5 1.5v5" />
+  </Icon>
+);
+
 export const DatastoreIcon = () => (
   <Icon>
     <ellipse cx="12" cy="5" rx="9" ry="3" />

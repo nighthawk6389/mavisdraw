@@ -19,6 +19,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['A · L', 'Arrow, line'],
       ['P · X', 'Draw, erase'],
       ['T', 'Text (or double-click the canvas)'],
+      ['N', 'Sticky note (Tab while writing: another beside it)'],
       ['O', 'Portal: a nested diagram'],
       ['C', 'Comment'],
       ['Q', 'Keep the tool after drawing'],

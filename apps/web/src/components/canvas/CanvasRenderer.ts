@@ -37,6 +37,7 @@ import {
   iconPlacement,
   queuePaths,
   shadeOf,
+  isStickyNote,
   stencilById,
   type StencilPaths,
 } from '@mavisdraw/export/library';
@@ -933,9 +934,10 @@ export class CanvasRenderer {
     // On the board, cards sit on it with a soft shadow (clean lines only:
     // a sketch's many strokes would each cast one)
     const card =
-      style === 'board' &&
       renderMode === 'clean' &&
-      CARD_TYPES.has(element.type) &&
+      // …and a sticky note does in any look
+      ((style === 'board' && CARD_TYPES.has(element.type)) ||
+        isStickyNote(element as RectangleElement)) &&
       element.backgroundColor !== 'transparent' &&
       element.fillStyle !== 'none';
     if (card) {
@@ -1902,7 +1904,8 @@ export class CanvasRenderer {
    */
   private buildRoughOptions(element: MavisElement): Record<string, unknown> {
     const options: Record<string, unknown> = {
-      stroke: element.strokeColor,
+      // No outline at all, not a hairline (a sticky note)
+      stroke: element.strokeWidth > 0 ? element.strokeColor : 'none',
       strokeWidth: element.strokeWidth,
       roughness: element.roughness,
       seed: element.seed,
