@@ -46,8 +46,8 @@ test.describe('Toolbar', () => {
     const toolbar = page.getByTestId('toolbar');
     const buttons = toolbar.locator('button');
     const count = await buttons.count();
-    // 14 tools, the shape library, the diagram tree and the View menu
-    expect(count).toBe(17);
+    // 16 tools, the shape library, the diagram tree and the View menu
+    expect(count).toBe(19);
   });
 
   test('clicking a tool button activates it', async ({ page }) => {
