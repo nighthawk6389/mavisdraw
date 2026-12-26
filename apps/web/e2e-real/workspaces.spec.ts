@@ -34,7 +34,7 @@ test.describe('Workspaces, invites and folders', () => {
 
     // A project made in the workspace…
     await a.getByRole('button', { name: 'New Project' }).click();
-    await a.getByPlaceholder('Project name').fill('Team Map');
+    await a.getByRole('textbox', { name: 'Project name' }).fill('Team Map');
     await a.getByRole('button', { name: 'Create', exact: true }).click();
     // It opens; back on the dashboard, it's in the workspace
     await expect(a.locator('canvas').first()).toBeVisible();
@@ -139,9 +139,9 @@ test.describe('Workspaces, invites and folders', () => {
     await yours.click();
 
     const card = page.getByTestId('project-card').filter({ hasText: 'Billing' });
-    await card.hover();
     page.once('dialog', (d) => void d.accept('Q3 Planning'));
-    await card.getByRole('button', { name: 'Folder…' }).click();
+    await card.getByRole('button', { name: 'Actions for Billing' }).click();
+    await card.getByRole('menuitem', { name: 'Folder…' }).click();
     await expect(page.getByTestId('folder-heading')).toContainText('Q3 Planning');
 
     await page.reload();

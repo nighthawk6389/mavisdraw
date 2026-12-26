@@ -12,6 +12,7 @@ import {
 } from './helpers';
 import { choose } from '../e2e/helpers/select';
 import { fromMore } from '../e2e/helpers/topBar';
+import { keepStylePanelOpen } from '../e2e/helpers/stylePanel';
 
 /**
  * The model in the editor (docs/model-layer.md): copies across levels are the
@@ -60,6 +61,7 @@ test.describe('The model in the editor', () => {
   }) => {
     const user = await registerUser(context, 'Mapper');
     const project = await apiCreateProject(context.request, user, 'Model Editor');
+    await keepStylePanelOpen(page);
     await openProject(page, 'Model Editor');
     await pasteMermaid(page, [
       'flowchart LR',

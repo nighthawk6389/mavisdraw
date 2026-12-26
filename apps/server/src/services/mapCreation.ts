@@ -1,9 +1,12 @@
 import { nanoid } from 'nanoid';
 import { and, asc, eq, gt, isNotNull } from 'drizzle-orm';
+import type { Document } from '@hocuspocus/server';
 import type { Diagram, MavisDrawScene } from '@mavisdraw/types';
 import { remapScene } from '@mavisdraw/export/remap';
 import { db } from '../db/client.js';
-import { diagrams, projects, users } from '../db/schema.js';
+import { diagrams, modelComponents, modelRelationships, projects, users } from '../db/schema.js';
+import { getDiagramSummaries } from './diagramService.js';
+import { loadProjectScene } from './projectService.js';
 
 const DEFAULT_LAYERS = [
   { id: 'default', name: 'Default', isVisible: true, isLocked: false, opacity: 100, order: 0 },
@@ -26,6 +29,80 @@ export class AgentMapLimitError extends Error {
   }
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface NewMapInput {
+  ownerId: string;
+  name: string;
+  workspaceId: string | null;
+  scene: MavisDrawScene;
+}
+
+/** The rows of a new project holding `scene`: every id fresh, its top level the project's map. */
+function newMap(input: NewMapInput, now: Date) {
+  const projectId = nanoid();
+  const rootDiagramId = nanoid();
+  const fileRoot = input.scene.diagrams.find((d) => d.id === input.scene.rootDiagramId);
+  const { diagrams: nested, elements } = remapScene(
+    input.scene,
+    { id: rootDiagramId, projectId, createdBy: input.ownerId },
+    nanoid,
+  );
+  const row = (
+    d: Pick<Diagram, 'id' | 'parentDiagramId' | 'parentPortalId' | 'title'> & Partial<Diagram>,
+  ) => ({
+    id: d.id,
+    projectId,
+    parentDiagramId: d.parentDiagramId,
+    parentPortalId: d.parentPortalId,
+    title: d.title.slice(0, 255),
+    elements: elements.filter((el) => el.diagramId === d.id),
+    layers: d.layers?.length ? d.layers : DEFAULT_LAYERS,
+    ...(d.renderMode ? { renderMode: d.renderMode } : {}),
+    createdBy: input.ownerId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return {
+    rootDiagramId,
+    project: {
+      id: projectId,
+      name: input.name,
+      ownerId: input.ownerId,
+      workspaceId: input.workspaceId,
+      isPublic: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    diagrams: [
+      // Its top level is called what the project is called (as a new project's is)
+      row({
+        ...fileRoot,
+        id: rootDiagramId,
+        parentDiagramId: null,
+        parentPortalId: null,
+        title: input.name,
+      }),
+      ...nested.map(row),
+    ],
+  };
+}
+
+async function insertMap(
+  tx: Tx,
+  map: ReturnType<typeof newMap>,
+  extra: { createdByAgent?: string } = {},
+) {
+  await tx.insert(projects).values({ ...map.project, ...extra });
+  await tx.insert(diagrams).values(map.diagrams);
+  const [project] = await tx
+    .update(projects)
+    .set({ rootDiagramId: map.rootDiagramId })
+    .where(eq(projects.id, map.project.id))
+    .returning();
+  return project;
+}
+
 /**
  * A new project holding a whole map (an agent's create_map): its top level
  * the project's map, its nested diagrams the project's, every id fresh, all
@@ -41,32 +118,8 @@ export async function createMapProject(input: {
   /** The agent creating it (its token's name): counted against the daily limit. */
   agent: string;
 }): Promise<{ projectId: string; rootDiagramId: string }> {
-  const projectId = nanoid();
-  const rootDiagramId = nanoid();
   const now = new Date();
-  const fileRoot = input.scene.diagrams.find((d) => d.id === input.scene.rootDiagramId);
-  const { diagrams: nested, elements } = remapScene(
-    input.scene,
-    { id: rootDiagramId, projectId, createdBy: input.ownerId },
-    nanoid,
-  );
-  const elementsOn = (diagramId: string) => elements.filter((el) => el.diagramId === diagramId);
-  const row = (
-    d: Pick<Diagram, 'id' | 'parentDiagramId' | 'parentPortalId' | 'title'> & Partial<Diagram>,
-  ) => ({
-    id: d.id,
-    projectId,
-    parentDiagramId: d.parentDiagramId,
-    parentPortalId: d.parentPortalId,
-    title: d.title.slice(0, 255),
-    elements: elementsOn(d.id),
-    layers: d.layers?.length ? d.layers : DEFAULT_LAYERS,
-    ...(d.renderMode ? { renderMode: d.renderMode } : {}),
-    createdBy: input.ownerId,
-    createdAt: now,
-    updatedAt: now,
-  });
-
+  const map = newMap(input, now);
   await db.transaction(async (tx) => {
     // One at a time per person, so two at once can't both take the last one
     await tx.select({ id: users.id }).from(users).where(eq(users.id, input.ownerId)).for('update');
@@ -86,28 +139,61 @@ export async function createMapProject(input: {
       const oldest = today[today.length - AGENT_MAPS_PER_DAY];
       throw new AgentMapLimitError(new Date(oldest.createdAt.getTime() + DAY_MS));
     }
-    await tx.insert(projects).values({
-      id: projectId,
-      name: input.name,
-      ownerId: input.ownerId,
-      workspaceId: input.workspaceId,
-      isPublic: false,
-      createdByAgent: input.agent.slice(0, 255),
-      createdAt: now,
-      updatedAt: now,
-    });
-    // Its top level is called what the project is called (as a new project's is)
-    await tx.insert(diagrams).values(
-      row({
-        ...fileRoot,
-        id: rootDiagramId,
-        parentDiagramId: null,
-        parentPortalId: null,
-        title: input.name,
-      }),
-    );
-    if (nested.length > 0) await tx.insert(diagrams).values(nested.map(row));
-    await tx.update(projects).set({ rootDiagramId }).where(eq(projects.id, projectId));
+    await insertMap(tx, map, { createdByAgent: input.agent.slice(0, 255) });
   });
-  return { projectId, rootDiagramId };
+  return { projectId: map.project.id, rootDiagramId: map.rootDiagramId };
+}
+
+/**
+ * A copy of a project as it is now (open levels from their live rooms): the
+ * whole map and what's written about its components, belonging to whoever
+ * copies it. Not who it's shared with, its comments, versions, embed, tour
+ * or linked repository: those are the original's.
+ */
+export async function duplicateProject(
+  original: { id: string; name: string; rootDiagramId: string | null },
+  copy: { ownerId: string; workspaceId: string | null },
+  documents: Map<string, Document>,
+) {
+  const [scene, levels, components, relationships] = await Promise.all([
+    loadProjectScene(original, documents),
+    getDiagramSummaries(original.id),
+    db.query.modelComponents.findMany({ where: eq(modelComponents.projectId, original.id) }),
+    db.query.modelRelationships.findMany({ where: eq(modelRelationships.projectId, original.id) }),
+  ]);
+  const layersOf = new Map(levels.map((d) => [d.id, d.layers as Diagram['layers']]));
+  // What's written about a component is found by its id, which a shape may
+  // only have as its own: said outright, so the copy's shapes keep it
+  const written = new Set([
+    ...components.map((c) => c.id),
+    ...relationships.flatMap((r) => [r.sourceId, r.targetId]),
+  ]);
+  const now = new Date();
+  const map = newMap(
+    {
+      ...copy,
+      name: `${original.name.slice(0, 248)} (copy)`,
+      scene: {
+        ...scene,
+        diagrams: scene.diagrams.map((d) => ({ ...d, layers: layersOf.get(d.id) ?? [] })),
+        elements: scene.elements
+          .filter((el) => !el.isDeleted)
+          .map((el) =>
+            !el.componentId && written.has(el.id) ? { ...el, componentId: el.id } : el,
+          ),
+      },
+    },
+    now,
+  );
+  const mine = { projectId: map.project.id, updatedBy: copy.ownerId, updatedAt: now };
+  return db.transaction(async (tx) => {
+    const project = await insertMap(tx, map);
+    if (components.length > 0) {
+      await tx.insert(modelComponents).values(components.map((c) => ({ ...c, ...mine })));
+    }
+    if (relationships.length > 0) {
+      await tx.insert(modelRelationships).values(relationships.map((r) => ({ ...r, ...mine })));
+    }
+    return project;
+  });
 }

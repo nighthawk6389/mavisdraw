@@ -19,7 +19,7 @@ test.describe('Persistence against the real backend', () => {
 
     // Create a project through the dashboard UI
     await page.getByRole('button', { name: 'New Project' }).click();
-    await page.getByPlaceholder('Project name').fill('Payments Platform');
+    await page.getByRole('textbox', { name: 'Project name' }).fill('Payments Platform');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     // It opens, its top level called what the project is
     await expect(page).toHaveURL(/\/p\//);

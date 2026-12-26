@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Mail } from 'lucide-react';
 import { apiResendVerification } from '../../services/api';
 import { serverSendsEmail } from '../../services/serverConfig';
 import { useAuthStore } from '../../stores/authStore';
+
+/** A quiet note under the projects: something to do sometime, not a warning. */
+const CARD =
+  'mt-10 flex max-w-3xl gap-3 rounded-xl border border-ui-border bg-ui-surface px-4 py-3 text-sm text-ui-muted';
 
 /**
  * Until the account confirms its email, invitations to that address wait —
@@ -25,12 +30,9 @@ export default function ConfirmEmailBanner() {
 
   if (!mail) {
     return (
-      <div
-        className="border-b border-ui-warning/30 bg-ui-warning/10"
-        role="status"
-        data-testid="confirm-email-banner"
-      >
-        <div className="mx-auto max-w-7xl px-4 py-2 text-sm text-ui-fg sm:px-6 lg:px-8">
+      <div className={CARD} role="status" data-testid="confirm-email-banner">
+        <Mail size={16} className="mt-0.5 shrink-0 text-ui-subtle" aria-hidden="true" />
+        <div>
           Your email isn’t confirmed, and this server doesn’t send email: when someone shares a
           project or workspace with <strong>{user.email}</strong>, ask them for the invite link.
           Opening it confirms your address and adds you.
@@ -50,25 +52,20 @@ export default function ConfirmEmailBanner() {
   };
 
   return (
-    <div
-      className="border-b border-ui-warning/30 bg-ui-warning/10"
-      role="status"
-      data-testid="confirm-email-banner"
-    >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm text-ui-fg sm:px-6 lg:px-8">
-        <span>
-          Confirm your email: we sent a link to <strong>{user.email}</strong>. Projects and
-          workspaces shared with this address will appear once you do. An account that isn’t
-          confirmed within 30 days, and has nothing in it, is removed.
-        </span>
+    <div className={CARD} role="status" data-testid="confirm-email-banner">
+      <Mail size={16} className="mt-0.5 shrink-0 text-ui-subtle" aria-hidden="true" />
+      <div>
+        We sent a link to <strong className="font-medium text-ui-fg">{user.email}</strong> to
+        confirm it’s yours. Projects shared with you appear here once you open it. Accounts left
+        unconfirmed and empty are removed after 30 days.{' '}
         {resent === 'sent' ? (
-          <span className="text-ui-warning">Sent. Check your inbox.</span>
+          <span className="font-medium text-ui-fg">Sent. Check your inbox.</span>
         ) : (
           <button
             type="button"
             onClick={resend}
             disabled={resent === 'sending'}
-            className="font-medium text-ui-fg underline underline-offset-2 hover:text-ui-warning disabled:opacity-60"
+            className="font-medium text-ui-accent underline-offset-2 hover:underline disabled:opacity-60"
           >
             {resent === 'failed' ? 'Couldn’t send. Try again' : 'Send it again'}
           </button>

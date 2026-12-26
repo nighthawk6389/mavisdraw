@@ -48,7 +48,7 @@ describe('confirm-your-email banner', () => {
   it('says a link was sent, and offers another, when the server sends email', async () => {
     config.mail = true;
     const text = await renderBanner();
-    expect(text).toContain('we sent a link to ana@example.com');
+    expect(text).toContain('We sent a link to ana@example.com');
     expect(container.querySelector('button')?.textContent).toBe('Send it again');
   });
 

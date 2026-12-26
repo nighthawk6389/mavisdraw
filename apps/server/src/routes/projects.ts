@@ -6,6 +6,7 @@ import { db } from '../db/client.js';
 import { diagrams, projects } from '../db/schema.js';
 import { checkProjectAccess, createDiagram } from '../services/diagramService.js';
 import { getWorkspaceRole } from '../services/workspaceService.js';
+import { duplicateProject } from '../services/mapCreation.js';
 import { listAccessibleProjects } from '../services/projectService.js';
 import { getDecryptedToken, GitHubError, repoAccess } from '../services/githubService.js';
 import { config } from '../config.js';
@@ -165,6 +166,32 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
         role,
         createdAt: project.createdAt.toISOString(),
         updatedAt: project.updatedAt.toISOString(),
+      },
+    });
+  });
+
+  // A copy of a project, for whoever can open it
+  app.post('/api/projects/:id/duplicate', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = request.user!.userId;
+    const project = await db.query.projects.findFirst({ where: eq(projects.id, id) });
+    if (!project || !(await checkProjectAccess(id, userId))) {
+      return reply.code(404).send({ error: 'Project not found' });
+    }
+    // Beside the original when that's in a workspace of theirs, or else their own
+    const inWorkspace =
+      !!project.workspaceId && !!(await getWorkspaceRole(project.workspaceId, userId));
+    const copy = await duplicateProject(
+      project,
+      { ownerId: userId, workspaceId: inWorkspace ? project.workspaceId : null },
+      app.hocuspocus.documents,
+    );
+    return reply.code(201).send({
+      project: {
+        ...copy,
+        role: 'owner',
+        createdAt: copy.createdAt.toISOString(),
+        updatedAt: copy.updatedAt.toISOString(),
       },
     });
   });

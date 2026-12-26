@@ -3,9 +3,13 @@ import {
   Bot,
   Building2,
   Clock,
+  Copy,
+  Ellipsis,
   Folder,
   FolderInput,
   FolderPlus,
+  GitBranch,
+  PencilLine,
   Plus,
   Search,
   Trash2,
@@ -14,12 +18,14 @@ import {
 } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import AccountMenu from '../components/ui/AccountMenu';
+import Menu, { type MenuItem } from '../components/ui/Menu';
 import ConfirmEmailBanner from '../components/auth/ConfirmEmailBanner';
 import { navigate, projectPath } from '../routing';
 import {
   apiListProjects,
   apiCreateProject,
   apiDeleteProject,
+  apiDuplicateProject,
   apiListWorkspaces,
   apiCreateWorkspace,
   apiUpdateProject,
@@ -31,8 +37,9 @@ import WorkspaceMembersDialog from '../components/dashboard/WorkspaceMembersDial
 import { useUIStore } from '../stores/uiStore';
 import { useThemeStore } from '../stores/themeStore';
 import NotificationBell from '../components/comments/NotificationBell';
-import TemplateCards, { BLANK } from '../components/templates/TemplateCards';
+import TemplateCards, { BLANK, TemplatePicture } from '../components/templates/TemplateCards';
 import { SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
+import { editedWhen } from '../utils/editedWhen';
 
 interface DashboardProps {
   onOpenProject: (projectId: string) => void;
@@ -44,6 +51,9 @@ type Space =
   | { kind: 'personal' }
   | { kind: 'shared' }
   | { kind: 'workspace'; id: string };
+
+/** A project created without a name. */
+const UNTITLED = 'Untitled map';
 
 const isOwner = (p: ProjectResponse) => !p.role || p.role === 'owner';
 
@@ -142,12 +152,13 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProjectName.trim() || isCreating) return;
+    if (isCreating) return;
     setIsCreating(true);
     setError(null);
     try {
       const response = await apiCreateProject(
-        newProjectName.trim(),
+        // No name yet is no reason to wait: it can be renamed any time
+        newProjectName.trim() || findTemplate(newTemplate)?.name || UNTITLED,
         space.kind === 'workspace' ? space.id : null,
       );
       setNewProjectName('');
@@ -180,8 +191,8 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
     }
   };
 
-  const handleDeleteProject = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this project?')) return;
+  const handleDeleteProject = async ({ id, name }: ProjectResponse) => {
+    if (!confirm(`Delete “${name}” and everything in it? This can’t be undone.`)) return;
     setError(null);
     try {
       await apiDeleteProject(id);
@@ -193,7 +204,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
 
   const update = async (
     id: string,
-    changes: { folder?: string | null; workspaceId?: string | null },
+    changes: { name?: string; folder?: string | null; workspaceId?: string | null },
   ) => {
     setError(null);
     try {
@@ -205,6 +216,45 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
       setError(err instanceof Error ? err.message : 'Failed to update project');
     }
   };
+
+  const rename = (p: ProjectResponse) => {
+    const name = prompt('Rename project', p.name)?.trim();
+    if (name && name !== p.name) void update(p.id, { name: name.slice(0, 255) });
+  };
+
+  const duplicate = async (p: ProjectResponse) => {
+    setError(null);
+    try {
+      const { project } = await apiDuplicateProject(p.id);
+      setProjects((prev) => [project, ...prev]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to duplicate project');
+    }
+  };
+
+  /** What can be done with a project, from its card. */
+  const cardActions = (p: ProjectResponse): MenuItem[] => [
+    ...(isOwner(p)
+      ? [{ id: 'rename', label: 'Rename…', icon: PencilLine, run: () => rename(p) }]
+      : []),
+    { id: 'duplicate', label: 'Duplicate', icon: Copy, run: () => void duplicate(p) },
+    ...(p.role !== 'viewer'
+      ? [{ id: 'folder', label: 'Folder…', icon: Folder, run: () => fileInFolder(p) }]
+      : []),
+    ...(isOwner(p)
+      ? [
+          { id: 'move', label: 'Move…', icon: FolderInput, run: () => setMoving(p) },
+          {
+            id: 'delete',
+            label: 'Delete',
+            icon: Trash2,
+            danger: true,
+            separated: true,
+            run: () => void handleDeleteProject(p),
+          },
+        ]
+      : []),
+  ];
 
   const fileInFolder = (p: ProjectResponse) => {
     const hint = folderNames.length ? ` (existing: ${folderNames.join(', ')})` : '';
@@ -278,7 +328,6 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
           </div>
         </div>
       </header>
-      <ConfirmEmailBanner />
 
       <div className="mx-auto flex max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:px-8">
         {/* Spaces */}
@@ -392,7 +441,8 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                   type="text"
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="Project name"
+                  placeholder={findTemplate(newTemplate)?.name ?? UNTITLED}
+                  aria-label="Project name"
                   autoFocus
                   className="ui-input flex-1"
                 />
@@ -486,84 +536,53 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {list.map((project) => (
-                    <a
-                      key={project.id}
-                      href={projectPath(project.id)}
-                      data-testid="project-card"
-                      className="ui-card group block animate-pop-in cursor-pointer overflow-hidden transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-ui-border-strong hover:shadow-pop focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
-                      onClick={(e) => {
-                        // Let modified clicks open a new tab; plain clicks route in-app
-                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                        e.preventDefault();
-                        if (project.rootDiagramId) onOpenProject(project.id);
-                      }}
-                    >
-                      <ProjectThumbnail id={project.id} />
-                      <div className="border-t border-ui-border p-3.5">
-                        <div className="flex items-center justify-between">
-                          <h4 className="truncate text-sm font-semibold text-ui-fg">
-                            {project.name}
-                          </h4>
-                          {project.role && project.role !== 'owner' && (
-                            <span className="rounded-full bg-ui-sunken px-2 py-0.5 text-[11px] font-medium capitalize text-ui-muted">
-                              {project.role}
-                            </span>
-                          )}
+                    <div key={project.id} data-testid="project-card" className="group relative">
+                      <a
+                        href={projectPath(project.id)}
+                        className="ui-card block animate-pop-in cursor-pointer overflow-hidden transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-ui-border-strong hover:shadow-pop focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                        onClick={(e) => {
+                          // Let modified clicks open a new tab; plain clicks route in-app
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                          e.preventDefault();
+                          if (project.rootDiagramId) onOpenProject(project.id);
+                        }}
+                      >
+                        <ProjectThumbnail id={project.id} />
+                        <div className="border-t border-ui-border p-3.5 pr-12">
+                          <div className="flex items-center gap-2">
+                            <h4 className="truncate text-sm font-semibold text-ui-fg">
+                              {project.name}
+                            </h4>
+                            {project.role && project.role !== 'owner' && (
+                              <span className="rounded-full bg-ui-sunken px-2 py-0.5 text-[11px] font-medium capitalize text-ui-muted">
+                                {project.role}
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className="mt-1 text-xs text-ui-subtle"
+                            title={new Date(project.updatedAt).toLocaleString()}
+                          >
+                            {editedWhen(project.updatedAt)}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-ui-subtle">
-                          Edited {new Date(project.updatedAt).toLocaleDateString()}
-                        </p>
-                        <div className="-mx-1 mt-2 flex gap-1 text-xs opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                          {project.role !== 'viewer' && (
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-ui-subtle transition-colors hover:bg-ui-hover hover:text-ui-fg"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                fileInFolder(project);
-                              }}
-                            >
-                              <Folder size={12} aria-hidden="true" />
-                              Folder…
-                            </button>
-                          )}
-                          {isOwner(project) && (
-                            <>
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-ui-subtle transition-colors hover:bg-ui-hover hover:text-ui-fg"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setMoving(project);
-                                }}
-                              >
-                                <FolderInput size={12} aria-hidden="true" />
-                                Move…
-                              </button>
-                              <button
-                                type="button"
-                                className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-ui-subtle transition-colors hover:bg-ui-danger/10 hover:text-ui-danger"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  void handleDeleteProject(project.id);
-                                }}
-                              >
-                                <Trash2 size={12} aria-hidden="true" />
-                                Delete
-                              </button>
-                            </>
-                          )}
-                        </div>
+                      </a>
+                      {/* Beside the link, not in it: always there, so touch has it too */}
+                      <div className="absolute bottom-3.5 right-2.5 z-10 focus-within:z-20">
+                        <Menu
+                          label={`Actions for ${project.name}`}
+                          trigger={<Ellipsis size={17} strokeWidth={1.75} aria-hidden="true" />}
+                          items={cardActions(project)}
+                        />
                       </div>
-                    </a>
+                    </div>
                   ))}
                 </div>
               </section>
             ))
           )}
+
+          <ConfirmEmailBanner />
         </main>
       </div>
 
@@ -630,7 +649,7 @@ function Welcome({
   onTemplate: () => void;
 }) {
   const card =
-    'ui-card group flex flex-col p-5 text-left transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-ui-accent/40 hover:shadow-pop disabled:opacity-50';
+    'ui-card group flex flex-col overflow-hidden text-left transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-ui-accent/40 hover:shadow-pop disabled:opacity-50';
   return (
     <section aria-label="Get started" className="py-6" data-testid="welcome">
       <h2 className="text-3xl font-semibold tracking-tight text-ui-fg">
@@ -642,26 +661,68 @@ function Welcome({
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <button type="button" className={card} disabled={busy} onClick={onMapRepo}>
-          <span className="text-base font-semibold text-ui-fg">Map a repository</span>
-          <span className="mt-1 text-sm text-ui-muted">
-            Point it at a GitHub repo or a folder: apps and packages become nested systems, with the
-            databases and services they use.
+          <WelcomePicture of="repository" />
+          <span className="flex flex-col p-5">
+            <span className="text-base font-semibold text-ui-fg">Map a repository</span>
+            <span className="mt-1 text-sm text-ui-muted">
+              Point it at a GitHub repo or a folder: apps and packages become nested systems, with
+              the databases and services they use.
+            </span>
           </span>
         </button>
         <button type="button" className={card} disabled={busy} onClick={onSample}>
-          <span className="text-base font-semibold text-ui-fg">Explore a sample</span>
-          <span className="mt-1 text-sm text-ui-muted">
-            An online shop in the C4 style, three levels deep. Double-click a system to look inside.
+          <WelcomePicture of="sample" />
+          <span className="flex flex-col p-5">
+            <span className="text-base font-semibold text-ui-fg">Explore a sample</span>
+            <span className="mt-1 text-sm text-ui-muted">
+              An online shop in the C4 style, three levels deep. Double-click a system to look
+              inside.
+            </span>
           </span>
         </button>
         <button type="button" className={card} disabled={busy} onClick={onTemplate}>
-          <span className="text-base font-semibold text-ui-fg">Start from a template</span>
-          <span className="mt-1 text-sm text-ui-muted">
-            Microservices, AWS, event-driven, data pipelines… or a blank canvas.
+          <WelcomePicture of="template" />
+          <span className="flex flex-col p-5">
+            <span className="text-base font-semibold text-ui-fg">Start from a template</span>
+            <span className="mt-1 text-sm text-ui-muted">
+              Microservices, AWS, event-driven, data pipelines… or a blank canvas.
+            </span>
           </span>
         </button>
       </div>
     </section>
+  );
+}
+
+/** What each way in looks like: a real map, or a repository becoming one. */
+function WelcomePicture({ of }: { of: 'repository' | 'sample' | 'template' }) {
+  const template = findTemplate(of === 'sample' ? SAMPLE_TEMPLATE_ID : 'microservices');
+  return (
+    <span
+      aria-hidden="true"
+      className="relative flex h-36 items-center justify-center border-b border-ui-border bg-ui-surface p-3"
+    >
+      {of === 'repository' ? (
+        <span className="flex w-full max-w-[230px] items-center gap-2 text-ui-muted">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-ui-border bg-ui-surface shadow-float">
+            <GitBranch size={22} strokeWidth={1.75} />
+          </span>
+          <span className="h-px flex-1 border-t-2 border-dashed border-ui-border-strong" />
+          <span className="flex flex-col gap-1.5">
+            {['web', 'api', 'worker'].map((name) => (
+              <span
+                key={name}
+                className="w-20 rounded-md border border-ui-border bg-ui-surface px-2 py-1 text-center text-[11px] font-medium shadow-float"
+              >
+                {name}
+              </span>
+            ))}
+          </span>
+        </span>
+      ) : (
+        template && <TemplatePicture template={template} className="h-full w-full object-contain" />
+      )}
+    </span>
   );
 }
 

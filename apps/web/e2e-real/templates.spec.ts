@@ -93,7 +93,7 @@ test.describe('Templates and first run', () => {
     await expect(picker.getByRole('radio', { name: /Blank/ })).toBeChecked();
     await picker.getByText('Microservices', { exact: true }).click();
     // The name follows the template until someone types their own
-    await expect(page.getByPlaceholder('Project name')).toHaveValue('Microservices');
+    await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Microservices');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page.locator('canvas').first()).toBeVisible();
 

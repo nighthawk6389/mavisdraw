@@ -52,7 +52,7 @@ test.describe('One address for the app and the API', () => {
     await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
 
     await page.getByRole('button', { name: 'New Project' }).click();
-    await page.getByPlaceholder('Project name').fill('One Site');
+    await page.getByRole('textbox', { name: 'Project name' }).fill('One Site');
     // Every socket the editor opens is on this address, and none is left
     // open unused (each is either live or closed)
     const sockets: Array<{ url: string; received: number; closed: boolean }> = [];

@@ -6,7 +6,13 @@ import { templatePreview } from './templatePreview';
 export const BLANK = 'blank';
 
 /** A picture of the template's top level (a placeholder while it's drawn). */
-function Thumbnail({ template }: { template: Template }) {
+export function TemplatePicture({
+  template,
+  className = 'mb-2 h-24 w-full rounded border border-ui-border bg-ui-surface object-contain',
+}: {
+  template: Template;
+  className?: string;
+}) {
   const theme = useThemeStore((s) => s.theme);
   const [src, setSrc] = useState<{ key: string; url: string | null } | null>(null);
   const key = `${template.id}:${theme}`;
@@ -22,12 +28,7 @@ function Thumbnail({ template }: { template: Template }) {
   const ready = src?.key === key ? src : null;
   if (ready && !ready.url) return null;
   return ready ? (
-    <img
-      src={ready.url!}
-      alt=""
-      data-testid="template-preview"
-      className="mb-2 h-24 w-full rounded border border-ui-border bg-ui-surface object-contain"
-    />
+    <img src={ready.url!} alt="" data-testid="template-preview" className={className} />
   ) : (
     <div className="mb-2 h-24 w-full animate-pulse rounded bg-ui-hover" aria-hidden="true" />
   );
@@ -79,7 +80,7 @@ export default function TemplateCards({
               onChange={() => onChange(t.id)}
               className="sr-only"
             />
-            {'mermaid' in t && <Thumbnail template={t} />}
+            {'mermaid' in t && <TemplatePicture template={t} />}
             <span className="text-sm font-medium text-ui-fg">{t.name}</span>
             <span className="mt-1 line-clamp-3 text-xs text-ui-subtle">{t.description}</span>
             {t.tags.length > 0 && (

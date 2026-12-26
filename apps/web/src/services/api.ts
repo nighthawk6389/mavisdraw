@@ -278,6 +278,11 @@ export async function apiCreateProject(
   });
 }
 
+/** A copy of a project the caller can open: theirs, as the original is now. */
+export async function apiDuplicateProject(id: string): Promise<{ project: ProjectResponse }> {
+  return apiFetch(`/api/projects/${id}/duplicate`, { method: 'POST', body: '{}' });
+}
+
 export async function apiListProjects(): Promise<{ projects: ProjectResponse[] }> {
   return apiFetch('/api/projects');
 }
