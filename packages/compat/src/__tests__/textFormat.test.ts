@@ -62,6 +62,16 @@ describe('labels as HTML', () => {
     expect(readLabelHtml('a < b').text).toBe('a < b');
   });
 
+  it("keeps a container's name on one line", () => {
+    const { elements } = importFromDrawio(
+      '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+        '<mxCell id="2" value="Payments&lt;br&gt;team" style="swimlane;" vertex="1" parent="1">' +
+        '<mxGeometry x="0" y="0" width="300" height="200" as="geometry"/></mxCell>' +
+        '</root></mxGraphModel>',
+    );
+    expect(elements.find((el) => el.type === 'frame')).toMatchObject({ name: 'Payments team' });
+  });
+
   it("makes a cell's words bold when its style says so", () => {
     const { elements } = importFromDrawio(
       '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +

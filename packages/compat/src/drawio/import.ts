@@ -201,7 +201,7 @@ function convertDrawioFile(file: DrawioFile): {
         const portal: PortalElement = {
           ...rest,
           type: 'portal',
-          label: readLabelHtml(cell.value).text || target.title,
+          label: cellName(cell) || target.title,
           targetDiagramId: target.id,
           thumbnailDataUrl: null,
           portalStyle: 'card',
@@ -229,7 +229,7 @@ function convertDrawioFile(file: DrawioFile): {
           allElements.push({
             ...rest,
             type: 'frame',
-            name: readLabelHtml(cell.value).text || 'Frame',
+            name: cellName(cell) || 'Frame',
           } satisfies FrameElement);
           continue;
         }
@@ -439,6 +439,9 @@ function convertCell(
       return null;
   }
 }
+
+/** What a nested system or a frame is called: on one line. */
+const cellName = (cell: DrawioCell) => readLabelHtml(cell.value).text.replace(/\s+/g, ' ').trim();
 
 /** What a cell says; its style can make all of it bold (1) or italic (2). */
 function cellLabel(cell: DrawioCell) {
