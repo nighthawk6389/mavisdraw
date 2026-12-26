@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, Ellipsis, LockOpen, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, Ellipsis, Link2, LockOpen, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { LinearElement, MavisElement, RoutingMode, TextElement } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
@@ -18,6 +18,9 @@ import {
   fillChange,
   STROKE_COLORS,
 } from '../../editor/styleChanges';
+import { canLink } from '@mavisdraw/math';
+import LinkPicker from '../links/LinkPicker';
+import { shortcut } from '../../utils/platform';
 import { unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
 import Select from '../ui/Select';
@@ -69,6 +72,16 @@ export default function SelectionToolbar({
   const canvasStyle = useCanvasStyleStore((s) => s.style);
   const [picking, setPicking] = useState<'fill' | 'stroke' | null>(null);
   const [pressing, setPressing] = useState(false);
+  const linkEditorFor = useUIStore((s) => s.linkEditorFor);
+  const link = useElementsStore((s) =>
+    selectedIds.size === 1 ? s.elements.get(Array.from(selectedIds)[0])?.link : undefined,
+  );
+  // The link box is for one shape: with another selected, it's done
+  const linking =
+    linkEditorFor !== null && selectedIds.size === 1 && selectedIds.has(linkEditorFor);
+  useEffect(() => {
+    if (linkEditorFor !== null && !linking) useUIStore.getState().setLinkEditorFor(null);
+  }, [linkEditorFor, linking]);
   const ref = useRef<HTMLDivElement>(null);
 
   const selected = useMemo(() => {
@@ -139,6 +152,8 @@ export default function SelectionToolbar({
       if (!at) return;
       bar.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
       bar.dataset.side = at.side;
+      // What opens from it may be wider than it is: how far that can reach
+      bar.style.setProperty('--room', `${canvas.clientWidth - 8 - Math.round(at.x)}px`);
     };
     const schedule = () => {
       if (frame === null) frame = requestAnimationFrame(place);
@@ -160,16 +175,21 @@ export default function SelectionToolbar({
     };
   }, [shown, selectedIds, canvasRef]);
 
-  // Escape, or a press elsewhere, puts the palette away
+  // Escape, or a press elsewhere, puts the palette (or the link box) away
   useEffect(() => {
-    if (!picking) return;
+    if (!picking && !linking) return;
+    const close = () => {
+      setPicking(null);
+      if (linking) useUIStore.getState().setLinkEditorFor(null);
+    };
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setPicking(null);
+      if (!ref.current?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // (In its text, Escape is the link box's: it leaves the link as it was)
+      if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       e.stopPropagation();
-      setPicking(null);
+      close();
     };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey, true);
@@ -177,7 +197,7 @@ export default function SelectionToolbar({
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [picking]);
+  }, [picking, linking]);
 
   if (!shown) return null;
 
@@ -195,6 +215,7 @@ export default function SelectionToolbar({
       .map((b) => elements.get(b.id))
       .filter((t): t is TextElement => t?.type === 'text' && !t.isDeleted);
   });
+  const linkable = selected.length === 1 && canLink(selected[0]) ? selected[0] : null;
   const onlyText = selected.every((el) => el.type === 'text');
   const fillName = selected.every(isNote) ? 'Note colour' : 'Fill colour';
   const strokeName = onlyText ? 'Text colour' : 'Line colour';
@@ -202,6 +223,11 @@ export default function SelectionToolbar({
   const stroke = common(inked, (el) => el.strokeColor);
   const route = common(connectors, (el) => (el.autoRoute ? 'auto' : el.routingMode));
   const size = common(texts, (t) => t.fontSize);
+
+  const togglePalette = (which: 'fill' | 'stroke') => {
+    useUIStore.getState().setLinkEditorFor(null);
+    setPicking((p) => (p === which ? null : which));
+  };
 
   const setRoute = (choice: RoutingMode | 'auto') =>
     applyStyle(
@@ -256,7 +282,7 @@ export default function SelectionToolbar({
                     ? 'transparent'
                     : styleColor(fill, 'fill', canvasStyle)
               }
-              onClick={() => setPicking((p) => (p === 'fill' ? null : 'fill'))}
+              onClick={() => togglePalette('fill')}
             />
           )}
           {inked.length > 0 && (
@@ -265,7 +291,7 @@ export default function SelectionToolbar({
               open={picking === 'stroke'}
               ring={!onlyText}
               color={stroke === null ? null : styleColor(stroke, 'stroke', canvasStyle)}
-              onClick={() => setPicking((p) => (p === 'stroke' ? null : 'stroke'))}
+              onClick={() => togglePalette('stroke')}
             />
           )}
           {connectors.length > 0 && connectors.length === selected.length && (
@@ -299,6 +325,20 @@ export default function SelectionToolbar({
           )}
         </>
       )}
+      {!locked && linkable && (
+        <IconButton
+          label={link ? 'Edit link' : 'Add link'}
+          shortcut={shortcut('Mod+Alt+K')}
+          icon={Link2}
+          tipSide="top"
+          aria-expanded={linking}
+          className={link ? 'text-ui-accent' : ''}
+          onClick={() => {
+            setPicking(null);
+            useUIStore.getState().setLinkEditorFor(linking ? null : linkable.id);
+          }}
+        />
+      )}
       <span className="mx-0.5 h-5 w-px bg-ui-border" aria-hidden="true" />
       {!locked && (
         <IconButton
@@ -329,9 +369,19 @@ export default function SelectionToolbar({
         }}
       />
 
+      {linking && linkable && !locked && (
+        <div className="ui-popover absolute left-[min(0px,calc(var(--room)-18rem))] w-72 p-2 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5">
+          <LinkPicker
+            key={linkable.id}
+            elementId={linkable.id}
+            link={link}
+            onClose={() => useUIStore.getState().setLinkEditorFor(null)}
+          />
+        </div>
+      )}
       {picking && (
         <div
-          className="ui-popover absolute left-0 w-56 p-2.5 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
+          className="ui-popover absolute left-[min(0px,calc(var(--room)-14rem))] w-56 p-2.5 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
           data-testid="selection-palette"
         >
           {picking === 'fill' ? (

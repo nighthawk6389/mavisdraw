@@ -1,4 +1,5 @@
 import type { Diagram, MavisElement } from '@mavisdraw/types';
+import { diagramLink, parseLink } from '@mavisdraw/math';
 
 /**
  * Bring an imported file's diagrams and elements into the open project.
@@ -10,7 +11,7 @@ import type { Diagram, MavisElement } from '@mavisdraw/types';
  * top-level diagram is merged into `target` (the diagram on screen), its
  * nested diagrams become new diagrams of this project, and every element,
  * diagram and group gets a fresh id, with the references between them
- * (portals, bindings, labels, groups) rewired.
+ * (portals, links, bindings, labels, groups) rewired.
  */
 export function remapScene(
   file: { diagrams: Diagram[]; elements: MavisElement[]; rootDiagramId?: string },
@@ -78,6 +79,13 @@ export function remapScene(
     if (source.containerId) out.containerId = ref(source.containerId) ?? null;
     if (el.type === 'portal' && typeof source.targetDiagramId === 'string') {
       out.targetDiagramId = diagramFor(source.targetDiagramId);
+    }
+    // A link to another diagram: the copy of it, if it came along
+    const link = parseLink(source.link);
+    if (link?.kind === 'diagram') {
+      const copy = diagramIds.get(link.id);
+      if (copy) out.link = diagramLink(copy);
+      else delete out.link;
     }
     return out as unknown as MavisElement;
   });

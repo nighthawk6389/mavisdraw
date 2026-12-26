@@ -5,7 +5,9 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
-import { isFrame } from '@mavisdraw/math';
+import { useDiagramStore } from '../../stores/diagramStore';
+import { canLink, isFrame } from '@mavisdraw/math';
+import { editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
 import { shortcut } from '../../utils/platform';
@@ -36,6 +38,8 @@ const ROUTING: { mode: RoutingMode; label: string }[] = [
   { mode: 'elbow', label: 'Elbow' },
 ];
 
+const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27)}…` : name);
+
 function buildItems(
   selected: MavisElement[],
   canvasPoint: Point,
@@ -59,6 +63,28 @@ function buildItems(
         run: () => getCanvasController()?.openPortal?.(single.id),
       });
       sep('s-portal');
+    }
+
+    if (single && canLink(single)) {
+      const link = shownLink(single.link, useDiagramStore.getState().diagrams);
+      if (link) {
+        items.push({
+          kind: 'item',
+          id: 'open-link',
+          label: link.diagramId ? `Open “${short(link.name)}”` : `Open ${short(link.name)}`,
+          run: () => openLink(link),
+        });
+      }
+      if (!single.isLocked) {
+        items.push({
+          kind: 'item',
+          id: 'edit-link',
+          label: single.link ? 'Edit link…' : 'Add link…',
+          hint: shortcut('Mod+Alt+K'),
+          run: () => void editSelectionLink(),
+        });
+      }
+      sep('s-link');
     }
 
     const frames = selected.filter(isFrame);

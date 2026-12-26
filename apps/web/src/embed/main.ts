@@ -240,10 +240,33 @@ async function start() {
     drag = null;
     canvas.classList.remove('panning');
     if (!pressed || pressed.moved) return;
-    // A click: on a nested system, look inside
+    // A click: on a shape's link, go there (another level of the map here, a
+    // page in a new tab); on a nested system, look inside
+    const link = (pressed.target as Element | null)?.closest?.('a.link');
+    if (link) {
+      followLink(link);
+      return;
+    }
     const target = (pressed.target as Element | null)?.closest?.('g.portal');
     const id = target?.getAttribute('data-portal');
     if (id && titles.has(id)) void go([...path, id]);
+  });
+
+  const followLink = (link: Element) => {
+    const id = link.getAttribute('data-diagram');
+    const href = link.getAttribute('href');
+    if (id !== null) {
+      if (titles.has(id)) void go(ancestry(project.diagrams, id, rootId));
+    } else if (href?.startsWith('mailto:')) {
+      window.location.href = href;
+    } else if (href) {
+      window.open(href, '_blank', 'noopener,noreferrer');
+    }
+  };
+  // Pointer clicks were followed above (the canvas captures the pointer):
+  // where the browser clicks the link all the same, that's not a second time
+  canvas.addEventListener('click', (e) => {
+    if (e.detail > 0 && (e.target as Element | null)?.closest?.('a.link')) e.preventDefault();
   });
 
   // ── Showing a diagram ────────────────────────────────────
@@ -274,6 +297,7 @@ async function start() {
       theme,
       background: false,
       portalHooks: true,
+      links: true,
       contentsOf: (id) => data.contents?.[id] ?? [],
     });
     const svg = document.importNode(
@@ -297,6 +321,24 @@ async function start() {
           e.preventDefault();
           void go([...path, id]);
         }
+      });
+    }
+    // Links to other levels say where they go, and work from the keyboard
+    // (a page's link does both already)
+    for (const link of Array.from(svg.querySelectorAll('a.link[data-diagram]'))) {
+      const title = titles.get(link.getAttribute('data-diagram') ?? '');
+      if (title === undefined) {
+        link.remove();
+        continue;
+      }
+      link.setAttribute('tabindex', '0');
+      link.setAttribute('role', 'link');
+      link.setAttribute('aria-label', `Open ${title}`);
+      link.addEventListener('keydown', (e) => {
+        if ((e as KeyboardEvent).key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        followLink(link);
       });
     }
     canvas.style.background =

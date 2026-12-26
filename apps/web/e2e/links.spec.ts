@@ -1,0 +1,187 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mockAuthAndOpenEditor } from './helpers/auth';
+
+/** Links on shapes: to a web page or another diagram, opened by a badge. */
+
+type El = { id: string; type: string; link?: string; x: number; label?: string };
+const elements = (page: Page) =>
+  page.evaluate(() =>
+    (
+      window as unknown as { __MAVISDRAW__: { getActiveElements: () => El[] } }
+    ).__MAVISDRAW__.getActiveElements(),
+  );
+const box = async (page: Page) => (await elements(page)).find((el) => el.type === 'rectangle')!;
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+async function at(page: Page, x: number, y: number) {
+  const b = (await page.locator('canvas').last().boundingBox())!;
+  return [b.x + x, b.y + y] as const;
+}
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...(await at(page, ...from)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(page, ...to)), { steps: 4 });
+  await page.mouse.up();
+}
+const linkBox = (page: Page) => page.getByRole('combobox', { name: 'Link' });
+const badge = (page: Page) => page.getByTestId('link-badge');
+
+test.beforeEach(async ({ page, context }) => {
+  // Where links go in these tests; nothing leaves the machine
+  await context.route('https://runbooks.example/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Runbook</title>' }),
+  );
+  await mockAuthAndOpenEditor(page);
+  await page.keyboard.press('r');
+  await drag(page, [300, 250], [500, 350]);
+});
+
+async function linkTo(page: Page, text: string) {
+  await page.getByRole('button', { name: /^(Add|Edit) link$/ }).click();
+  await linkBox(page).fill(text);
+  await page.keyboard.press('Enter');
+  await expect(linkBox(page)).toHaveCount(0);
+}
+
+test('a shape is linked to a page from its toolbar, and its badge opens it in a new tab', async ({
+  page,
+}) => {
+  await linkTo(page, 'runbooks.example/api');
+  expect((await box(page)).link).toBe('https://runbooks.example/api');
+  await expect(badge(page)).toHaveAccessibleName('Open runbooks.example/api');
+  const popup = page.waitForEvent('popup');
+  await badge(page).click();
+  await expect(await popup).toHaveURL('https://runbooks.example/api');
+  // Undone and redone like any change
+  await page.keyboard.press(`${mod}+z`);
+  await expect(badge(page)).toHaveCount(0);
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await expect(badge(page)).toHaveCount(1);
+});
+
+test('the badge stays on its shape as it moves and the view changes', async ({ page }) => {
+  await linkTo(page, 'https://runbooks.example/api');
+  const middle = async () => {
+    const b = (await badge(page).boundingBox())!;
+    const [x0, y0] = await at(page, 0, 0);
+    return { x: Math.round(b.x + b.width / 2 - x0), y: Math.round(b.y + b.height / 2 - y0) };
+  };
+  expect(await middle()).toEqual({ x: 482, y: 236 });
+  await drag(page, [400, 300], [300, 400]);
+  await expect.poll(middle).toEqual({ x: 382, y: 336 });
+  // Scrolling with the pointer on the badge pans, as beside it
+  const before = await middle();
+  await page.mouse.move(...(await at(page, before.x, before.y)));
+  await page.mouse.wheel(30, 0);
+  await expect.poll(async () => (await middle()).x).not.toBe(before.x);
+});
+
+test('the shortcut opens the link box; Escape leaves the link, clearing it takes it away', async ({
+  page,
+}) => {
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await expect(linkBox(page)).toBeFocused();
+  await page.keyboard.type('not an address');
+  await expect(page.getByText('Not a web address.')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(linkBox(page)).toBeVisible();
+  await linkBox(page).fill('https://runbooks.example/a');
+  await page.keyboard.press('Enter');
+  await expect(badge(page)).toHaveCount(1);
+
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await expect(linkBox(page)).toHaveValue('https://runbooks.example/a');
+  await linkBox(page).fill('https://runbooks.example/b');
+  await page.keyboard.press('Escape');
+  await expect(linkBox(page)).toHaveCount(0);
+  expect((await box(page)).link).toBe('https://runbooks.example/a');
+
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await linkBox(page).fill('');
+  await page.keyboard.press('Enter');
+  await expect(badge(page)).toHaveCount(0);
+  expect((await box(page)).link).toBeUndefined();
+});
+
+test('an address pasted before clicking away is kept; words are not', async ({ page }) => {
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await linkBox(page).fill('https://runbooks.example/kept');
+  await page.mouse.click(...(await at(page, 700, 500)));
+  await expect(badge(page)).toHaveAccessibleName('Open runbooks.example/kept');
+  await page.mouse.click(...(await at(page, 400, 251)));
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await linkBox(page).fill('something');
+  await page.mouse.click(...(await at(page, 700, 500)));
+  await expect(linkBox(page)).toHaveCount(0);
+  expect((await box(page)).link).toBe('https://runbooks.example/kept');
+});
+
+test('a shape is linked to another diagram by name; the badge goes there, and Back returns', async ({
+  page,
+}) => {
+  // A nested system: another diagram to go to
+  await page.keyboard.press('o');
+  await drag(page, [650, 250], [870, 380]);
+  const portal = page.getByTestId('portal-properties');
+  await portal.getByRole('textbox').first().fill('Payments');
+  await portal.getByRole('textbox').first().press('Enter');
+  await page.mouse.click(...(await at(page, 400, 251)));
+
+  await page.keyboard.press(`${mod}+Alt+k`);
+  const options = page.getByRole('listbox', { name: 'Link to' }).getByRole('option');
+  await expect(options).toHaveCount(1);
+  const name = (await options.first().locator('span').first().textContent())!;
+  await options.first().click();
+  expect((await box(page)).link).toMatch(/^diagram:/);
+  await expect(badge(page)).toHaveAccessibleName(`Open ${name}`);
+
+  const root = page.url();
+  await badge(page).click();
+  await expect(page).not.toHaveURL(root);
+  await expect(badge(page)).toHaveCount(0);
+  expect(await elements(page)).toEqual([]);
+  await page.goBack();
+  await expect(badge(page)).toHaveCount(1);
+});
+
+test('the menu opens and edits the link; a locked shape’s link still opens', async ({ page }) => {
+  await linkTo(page, 'https://runbooks.example/api');
+  await page.mouse.click(...(await at(page, 400, 300)), { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit link…' }).click();
+  await expect(linkBox(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press(`${mod}+Shift+l`);
+  await expect(page.getByRole('button', { name: 'Edit link' })).toHaveCount(0);
+  await page.mouse.click(...(await at(page, 400, 300)), { button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Edit link…' })).toHaveCount(0);
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('menuitem', { name: 'Open runbooks.example/api' }).click();
+  await expect(await popup).toHaveURL('https://runbooks.example/api');
+});
+
+test('on a phone, the link box stays on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.keyboard.press(`${mod}+a`);
+  await page.keyboard.press('Shift+1');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('r');
+  await drag(page, [200, 300], [340, 370]);
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await expect(linkBox(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Fill colour' }).click();
+  await expect(page.getByTestId('selection-palette')).toBeInViewport({ ratio: 1 });
+});
+
+test('connectors and several shapes at once have no link to add', async ({ page }) => {
+  await page.keyboard.press('a');
+  await drag(page, [600, 450], [800, 500]);
+  await expect(page.getByTestId('selection-toolbar')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add link' })).toHaveCount(0);
+  await page.keyboard.press(`${mod}+a`);
+  await expect(page.getByRole('button', { name: 'Add link' })).toHaveCount(0);
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await expect(linkBox(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

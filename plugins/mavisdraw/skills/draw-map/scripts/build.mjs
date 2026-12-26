@@ -3948,6 +3948,37 @@ function routeEndDirection(start, end, endDir) {
   }
 }
 
+// ../math/dist/links.js
+var DIAGRAM = "diagram:";
+var MAX_LENGTH = 2048;
+var WEB = /* @__PURE__ */ new Set(["http:", "https:", "mailto:"]);
+var diagramLink = (diagramId) => `${DIAGRAM}${diagramId}`;
+function safeUrl(value) {
+  if (value.length > MAX_LENGTH)
+    return null;
+  try {
+    const url = new URL(value);
+    return WEB.has(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+function webAddress(typed) {
+  const text = typed.trim();
+  if (!text || /\s/.test(text))
+    return null;
+  if (/^(https?:\/\/|mailto:)/i.test(text))
+    return safeUrl(text);
+  if (/^[^@/:]+@[^@/:]+\.[a-z]{2,}$/i.test(text))
+    return safeUrl(`mailto:${text}`);
+  const host = /^([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::\d+)?(?:[/?#].*)?$/i.exec(text)?.[1];
+  if (!host)
+    return null;
+  if (host.toLowerCase() === "localhost")
+    return safeUrl(`http://${text}`);
+  return /\.[a-z][a-z0-9-]*$/i.test(host) ? safeUrl(`https://${text}`) : null;
+}
+
 // ../llm/src/stencils.ts
 var STENCIL_KIND = {
   topic: "queue",
@@ -3996,7 +4027,10 @@ function deserializeScene(markdown) {
       ctx.pushDiagram(title, level);
       continue;
     }
-    if (/^-\s+\[frame\]/.test(trimmed)) continue;
+    if (/^-\s+\[frame\]/.test(trimmed)) {
+      ctx.last = null;
+      continue;
+    }
     const elementMatch = trimmed.match(
       /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/
     );
@@ -4027,6 +4061,11 @@ function deserializeScene(markdown) {
       });
       continue;
     }
+    const linkMatch = trimmed.match(/^-\s+link:\s+(.+)$/);
+    if (linkMatch) {
+      if (ctx.last) ctx.last.link = linkMatch[1].trim();
+      continue;
+    }
     const connMatch = trimmed.match(
       /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/
     );
@@ -4053,6 +4092,8 @@ var ParseContext = class {
   shapes = [];
   portals = [];
   connections = [];
+  /** The element last added: a `- link:` line under it is its link. */
+  last = null;
   currentDiagramId;
   rootDiagramId;
   lastPortalId = null;
@@ -4077,7 +4118,7 @@ var ParseContext = class {
     this.currentDiagramId = id;
   }
   addShape(type, label, connectedTo, icon, pattern) {
-    this.shapes.push({
+    const shape = {
       id: genId(),
       type,
       label,
@@ -4086,18 +4127,22 @@ var ParseContext = class {
       ...icon ? { icon } : {},
       // Only a pattern there is, on a box
       ...type === "rectangle" && isStencilId(pattern) ? { stencil: pattern } : {}
-    });
+    };
+    this.shapes.push(shape);
+    this.last = shape;
     this.lastPortalId = null;
   }
   addPortal(label, targetTitle) {
     const id = genId();
-    this.portals.push({
+    const portal = {
       id,
       label,
       targetDiagramTitle: targetTitle,
       githubLink: null,
       diagramId: this.currentDiagramId
-    });
+    };
+    this.portals.push(portal);
+    this.last = portal;
     this.lastPortalId = id;
   }
   setLastPortalGitHub(link) {
@@ -4112,6 +4157,17 @@ var ParseContext = class {
       label,
       diagramId: this.currentDiagramId
     });
+  }
+  /** A link as an element keeps it; nothing for what isn't an address or a diagram here. */
+  linkOf(written) {
+    if (!written) return {};
+    const title = /^"(.+)"$/.exec(written)?.[1];
+    if (title === void 0) {
+      const url = webAddress(written);
+      return url ? { link: url } : {};
+    }
+    const id = this.diagrams.get(title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
+    return id ? { link: diagramLink(id) } : {};
   }
   toScene() {
     const now = Date.now();
@@ -4194,7 +4250,8 @@ var ParseContext = class {
         height: s.type === "cylinder" ? 110 : 80,
         ...kept ? {} : { roundness: 8 },
         ...s.icon ? { icon: s.icon } : {},
-        ...s.stencil ? { stencil: s.stencil } : {}
+        ...s.stencil ? { stencil: s.stencil } : {},
+        ...this.linkOf(s.link)
       };
       elements.push(el);
       const textId = genId();
@@ -4241,7 +4298,8 @@ var ParseContext = class {
         label: p.label,
         thumbnailDataUrl: null,
         portalStyle: "card",
-        githubLink: p.githubLink
+        githubLink: p.githubLink,
+        ...this.linkOf(p.link)
       };
       elements.push(portal);
     }
@@ -4320,6 +4378,7 @@ function checkMarkdown(markdown) {
   const defined = /* @__PURE__ */ new Map();
   const headings = /* @__PURE__ */ new Set();
   const drills = [];
+  const links = [];
   const connections = [];
   let section = null;
   markdown.split("\n").forEach((raw, i) => {
@@ -4337,6 +4396,15 @@ function checkMarkdown(markdown) {
       return;
     }
     if (section === "elements") {
+      const link = /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
+      if (link) {
+        const title = /^"(.+)"$/.exec(link)?.[1];
+        if (title !== void 0) links.push({ title, line: line2 });
+        else if (!webAddress(link)) {
+          problems.push({ line: line2, message: `link to ${link}: not a web address (left out)` });
+        }
+        return;
+      }
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
@@ -4388,6 +4456,11 @@ function checkMarkdown(markdown) {
         line: d.line,
         message: `drills into "${d.title}", but no "## ${d.title}" section follows`
       });
+    }
+  }
+  for (const l of links) {
+    if (!headings.has(l.title)) {
+      problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
     }
   }
   return problems.sort((a, b) => a.line - b.line);

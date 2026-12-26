@@ -4,7 +4,7 @@ import type {
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
-import { frameOfEach } from '@mavisdraw/math';
+import { frameOfEach, webLink } from '@mavisdraw/math';
 import type { ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
@@ -75,7 +75,7 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
     groupIds: el.groupIds,
     boundElements: el.boundElements.length > 0 ? el.boundElements : null,
     updated: el.updatedAt,
-    link: null,
+    link: webLink(el.link),
     locked: el.isLocked,
   };
 

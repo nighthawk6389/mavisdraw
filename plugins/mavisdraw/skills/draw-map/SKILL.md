@@ -123,6 +123,10 @@ repository's `docs/` folder if there is one. The format:
 - "Fulfilment Worker" --> "Orders DB"
 ```
 
+When you know the page people need for a component (a runbook, a dashboard, its API reference), put
+it on an indented line under it: `  - link: https://…`. Only addresses you were given or found in the
+code: never guess one. `  - link: "Payments"` goes to another diagram of the map.
+
 The full syntax, including GitHub links on portals, is in MavisDraw's `docs/llm-markdown-syntax.md`.
 
 ## 5. Build it and read the report

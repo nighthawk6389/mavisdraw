@@ -320,6 +320,8 @@ async function buildLevel(
       | 'queue';
     const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
     if (extras?.icon) shape.icon = extras.icon;
+    const link = graph.nodes.get(entity.key)?.link;
+    if (link) shape.link = link;
     if (extras?.componentId) shape.componentId = extras.componentId;
     // A map's datastores, topics and outside systems in their colours
     if (extras) colourNewShape(shape, { type, stencil: extras.stencil });

@@ -41,6 +41,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['Delete', 'Delete'],
       [`${k('Mod+G')} · ${k('Mod+Shift+G')}`, 'Group, ungroup'],
       [k('Mod+Shift+L'), 'Lock, unlock'],
+      [k('Mod+Alt+K'), 'Link the shape to a page or a diagram'],
       [`${k('Mod+]')} · ${k('Mod+[')}`, 'Forward, backward (with Shift: front, back)'],
     ],
   },

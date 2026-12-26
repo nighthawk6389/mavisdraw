@@ -83,6 +83,13 @@ export interface BaseElement {
    */
   icon?: string;
 
+  /**
+   * Where the shape's link goes: a web address, or `diagram:<id>` for
+   * another diagram of the project. Read it with `parseLink`
+   * (@mavisdraw/math), which refuses anything unsafe to open.
+   */
+  link?: string;
+
   // Binding
   boundElements: { id: string; type: string }[];
 

@@ -9,6 +9,7 @@ import type {
   StencilId,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
+import { diagramLink, webAddress } from '@mavisdraw/math';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -51,7 +52,10 @@ export function deserializeScene(markdown: string): MavisDrawScene {
     }
 
     // A frame (an area drawn round shapes) needs places, which Markdown has none of
-    if (/^-\s+\[frame\]/.test(trimmed)) continue;
+    if (/^-\s+\[frame\]/.test(trimmed)) {
+      ctx.last = null;
+      continue;
+    }
 
     // Element line: - [type] "label" (pattern: name) (icon: name) ...
     const elementMatch = trimmed.match(
@@ -85,6 +89,13 @@ export function deserializeScene(markdown: string): MavisDrawScene {
         path: githubMatch[3] ?? '',
         ref: githubMatch[4] ?? 'main',
       });
+      continue;
+    }
+
+    // Where the element above goes: - link: https://… or - link: "Diagram title"
+    const linkMatch = trimmed.match(/^-\s+link:\s+(.+)$/);
+    if (linkMatch) {
+      if (ctx.last) ctx.last.link = linkMatch[1].trim();
       continue;
     }
 
@@ -125,6 +136,8 @@ interface ParsedShape {
   diagramId: string;
   icon?: string;
   stencil?: StencilId;
+  /** As written: an address, or a diagram's title in quotes. */
+  link?: string;
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
@@ -136,6 +149,7 @@ interface ParsedPortal {
   targetDiagramTitle: string | null;
   githubLink: GitHubLink | null;
   diagramId: string;
+  link?: string;
 }
 
 interface ParsedConnection {
@@ -152,6 +166,9 @@ class ParseContext {
   shapes: ParsedShape[] = [];
   portals: ParsedPortal[] = [];
   connections: ParsedConnection[] = [];
+
+  /** The element last added: a `- link:` line under it is its link. */
+  last: ParsedShape | ParsedPortal | null = null;
 
   private currentDiagramId: string;
   private rootDiagramId: string;
@@ -192,7 +209,7 @@ class ParseContext {
     icon?: string,
     pattern?: string,
   ): void {
-    this.shapes.push({
+    const shape: ParsedShape = {
       id: genId(),
       type,
       label,
@@ -201,19 +218,23 @@ class ParseContext {
       ...(icon ? { icon } : {}),
       // Only a pattern there is, on a box
       ...(type === 'rectangle' && isStencilId(pattern) ? { stencil: pattern } : {}),
-    });
+    };
+    this.shapes.push(shape);
+    this.last = shape;
     this.lastPortalId = null;
   }
 
   addPortal(label: string, targetTitle: string | null): void {
     const id = genId();
-    this.portals.push({
+    const portal: ParsedPortal = {
       id,
       label,
       targetDiagramTitle: targetTitle,
       githubLink: null,
       diagramId: this.currentDiagramId,
-    });
+    };
+    this.portals.push(portal);
+    this.last = portal;
     this.lastPortalId = id;
   }
 
@@ -230,6 +251,18 @@ class ParseContext {
       label,
       diagramId: this.currentDiagramId,
     });
+  }
+
+  /** A link as an element keeps it; nothing for what isn't an address or a diagram here. */
+  private linkOf(written: string | undefined): { link?: string } {
+    if (!written) return {};
+    const title = /^"(.+)"$/.exec(written)?.[1];
+    if (title === undefined) {
+      const url = webAddress(written);
+      return url ? { link: url } : {};
+    }
+    const id = this.diagrams.get(title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
+    return id ? { link: diagramLink(id) } : {};
   }
 
   toScene(): MavisDrawScene {
@@ -327,6 +360,7 @@ class ParseContext {
         ...(kept ? {} : { roundness: 8 }),
         ...(s.icon ? { icon: s.icon } : {}),
         ...(s.stencil ? { stencil: s.stencil } : {}),
+        ...this.linkOf(s.link),
       } as RectangleElement;
       elements.push(el);
 
@@ -385,6 +419,7 @@ class ParseContext {
         thumbnailDataUrl: null,
         portalStyle: 'card',
         githubLink: p.githubLink,
+        ...this.linkOf(p.link),
       };
       elements.push(portal);
     }

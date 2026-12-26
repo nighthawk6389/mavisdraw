@@ -11,6 +11,7 @@ import type {
   RenderMode,
   PortalElement,
 } from '@mavisdraw/types';
+import { canLink, diagramLink, webLink } from '@mavisdraw/math';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
   parseDrawioStyle,
@@ -85,6 +86,7 @@ function parseDrawioXml(doc: Document): DrawioFile {
       cell.value = objNode.getAttribute('label') || cell.value;
       const link = objNode.getAttribute('link');
       if (link) cell.link = link;
+      if (objNode.getAttribute('mavisdraw') === 'link') cell.linkOnly = true;
       cells.push(cell);
     }
 
@@ -189,7 +191,8 @@ function convertDrawioFile(file: DrawioFile): {
       // A shape that opens another page: a nested diagram (MavisDraw writes
       // nested systems this way, and draw.io users link pages with it)
       const linked = cell.vertex ? /^data:page\/id,(.+)$/.exec(cell.link ?? '')?.[1] : undefined;
-      const target = linked !== undefined ? pages.get(linked) : undefined;
+      const page = linked !== undefined ? pages.get(linked) : undefined;
+      const target = cell.linkOnly ? undefined : page;
       if (target && target.id !== diagramId) {
         const shape = convertCell(cell, newId, diagramId, idMap);
         if (!shape) continue;
@@ -217,6 +220,8 @@ function convertDrawioFile(file: DrawioFile): {
 
       const element = convertCell(cell, newId, diagramId, idMap);
       if (element) {
+        const link = page ? diagramLink(page.id) : webLink(cell.link);
+        if (link && canLink(element)) element.link = link;
         // A container is a frame, unless connectors run to it (they can't to a frame)
         if (isContainer(cell) && !joined.has(cell.id)) {
           const { roundness: _roundness, ...rest } = element as RectangleElement;

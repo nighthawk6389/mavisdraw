@@ -138,6 +138,9 @@ function describe(
   if (changed.has('zIndex')) details.push('Reordered');
   if (changed.has('isLocked')) details.push(after.isLocked ? 'Locked' : 'Unlocked');
   if (changed.has('targetDiagramId')) details.push('Points to another diagram');
+  if (changed.has('link')) {
+    details.push(!before.link ? 'Linked' : after.link ? 'Link changed' : 'Link removed');
+  }
 
   const explained = new Set([
     'x',
@@ -153,6 +156,7 @@ function describe(
     'zIndex',
     'isLocked',
     'targetDiagramId',
+    'link',
     ...STYLE,
   ]);
   if (details.length === 0 && [...changed].some((k) => !explained.has(k))) details.push('Edited');

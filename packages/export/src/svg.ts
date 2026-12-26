@@ -22,5 +22,6 @@ export function exportToSvg(
     background: options.includeBackground && !!backgroundColor,
     backgroundColor,
     contentsOf,
+    links: true,
   });
 }

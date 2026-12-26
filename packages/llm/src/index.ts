@@ -30,3 +30,4 @@ export {
 } from './model.js';
 export { STENCIL_KIND, isStencilId } from './stencils.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
+export { parseLink } from '@mavisdraw/math';

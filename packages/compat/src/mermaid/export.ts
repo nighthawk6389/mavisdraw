@@ -5,6 +5,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
+import { webLink } from '@mavisdraw/math';
 
 export interface MermaidExportOptions {
   /** Flow direction; by default, the way the top level's connectors mostly run. */
@@ -134,6 +135,8 @@ export function exportToMermaid(
       const label = labels.get(el.id) ?? '';
       const id = idFor(el, label || el.type);
       lines.push(`${indent}${id}${node(el, label || ' ')}`);
+      const url = webLink(el.link);
+      if (url) edges.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);
     }
     for (const el of elements) {
       if (el.type !== 'arrow' && el.type !== 'line') continue;

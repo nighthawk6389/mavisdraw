@@ -1,5 +1,5 @@
 import type { Diagram } from '@mavisdraw/types';
-import { frameContents, isFrame } from '@mavisdraw/math';
+import { canLink, frameContents, isFrame, parseLink } from '@mavisdraw/math';
 import type {
   FrameElement,
   MavisElement,
@@ -123,8 +123,7 @@ function serializeDiagram(
         line += ` → connected to ${connectedTo.map((c) => `"${c}"`).join(', ')}`;
       }
       lines.push(line);
-
-      // GitHub link for shapes (future: when shapes can have links)
+      pushLink(el, diagramMap, lines);
     }
 
     for (const portal of portals) {
@@ -138,6 +137,7 @@ function serializeDiagram(
       if (portal.githubLink) {
         lines.push(`  - github: ${formatGitHubLink(portal.githubLink)}`);
       }
+      pushLink(portal, diagramMap, lines);
     }
 
     // Areas drawn round some of them: a team, a network, a phase
@@ -147,6 +147,7 @@ function serializeDiagram(
         .map((el) => `"${oneLine(getElementLabel(el, elementMap))}"`);
       const name = oneLine(getElementLabel(frame, elementMap));
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
+      pushLink(frame, diagramMap, lines);
     }
 
     lines.push('');
@@ -195,6 +196,14 @@ function serializeDiagram(
       );
     }
   }
+}
+
+/** Where an element's link goes: an address, or another diagram by its title. */
+function pushLink(el: MavisElement, diagramMap: Map<string, Diagram>, lines: string[]): void {
+  const link = canLink(el) ? parseLink(el.link) : null;
+  if (link?.kind === 'web') lines.push(`  - link: ${link.url}`);
+  const diagram = link?.kind === 'diagram' ? diagramMap.get(link.id) : undefined;
+  if (diagram) lines.push(`  - link: "${oneLine(diagram.title)}"`);
 }
 
 function getConnections(

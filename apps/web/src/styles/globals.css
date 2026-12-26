@@ -180,6 +180,10 @@ canvas:focus-visible {
     /* Highlights at once, as native menus do (a fade makes arrow keys feel slow) */
     @apply flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ui-fg outline-none hover:bg-ui-hover focus-visible:bg-ui-hover disabled:pointer-events-none disabled:opacity-50;
   }
+  /* A linked shape's badge, over the canvas (components/links) */
+  .ui-link-badge {
+    @apply pointer-events-auto absolute left-0 top-0 flex size-5 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-accent shadow-sm outline-none transition-colors hover:border-ui-accent hover:bg-ui-accent hover:text-ui-accent-fg focus-visible:ring-2 focus-visible:ring-ui-accent;
+  }
   .ui-menu-separator {
     @apply my-1 h-px bg-ui-border;
   }

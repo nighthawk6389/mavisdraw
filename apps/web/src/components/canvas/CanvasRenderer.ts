@@ -12,7 +12,7 @@ import type {
   PortalElement,
   Point,
 } from '@mavisdraw/types';
-import { FRAME_TITLE, frameInk } from '@mavisdraw/math';
+import { FRAME_TITLE, frameInk, frameLinkRoom } from '@mavisdraw/math';
 import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
@@ -1043,7 +1043,7 @@ export class CanvasRenderer {
     ctx.fillStyle = frameInk(frame);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const shown = fitName(name, width * zoom, (s) => ctx.measureText(s).width);
+    const shown = fitName(name, width * zoom - frameLinkRoom(frame), (s) => ctx.measureText(s).width);
     if (shown) ctx.fillText(shown, 0, -gap - line / 2);
     ctx.restore();
   }

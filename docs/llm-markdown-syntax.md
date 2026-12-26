@@ -123,6 +123,22 @@ GitHub links appear as indented sub-items under portal elements:
   - github: acme/user-service @ src/controllers/UserController.ts (develop)
 ```
 
+### Links
+
+Any element can open a web page or another diagram of the map, as an indented sub-item under it:
+
+```
+- [rectangle] "Orders API"
+  - link: https://wiki.acme.com/runbooks/orders
+- [cylinder] "Orders DB"
+  - link: "Payments"
+```
+
+| Value | Description |
+|-------|-------------|
+| An address | `http`, `https` or `mailto`; without a scheme (`acme.com/x`), `https` is assumed. Anything else is left out. |
+| `"{Diagram title}"` | Another diagram of the map, by its title. For what's *inside* an element, use a portal instead. |
+
 ### Connections Section
 
 ```
@@ -172,7 +188,7 @@ connections-heading = heading-prefix , " Connections" , newline
 heading         = heading-prefix , " " , text , newline
 heading-prefix  = "##" | "###" | "####" | "#####" | "######"
 
-element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ]
+element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ]
 type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "portal"
 label           = text  (* no double quotes *)
 connection-hint = " → connected to " , label-list
@@ -180,6 +196,7 @@ connection-hint = " → connected to " , label-list
 label-list      = "\"" , label , "\"" , { ", \"" , label , "\"" }
 
 github-line     = "  - github: " , owner , "/" , repo , [ " @ " , path ] , [ " (" , ref , ")" ] , newline
+link-line       = "  - link: " , ( address | "\"" , text , "\"" ) , newline
 
 connection-line = "- \"" , label , "\" " , arrow , [ "[" , text , "]" ] , " \"" , label , "\"" , newline
 arrow           = "-->" | "---"
@@ -188,6 +205,7 @@ text            = { any character except newline }
 owner           = { alphanumeric | "-" | "_" }
 repo            = { alphanumeric | "-" | "_" | "." }
 path            = { any character except whitespace and "(" }
+address         = { any character except whitespace }
 ref             = { any character except ")" }
 blank-line      = newline
 ```

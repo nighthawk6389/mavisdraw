@@ -3,6 +3,7 @@ import {
   deserializeScene,
   getBoundText,
   indexComponents,
+  parseLink,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -83,6 +84,14 @@ function edgesOf(scene: MavisDrawScene, components: ComponentInfo[], diagramId: 
   return edges;
 }
 
+/** Where an element's link goes, comparable between a scene and one read from Markdown. */
+function linkOf(scene: MavisDrawScene, elementId: string): string | null {
+  const link = parseLink(scene.elements.find((el) => el.id === elementId)?.link);
+  if (link?.kind !== 'diagram') return link?.url ?? null;
+  const title = scene.diagrams.find((d) => d.id === link.id)?.title;
+  return title === undefined ? null : `"${title}"`;
+}
+
 /**
  * What changes between the map (`scene`, from `rootId` down) and the same
  * map written as `markdown`. The Markdown's top level is `rootId`; its
@@ -124,6 +133,12 @@ export function diffMap(
     for (const w of wantHere) {
       const h = haveByKey.get(key(w.label));
       const pattern = stencilOf(desired, w.elementId);
+      const link = linkOf(desired, w.elementId);
+      if (link !== (h ? linkOf(scene, h.elementId) : null)) {
+        notes.push(
+          `"${w.label}" on ${path.join(' › ')}: a proposal can't ${link ? `set its link (${link})` : 'remove its link'}. Change it in the editor.`,
+        );
+      }
       if (!h) {
         if (w.type === 'portal') {
           request.add!.push({ name: w.label, kind: 'system' });

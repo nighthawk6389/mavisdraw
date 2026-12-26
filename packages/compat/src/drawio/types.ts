@@ -11,6 +11,8 @@ export interface DrawioCell {
   geometry?: DrawioGeometry;
   /** A link on its wrapper (`data:page/id,…` opens another page of the file). */
   link?: string;
+  /** A page link MavisDraw wrote for a shape's link: the shape isn't a nested system. */
+  linkOnly?: boolean;
 }
 
 export interface DrawioGeometry {

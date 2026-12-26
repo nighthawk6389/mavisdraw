@@ -639,6 +639,19 @@ describe('propose_map', () => {
     expect(created).toHaveLength(0);
   });
 
+  it('says that a link written on a shape has to be set in the editor', async () => {
+    const { text } = await call('propose_map', {
+      project: 'Shop',
+      description: 'Link the runbook',
+      markdown: current.replace(
+        /(- \[rectangle\] "Orders DB".*)/,
+        '$1\n  - link: https://acme.com/runbook',
+      ),
+    });
+    expect(text).toContain(`a proposal can't set its link (https://acme.com/runbook)`);
+    expect(created).toHaveLength(0);
+  });
+
   it('proposes what differs, on each diagram that changes', async () => {
     const edited = current
       // A topic between the API and the database, and HTTPS on the first hop

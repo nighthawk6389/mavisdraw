@@ -18,6 +18,7 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { loadDiagramElements } from '../../services/diagramSync';
 import { getCanvasController } from '../canvas/canvasController';
 import * as actions from '../../editor/actions';
+import { editSelectionLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
 import { useModalDialog } from '../ui/useModalDialog';
@@ -284,6 +285,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         kind: 'command',
         title: 'Put in a frame (selection)',
         run: () => void actions.frameSelection(),
+      },
+      {
+        id: 'cmd-link',
+        kind: 'command',
+        title: 'Add or edit link (selection)',
+        subtitle: 'To a web page, or to another diagram of this project',
+        hint: shortcut('Mod+Alt+K'),
+        run: () => void editSelectionLink(),
       },
       {
         id: 'cmd-ungroup',

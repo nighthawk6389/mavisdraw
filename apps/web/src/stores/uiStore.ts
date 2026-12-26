@@ -38,6 +38,8 @@ interface UIState {
   showTemplateDialog: boolean;
   /** Every keyboard shortcut (`?`). */
   showShortcuts: boolean;
+  /** The shape whose link is being set, by the selection's toolbar. */
+  linkEditorFor: string | null;
 
   // Diagram render mode
   renderMode: RenderMode;
@@ -67,6 +69,7 @@ interface UIState {
   setShowAgentAccess: (show: boolean) => void;
   setShowTemplateDialog: (show: boolean) => void;
   setShowShortcuts: (show: boolean) => void;
+  setLinkEditorFor: (elementId: string | null) => void;
   setRenderMode: (mode: RenderMode) => void;
   toggleGrid: () => void;
   toggleSnapToGrid: () => void;
@@ -113,6 +116,7 @@ export const useUIStore = create<UIState>((set) => ({
   showAgentAccess: false,
   showTemplateDialog: false,
   showShortcuts: false,
+  linkEditorFor: null,
   renderMode: 'clean',
   showGrid: true,
   snapToGrid: false,
@@ -175,6 +179,7 @@ export const useUIStore = create<UIState>((set) => ({
   setShowTemplateDialog: (show: boolean) => set({ showTemplateDialog: show }),
 
   setShowShortcuts: (show: boolean) => set({ showShortcuts: show }),
+  setLinkEditorFor: (elementId) => set({ linkEditorFor: elementId }),
 
   setRenderMode: (mode: RenderMode) => {
     set({ renderMode: mode });

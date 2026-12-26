@@ -159,6 +159,17 @@ g.portal:focus {
   outline: none;
 }
 
+a.link {
+  cursor: pointer;
+}
+
+a.link:hover rect,
+a.link:focus-visible rect {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--focus);

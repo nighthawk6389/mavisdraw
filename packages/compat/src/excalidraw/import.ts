@@ -11,7 +11,7 @@ import type {
   RoutingMode,
   RenderMode,
 } from '@mavisdraw/types';
-import { FRAME_STROKE } from '@mavisdraw/math';
+import { FRAME_STROKE, webLink } from '@mavisdraw/math';
 import type { ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_MAP,
@@ -111,6 +111,7 @@ function convertElement(
     boundElements: remapBoundElements(excEl.boundElements, idMap),
     version: excEl.version || 1,
     updatedAt: excEl.updated || Date.now(),
+    ...(webLink(excEl.link) ? { link: webLink(excEl.link)! } : {}),
   };
 
   switch (excEl.type) {

@@ -1,4 +1,4 @@
-import { compareFrames, frameOfEach } from '@mavisdraw/math';
+import { canLink, compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
 import type {
   MavisElement,
   Diagram,
@@ -93,7 +93,7 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
 
     const cellXml =
       el.type === 'frame' ? frameToMxCell(el, parent) : elementToMxCell(el, boundTextMap, parent);
-    if (cellXml) lines.push(cellXml);
+    if (cellXml) lines.push(withLink(cellXml, el, pages));
   }
 
   lines.push('      </root>');
@@ -101,6 +101,26 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
   lines.push('  </diagram>');
 
   return lines.join('\n');
+}
+
+/**
+ * A cell with its shape's link, as draw.io keeps links: on an object round
+ * the cell, which takes its id and label. A page link is marked as one, so
+ * reading it back doesn't make the shape a nested system.
+ */
+function withLink(cellXml: string, el: MavisElement, pages: Set<string>): string {
+  const link = canLink(el) ? parseLink(el.link) : null;
+  if (!link || (link.kind === 'diagram' && !pages.has(link.id))) return cellXml;
+  const target =
+    link.kind === 'web'
+      ? `link="${escapeXml(link.url)}"`
+      : `link="data:page/id,${escapeXml(link.id)}" mavisdraw="link"`;
+  const wrapped = cellXml.replace(
+    /^\s*<mxCell id="([^"]*)" value="([^"]*)" /,
+    (_, id: string, value: string) =>
+      `        <UserObject id="${id}" label="${value}" ${target}>\n        <mxCell `,
+  );
+  return `${wrapped}\n        </UserObject>`;
 }
 
 function elementToMxCell(

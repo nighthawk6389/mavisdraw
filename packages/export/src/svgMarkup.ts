@@ -11,11 +11,16 @@ import type {
 import {
   CONNECTOR_LABEL_WIDTH,
   FRAME_TITLE,
+  LINK_BADGE,
+  canLink,
   compareFrames,
   elbowLabelPoint,
   elbowLane,
   frameInk,
+  frameLinkRoom,
   isElbowObstacle,
+  linkName,
+  parseLink,
   pointAlongPolyline,
   wrapLines,
   routeElbow,
@@ -56,6 +61,12 @@ export interface SvgMarkupOptions {
   portalHooks?: boolean;
   /** The names of what's in a nested diagram: its card lists them, as in the editor. */
   contentsOf?: (diagramId: string) => string[];
+  /**
+   * Put a badge on linked shapes that opens their link. Links to other
+   * diagrams only with `portalHooks` (as data-diagram): a file has nowhere
+   * to go for them.
+   */
+  links?: boolean;
   /** Cap the width attribute (the drawing scales down; viewBox is unchanged). */
   maxWidth?: number;
 }
@@ -150,6 +161,7 @@ interface Ctx {
   sketchy: boolean;
   gen: ReturnType<typeof rough.generator> | null;
   portalHooks: boolean;
+  links: boolean;
   contentsOf: (diagramId: string) => string[];
   /** Every element by id: elbow connectors route around the shapes they join. */
   byId: Map<string, MavisElement>;
@@ -415,6 +427,40 @@ function icon(el: MavisElement, ctx: Ctx): string {
   );
 }
 
+/** Where the shape's link goes, as attributes of its `<a>`; null when it has none to show here. */
+function linkTarget(el: MavisElement, ctx: Ctx): string | null {
+  if (!ctx.links || !el.link || !canLink(el)) return null;
+  const link = parseLink(el.link);
+  if (!link) return null;
+  if (link.kind === 'diagram') {
+    return ctx.portalHooks ? `data-diagram="${escapeXml(link.id)}"` : null;
+  }
+  return (
+    `href="${escapeXml(link.url)}" target="_blank" rel="noopener noreferrer" ` +
+    `aria-label="${escapeXml(`Open ${linkName(link.url)}`)}"`
+  );
+}
+
+/** The badge that opens a shape's link, above its top right corner as in the editor. */
+function linkBadge(el: MavisElement, ctx: Ctx): string {
+  const target = linkTarget(el, ctx);
+  if (!target) return '';
+  const { size, right, above } = LINK_BADGE;
+  // Upright, however the shape is turned
+  const upright = num(el.angle) ? ` rotate(${num((-num(el.angle) * 180) / Math.PI)})` : '';
+  const at = `translate(${num(num(el.width) - right)} ${-above})${upright} translate(${-size / 2} ${-size / 2})`;
+  return (
+    `<a class="link" ${target}><g transform="${at}">` +
+    `<rect width="${size}" height="${size}" rx="6" fill="${ctx.pal.portalFill}" stroke="#868e96" stroke-opacity="0.5" />` +
+    `<path transform="translate(4 4) scale(0.5)" d="${LINK_ICON}" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` +
+    '</g></a>'
+  );
+}
+
+/** Lucide's "link". */
+const LINK_ICON =
+  'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71';
+
 function linear(el: LinearElement, ctx: Ctx): string {
   const pts = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   if (pts.length < 2) return '';
@@ -642,7 +688,7 @@ function frame(el: FrameElement, ctx: Ctx): string {
   const name = typeof el.name === 'string' ? el.name.trim() : '';
   const { fontSize, height, gap } = FRAME_TITLE;
   const title = name
-    ? `<text x="0" y="${-(gap + height / 2)}" dominant-baseline="central" font-family="${SANS}" font-size="${fontSize}" font-weight="500" fill="${ctx.pal.ink(safeColor(frameInk(el), '#495057'))}">${escapeXml(fitted(name, w, fontSize))}</text>`
+    ? `<text x="0" y="${-(gap + height / 2)}" dominant-baseline="central" font-family="${SANS}" font-size="${fontSize}" font-weight="500" fill="${ctx.pal.ink(safeColor(frameInk(el), '#495057'))}">${escapeXml(fitted(name, w - frameLinkRoom(el), fontSize))}</text>`
     : '';
   return `${defs}<rect width="${w}" height="${h}" rx="2" ${attr} ${strokeAttrs(el, ctx)} />${title}`;
 }
@@ -737,15 +783,19 @@ export function renderSvgMarkup(
     sketchy,
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
+    links: !!options.links,
     contentsOf: options.contentsOf ?? (() => []),
     byId: new Map(live.map((el) => [el.id, el])),
   };
 
   const bounds = computeElementsBounds(live);
+  // Room above for the badges of the topmost shapes, when the margin has none
+  const badge = LINK_BADGE.above + LINK_BADGE.size / 2 + 1;
+  const above = live.some((el) => linkTarget(el, ctx)) ? Math.max(padding, badge) : padding;
   const x = num((bounds?.x ?? 0) - padding);
-  const y = num((bounds?.y ?? 0) - padding);
+  const y = num((bounds?.y ?? 0) - above);
   const w = num((bounds?.width ?? 200) + padding * 2);
-  const h = num((bounds?.height ?? 100) + padding * 2);
+  const h = num((bounds?.height ?? 100) + padding + above);
   const width = options.maxWidth && w > options.maxWidth ? options.maxWidth : w;
   const height = num((h * width) / w);
 
@@ -763,8 +813,9 @@ export function renderSvgMarkup(
           ? `<g${opacity < 100 ? ` opacity="${num(opacity / 100)}"` : ''}>${label}</g>`
           : '';
       }
-      const inner = shape(el, ctx) + icon(el, ctx);
-      if (!inner) return '';
+      const drawing = shape(el, ctx) + icon(el, ctx);
+      if (!drawing) return '';
+      const inner = drawing + linkBadge(el, ctx);
       const opacity = num(el.opacity);
       const attrs = [`transform="${transform(el)}"`];
       if (opacity < 100) attrs.push(`opacity="${num(opacity / 100)}"`);

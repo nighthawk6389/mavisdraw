@@ -11,6 +11,7 @@ import { useThemeStore } from '../stores/themeStore';
 import { openImportDialog } from '../components/export/ImportHandler';
 import { getCanvasController } from '../components/canvas/canvasController';
 import * as actions from '../editor/actions';
+import { editSelectionLink } from '../editor/links';
 import { canEdit } from '../stores/permissionStore';
 import { readTypedKey, type TypedWord } from '../editor/typedWord';
 
@@ -351,6 +352,13 @@ export function useKeyboard(
         const onGrid = ui.snapToGrid && ui.gridSize > 0;
         const step = onGrid ? ui.gridSize * (event.shiftKey ? 5 : 1) : event.shiftKey ? 10 : 1;
         nudgeSelection(ux * step, uy * step);
+        return;
+      }
+
+      // Ctrl/Cmd+Alt+K: the selected shape's link (Miro)
+      if (mod && event.altKey && !event.shiftKey && code === 'KeyK') {
+        event.preventDefault();
+        editSelectionLink();
         return;
       }
 

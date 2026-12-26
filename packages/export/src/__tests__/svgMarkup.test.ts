@@ -405,3 +405,52 @@ describe('frames', () => {
     expect(svg).not.toContain('<path');
   });
 });
+
+describe('links on shapes', () => {
+  const linked = (link: string, extra: Record<string, unknown> = {}) =>
+    el({ ...(rect as unknown as Record<string, unknown>), id: 'l', link, ...extra });
+
+  it('are badges that open the page in a new tab, when asked for', () => {
+    const shape = linked('https://acme.com/runbook?a=1&b=2');
+    const svg = renderSvgMarkup([shape], { links: true });
+    expect(svg).toContain('href="https://acme.com/runbook?a=1&amp;b=2" target="_blank"');
+    expect(svg).toContain('rel="noopener noreferrer"');
+    expect(svg).toContain('aria-label="Open acme.com/runbook?a=1&amp;b=2"');
+    // A README's picture can't be clicked: no badge
+    expect(renderSvgMarkup([shape])).not.toContain('<a ');
+  });
+
+  it('never carry script', () => {
+    for (const link of ['javascript:alert(1)', 'data:text/html,x', '"><script>alert(1)</script>']) {
+      const svg = renderSvgMarkup([linked(link)], { links: true, portalHooks: true });
+      expect(svg).not.toContain('<a ');
+      expect(svg).not.toContain('script');
+    }
+    const svg = renderSvgMarkup([linked('diagram:x"><script>')], {
+      links: true,
+      portalHooks: true,
+    });
+    expect(svg).toContain('data-diagram="x&quot;&gt;&lt;script&gt;"');
+  });
+
+  it('to another diagram are for viewers that can go there', () => {
+    const shape = linked('diagram:abc');
+    expect(renderSvgMarkup([shape], { links: true, portalHooks: true })).toContain(
+      'data-diagram="abc"',
+    );
+    expect(renderSvgMarkup([shape], { links: true })).not.toContain('<a ');
+  });
+
+  it('have room above the topmost shape, and stand upright on a turned one', () => {
+    const viewBox = (svg: string) => /viewBox="([^"]+)"/.exec(svg)![1].split(' ').map(Number);
+    const shape = linked('https://acme.com');
+    expect(viewBox(renderSvgMarkup([shape], { links: true, padding: 0 }))[1]).toBe(-25);
+    expect(viewBox(renderSvgMarkup([shape], { padding: 0 }))[1]).toBe(0);
+    const turned = renderSvgMarkup([linked('https://acme.com', { angle: Math.PI / 2 })], {
+      links: true,
+    });
+    const [shapeTurn, badgeTurn] = [...turned.matchAll(/rotate\((-?[\d.]+)\)/g)].map((m) => +m[1]);
+    expect(shapeTurn).toBeCloseTo(90, 0);
+    expect(badgeTurn).toBe(-shapeTurn);
+  });
+});

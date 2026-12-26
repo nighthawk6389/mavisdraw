@@ -7,3 +7,4 @@ export * from './bezier.js';
 export * from './elbow.js';
 export * from './text.js';
 export * from './frames.js';
+export * from './links.js';

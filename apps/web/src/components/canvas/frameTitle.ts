@@ -1,5 +1,5 @@
 import type { Bounds, FrameElement } from '@mavisdraw/types';
-import { FRAME_TITLE } from '@mavisdraw/math';
+import { FRAME_TITLE, frameLinkRoom } from '@mavisdraw/math';
 import { fontStack } from '../../utils/fonts';
 import { wrappedTextSize } from '../../utils/textLayout';
 
@@ -20,7 +20,10 @@ export function frameTitleBox(frame: FrameElement, zoom: number): Bounds | null 
     x: frame.x,
     y: frame.y - (FRAME_TITLE.gap + FRAME_TITLE.height) * k,
     // (Its weight is a little wider than what's measured)
-    width: Math.min(frame.width, (text.width * 1.06 + 4) * k),
+    width: Math.max(
+      0,
+      Math.min(frame.width - frameLinkRoom(frame) * k, (text.width * 1.06 + 4) * k),
+    ),
     height: FRAME_TITLE.height * k,
   };
 }

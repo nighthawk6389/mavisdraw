@@ -266,7 +266,14 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), links on shapes, bold/italic/lists in text, tables and swimlanes.
+**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), bold/italic/lists in text, tables and swimlanes.
+
+**Links on shapes, still to do**:
+
+- **A component's own links** (its panel's "Links", kept in the model) have no badge on the canvas (`apps/web/src/components/links/LinkLayer.tsx`), so the same word means two things.
+- **A link goes to a diagram, not to a shape on it** (`diagram:<id>` in `packages/math/src/links.ts`).
+- **Proposals can't set or remove a link**: `propose_map` says so in its notes instead (`apps/server/src/services/mapDiff.ts`).
+- **Lines and arrows can't have links** (`canLink`): where the badge would go on a bent route isn't settled.
 
 ### Testing / CI
 

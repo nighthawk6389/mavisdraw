@@ -4,9 +4,11 @@
  * Covers what people actually write in READMEs and design docs: node shapes,
  * labelled/dotted/thick/bidirectional links, chains (`a --> b --> c`),
  * `&` fan-out, nested `subgraph … end` blocks, and comments. Styling
- * statements (`classDef`, `style`, `linkStyle`, `click`, `class`) are
- * accepted and ignored.
+ * statements (`classDef`, `style`, `linkStyle`, `class`) are accepted and
+ * ignored; `click` keeps the address a node opens.
  */
+
+import { webLink } from '@mavisdraw/math';
 
 export type MermaidDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -28,6 +30,8 @@ export interface MermaidNode {
   shape: MermaidShape;
   /** Innermost subgraph the node belongs to, or null for the top level. */
   subgraph: string | null;
+  /** The web page it opens (`click id href "…"`). */
+  link?: string;
 }
 
 export interface MermaidEdge {
@@ -67,6 +71,7 @@ export class MermaidParseError extends Error {
 }
 
 const HEADER_RE = /^(?:graph|flowchart)(?:\s+(TB|TD|BT|LR|RL))?\s*;?\s*$/i;
+const CLICK_RE = /^click\s+(\S+)\s+(?:href\s+)?"([^"]*)"/;
 const IGNORED_RE = /^(classDef|class|style|linkStyle|click|accTitle|accDescr|%%)\b/;
 
 /** Strip a ```mermaid fence and leading blank lines, if present. */
@@ -262,6 +267,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     subgraphs: new Map(),
   };
   const stack: string[] = [];
+  const clicks: Array<{ id: string; url: string }> = [];
   let sawHeader = false;
 
   const touch = (ref: NodeRef) => {
@@ -298,6 +304,12 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     }
 
     for (const statement of splitStatements(line)) {
+      const click = CLICK_RE.exec(statement);
+      if (click) {
+        const url = webLink(click[2]);
+        if (url) clicks.push({ id: click[1], url });
+        continue;
+      }
       if (IGNORED_RE.test(statement)) continue;
 
       const sub = /^subgraph\s+(.+)$/i.exec(statement);
@@ -374,5 +386,10 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
 
   if (!sawHeader) throw new MermaidParseError('Empty diagram', 1);
   if (stack.length > 0) throw new MermaidParseError(`Unclosed subgraph "${stack[stack.length - 1]}"`, lines.length);
+  // (They can come before the node they're about)
+  for (const { id, url } of clicks) {
+    const node = graph.nodes.get(id);
+    if (node) node.link = url;
+  }
   return graph;
 }

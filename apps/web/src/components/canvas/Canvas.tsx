@@ -17,6 +17,7 @@ import { othersOnCanvasKey, useCollaborationStore } from '../../stores/collabora
 import { useCollaboration } from '../../hooks/useCollaboration';
 import CursorOverlay from '../collaboration/CursorOverlay';
 import CommentLayer from '../comments/CommentLayer';
+import LinkLayer from '../links/LinkLayer';
 import { useVersionStore } from '../../stores/versionStore';
 import { usePresentStore } from '../../stores/presentStore';
 
@@ -2132,6 +2133,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       )}
       <ChangeFlash />
       <CanvasAnnouncer />
+      <LinkLayer />
       <CommentLayer />
       <CursorOverlay />
       {/* Editing controls; a presentation shows the map alone */}

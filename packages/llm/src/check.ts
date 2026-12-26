@@ -1,3 +1,4 @@
+import { webAddress } from '@mavisdraw/math';
 import { STENCIL_KIND } from './stencils.js';
 
 /**
@@ -24,6 +25,7 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
   const defined = new Map<string, number>();
   const headings = new Set<string>();
   const drills: Array<{ title: string; line: number }> = [];
+  const links: Array<{ title: string; line: number }> = [];
   const connections: Array<{ from: string; to: string; line: number }> = [];
   let section: 'elements' | 'connections' | null = null;
   markdown.split('\n').forEach((raw, i) => {
@@ -41,6 +43,15 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
       return;
     }
     if (section === 'elements') {
+      const link = /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
+      if (link) {
+        const title = /^"(.+)"$/.exec(link)?.[1];
+        if (title !== undefined) links.push({ title, line });
+        else if (!webAddress(link)) {
+          problems.push({ line, message: `link to ${link}: not a web address (left out)` });
+        }
+        return;
+      }
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
@@ -92,6 +103,11 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
         line: d.line,
         message: `drills into "${d.title}", but no "## ${d.title}" section follows`,
       });
+    }
+  }
+  for (const l of links) {
+    if (!headings.has(l.title)) {
+      problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
     }
   }
   return problems.sort((a, b) => a.line - b.line);
