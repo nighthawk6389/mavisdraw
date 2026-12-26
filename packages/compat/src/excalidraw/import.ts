@@ -7,9 +7,11 @@ import type {
   LinearElement,
   TextElement,
   ImageElement,
+  FrameElement,
   RoutingMode,
   RenderMode,
 } from '@mavisdraw/types';
+import { FRAME_STROKE } from '@mavisdraw/math';
 import type { ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_MAP,
@@ -27,7 +29,7 @@ function generateId(): string {
  * Convert an Excalidraw file to MavisDraw format.
  *
  * Creates a single root diagram containing all elements.
- * Skips 'frame' elements (no MavisDraw equivalent).
+ * Frames come over with their names; what's in them follows from where it is.
  * Remaps all IDs and fixes cross-references.
  */
 export function importFromExcalidraw(data: ExcalidrawFile): {
@@ -40,7 +42,6 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
 
   // First pass: generate new IDs
   for (const el of data.elements) {
-    if (el.type === 'frame') continue;
     idMap.set(el.id, generateId());
   }
 
@@ -48,7 +49,6 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
   const elements: MavisElement[] = [];
 
   for (const excEl of data.elements) {
-    if (excEl.type === 'frame') continue;
     if (excEl.isDeleted) continue;
 
     const newId = idMap.get(excEl.id)!;
@@ -161,6 +161,22 @@ function convertElement(
         imageUrl: '', // Image data not transferable directly
         aspectRatio: excEl.width && excEl.height ? excEl.width / excEl.height : 1,
       } as ImageElement;
+
+    case 'frame':
+    case 'magicframe':
+      return {
+        ...base,
+        type: 'frame',
+        angle: 0,
+        name: excEl.name?.trim() || 'Frame',
+        // Its frames all look the same, whatever the file says
+        strokeColor: FRAME_STROKE,
+        backgroundColor: 'transparent',
+        fillStyle: 'none',
+        strokeWidth: 1,
+        strokeStyle: 'solid',
+        boundElements: [],
+      } as FrameElement;
 
     default:
       return null;

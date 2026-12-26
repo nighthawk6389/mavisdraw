@@ -1,5 +1,7 @@
+import { frameContents } from '@mavisdraw/math';
 import type { Diagram, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import type { TourStop } from '../services/api';
+import { framesInOrder } from '../editor/frames';
 
 let seq = 0;
 export function stopId(): string {
@@ -38,7 +40,8 @@ function describe(elements: MavisElement[], diagram: Diagram, childTitles: strin
 /**
  * A guided walkthrough of the whole map: the top level first, then each
  * nested level depth-first, in the order its portal appears on the parent.
- * Every stop frames its diagram's content.
+ * Every stop frames its diagram's content; a diagram with frames then has
+ * a stop for each of them.
  */
 export function generateTour(
   diagrams: Map<string, Diagram>,
@@ -76,6 +79,22 @@ export function generateTour(
         children.map((p) => diagrams.get(p.targetDiagramId)!.title),
       ),
     });
+    for (const frame of framesInOrder(elements, diagramId)) {
+      const inside = new Set(frameContents(frame, elements).map((el) => el.id));
+      stops.push({
+        id: stopId(),
+        diagramId,
+        viewport: null,
+        frameId: frame.id,
+        title: frame.name.trim() || 'Frame',
+        note: componentNames(
+          elements.filter((el) =>
+            inside.has(el.type === 'text' && el.containerId ? el.containerId : el.id),
+          ),
+          diagramId,
+        ).join(', '),
+      });
+    }
     for (const portal of children) visit(portal.targetDiagramId, depth + 1);
   };
 

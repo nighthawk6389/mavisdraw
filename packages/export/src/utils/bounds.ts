@@ -1,4 +1,5 @@
 import type { Bounds, MavisElement } from '@mavisdraw/types';
+import { FRAME_TITLE } from '@mavisdraw/math';
 
 /**
  * Compute the axis-aligned bounding box enclosing all elements.
@@ -28,7 +29,8 @@ export function computeElementsBounds(elements: MavisElement[]): Bounds | null {
     ) {
       for (const [px, py] of el.points) include(el.x + px, el.y + py);
     } else {
-      include(el.x, el.y);
+      // A frame's name stands above it
+      include(el.x, el.type === 'frame' ? el.y - FRAME_TITLE.height - FRAME_TITLE.gap : el.y);
       include(el.x + el.width, el.y + el.height);
     }
   }

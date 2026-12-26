@@ -14,8 +14,11 @@ import type {
   TextElement,
   ImageElement,
   PortalElement,
+  FrameElement,
   Point,
 } from '@mavisdraw/types';
+import { FRAME_STROKE, compareFrames, isFrame, withFrameContents } from '@mavisdraw/math';
+import { nextFrameName } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
 import { componentKeyOf } from '@mavisdraw/llm';
@@ -868,6 +871,17 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           githubLink: null,
         } as PortalElement;
 
+      case 'frame':
+        // Always the same quiet outline, whatever shapes were last given
+        return {
+          ...base,
+          ...DEFAULT_STYLE,
+          type: 'frame',
+          strokeColor: FRAME_STROKE,
+          strokeWidth: 1,
+          name: nextFrameName(get().elements.values(), diagramId),
+        } as FrameElement;
+
       default: {
         const _exhaustive: never = type;
         throw new Error(`Unknown element type: ${_exhaustive}`);
@@ -1134,8 +1148,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     let minX = Infinity;
     let minY = Infinity;
 
-    // Labels travel with their shapes
-    for (const id of withBoundLabels(state.elements, ids)) {
+    // Labels travel with their shapes, and what's in a frame with it
+    for (const id of withBoundLabels(state.elements, withFrameContents(state.elements, ids))) {
       const el = state.elements.get(id);
       if (el && !el.isDeleted) {
         elementsToCopy.push({ ...el });
@@ -1309,9 +1323,10 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   reorderElements: (ids: string[], action: ZOrderAction) => {
     const state = get();
+    // (Frames are always beneath the rest: nothing to reorder)
     const targets = ids
       .map((id) => state.elements.get(id))
-      .filter((el): el is MavisElement => !!el && !el.isDeleted);
+      .filter((el): el is MavisElement => !!el && !el.isDeleted && !isFrame(el));
     if (targets.length === 0) return;
     const diagramId = targets[0].diagramId;
 
@@ -1321,6 +1336,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         (el) =>
           el.diagramId === diagramId &&
           !el.isDeleted &&
+          !isFrame(el) &&
           !(el.type === 'text' && el.containerId),
       ),
     );
@@ -1389,7 +1405,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 /**
  * Sort elements bottom-to-top. Elements without an explicit zIndex keep their
  * insertion order beneath those that have one; a label always sits directly
- * above its container.
+ * above its container, and frames are beneath everything.
  */
 export function sortByStacking(elements: MavisElement[]): MavisElement[] {
   const byId = new Map<string, MavisElement>();
@@ -1410,6 +1426,8 @@ export function sortByStacking(elements: MavisElement[]): MavisElement[] {
   const indexOf = new Map<string, number>();
   decorated.forEach((d) => indexOf.set(d.el.id, d.index));
   decorated.sort((a, b) => {
+    const frames = compareFrames(a.el, b.el);
+    if (frames !== 0) return frames;
     if (a.z !== b.z) return a.z < b.z ? -1 : 1;
     const aAnchor =
       a.isLabel && a.el.type === 'text' && a.el.containerId

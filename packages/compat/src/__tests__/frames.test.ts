@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest';
+import type { Diagram, FrameElement, LinearElement, MavisElement } from '@mavisdraw/types';
+import { exportToDrawio } from '../drawio/export';
+import { importFromDrawio } from '../drawio/import';
+import { exportToExcalidraw } from '../excalidraw/export';
+import { importFromExcalidraw } from '../excalidraw/import';
+import { exportToMermaid } from '../mermaid/export';
+import { exportToMiro } from '../miro/export';
+
+const el = (
+  id: string,
+  type: string,
+  [x, y, width, height]: [number, number, number, number],
+  extra: Record<string, unknown> = {},
+) =>
+  ({
+    id,
+    type,
+    x,
+    y,
+    width,
+    height,
+    diagramId: 'd',
+    angle: 0,
+    opacity: 100,
+    strokeColor: '#868e96',
+    backgroundColor: 'transparent',
+    fillStyle: 'none',
+    strokeWidth: 1,
+    strokeStyle: 'solid',
+    roughness: 0,
+    seed: 1,
+    layerId: 'default',
+    groupIds: [],
+    isLocked: false,
+    isDeleted: false,
+    boundElements: [],
+    version: 1,
+    updatedAt: 1,
+    ...extra,
+  }) as unknown as MavisElement;
+
+const elements = [
+  el('api', 'rectangle', [140, 150, 160, 80], {
+    roundness: 0,
+    boundElements: [{ id: 'name', type: 'text' }],
+  }),
+  el('name', 'text', [150, 170, 140, 40], {
+    text: 'API',
+    fontSize: 16,
+    fontFamily: 'sans-serif',
+    textAlign: 'center',
+    verticalAlign: 'middle',
+    containerId: 'api',
+    lineHeight: 1.25,
+  }),
+  el('web', 'rectangle', [700, 150, 160, 80], { roundness: 0 }),
+  el('call', 'arrow', [700, 190, 0, 0], {
+    points: [
+      [0, 0],
+      [-400, 0],
+    ],
+    startBinding: { elementId: 'web', gap: 5 },
+    endBinding: { elementId: 'api', gap: 5 },
+    startArrowhead: 'none',
+    endArrowhead: 'arrow',
+    routingMode: 'straight',
+  }),
+  el('f', 'frame', [100, 100, 400, 300], { name: 'Payments & billing' }),
+];
+const diagram = {
+  id: 'd',
+  title: 'Shop',
+  viewBackgroundColor: '#ffffff',
+  gridSize: 20,
+  parentDiagramId: null,
+  parentPortalId: null,
+} as Diagram;
+const frames = (els: MavisElement[]) =>
+  els.filter((e): e is FrameElement => e.type === 'frame' && !e.isDeleted);
+const page = (cells: string) =>
+  `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel>`;
+
+describe('frames in other tools', () => {
+  it('are Excalidraw frames, and what is in them says so', () => {
+    const file = exportToExcalidraw(elements);
+    const of = (id: string) => file.elements.find((e) => e.id === id)!;
+    expect(of('f')).toMatchObject({ type: 'frame', name: 'Payments & billing', frameId: null });
+    expect(of('api').frameId).toBe('f');
+    expect(of('name').frameId).toBe('f');
+    expect(of('web').frameId).toBeNull();
+    expect(of('call').frameId).toBeNull();
+
+    expect(frames(importFromExcalidraw(file).elements)).toEqual([
+      expect.objectContaining({ name: 'Payments & billing', x: 100, y: 100, width: 400 }),
+    ]);
+  });
+
+  it('are draw.io containers holding their shapes, and come back in place', () => {
+    const xml = exportToDrawio([diagram], new Map([['d', elements]]));
+    expect(xml).toMatch(/id="f" value="Payments &amp; billing"[^>]*container=1/);
+    expect(xml).toMatch(/id="api"[^>]*parent="f"/);
+    expect(xml).toMatch(/id="web"[^>]*parent="1"/);
+
+    const back = importFromDrawio(xml).elements;
+    expect(frames(back)).toEqual([
+      expect.objectContaining({ name: 'Payments & billing', x: 100, y: 100, height: 300 }),
+    ]);
+    expect(back.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.y])).toEqual([
+      [140, 150],
+      [700, 150],
+    ]);
+    // Its name is its own, not a label in the middle of it
+    expect(back.filter((e) => e.type === 'text')).toHaveLength(1);
+  });
+
+  it('places what draw.io keeps in swimlanes and groups where it is on the page', () => {
+    const { elements: back } = importFromDrawio(
+      page(
+        `<mxCell id="lane" value="Orders" style="swimlane;startSize=20;" vertex="1" parent="1"><mxGeometry x="200" y="100" width="300" height="200" as="geometry"/></mxCell>` +
+          `<mxCell id="g" value="" style="group" vertex="1" parent="lane"><mxGeometry x="20" y="40" width="200" height="100" as="geometry"/></mxCell>` +
+          `<mxCell id="a" value="" style="rounded=0" vertex="1" parent="g"><mxGeometry x="10" y="10" width="80" height="40" as="geometry"/></mxCell>` +
+          `<mxCell id="e" style="" edge="1" parent="lane"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="50" y="60"/></Array></mxGeometry></mxCell>`,
+      ),
+    );
+    expect(frames(back)[0]).toMatchObject({ name: 'Orders', x: 200, y: 100 });
+    expect(back.filter((e) => e.type === 'rectangle')).toEqual([
+      expect.objectContaining({ x: 230, y: 150 }),
+    ]);
+    const edge = back.find((e) => e.type === 'arrow') as LinearElement;
+    expect(edge.points[1]).toEqual([250, 160]);
+  });
+
+  it('keeps a draw.io container connectors run to as a box', () => {
+    const { elements: back } = importFromDrawio(
+      page(
+        `<mxCell id="lane" value="Orders" style="swimlane" vertex="1" parent="1"><mxGeometry width="300" height="200" as="geometry"/></mxCell>` +
+          `<mxCell id="e" style="" edge="1" parent="1" source="lane"><mxGeometry relative="1" as="geometry"/></mxCell>`,
+      ),
+    );
+    expect(frames(back)).toEqual([]);
+    expect(back.find((e) => e.type === 'text')).toMatchObject({ verticalAlign: 'top' });
+  });
+
+  it('are Miro frames, beneath the rest', () => {
+    expect(exportToMiro(elements).items[0]).toMatchObject({
+      type: 'frame',
+      data: { title: 'Payments & billing' },
+      position: { x: 300, y: 250 },
+      geometry: { width: 400, height: 300 },
+    });
+  });
+
+  it('stay out of a Mermaid flowchart', () => {
+    const text = exportToMermaid('d', new Map([['d', elements]]));
+    expect(text).toContain('API');
+    expect(text).not.toContain('Payments');
+  });
+});

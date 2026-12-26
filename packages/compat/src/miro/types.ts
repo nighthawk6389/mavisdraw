@@ -102,7 +102,24 @@ export interface MiroStickyNoteItem {
   geometry: { width: number };
 }
 
-export type MiroItem = MiroStickyNoteItem | MiroShapeItem | MiroTextItem | MiroConnectorItem;
+export interface MiroFrameItem {
+  type: 'frame';
+  data: {
+    title: string;
+    format: 'custom';
+    type: 'freeform';
+  };
+  style: { fillColor: string };
+  position: MiroPosition;
+  geometry: { width: number; height: number };
+}
+
+export type MiroItem =
+  | MiroFrameItem
+  | MiroStickyNoteItem
+  | MiroShapeItem
+  | MiroTextItem
+  | MiroConnectorItem;
 
 export interface MiroBoardExport {
   type: 'miro-board';

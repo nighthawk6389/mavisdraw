@@ -1,5 +1,6 @@
 import rough from 'roughjs';
 import type {
+  FrameElement,
   ImageElement,
   LinearElement,
   MavisElement,
@@ -9,8 +10,11 @@ import type {
 } from '@mavisdraw/types';
 import {
   CONNECTOR_LABEL_WIDTH,
+  FRAME_TITLE,
+  compareFrames,
   elbowLabelPoint,
   elbowLane,
+  frameInk,
   isElbowObstacle,
   pointAlongPolyline,
   wrapLines,
@@ -118,7 +122,7 @@ function palette(theme: 'light' | 'dark', background: string): Palette {
 
 // ── Stacking ─────────────────────────────────────────────────
 
-/** Bottom to top: zIndex, then insertion order; a label right above its container. */
+/** Bottom to top: frames, then zIndex, then insertion order; a label right above its container. */
 function stacked(elements: MavisElement[]): MavisElement[] {
   const byId = new Map(elements.map((el) => [el.id, el]));
   const order = new Map(elements.map((el, i) => [el.id, i]));
@@ -131,6 +135,8 @@ function stacked(elements: MavisElement[]): MavisElement[] {
     return [anchor.zIndex ?? Number.NEGATIVE_INFINITY, order.get(anchor.id)!, container ? 1 : 0];
   };
   return [...elements].sort((a, b) => {
+    const frames = compareFrames(a, b);
+    if (frames !== 0) return frames;
     const [za, ia, la] = key(a);
     const [zb, ib, lb] = key(b);
     return za !== zb ? (za < zb ? -1 : 1) : ia !== ib ? ia - ib : la - lb;
@@ -381,6 +387,8 @@ function shape(el: MavisElement, ctx: Ctx): string {
       return portal(el as PortalElement, ctx);
     case 'image':
       return image(el as ImageElement);
+    case 'frame':
+      return frame(el as FrameElement, ctx);
     default:
       return '';
   }
@@ -624,6 +632,19 @@ const CARD_LINE = 17;
 function fitted(text: string, width: number, fontSize: number): string {
   const fits = Math.max(1, Math.floor(width / (fontSize * 0.54)));
   return text.length > fits ? `${text.slice(0, Math.max(1, fits - 1)).trimEnd()}…` : text;
+}
+
+/** A frame: its area, and its name above it, no wider than it is (never sketched). */
+function frame(el: FrameElement, ctx: Ctx): string {
+  const w = num(el.width);
+  const h = num(el.height);
+  const { defs, attr } = cleanFill(el);
+  const name = typeof el.name === 'string' ? el.name.trim() : '';
+  const { fontSize, height, gap } = FRAME_TITLE;
+  const title = name
+    ? `<text x="0" y="${-(gap + height / 2)}" dominant-baseline="central" font-family="${SANS}" font-size="${fontSize}" font-weight="500" fill="${ctx.pal.ink(safeColor(frameInk(el), '#495057'))}">${escapeXml(fitted(name, w, fontSize))}</text>`
+    : '';
+  return `${defs}<rect width="${w}" height="${h}" rx="2" ${attr} ${strokeAttrs(el, ctx)} />${title}`;
 }
 
 function portal(el: PortalElement, ctx: Ctx): string {

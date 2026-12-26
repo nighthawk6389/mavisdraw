@@ -3532,449 +3532,6 @@ var require_dagre = __commonJS({
 // src/draw/drawCli.ts
 import { readFileSync, writeFileSync } from "node:fs";
 
-// ../llm/src/stencils.ts
-var STENCIL_KIND = {
-  topic: "queue",
-  "event-log": "queue",
-  "dead-letter": "queue",
-  message: "other",
-  "message-bus": "queue",
-  router: "service",
-  splitter: "service",
-  aggregator: "service",
-  translator: "service",
-  filter: "service",
-  gateway: "service",
-  cache: "datastore",
-  "object-store": "datastore",
-  "search-index": "datastore",
-  warehouse: "datastore",
-  "external-system": "external",
-  person: "person",
-  "web-client": "service",
-  "mobile-client": "service",
-  function: "service",
-  "scheduled-job": "service",
-  // Never a component (canShowComponent): words beside the diagram
-  "sticky-note": "other"
-};
-var isStencilId = (id) => typeof id === "string" && Object.hasOwn(STENCIL_KIND, id);
-
-// ../llm/src/deserialize.ts
-function deserializeScene(markdown) {
-  const lines = markdown.split("\n");
-  const ctx = new ParseContext();
-  for (let i = 0; i < lines.length; i++) {
-    const line2 = lines[i];
-    const trimmed = line2.trim();
-    if (!trimmed) continue;
-    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const title = headingMatch[2];
-      if (title === "Elements" || title === "Connections") continue;
-      if (title.startsWith("Architecture:")) {
-        ctx.rootTitle = title.replace("Architecture:", "").trim();
-        continue;
-      }
-      ctx.pushDiagram(title, level);
-      continue;
-    }
-    const elementMatch = trimmed.match(
-      /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/
-    );
-    if (elementMatch) {
-      const type = elementMatch[1];
-      const label = elementMatch[2];
-      const pattern = elementMatch[3];
-      const icon = elementMatch[4];
-      const rest = elementMatch[5] ?? "";
-      if (type === "portal") {
-        const drillMatch = rest.match(/drills into "([^"]+)"/);
-        ctx.addPortal(label, drillMatch?.[1] ?? null);
-      } else {
-        const connectedTo = parseConnectedTo(rest);
-        ctx.addShape(type, label, connectedTo, icon, pattern);
-      }
-      continue;
-    }
-    const githubMatch = trimmed.match(
-      /^-\s+github:\s+([^/\s]+)\/([^\s@]+)(?:\s+@\s+([^\s(]+))?(?:\s+\(([^)]+)\))?$/
-    );
-    if (githubMatch) {
-      ctx.setLastPortalGitHub({
-        owner: githubMatch[1],
-        repo: githubMatch[2],
-        path: githubMatch[3] ?? "",
-        ref: githubMatch[4] ?? "main"
-      });
-      continue;
-    }
-    const connMatch = trimmed.match(
-      /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/
-    );
-    if (connMatch) {
-      ctx.addConnection(connMatch[1], connMatch[3], connMatch[2] ?? null);
-      continue;
-    }
-  }
-  return ctx.toScene();
-}
-function parseConnectedTo(rest) {
-  const match = rest.match(/connected to\s+(.+)/);
-  if (!match) return [];
-  return match[1].split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
-}
-var nextId = 1;
-function genId() {
-  return `parsed_${nextId++}`;
-}
-var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "cylinder", "queue"]);
-var ParseContext = class {
-  rootTitle = "Untitled";
-  diagrams = /* @__PURE__ */ new Map();
-  shapes = [];
-  portals = [];
-  connections = [];
-  currentDiagramId;
-  rootDiagramId;
-  lastPortalId = null;
-  diagramStack = [];
-  constructor() {
-    this.rootDiagramId = genId();
-    this.currentDiagramId = this.rootDiagramId;
-  }
-  pushDiagram(title, level) {
-    while (this.diagramStack.length > 0) {
-      const top = this.diagramStack[this.diagramStack.length - 1];
-      if (top.level >= level) {
-        this.diagramStack.pop();
-      } else {
-        break;
-      }
-    }
-    const parentId = this.diagramStack.length > 0 ? this.diagramStack[this.diagramStack.length - 1].id : this.rootDiagramId;
-    const id = genId();
-    this.diagrams.set(title, { id, title, parentId, level });
-    this.diagramStack.push({ id, level });
-    this.currentDiagramId = id;
-  }
-  addShape(type, label, connectedTo, icon, pattern) {
-    this.shapes.push({
-      id: genId(),
-      type,
-      label,
-      connectedTo,
-      diagramId: this.currentDiagramId,
-      ...icon ? { icon } : {},
-      // Only a pattern there is, on a box
-      ...type === "rectangle" && isStencilId(pattern) ? { stencil: pattern } : {}
-    });
-    this.lastPortalId = null;
-  }
-  addPortal(label, targetTitle) {
-    const id = genId();
-    this.portals.push({
-      id,
-      label,
-      targetDiagramTitle: targetTitle,
-      githubLink: null,
-      diagramId: this.currentDiagramId
-    });
-    this.lastPortalId = id;
-  }
-  setLastPortalGitHub(link) {
-    if (!this.lastPortalId) return;
-    const portal = this.portals.find((p) => p.id === this.lastPortalId);
-    if (portal) portal.githubLink = link;
-  }
-  addConnection(fromLabel, toLabel, label) {
-    this.connections.push({
-      fromLabel,
-      toLabel,
-      label,
-      diagramId: this.currentDiagramId
-    });
-  }
-  toScene() {
-    const now = Date.now();
-    const baseProps = {
-      angle: 0,
-      opacity: 100,
-      strokeColor: "#1e1e1e",
-      backgroundColor: "transparent",
-      fillStyle: "none",
-      strokeWidth: 2,
-      strokeStyle: "solid",
-      roughness: 1,
-      seed: Math.floor(Math.random() * 1e5),
-      renderMode: "sketchy",
-      layerId: "default",
-      groupIds: [],
-      isLocked: false,
-      isDeleted: false,
-      boundElements: [],
-      version: 1,
-      updatedAt: now
-    };
-    const labelToId = /* @__PURE__ */ new Map();
-    const elements = [];
-    const allDiagrams = [];
-    allDiagrams.push({
-      id: this.rootDiagramId,
-      projectId: "project_1",
-      parentDiagramId: null,
-      parentPortalId: null,
-      title: this.rootTitle,
-      viewBackgroundColor: "#ffffff",
-      gridEnabled: true,
-      gridSize: 20,
-      renderMode: "sketchy",
-      layers: [{ id: "default", name: "Default", isVisible: true, isLocked: false, opacity: 100, order: 0 }],
-      createdBy: "system",
-      createdAt: now,
-      updatedAt: now
-    });
-    for (const [, d] of this.diagrams) {
-      allDiagrams.push({
-        id: d.id,
-        projectId: "project_1",
-        parentDiagramId: d.parentId,
-        parentPortalId: null,
-        title: d.title,
-        viewBackgroundColor: "#ffffff",
-        gridEnabled: true,
-        gridSize: 20,
-        renderMode: "sketchy",
-        layers: [{ id: "default", name: "Default", isVisible: true, isLocked: false, opacity: 100, order: 0 }],
-        createdBy: "system",
-        createdAt: now,
-        updatedAt: now
-      });
-    }
-    let col = 0;
-    let row = 0;
-    const GRID_X = 250;
-    const GRID_Y = 150;
-    for (const s of this.shapes) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
-      col++;
-      if (col >= 4) {
-        col = 0;
-        row++;
-      }
-      labelToId.set(s.label, s.id);
-      const kept = KEPT_SHAPES.has(s.type);
-      const el = {
-        ...baseProps,
-        id: s.id,
-        type: kept ? s.type : "rectangle",
-        diagramId: s.diagramId,
-        x,
-        y,
-        width: 180,
-        height: s.type === "cylinder" ? 110 : 80,
-        ...kept ? {} : { roundness: 8 },
-        ...s.icon ? { icon: s.icon } : {},
-        ...s.stencil ? { stencil: s.stencil } : {}
-      };
-      elements.push(el);
-      const textId = genId();
-      const text = {
-        ...baseProps,
-        id: textId,
-        type: "text",
-        diagramId: s.diagramId,
-        x: x + 10,
-        y: y + 20,
-        width: 160,
-        height: 40,
-        text: s.label,
-        fontSize: 16,
-        fontFamily: "sans-serif",
-        textAlign: "center",
-        verticalAlign: "middle",
-        containerId: s.id,
-        lineHeight: 1.25
-      };
-      elements.push(text);
-      el.boundElements = [{ id: textId, type: "text" }];
-    }
-    for (const p of this.portals) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
-      col++;
-      if (col >= 4) {
-        col = 0;
-        row++;
-      }
-      labelToId.set(p.label, p.id);
-      const targetDiagram = p.targetDiagramTitle ? this.diagrams.get(p.targetDiagramTitle) : null;
-      const portal = {
-        ...baseProps,
-        id: p.id,
-        type: "portal",
-        diagramId: p.diagramId,
-        x,
-        y,
-        width: 180,
-        height: 80,
-        targetDiagramId: targetDiagram?.id ?? "",
-        label: p.label,
-        thumbnailDataUrl: null,
-        portalStyle: "card",
-        githubLink: p.githubLink
-      };
-      elements.push(portal);
-    }
-    for (const c of this.connections) {
-      const fromId = labelToId.get(c.fromLabel);
-      const toId = labelToId.get(c.toLabel);
-      if (!fromId || !toId) continue;
-      const arrowId = genId();
-      const arrow2 = {
-        ...baseProps,
-        id: arrowId,
-        type: "arrow",
-        diagramId: c.diagramId,
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        points: [
-          [0, 0],
-          [100, 0]
-        ],
-        startBinding: { elementId: fromId, gap: 5 },
-        endBinding: { elementId: toId, gap: 5 },
-        routingMode: "straight",
-        startArrowhead: "none",
-        endArrowhead: "arrow"
-      };
-      elements.push(arrow2);
-      if (c.label) {
-        const textId = genId();
-        const text = {
-          ...baseProps,
-          id: textId,
-          type: "text",
-          diagramId: c.diagramId,
-          x: 0,
-          y: 0,
-          width: 100,
-          height: 20,
-          text: c.label,
-          fontSize: 14,
-          fontFamily: "sans-serif",
-          textAlign: "center",
-          verticalAlign: "middle",
-          containerId: arrowId,
-          lineHeight: 1.25
-        };
-        elements.push(text);
-        arrow2.boundElements = [{ id: textId, type: "text" }];
-      }
-      const fromEl = elements.find((e) => e.id === fromId);
-      const toEl = elements.find((e) => e.id === toId);
-      if (fromEl) fromEl.boundElements.push({ id: arrowId, type: "arrow" });
-      if (toEl) toEl.boundElements.push({ id: arrowId, type: "arrow" });
-    }
-    for (const d of allDiagrams) {
-      if (!d.parentDiagramId) continue;
-      const portal = elements.find(
-        (el) => el.type === "portal" && el.targetDiagramId === d.id
-      );
-      if (portal) d.parentPortalId = portal.id;
-    }
-    return {
-      diagrams: allDiagrams,
-      elements,
-      rootDiagramId: this.rootDiagramId
-    };
-  }
-};
-
-// ../llm/src/check.ts
-var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
-function checkMarkdown(markdown) {
-  const problems = [];
-  const patterns = new Set(Object.keys(STENCIL_KIND));
-  const defined = /* @__PURE__ */ new Map();
-  const headings = /* @__PURE__ */ new Set();
-  const drills = [];
-  const connections = [];
-  let section = null;
-  markdown.split("\n").forEach((raw, i) => {
-    const line2 = i + 1;
-    const text = raw.trim();
-    const heading = /^(#{1,6})\s+(.*)$/.exec(text);
-    if (heading) {
-      const title = heading[2].trim();
-      if (/^elements$/i.test(title)) section = "elements";
-      else if (/^connections$/i.test(title)) section = "connections";
-      else {
-        section = null;
-        headings.add(title.replace(/^Architecture:\s*/i, ""));
-      }
-      return;
-    }
-    if (section === "elements") {
-      const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
-      if (!el) return;
-      const [, type, name, rest] = el;
-      if (type !== "portal" && !SHAPE_TYPES.has(type)) {
-        problems.push({ line: line2, message: `"${name}": unknown type [${type}] (drawn as a box)` });
-      }
-      const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
-      if (pattern && !patterns.has(pattern)) {
-        problems.push({
-          line: line2,
-          message: `"${name}": unknown pattern "${pattern}" (drawn as a plain box); patterns: ${[...patterns].join(", ")}`
-        });
-      }
-      if (pattern && type !== "rectangle") {
-        problems.push({ line: line2, message: `"${name}": a pattern only applies to [rectangle]` });
-      }
-      if (defined.has(name)) {
-        problems.push({
-          line: line2,
-          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
-        });
-      } else {
-        defined.set(name, line2);
-      }
-      const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
-      if (drill) drills.push({ title: drill, line: line2 });
-    } else if (section === "connections") {
-      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line: line2 });
-    }
-  });
-  for (const c of connections) {
-    for (const name of [c.from, c.to]) {
-      if (!defined.has(name)) {
-        problems.push({
-          line: c.line,
-          message: `connection to "${name}", which isn't defined (dropped)`
-        });
-      }
-    }
-  }
-  for (const d of drills) {
-    if (!headings.has(d.title)) {
-      problems.push({
-        line: d.line,
-        message: `drills into "${d.title}", but no "## ${d.title}" section follows`
-      });
-    }
-  }
-  return problems.sort((a, b) => a.line - b.line);
-}
-
-// ../export/src/layoutScene.ts
-var dagreNs = __toESM(require_dagre(), 1);
-
 // ../math/dist/elbow.js
 function getConnectionSide(px, py, x, y, width, height) {
   const distTop = Math.abs(py - y);
@@ -4390,6 +3947,454 @@ function routeEndDirection(start, end, endDir) {
     return [start, [approach[0], start[1]], approach, end];
   }
 }
+
+// ../llm/src/stencils.ts
+var STENCIL_KIND = {
+  topic: "queue",
+  "event-log": "queue",
+  "dead-letter": "queue",
+  message: "other",
+  "message-bus": "queue",
+  router: "service",
+  splitter: "service",
+  aggregator: "service",
+  translator: "service",
+  filter: "service",
+  gateway: "service",
+  cache: "datastore",
+  "object-store": "datastore",
+  "search-index": "datastore",
+  warehouse: "datastore",
+  "external-system": "external",
+  person: "person",
+  "web-client": "service",
+  "mobile-client": "service",
+  function: "service",
+  "scheduled-job": "service",
+  // Never a component (canShowComponent): words beside the diagram
+  "sticky-note": "other"
+};
+var isStencilId = (id) => typeof id === "string" && Object.hasOwn(STENCIL_KIND, id);
+
+// ../llm/src/deserialize.ts
+function deserializeScene(markdown) {
+  const lines = markdown.split("\n");
+  const ctx = new ParseContext();
+  for (let i = 0; i < lines.length; i++) {
+    const line2 = lines[i];
+    const trimmed = line2.trim();
+    if (!trimmed) continue;
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const title = headingMatch[2];
+      if (title === "Elements" || title === "Connections") continue;
+      if (title.startsWith("Architecture:")) {
+        ctx.rootTitle = title.replace("Architecture:", "").trim();
+        continue;
+      }
+      ctx.pushDiagram(title, level);
+      continue;
+    }
+    if (/^-\s+\[frame\]/.test(trimmed)) continue;
+    const elementMatch = trimmed.match(
+      /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/
+    );
+    if (elementMatch) {
+      const type = elementMatch[1];
+      const label = elementMatch[2];
+      const pattern = elementMatch[3];
+      const icon = elementMatch[4];
+      const rest = elementMatch[5] ?? "";
+      if (type === "portal") {
+        const drillMatch = rest.match(/drills into "([^"]+)"/);
+        ctx.addPortal(label, drillMatch?.[1] ?? null);
+      } else {
+        const connectedTo = parseConnectedTo(rest);
+        ctx.addShape(type, label, connectedTo, icon, pattern);
+      }
+      continue;
+    }
+    const githubMatch = trimmed.match(
+      /^-\s+github:\s+([^/\s]+)\/([^\s@]+)(?:\s+@\s+([^\s(]+))?(?:\s+\(([^)]+)\))?$/
+    );
+    if (githubMatch) {
+      ctx.setLastPortalGitHub({
+        owner: githubMatch[1],
+        repo: githubMatch[2],
+        path: githubMatch[3] ?? "",
+        ref: githubMatch[4] ?? "main"
+      });
+      continue;
+    }
+    const connMatch = trimmed.match(
+      /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/
+    );
+    if (connMatch) {
+      ctx.addConnection(connMatch[1], connMatch[3], connMatch[2] ?? null);
+      continue;
+    }
+  }
+  return ctx.toScene();
+}
+function parseConnectedTo(rest) {
+  const match = rest.match(/connected to\s+(.+)/);
+  if (!match) return [];
+  return match[1].split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
+}
+var nextId = 1;
+function genId() {
+  return `parsed_${nextId++}`;
+}
+var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "cylinder", "queue"]);
+var ParseContext = class {
+  rootTitle = "Untitled";
+  diagrams = /* @__PURE__ */ new Map();
+  shapes = [];
+  portals = [];
+  connections = [];
+  currentDiagramId;
+  rootDiagramId;
+  lastPortalId = null;
+  diagramStack = [];
+  constructor() {
+    this.rootDiagramId = genId();
+    this.currentDiagramId = this.rootDiagramId;
+  }
+  pushDiagram(title, level) {
+    while (this.diagramStack.length > 0) {
+      const top = this.diagramStack[this.diagramStack.length - 1];
+      if (top.level >= level) {
+        this.diagramStack.pop();
+      } else {
+        break;
+      }
+    }
+    const parentId = this.diagramStack.length > 0 ? this.diagramStack[this.diagramStack.length - 1].id : this.rootDiagramId;
+    const id = genId();
+    this.diagrams.set(title, { id, title, parentId, level });
+    this.diagramStack.push({ id, level });
+    this.currentDiagramId = id;
+  }
+  addShape(type, label, connectedTo, icon, pattern) {
+    this.shapes.push({
+      id: genId(),
+      type,
+      label,
+      connectedTo,
+      diagramId: this.currentDiagramId,
+      ...icon ? { icon } : {},
+      // Only a pattern there is, on a box
+      ...type === "rectangle" && isStencilId(pattern) ? { stencil: pattern } : {}
+    });
+    this.lastPortalId = null;
+  }
+  addPortal(label, targetTitle) {
+    const id = genId();
+    this.portals.push({
+      id,
+      label,
+      targetDiagramTitle: targetTitle,
+      githubLink: null,
+      diagramId: this.currentDiagramId
+    });
+    this.lastPortalId = id;
+  }
+  setLastPortalGitHub(link) {
+    if (!this.lastPortalId) return;
+    const portal = this.portals.find((p) => p.id === this.lastPortalId);
+    if (portal) portal.githubLink = link;
+  }
+  addConnection(fromLabel, toLabel, label) {
+    this.connections.push({
+      fromLabel,
+      toLabel,
+      label,
+      diagramId: this.currentDiagramId
+    });
+  }
+  toScene() {
+    const now = Date.now();
+    const baseProps = {
+      angle: 0,
+      opacity: 100,
+      strokeColor: "#1e1e1e",
+      backgroundColor: "transparent",
+      fillStyle: "none",
+      strokeWidth: 2,
+      strokeStyle: "solid",
+      roughness: 1,
+      seed: Math.floor(Math.random() * 1e5),
+      renderMode: "sketchy",
+      layerId: "default",
+      groupIds: [],
+      isLocked: false,
+      isDeleted: false,
+      boundElements: [],
+      version: 1,
+      updatedAt: now
+    };
+    const labelToId = /* @__PURE__ */ new Map();
+    const elements = [];
+    const allDiagrams = [];
+    allDiagrams.push({
+      id: this.rootDiagramId,
+      projectId: "project_1",
+      parentDiagramId: null,
+      parentPortalId: null,
+      title: this.rootTitle,
+      viewBackgroundColor: "#ffffff",
+      gridEnabled: true,
+      gridSize: 20,
+      renderMode: "sketchy",
+      layers: [{ id: "default", name: "Default", isVisible: true, isLocked: false, opacity: 100, order: 0 }],
+      createdBy: "system",
+      createdAt: now,
+      updatedAt: now
+    });
+    for (const [, d] of this.diagrams) {
+      allDiagrams.push({
+        id: d.id,
+        projectId: "project_1",
+        parentDiagramId: d.parentId,
+        parentPortalId: null,
+        title: d.title,
+        viewBackgroundColor: "#ffffff",
+        gridEnabled: true,
+        gridSize: 20,
+        renderMode: "sketchy",
+        layers: [{ id: "default", name: "Default", isVisible: true, isLocked: false, opacity: 100, order: 0 }],
+        createdBy: "system",
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    let col = 0;
+    let row = 0;
+    const GRID_X = 250;
+    const GRID_Y = 150;
+    for (const s of this.shapes) {
+      const x = 100 + col * GRID_X;
+      const y = 100 + row * GRID_Y;
+      col++;
+      if (col >= 4) {
+        col = 0;
+        row++;
+      }
+      labelToId.set(s.label, s.id);
+      const kept = KEPT_SHAPES.has(s.type);
+      const el = {
+        ...baseProps,
+        id: s.id,
+        type: kept ? s.type : "rectangle",
+        diagramId: s.diagramId,
+        x,
+        y,
+        width: 180,
+        height: s.type === "cylinder" ? 110 : 80,
+        ...kept ? {} : { roundness: 8 },
+        ...s.icon ? { icon: s.icon } : {},
+        ...s.stencil ? { stencil: s.stencil } : {}
+      };
+      elements.push(el);
+      const textId = genId();
+      const text = {
+        ...baseProps,
+        id: textId,
+        type: "text",
+        diagramId: s.diagramId,
+        x: x + 10,
+        y: y + 20,
+        width: 160,
+        height: 40,
+        text: s.label,
+        fontSize: 16,
+        fontFamily: "sans-serif",
+        textAlign: "center",
+        verticalAlign: "middle",
+        containerId: s.id,
+        lineHeight: 1.25
+      };
+      elements.push(text);
+      el.boundElements = [{ id: textId, type: "text" }];
+    }
+    for (const p of this.portals) {
+      const x = 100 + col * GRID_X;
+      const y = 100 + row * GRID_Y;
+      col++;
+      if (col >= 4) {
+        col = 0;
+        row++;
+      }
+      labelToId.set(p.label, p.id);
+      const targetDiagram = p.targetDiagramTitle ? this.diagrams.get(p.targetDiagramTitle) : null;
+      const portal = {
+        ...baseProps,
+        id: p.id,
+        type: "portal",
+        diagramId: p.diagramId,
+        x,
+        y,
+        width: 180,
+        height: 80,
+        targetDiagramId: targetDiagram?.id ?? "",
+        label: p.label,
+        thumbnailDataUrl: null,
+        portalStyle: "card",
+        githubLink: p.githubLink
+      };
+      elements.push(portal);
+    }
+    for (const c of this.connections) {
+      const fromId = labelToId.get(c.fromLabel);
+      const toId = labelToId.get(c.toLabel);
+      if (!fromId || !toId) continue;
+      const arrowId = genId();
+      const arrow2 = {
+        ...baseProps,
+        id: arrowId,
+        type: "arrow",
+        diagramId: c.diagramId,
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        points: [
+          [0, 0],
+          [100, 0]
+        ],
+        startBinding: { elementId: fromId, gap: 5 },
+        endBinding: { elementId: toId, gap: 5 },
+        routingMode: "straight",
+        startArrowhead: "none",
+        endArrowhead: "arrow"
+      };
+      elements.push(arrow2);
+      if (c.label) {
+        const textId = genId();
+        const text = {
+          ...baseProps,
+          id: textId,
+          type: "text",
+          diagramId: c.diagramId,
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 20,
+          text: c.label,
+          fontSize: 14,
+          fontFamily: "sans-serif",
+          textAlign: "center",
+          verticalAlign: "middle",
+          containerId: arrowId,
+          lineHeight: 1.25
+        };
+        elements.push(text);
+        arrow2.boundElements = [{ id: textId, type: "text" }];
+      }
+      const fromEl = elements.find((e) => e.id === fromId);
+      const toEl = elements.find((e) => e.id === toId);
+      if (fromEl) fromEl.boundElements.push({ id: arrowId, type: "arrow" });
+      if (toEl) toEl.boundElements.push({ id: arrowId, type: "arrow" });
+    }
+    for (const d of allDiagrams) {
+      if (!d.parentDiagramId) continue;
+      const portal = elements.find(
+        (el) => el.type === "portal" && el.targetDiagramId === d.id
+      );
+      if (portal) d.parentPortalId = portal.id;
+    }
+    return {
+      diagrams: allDiagrams,
+      elements,
+      rootDiagramId: this.rootDiagramId
+    };
+  }
+};
+
+// ../llm/src/check.ts
+var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
+function checkMarkdown(markdown) {
+  const problems = [];
+  const patterns = new Set(Object.keys(STENCIL_KIND));
+  const defined = /* @__PURE__ */ new Map();
+  const headings = /* @__PURE__ */ new Set();
+  const drills = [];
+  const connections = [];
+  let section = null;
+  markdown.split("\n").forEach((raw, i) => {
+    const line2 = i + 1;
+    const text = raw.trim();
+    const heading = /^(#{1,6})\s+(.*)$/.exec(text);
+    if (heading) {
+      const title = heading[2].trim();
+      if (/^elements$/i.test(title)) section = "elements";
+      else if (/^connections$/i.test(title)) section = "connections";
+      else {
+        section = null;
+        headings.add(title.replace(/^Architecture:\s*/i, ""));
+      }
+      return;
+    }
+    if (section === "elements") {
+      const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
+      if (!el) return;
+      const [, type, name, rest] = el;
+      if (type === "frame") {
+        problems.push({ line: line2, message: `"${name}": frames aren't drawn from Markdown (left out)` });
+        return;
+      }
+      if (type !== "portal" && !SHAPE_TYPES.has(type)) {
+        problems.push({ line: line2, message: `"${name}": unknown type [${type}] (drawn as a box)` });
+      }
+      const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
+      if (pattern && !patterns.has(pattern)) {
+        problems.push({
+          line: line2,
+          message: `"${name}": unknown pattern "${pattern}" (drawn as a plain box); patterns: ${[...patterns].join(", ")}`
+        });
+      }
+      if (pattern && type !== "rectangle") {
+        problems.push({ line: line2, message: `"${name}": a pattern only applies to [rectangle]` });
+      }
+      if (defined.has(name)) {
+        problems.push({
+          line: line2,
+          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
+        });
+      } else {
+        defined.set(name, line2);
+      }
+      const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
+      if (drill) drills.push({ title: drill, line: line2 });
+    } else if (section === "connections") {
+      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
+      if (c) connections.push({ from: c[1], to: c[2], line: line2 });
+    }
+  });
+  for (const c of connections) {
+    for (const name of [c.from, c.to]) {
+      if (!defined.has(name)) {
+        problems.push({
+          line: c.line,
+          message: `connection to "${name}", which isn't defined (dropped)`
+        });
+      }
+    }
+  }
+  for (const d of drills) {
+    if (!headings.has(d.title)) {
+      problems.push({
+        line: d.line,
+        message: `drills into "${d.title}", but no "## ${d.title}" section follows`
+      });
+    }
+  }
+  return problems.sort((a, b) => a.line - b.line);
+}
+
+// ../export/src/layoutScene.ts
+var dagreNs = __toESM(require_dagre(), 1);
 
 // ../export/src/rightAngle.ts
 function rightAngleEnds(boxes, connectors) {

@@ -59,7 +59,7 @@ Legend: ✅ works · ⚠️ works with significant caveats · ❌ broken · ⬜ 
 - ⚠️ Labels and bound arrows **detach during routine edits**: deleting a shape leaves its label floating; resize/align/distribute/paste leave bound arrows and labels behind (§4)
 - ❌ Layers panel is decorative: every element is hard-coded to layer `'default'` (`elementsStore.ts:110`); visibility toggles don't redraw
 - ❌ Trackpad/touch: plain two-finger scroll **zooms** (10% per event) instead of panning (`InteractionManager.ts:1043-1045`); `preventDefault()` in React's passive `onWheel` (`Canvas.tsx:657`) is ignored, so pinch can zoom the whole page (3 e2e tests fail on this); mouse events only — no touch, pen, or pinch
-- ⬜ Rotation UI, z-order, context menu, per-element lock, eraser, zoom controls / fit, minimap, dark mode (0 `dark:` classes), accessibility (1 `aria-label` in the app), i18n, shape/icon libraries, templates, sticky notes, frames, comments, search
+- ⬜ Rotation UI, z-order, context menu, per-element lock, eraser, zoom controls / fit, minimap, dark mode (0 `dark:` classes), accessibility (1 `aria-label` in the app), i18n, shape/icon libraries, templates, ~~sticky notes, frames~~ (done), comments, search
 - ⚠️ The "hand-drawn" font names Virgil but never loads it (no `@font-face`), so text renders in a different font on every OS — and for every collaborator
 
 **Nested diagrams (the differentiator)**

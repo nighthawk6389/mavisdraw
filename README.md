@@ -188,7 +188,7 @@ See `.github/workflows/ci.yml` for the full configuration.
 |-----|--------|
 | `?` | Every shortcut on one page |
 | `V` / `H` | Select / Hand (pan) tool |
-| `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Portal, Comment |
+| `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `N` `F` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Sticky note, Frame, Portal, Comment |
 | `Q` | Keep the tool after drawing |
 | `A` / `L`, then click, click… | Draw a connector point by point; double-click, `Enter` or `Escape` ends it (a drag draws a straight one) |
 | `Space` (hold) | Temporary pan |
@@ -210,10 +210,11 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `Mod+]` / `Mod+[` | Bring forward / send backward (`Shift` = to front / back) |
 | `Mod+G` / `Mod+Shift+G` | Group / ungroup |
 | `Mod+Shift+L` | Lock / unlock |
-| `Delete` / `Backspace` | Delete selected (labels go with their shape) |
+| `Delete` / `Backspace` | Delete selected (labels go with their shape; what's in a frame stays, unless you pick "Delete frame and contents" in its menu) |
 | `Mod+A` / `Escape` | Select all / deselect |
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
-| `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label |
+| `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
+| `Tab` while writing on a sticky note | Another note beside it |
 | `Ctrl/Cmd+↑`, or `Alt+↑` with nothing selected | Zoom back out to the parent diagram |
 | `Alt+1` | Diagram tree (it opens by itself for projects with several diagrams) |
 | `M` / `Shift+Alt+D` | Overview map / dark mode (both also in the toolbar's View menu) |

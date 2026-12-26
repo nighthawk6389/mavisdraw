@@ -28,6 +28,11 @@ export interface CanvasController {
   reveal?: (bounds: { x: number; y: number; width: number; height: number }) => void;
   /** Animate the camera to a viewport (null: frame the diagram's content). */
   flyTo?: (target: Viewport | null, durationMs?: number) => Promise<void>;
+  /** Animate the camera until this box fills the canvas. */
+  flyToBox?: (
+    box: { x: number; y: number; width: number; height: number },
+    durationMs?: number,
+  ) => Promise<void>;
 }
 
 let current: CanvasController | null = null;

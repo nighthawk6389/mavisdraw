@@ -50,6 +50,9 @@ export function deserializeScene(markdown: string): MavisDrawScene {
       continue;
     }
 
+    // A frame (an area drawn round shapes) needs places, which Markdown has none of
+    if (/^-\s+\[frame\]/.test(trimmed)) continue;
+
     // Element line: - [type] "label" (pattern: name) (icon: name) ...
     const elementMatch = trimmed.match(
       /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/,

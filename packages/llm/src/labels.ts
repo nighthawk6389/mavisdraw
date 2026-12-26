@@ -1,4 +1,4 @@
-import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type { FrameElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 
 /** Text bound inside a shape (its label), if any. */
 export function getBoundText(
@@ -22,6 +22,7 @@ export function getElementLabel(el: MavisElement, elementMap: Map<string, MavisE
   if (el.type === 'portal') {
     return (el as PortalElement).label || 'Unnamed Portal';
   }
+  if (el.type === 'frame') return (el as FrameElement).name?.trim() || 'Unnamed frame';
   const boundText = getBoundText(el, elementMap);
   if (boundText) return boundText;
   // Fallback to type + truncated id
@@ -35,5 +36,6 @@ export function getGivenLabel(
 ): string | null {
   if (el.type === 'portal') return (el as PortalElement).label.trim() || null;
   if (el.type === 'text') return (el as TextElement).text.trim() || null;
+  if (el.type === 'frame') return (el as FrameElement).name?.trim() || null;
   return getBoundText(el, elementMap);
 }

@@ -10,7 +10,8 @@ export type ElementType =
   | 'freedraw'
   | 'text'
   | 'image'
-  | 'portal';
+  | 'portal'
+  | 'frame';
 
 export type FillStyle = 'solid' | 'hachure' | 'cross-hatch' | 'none';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -228,6 +229,17 @@ export interface PortalElement extends BaseElement {
   codePath?: string | null;
 }
 
+/**
+ * A named area of a diagram. What's in it is what sits on it (see
+ * @mavisdraw/math, frames.ts): nothing records it. Drawn beneath
+ * everything else; not part of the system it's drawn on.
+ */
+export interface FrameElement extends BaseElement {
+  type: 'frame';
+  /** Shown above its top left corner. */
+  name: string;
+}
+
 export type MavisElement =
   | RectangleElement
   | EllipseElement
@@ -238,4 +250,5 @@ export type MavisElement =
   | LinearElement
   | TextElement
   | ImageElement
-  | PortalElement;
+  | PortalElement
+  | FrameElement;

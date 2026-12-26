@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { Diagram, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type {
+  Diagram,
+  FrameElement,
+  MavisElement,
+  PortalElement,
+  TextElement,
+} from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -30,6 +36,7 @@ interface Result {
 /** Human label for an element: its own text, its label, or its portal title. */
 function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string | null {
   if (el.type === 'portal') return (el as PortalElement).label || null;
+  if (el.type === 'frame') return (el as FrameElement).name?.trim() || null;
   if (el.type === 'text') return (el as TextElement).containerId ? null : (el as TextElement).text;
   for (const b of el.boundElements) {
     if (b.type !== 'text') continue;
@@ -73,6 +80,7 @@ const EDITING_COMMANDS = new Set([
   'cmd-flip-v',
   'cmd-reverse',
   'cmd-group',
+  'cmd-frame',
   'cmd-ungroup',
   'cmd-lock',
   'cmd-duplicate',
@@ -272,6 +280,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         run: actions.group,
       },
       {
+        id: 'cmd-frame',
+        kind: 'command',
+        title: 'Put in a frame (selection)',
+        run: () => void actions.frameSelection(),
+      },
+      {
         id: 'cmd-ungroup',
         kind: 'command',
         title: 'Ungroup (selection)',
@@ -449,7 +463,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             id: `e-${el.id}`,
             kind: 'element',
             title: label.replace(/\s+/g, ' '),
-            subtitle: pathTitle(diagrams, el.diagramId),
+            subtitle: (el.type === 'frame' ? 'Frame in ' : '') + pathTitle(diagrams, el.diagramId),
             score: s,
             run: () => goToElement(el),
           });

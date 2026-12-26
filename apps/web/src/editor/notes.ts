@@ -57,7 +57,8 @@ export function addNoteBeside(
       e.type !== 'text' &&
       e.type !== 'arrow' &&
       e.type !== 'line' &&
-      e.type !== 'freedraw',
+      e.type !== 'freedraw' &&
+      e.type !== 'frame',
   );
   const taken = (x: number, y: number) =>
     others.some(

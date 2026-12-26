@@ -57,7 +57,7 @@ const note = {
   fillStyle: 'solid',
   strokeWidth: 0,
   boundElements: [{ id: 'nt', type: 'text' }],
-} as MavisElement;
+} as unknown as MavisElement;
 const api = {
   ...base,
   id: 'a',
@@ -68,7 +68,7 @@ const api = {
   width: 160,
   height: 80,
   boundElements: [{ id: 'at', type: 'text' }],
-} as MavisElement;
+} as unknown as MavisElement;
 const elements = [note, label('nt', 'n', 'Who owns\nthis?'), api, label('at', 'a', 'API')];
 const diagram = {
   id: 'd',

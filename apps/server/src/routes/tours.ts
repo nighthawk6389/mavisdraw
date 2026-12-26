@@ -17,6 +17,7 @@ const stopSchema = z.object({
       scrollY: z.number().finite(),
     })
     .nullable(),
+  frameId: z.string().min(1).max(64).optional(),
   title: z.string().max(200),
   note: z.string().max(2000),
 });

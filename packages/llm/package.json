@@ -23,6 +23,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
+    "@mavisdraw/math": "workspace:*",
     "@mavisdraw/types": "workspace:*"
   },
   "devDependencies": {

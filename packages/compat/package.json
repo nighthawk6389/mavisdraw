@@ -28,6 +28,7 @@
     "build:skill": "node scripts/build-skill.mjs"
   },
   "dependencies": {
+    "@mavisdraw/math": "workspace:*",
     "@mavisdraw/types": "workspace:*",
     "yaml": "^2.9.1"
   },

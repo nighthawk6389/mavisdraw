@@ -164,6 +164,7 @@ const DRAWN_TYPES = new Set([
   'arrow',
   'line',
   'freedraw',
+  'frame',
 ]);
 const MAX_DRAWING_POINTS = 2000;
 

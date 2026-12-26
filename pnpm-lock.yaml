@@ -244,6 +244,9 @@ importers:
 
   packages/compat:
     dependencies:
+      '@mavisdraw/math':
+        specifier: workspace:*
+        version: link:../math
       '@mavisdraw/types':
         specifier: workspace:*
         version: link:../types
@@ -297,6 +300,9 @@ importers:
 
   packages/llm:
     dependencies:
+      '@mavisdraw/math':
+        specifier: workspace:*
+        version: link:../math
       '@mavisdraw/types':
         specifier: workspace:*
         version: link:../types

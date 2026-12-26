@@ -44,6 +44,7 @@ export const FILLABLE = new Set([
   'cylinder',
   'queue',
   'portal',
+  'frame',
 ]);
 
 /** Locked, or the label of a locked shape or connector. */
@@ -67,10 +68,20 @@ export function applyStyle(
 ): void {
   // A note's paper is for the next note, not for the next shape
   const notes = elements.length > 0 && elements.every((el) => isStickyNote(el as RectangleElement));
+  // …and a frame's look is its own
+  const frames = elements.length > 0 && elements.every((el) => el.type === 'frame');
   const paper = remembered.backgroundColor;
   useStylePrefs
     .getState()
-    .remember(!notes ? remembered : paper && paper !== 'transparent' ? { noteColor: paper } : {});
+    .remember(
+      frames
+        ? {}
+        : !notes
+          ? remembered
+          : paper && paper !== 'transparent'
+            ? { noteColor: paper }
+            : {},
+    );
   const store = useElementsStore.getState();
   const open = elements.filter((el) => !isLockedIn(store.elements, el));
   if (open.length === 0) return;

@@ -88,7 +88,7 @@ describe('importFromExcalidraw', () => {
     expect(el.fontFamily).toBe('hand-drawn');
   });
 
-  it('skips frame elements', () => {
+  it('keeps frames, unnamed ones as Excalidraw shows them', () => {
     const frameEl = {
       ...makeExcalidrawRect(),
       id: 'exc-frame-1',
@@ -97,7 +97,9 @@ describe('importFromExcalidraw', () => {
     const file = makeExcalidrawFile([frameEl]);
     const result = importFromExcalidraw(file);
 
-    expect(result.elements).toHaveLength(0);
+    expect(result.elements).toEqual([
+      expect.objectContaining({ type: 'frame', name: 'Frame' }),
+    ]);
   });
 
   it('skips deleted elements', () => {

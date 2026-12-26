@@ -1,4 +1,12 @@
-import type { MavisElement, Point, Bounds, LinearElement, RectangleElement } from '@mavisdraw/types';
+import type {
+  MavisElement,
+  Point,
+  Bounds,
+  FrameElement,
+  LinearElement,
+  RectangleElement,
+} from '@mavisdraw/types';
+import { frameTitleBox } from './frameTitle';
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
   ELBOW_OBSTACLE_REACH,
@@ -19,6 +27,7 @@ const HANDLE_SIZE = 8;
 /** How close to a line or an outline still counts as on it, in screen pixels. */
 const HIT_TOLERANCE_PX = 5;
 let HIT_TOLERANCE = HIT_TOLERANCE_PX;
+let hitZoom = 1;
 
 /**
  * The view's zoom, so lines and outlines answer at the same distance on
@@ -26,6 +35,7 @@ let HIT_TOLERANCE = HIT_TOLERANCE_PX;
  * Set by the canvas before it hit-tests a pointer event.
  */
 export function setHitTestZoom(zoom: number): void {
+  hitZoom = zoom;
   HIT_TOLERANCE = HIT_TOLERANCE_PX / Math.max(0.1, zoom);
 }
 
@@ -467,6 +477,35 @@ function hitTestText(local: Point, element: MavisElement): boolean {
   );
 }
 
+/** On a frame's name. */
+function onFrameTitle(point: Point, frame: FrameElement, extra = 0): boolean {
+  const title = frameTitleBox(frame, hitZoom);
+  return !!title && pointInBounds(point.x, point.y, grown(title, extra));
+}
+
+const grown = (b: Bounds, by: number): Bounds => ({
+  x: b.x - by,
+  y: b.y - by,
+  width: b.width + by * 2,
+  height: b.height + by * 2,
+});
+
+/**
+ * A frame answers on its outline and its name only: inside it, the canvas
+ * is as open as anywhere (a drag there selects what's in it).
+ */
+function hitTestFrame(point: Point, frame: FrameElement): boolean {
+  if (onFrameTitle(point, frame)) return true;
+  const reach = HIT_TOLERANCE + frame.strokeWidth / 2;
+  if (!pointInBounds(point.x, point.y, grown(frame, reach))) return false;
+  return !(
+    point.x > frame.x + reach &&
+    point.x < frame.x + frame.width - reach &&
+    point.y > frame.y + reach &&
+    point.y < frame.y + frame.height - reach
+  );
+}
+
 /**
  * Hit test a single element against a canvas-coordinate point.
  */
@@ -477,6 +516,8 @@ export function hitTestElement(canvasPoint: Point, element: MavisElement, elemen
   if (element.type === 'line' || element.type === 'arrow' || element.type === 'freedraw') {
     return hitTestPolyline(canvasPoint, element, elementsMap);
   }
+
+  if (element.type === 'frame') return hitTestFrame(canvasPoint, element);
 
   const local = toLocalCoords(canvasPoint, element);
 
@@ -527,6 +568,8 @@ export function hitTestEraser(
   if (element.type === 'line' || element.type === 'arrow' || element.type === 'freedraw') {
     return hitTestPolyline(point, element, elementsMap, radius);
   }
+  // A frame only by its name: rubbing out what's in it, or by its edge, leaves it
+  if (element.type === 'frame') return onFrameTitle(point, element, radius);
   const filled = SOLID_TYPES.has(element.type) || element.backgroundColor !== 'transparent';
   const local = toLocalCoords(point, element);
   const reach = HIT_TOLERANCE + element.strokeWidth / 2 + radius;
@@ -689,7 +732,10 @@ export function hitTestSelectionBox(
     // Labels come along with their shape, never on their own
     if (element.type === 'text' && element.containerId) return false;
     const visual = getVisualBounds(element);
-    if (mode === 'contain') return boundsContain(selectionBounds, visual);
+    // A frame is where the box is drawn, not one of the things in it, unless it's all inside
+    if (mode === 'contain' || element.type === 'frame') {
+      return boundsContain(selectionBounds, visual);
+    }
     if (!boundsOverlap(selectionBounds, visual)) return false;
     if (
       (element.type === 'line' || element.type === 'arrow' || element.type === 'freedraw') &&
@@ -788,6 +834,8 @@ export interface SelectionFrame {
   /** Unrotated box; drawn rotated by `angle` around its centre. */
   bounds: Bounds;
   angle: number;
+  /** Can't be turned (a frame is among it): no rotation handle. */
+  upright?: boolean;
 }
 
 /**
@@ -800,7 +848,10 @@ export function selectionFrame(selected: MavisElement[]): SelectionFrame | null 
     return { bounds: getElementBounds(live[0]), angle: live[0].angle };
   }
   const bounds = selectionFrameBounds(live);
-  return bounds ? { bounds, angle: 0 } : null;
+  if (!bounds) return null;
+  return live.some((el) => el.type === 'frame')
+    ? { bounds, angle: 0, upright: true }
+    : { bounds, angle: 0 };
 }
 
 function isPointBased(element: MavisElement): boolean {
@@ -953,7 +1004,10 @@ export function hitTestTransformHandle(
 ): { kind: 'rotate' } | { kind: 'resize'; handle: ResizeHandle } | null {
   const halfPx = coarse ? COARSE_HANDLE_HIT_HALF_PX : HANDLE_HIT_HALF_PX;
   const rotation = rotationHandleCenter(frame, zoom);
-  if (Math.hypot(canvasPoint.x - rotation.x, canvasPoint.y - rotation.y) <= halfPx / zoom) {
+  if (
+    !frame.upright &&
+    Math.hypot(canvasPoint.x - rotation.x, canvasPoint.y - rotation.y) <= halfPx / zoom
+  ) {
     return { kind: 'rotate' };
   }
   let local = canvasPoint;

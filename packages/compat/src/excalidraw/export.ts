@@ -4,6 +4,7 @@ import type {
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
+import { frameOfEach } from '@mavisdraw/math';
 import type { ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
@@ -23,6 +24,8 @@ export function exportToExcalidraw(
   appState?: { viewBackgroundColor: string; gridSize: number },
 ): ExcalidrawFile {
   const excElements: ExcalidrawElement[] = [];
+  // Excalidraw keeps which frame each thing is in (and has none in another)
+  const frameOf = frameOfEach(elements);
 
   for (const el of elements) {
     if (el.isDeleted) continue;
@@ -30,6 +33,10 @@ export function exportToExcalidraw(
 
     const converted = convertToExcalidraw(el);
     if (converted) {
+      if (converted.type !== 'frame') {
+        const container = el.type === 'text' ? el.containerId : null;
+        converted.frameId = frameOf.get(container ?? el.id) ?? null;
+      }
       excElements.push(converted);
     }
   }
@@ -167,6 +174,16 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
         scale: [1, 1],
         status: 'saved',
         roundness: null,
+      } as ExcalidrawElement;
+
+    case 'frame':
+      return {
+        ...base,
+        type: 'frame',
+        name: el.name,
+        angle: 0,
+        roundness: null,
+        frameId: null,
       } as ExcalidrawElement;
 
     default:

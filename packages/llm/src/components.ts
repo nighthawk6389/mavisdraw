@@ -29,7 +29,7 @@ export interface ComponentInfo {
 }
 
 /** Elements that are wiring or decoration, not components. */
-const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image']);
+const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
 
 function codeOf(el: MavisElement): ComponentInfo['code'] {
   if (el.type !== 'portal') return undefined;

@@ -64,6 +64,12 @@ export const NoteIcon = () => (
   </Icon>
 );
 
+export const FrameIcon = () => (
+  <Icon>
+    <path d="M7 3v18M17 3v18M3 7h18M3 17h18" />
+  </Icon>
+);
+
 export const DatastoreIcon = () => (
   <Icon>
     <ellipse cx="12" cy="5" rx="9" ry="3" />

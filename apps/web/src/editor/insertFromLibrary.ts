@@ -109,7 +109,9 @@ export function freeSpot(
   const gap = 40;
   // Boxes (lines can have negative sizes); labels sit inside their shapes
   const others = Array.from(useElementsStore.getState().elements.values())
-    .filter((e) => e.diagramId === diagramId && !e.isDeleted && e.type !== 'text')
+    .filter(
+      (e) => e.diagramId === diagramId && !e.isDeleted && e.type !== 'text' && e.type !== 'frame',
+    )
     .map((e) => ({
       x: Math.min(e.x, e.x + e.width),
       y: Math.min(e.y, e.y + e.height),

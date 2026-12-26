@@ -48,6 +48,7 @@ import { WheelInterpreter } from './wheel';
 import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
 import { elementWorldBounds } from './CanvasRenderer';
+import FrameNameEditor, { type FrameNaming } from './FrameNameEditor';
 import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
@@ -110,6 +111,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // Text editing state
   const [textEditState, setTextEditState] = useState<TextEditState | null>(null);
+  /** The frame being named (its name is edited in place, not as text). */
+  const [naming, setNaming] = useState<FrameNaming | null>(null);
+  const closeNaming = useCallback(() => setNaming(null), []);
   /** A connector let go over empty canvas: what to put at its end (ShapeOffer). */
   const [shapeOffer, setShapeOffer] = useState<{
     connectorId: string;
@@ -301,6 +305,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   /** The text being edited: hidden on the canvas while its editor shows it. */
   const editingIdRef = useRef<string | null>(null);
   editingIdRef.current = textEditState?.elementId ?? null;
+  const namingIdRef = useRef<string | null>(null);
+  namingIdRef.current = naming?.frameId ?? null;
   const interactListRef = useRef<{ key: unknown[]; result: MavisElement[] }>({ key: [], result: [] });
 
   const computeElementList = useCallback((excludeLockedLayers: boolean): MavisElement[] => {
@@ -310,12 +316,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const erasing = excludeLockedLayers ? null : (interactionRef.current?.getErasing() ?? null);
     // The text being edited isn't drawn: its editor is in its place
     const editingId = excludeLockedLayers ? null : editingIdRef.current;
+    const namingId = excludeLockedLayers ? null : namingIdRef.current;
     const key = [
       useElementsStore.getState().elements,
       activeDiagramIdRef.current,
       layers,
       erasing?.version ?? 0,
       editingId,
+      namingId,
     ];
     const cached = cacheRef.current;
     if (cached.key.length === key.length && key.every((k, i) => k === cached.key[i])) {
@@ -332,7 +340,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (known.has(el.layerId) && hidden.has(el.layerId)) continue;
       if (excludeLockedLayers && locked.has(el.layerId)) continue;
       if (el.id === editingId) continue;
-      els.push(erasing?.ids.has(el.id) ? fadedForEraser(el) : el);
+      const shown = el.id === namingId && el.type === 'frame' ? { ...el, name: '' } : el;
+      els.push(erasing?.ids.has(el.id) ? fadedForEraser(shown) : shown);
     }
     const result = sortByStacking(els);
     cacheRef.current = { key, result };
@@ -401,6 +410,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   const startTextEditing = useCallback(
     (element: MavisElement, isNew: boolean) => {
+      if (element.type === 'frame') {
+        if (element.isLocked) return;
+        editorOpenedByPressRef.current = true;
+        setNaming({ frameId: element.id, isNew });
+        return;
+      }
       // Only text, shapes and connectors have a label edited here: anything
       // else would hold back the next keys for an editor that never opens
       if (
@@ -604,7 +619,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         currentRenderMode,
         (ctx: CanvasRenderingContext2D, element: MavisElement, mode: RenderMode) => {
           // In the default look: a thumbnail is kept on the map, seen by everyone
-          renderer.renderElement(ctx, element, mode, undefined, 'paper');
+          renderer.renderElement(ctx, element, mode, undefined, 'paper', 1);
         },
       );
 
@@ -958,6 +973,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.quickAddTarget = mgr?.getQuickAddTarget() ?? null;
         state.hoveredQuickAdd = mgr?.getHoveredQuickAdd() ?? null;
         state.snapTarget = mgr?.getSnapTarget() ?? null;
+        state.frameTarget = mgr?.getFrameTarget() ?? null;
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
         return state;
@@ -1047,6 +1063,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       getViewport: () => renderer.getViewport().getViewport(),
       flyTo: (target, durationMs = 450) =>
         motion.glideTo(target ?? viewOf(computeElementList(false)), durationMs),
+      flyToBox: (box, durationMs = 450) => {
+        const { width: w, height: h } = containerSize();
+        const probe = new ViewportManager();
+        probe.zoomToFit(box, w, h, 48, { ...fitFrame(container, w), maxZoom: 1.5 });
+        return motion.glideTo(probe.getViewport(), durationMs);
+      },
       reveal: (bounds) => {
         const { width: w, height: h } = containerSize();
         const vp = renderer.getViewport().getViewport();
@@ -1432,7 +1454,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // after (it may be in a cached bitmap: draw everything)
   useEffect(() => {
     rendererRef.current?.invalidateStatic(true);
-  }, [textEditState]);
+  }, [textEditState, naming]);
 
   // Editing existing words opens their undo step now: the text written while
   // typing belongs to it, not to whatever was done before
@@ -2123,7 +2145,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           </div>
         </>
       )}
-      {!presenting && canEdit && !textEditState && !contextMenu && !shapeOffer && (
+      {!presenting && canEdit && !textEditState && !naming && !contextMenu && !shapeOffer && (
         <SelectionToolbar canvasRef={containerRef} onMore={openSelectionMenu} />
       )}
       {shapeOffer && (
@@ -2141,6 +2163,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />
       )}
+      {naming && <FrameNameEditor key={naming.frameId} naming={naming} onDone={closeNaming} />}
       {textEditState && textEditorStyles && (
         <div style={textEditorStyles.frame} data-testid="text-editor-frame">
           <div

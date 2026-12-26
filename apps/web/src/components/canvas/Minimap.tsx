@@ -93,6 +93,13 @@ function MinimapCanvas() {
           continue;
         }
         const b = getVisualBounds(el);
+        // A frame is an outline: filled, it would hide what's in it
+        if (el.type === 'frame') {
+          ctx.strokeStyle = colors.line;
+          ctx.lineWidth = px;
+          ctx.strokeRect(b.x, b.y, b.width, b.height);
+          continue;
+        }
         ctx.fillStyle = colors.shape;
         if (el.type === 'ellipse') {
           ctx.beginPath();

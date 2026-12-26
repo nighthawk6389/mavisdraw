@@ -4,6 +4,7 @@ import type {
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
+import { compareFrames } from '@mavisdraw/math';
 import type {
   MiroBoardExport,
   MiroItem,
@@ -45,7 +46,9 @@ export function exportToMiro(elements: MavisElement[]): MiroBoardExport {
     if (text.containerId) labels.set(text.containerId, text);
   }
 
-  for (const el of elements) {
+  // Frames first: Miro stacks things in the order they're made
+  const inOrder = [...elements].sort(compareFrames);
+  for (const el of inOrder) {
     if (el.isDeleted) continue;
 
     // Skip bound text (handled as part of parent shape)
@@ -73,6 +76,14 @@ function convertElement(el: MavisElement, label?: TextElement): MiroItem | null 
       return (el as RectangleElement).stencil === 'sticky-note' && el.type === 'rectangle'
         ? convertNote(el, label)
         : convertShape(el, label);
+    case 'frame':
+      return {
+        type: 'frame',
+        data: { title: el.name, format: 'custom', type: 'freeform' },
+        style: { fillColor: el.fillStyle === 'none' ? 'transparent' : el.backgroundColor },
+        position: { x: el.x + el.width / 2, y: el.y + el.height / 2 },
+        geometry: { width: el.width, height: el.height },
+      };
     case 'text':
       return convertText(el as TextElement);
     case 'line':

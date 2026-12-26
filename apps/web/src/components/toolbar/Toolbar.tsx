@@ -16,6 +16,7 @@ import {
   LibraryShapesIcon,
   LineIcon,
   NoteIcon,
+  FrameIcon,
   PencilIcon,
   PortalIcon,
   QueueIcon,
@@ -46,6 +47,7 @@ const TOOLS: ToolConfig[] = [
   { tool: 'eraser', icon: <EraserIcon />, label: 'Eraser', shortcut: 'X' },
   { tool: 'text', icon: <TextIcon />, label: 'Text', shortcut: 'T' },
   { tool: 'note', icon: <NoteIcon />, label: 'Sticky note', shortcut: 'N' },
+  { tool: 'frame', icon: <FrameIcon />, label: 'Frame', shortcut: 'F' },
   { tool: 'portal', icon: <PortalIcon />, label: 'Portal (a nested diagram)', shortcut: 'O' },
   { tool: 'comment', icon: <CommentIcon />, label: 'Comment', shortcut: 'C' },
 ];

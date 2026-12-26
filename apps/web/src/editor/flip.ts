@@ -1,4 +1,4 @@
-import type { LinearElement, MavisElement } from '@mavisdraw/types';
+import type { Bounds, LinearElement, MavisElement } from '@mavisdraw/types';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 
 export type FlipAxis = 'horizontal' | 'vertical';
@@ -18,11 +18,13 @@ const TURN = Math.PI * 2;
 export function flipChanges(
   elements: MavisElement[],
   axis: FlipAxis,
+  /** Mirrored about the middle of this instead. */
+  about?: Bounds | null,
 ): { id: string; changes: Partial<MavisElement> }[] {
   const movable = elements.filter(
     (el) => !el.isDeleted && !el.isLocked && !(el.type === 'text' && el.containerId),
   );
-  const box = unionVisualBounds(movable);
+  const box = about ?? unionVisualBounds(movable);
   if (!box) return [];
   const horizontal = axis === 'horizontal';
   // Twice the mirror line's coordinate: a position p goes to `twice - p`

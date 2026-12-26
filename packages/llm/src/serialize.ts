@@ -1,5 +1,7 @@
 import type { Diagram } from '@mavisdraw/types';
+import { frameContents, isFrame } from '@mavisdraw/math';
 import type {
+  FrameElement,
   MavisElement,
   PortalElement,
   LinearElement,
@@ -60,6 +62,9 @@ export function serializeScene(scene: MavisDrawScene, projectName?: string): str
   return lines.join('\n');
 }
 
+/** Names that can run over lines, or quote things, on one line here. */
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+
 // ── Internals ───────────────────────────────────────────────
 
 function serializeDiagram(
@@ -85,26 +90,29 @@ function serializeDiagram(
   const shapes: MavisElement[] = [];
   const connections: LinearElement[] = [];
   const portals: PortalElement[] = [];
+  const frames: FrameElement[] = [];
 
   for (const el of diagramElements) {
     if (el.type === 'arrow' || el.type === 'line') {
       connections.push(el as LinearElement);
     } else if (el.type === 'portal') {
       portals.push(el as PortalElement);
+    } else if (isFrame(el)) {
+      frames.push(el);
     } else if (el.type !== 'freedraw' && !isLabel(el, elementMap)) {
       shapes.push(el);
     }
   }
 
   // Elements section
-  if (shapes.length > 0 || portals.length > 0) {
+  if (shapes.length > 0 || portals.length > 0 || frames.length > 0) {
     lines.push(`${headingPrefix}# Elements`);
     lines.push('');
 
     for (const el of shapes) {
       const given = getElementLabel(el, elementMap);
       // A note can run over several lines, and quote things: one line here
-      const label = isNote(el) ? given.replace(/\s+/g, ' ').replace(/"/g, "'") : given;
+      const label = isNote(el) ? oneLine(given) : given;
       const connectedTo = getConnections(el.id, connections, elementMap);
       let line = `- [${el.type}] "${label}"`;
       // What it stands for: a topic, a cache, a dead-letter queue…
@@ -130,6 +138,15 @@ function serializeDiagram(
       if (portal.githubLink) {
         lines.push(`  - github: ${formatGitHubLink(portal.githubLink)}`);
       }
+    }
+
+    // Areas drawn round some of them: a team, a network, a phase
+    for (const frame of frames) {
+      const names = frameContents(frame, diagramElements)
+        .filter((el) => el.type !== 'arrow' && el.type !== 'line' && el.type !== 'freedraw')
+        .map((el) => `"${oneLine(getElementLabel(el, elementMap))}"`);
+      const name = oneLine(getElementLabel(frame, elementMap));
+      lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
     }
 
     lines.push('');

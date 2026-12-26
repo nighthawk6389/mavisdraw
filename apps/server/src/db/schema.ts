@@ -429,6 +429,8 @@ export interface TourStop {
   diagramId: string;
   /** Saved camera; null means "fit the diagram's content". */
   viewport: { zoom: number; scrollX: number; scrollY: number } | null;
+  /** Show this frame of the diagram, as large as fits (the whole diagram once it's gone). */
+  frameId?: string;
   title: string;
   note: string;
 }

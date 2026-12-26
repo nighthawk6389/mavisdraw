@@ -44,6 +44,10 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
+      if (type === 'frame') {
+        problems.push({ line, message: `"${name}": frames aren't drawn from Markdown (left out)` });
+        return;
+      }
       if (type !== 'portal' && !SHAPE_TYPES.has(type)) {
         problems.push({ line, message: `"${name}": unknown type [${type}] (drawn as a box)` });
       }

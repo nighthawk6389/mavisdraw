@@ -37,6 +37,7 @@ const TYPE_NAMES: Record<string, string> = {
   portal: 'Nested diagram',
   image: 'Image',
   triangle: 'Triangle',
+  frame: 'Frame',
 };
 
 /** What a screen reader says about the selection ("Rectangle “API” selected"). */

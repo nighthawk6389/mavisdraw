@@ -185,6 +185,8 @@ export function defaultShapeSize(type: string): { width: number; height: number 
       return { width: 200, height: 140 };
     case 'note':
       return { ...STICKY_NOTE.size };
+    case 'frame':
+      return { width: 480, height: 320 };
     default:
       // A service / component box: wider than tall, room for a two-word label
       return { width: 160, height: 80 };

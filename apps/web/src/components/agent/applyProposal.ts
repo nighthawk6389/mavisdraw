@@ -127,7 +127,8 @@ async function applyTo(
       !el.isDeleted &&
       el.type !== 'text' &&
       el.type !== 'arrow' &&
-      el.type !== 'line',
+      el.type !== 'line' &&
+      el.type !== 'frame',
   );
   const byLabel = new Map<string, MavisElement>();
   for (const el of existing) {

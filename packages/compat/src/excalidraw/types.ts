@@ -11,7 +11,8 @@ export interface ExcalidrawElement {
     | 'freedraw'
     | 'text'
     | 'image'
-    | 'frame';
+    | 'frame'
+    | 'magicframe';
   x: number;
   y: number;
   width: number;
@@ -36,6 +37,8 @@ export interface ExcalidrawElement {
   roundness: { type: number; value?: number } | null;
   index?: string;
   frameId?: string | null;
+  /** A frame's name (null: "Frame", as Excalidraw shows it). */
+  name?: string | null;
 
   // Linear element fields
   points?: [number, number][];

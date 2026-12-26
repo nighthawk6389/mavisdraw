@@ -84,6 +84,7 @@ const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
   freedraw: 'freedraw',
   text: 'text',
   portal: 'portal',
+  frame: 'frame',
 };
 
 const FILL_STYLES: { value: FillStyle; label: string }[] = [
@@ -554,7 +555,9 @@ export default function StylePanel({
   // A sticky note's words are as large as they fit
   const sizesItself = onlyNotes;
   const onlyText = targets.every((el) => el.type === 'text');
-  const showRoughness = renderMode === 'sketchy' && hasOutline;
+  // (Frames are never sketched)
+  const showRoughness =
+    renderMode === 'sketchy' && hasOutline && !targets.every((el) => el.type === 'frame');
   const canPattern =
     !preview && targets.length > 0 && targets.every((el) => PATTERN_SHAPES.has(el.type));
 

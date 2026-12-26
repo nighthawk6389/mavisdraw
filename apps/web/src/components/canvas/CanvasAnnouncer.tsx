@@ -19,6 +19,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   text: 'Text',
   portal: 'Nested diagram',
   note: 'Sticky note',
+  frame: 'Frame',
   comment: 'Comment',
 };
 

@@ -5,6 +5,7 @@ import type {
   EllipseElement,
   DiamondElement,
   TriangleElement,
+  FrameElement,
   LinearElement,
   TextElement,
   RenderMode,
@@ -177,6 +178,9 @@ function convertDrawioFile(file: DrawioFile): {
       idMap.set(cell.id, generateId());
     }
 
+    placeOnPage(dioDiag.cells);
+    const joined = new Set(dioDiag.cells.flatMap((c) => (c.edge ? [c.source, c.target] : [])));
+
     // Convert cells to elements
     for (const cell of dioDiag.cells) {
       if (cell.id === '0' || cell.id === '1') continue;
@@ -208,8 +212,21 @@ function convertDrawioFile(file: DrawioFile): {
         continue;
       }
 
+      // A group is drawn as nothing itself
+      if (!cell.value && parseDrawioStyle(cell.style).get('_shape') === 'group') continue;
+
       const element = convertCell(cell, newId, diagramId, idMap);
       if (element) {
+        // A container is a frame, unless connectors run to it (they can't to a frame)
+        if (isContainer(cell) && !joined.has(cell.id)) {
+          const { roundness: _roundness, ...rest } = element as RectangleElement;
+          allElements.push({
+            ...rest,
+            type: 'frame',
+            name: stripHtml(cell.value) || 'Frame',
+          } satisfies FrameElement);
+          continue;
+        }
         allElements.push(element);
 
         // If vertex has text value, create a bound text element
@@ -244,7 +261,8 @@ function convertDrawioFile(file: DrawioFile): {
             fontSize: 14,
             fontFamily: 'sans-serif',
             textAlign: 'center',
-            verticalAlign: 'middle',
+            // A container's title is along its top, clear of what's in it
+            verticalAlign: isContainer(cell) ? 'top' : 'middle',
             containerId: newId,
             lineHeight: 1.25,
           };
@@ -258,6 +276,43 @@ function convertDrawioFile(file: DrawioFile): {
   }
 
   return { diagrams: allDiagrams, elements: allElements };
+}
+
+/** A swimlane, or anything set to hold others (not a list, as a class's fields are). */
+function isContainer(cell: DrawioCell): boolean {
+  if (!cell.vertex) return false;
+  const style = parseDrawioStyle(cell.style);
+  return (
+    (style.get('container') === '1' || /(^|;)swimlane(;|$)/.test(cell.style)) &&
+    !style.has('childLayout')
+  );
+}
+
+/**
+ * What's in a container (or a group, or a layer that was moved) is placed
+ * from its corner: put everything where it is on the page.
+ */
+function placeOnPage(cells: DrawioCell[]): void {
+  const byId = new Map(cells.map((c) => [c.id, c]));
+  const corner = (id: string, seen = new Set<string>()): { x: number; y: number } => {
+    const cell = byId.get(id);
+    if (!cell || cell.edge || !cell.vertex || seen.has(id)) return { x: 0, y: 0 };
+    seen.add(id);
+    const up = corner(cell.parent ?? '1', seen);
+    return { x: up.x + (cell.geometry?.x ?? 0), y: up.y + (cell.geometry?.y ?? 0) };
+  };
+  const offsets = cells.map((c) => corner(c.parent ?? '1'));
+  cells.forEach((cell, i) => {
+    const geo = cell.geometry;
+    const by = offsets[i];
+    // (A label on a connector is placed along it)
+    if (!geo || (!cell.edge && geo.relative) || (by.x === 0 && by.y === 0)) return;
+    if (!cell.edge) {
+      geo.x += by.x;
+      geo.y += by.y;
+    }
+    geo.points = geo.points?.map((p) => ({ x: p.x + by.x, y: p.y + by.y }));
+  });
 }
 
 function convertCell(

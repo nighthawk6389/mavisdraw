@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { withFrameContents } from '@mavisdraw/math';
 import { useCommentsStore } from '../stores/commentsStore';
 import { useVersionStore } from '../stores/versionStore';
 import { useToolStore, type Tool } from '../stores/toolStore';
@@ -27,6 +28,7 @@ const KEY_TO_TOOL: Record<string, Tool> = {
   x: 'eraser',
   t: 'text',
   n: 'note',
+  f: 'frame',
   o: 'portal',
   c: 'comment',
 };
@@ -70,7 +72,8 @@ export function nudgeSelection(dx: number, dy: number): void {
   if (ids.size === 0) return;
   const store = useElementsStore.getState();
   const updates: { id: string; changes: { x: number; y: number } }[] = [];
-  for (const id of ids) {
+  // (A frame takes what's in it along)
+  for (const id of withFrameContents(store.elements, ids, { moving: true })) {
     const el = store.elements.get(id);
     if (!el || el.isDeleted || el.isLocked) continue;
     // A label moves with its shape (re-fitted to it), not on its own

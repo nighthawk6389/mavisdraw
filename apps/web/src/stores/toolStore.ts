@@ -8,6 +8,7 @@ export type Tool =
   | 'cylinder'
   | 'queue'
   | 'note'
+  | 'frame'
   | 'line'
   | 'arrow'
   | 'freedraw'

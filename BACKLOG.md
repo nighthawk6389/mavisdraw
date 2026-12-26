@@ -266,7 +266,7 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Missing that people expect**: sticky notes, frames, links on shapes, bold/italic/lists in text, tables and swimlanes.
+**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), links on shapes, bold/italic/lists in text, tables and swimlanes.
 
 ### Testing / CI
 

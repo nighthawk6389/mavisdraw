@@ -34,7 +34,7 @@ export const MODEL_COMPONENT_KINDS: ModelComponentKind[] = [
 export const relationshipId = (sourceId: string, targetId: string) => `${sourceId}->${targetId}`;
 
 /** Shapes that can show a component (not wiring, text or doodles). */
-const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image']);
+const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
 
 /** A sticky note: words beside the diagram, whatever they're in. */
 export const isNote = (el: Pick<MavisElement, 'type'>): boolean =>

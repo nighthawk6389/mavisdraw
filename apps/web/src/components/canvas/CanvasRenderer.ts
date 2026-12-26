@@ -4,6 +4,7 @@ import type {
   MavisElement,
   RenderMode,
   Bounds,
+  FrameElement,
   RectangleElement,
   LinearElement,
   TextElement,
@@ -11,6 +12,8 @@ import type {
   PortalElement,
   Point,
 } from '@mavisdraw/types';
+import { FRAME_TITLE, frameInk } from '@mavisdraw/math';
+import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
 import { renderPortalSketchy, renderPortalClean } from '../elements/PortalRenderer';
@@ -126,6 +129,8 @@ export interface RenderState {
   hoveredQuickAdd?: AnchorPosition | null;
   rebindingPreview?: { element: LinearElement; endpoint: 'start' | 'end' } | null;
   snapTarget?: { element: MavisElement; anchor: string } | null;
+  /** The frame what's being dragged would go into. */
+  frameTarget?: MavisElement | null;
   /** The eraser's recent path, canvas coordinates. */
   eraserTrail?: Point[];
   /** The lasso being drawn, canvas coordinates. */
@@ -603,7 +608,7 @@ export class CanvasRenderer {
 
     for (let i = Math.max(0, from); i <= to && i < elements.length; i++) {
       const element = elements[i];
-      const b = elementWorldBounds(element);
+      const b = elementWorldBounds(element, vp.zoom);
       if (b.maxX < viewLeft || b.minX > viewRight || b.maxY < viewTop || b.minY > viewBottom) {
         continue;
       }
@@ -754,6 +759,9 @@ export class CanvasRenderer {
       this.renderEraserTrail(ctx, state.eraserTrail, vp.zoom);
     }
 
+    // The frame a drag would drop into
+    if (state.frameTarget) this.renderFrameTarget(ctx, state.frameTarget, vp.zoom);
+
     // Hover highlight
     if (state.hoveredId && !state.selectedIds.has(state.hoveredId)) {
       const hoveredEl = elements.find((e) => e.id === state.hoveredId);
@@ -785,7 +793,7 @@ export class CanvasRenderer {
           this.renderLockBadge(ctx, bounds);
         } else {
           this.renderResizeHandles(ctx, bounds);
-          this.renderRotationHandle(ctx, bounds);
+          if (!frame.upright) this.renderRotationHandle(ctx, bounds);
         }
         ctx.restore();
       }
@@ -892,6 +900,8 @@ export class CanvasRenderer {
     portalActiveUsers?: Map<string, number>,
     /** The look to draw it in: this person's, unless asked (thumbnails are always paper). */
     style: CanvasStyle = this.canvasStyle,
+    /** The zoom it's drawn at: a frame's name is the same size on screen at any. */
+    zoom: number = this.viewport.getViewport().zoom,
   ): void {
     const element = this.dress(stored, style);
     // Connector labels are positioned by their connector, not by themselves
@@ -986,6 +996,9 @@ export class CanvasRenderer {
       case 'image':
         this.renderImage(ctx, element as ImageElement);
         break;
+      case 'frame':
+        this.renderFrame(ctx, element, zoom);
+        break;
       default:
         this.renderRectangle(ctx, element as unknown as RectangleElement, renderMode);
         break;
@@ -999,6 +1012,56 @@ export class CanvasRenderer {
     if (element.icon) this.renderIcon(ctx, element);
 
     this.cacheElement = null;
+    ctx.restore();
+  }
+
+  /** A frame: its area and its name above it, never sketched (it isn't part of the drawing). */
+  private renderFrame(ctx: CanvasRenderingContext2D, frame: FrameElement, zoom: number): void {
+    const { width, height, strokeStyle } = frame;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, width, height, 2);
+    this.fillClean(ctx, frame);
+    // Never thinner than a pixel, so it's there on a whole map seen from afar
+    if (frame.strokeWidth > 0) {
+      this.applyCleanStroke(
+        ctx,
+        frame.strokeColor,
+        Math.max(frame.strokeWidth, 1 / zoom),
+        strokeStyle,
+      );
+      ctx.beginPath();
+      ctx.roundRect(0, 0, width, height, 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const name = frame.name?.trim();
+    if (!name) return;
+    const { fontSize, height: line, gap } = FRAME_TITLE;
+    ctx.save();
+    ctx.scale(1 / zoom, 1 / zoom);
+    ctx.font = frameTitleFont(fontSize);
+    ctx.fillStyle = frameInk(frame);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const shown = fitName(name, width * zoom, (s) => ctx.measureText(s).width);
+    if (shown) ctx.fillText(shown, 0, -gap - line / 2);
+    ctx.restore();
+  }
+
+  /** The frame a drag would drop into: its edge lit, its area faintly. */
+  private renderFrameTarget(
+    ctx: CanvasRenderingContext2D,
+    frame: MavisElement,
+    zoom: number,
+  ): void {
+    ctx.save();
+    ctx.fillStyle = CanvasRenderer.HOVER_COLOR;
+    ctx.globalAlpha = 0.06;
+    ctx.fillRect(frame.x, frame.y, frame.width, frame.height);
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = CanvasRenderer.HOVER_COLOR;
+    ctx.lineWidth = 2 / zoom;
+    ctx.strokeRect(frame.x, frame.y, frame.width, frame.height);
     ctx.restore();
   }
 
@@ -2624,7 +2687,11 @@ export class CanvasRenderer {
  * Axis-aligned world-space bounds of an element including stroke and
  * arrowheads, used for viewport culling.
  */
-export function elementWorldBounds(el: MavisElement): {
+export function elementWorldBounds(
+  el: MavisElement,
+  /** The zoom it's drawn at (a frame's name keeps its size on screen). */
+  zoom = 1,
+): {
   minX: number;
   minY: number;
   maxX: number;
@@ -2634,6 +2701,8 @@ export function elementWorldBounds(el: MavisElement): {
   let minY = el.y;
   let maxX = el.x + el.width;
   let maxY = el.y + el.height;
+
+  if (el.type === 'frame') minY -= (FRAME_TITLE.height + FRAME_TITLE.gap) / zoom;
 
   let pad = (el.strokeWidth ?? 0) * 2;
   if (el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw') {

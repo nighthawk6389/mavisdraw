@@ -63,8 +63,13 @@ export function displayName(el: MavisElement, labels: Map<string, TextElement>):
   if (label) return label;
   if (el.type === 'portal' && (el as PortalElement).label) return (el as PortalElement).label;
   if (el.type === 'text' && (el as TextElement).text) return (el as TextElement).text;
+  if (el.type === 'frame' && el.name) return el.name;
   return el.type === 'portal' ? 'Nested diagram' : el.type[0].toUpperCase() + el.type.slice(1);
 }
+
+/** The name a shape carries itself (others are named by a label in them). */
+const ownName = (el: MavisElement): string | undefined =>
+  el.type === 'portal' ? (el as PortalElement).label : el.type === 'frame' ? el.name : undefined;
 
 function describe(
   before: MavisElement,
@@ -80,10 +85,8 @@ function describe(
   }
 
   const details: string[] = [];
-  const oldName =
-    labelBefore?.text ?? (before.type === 'portal' ? (before as PortalElement).label : undefined);
-  const newName =
-    labelAfter?.text ?? (after.type === 'portal' ? (after as PortalElement).label : undefined);
+  const oldName = labelBefore?.text ?? ownName(before);
+  const newName = labelAfter?.text ?? ownName(after);
   if ((oldName ?? '') !== (newName ?? '')) {
     if (!oldName) details.push(`Labeled ${quote(newName!)}`);
     else if (!newName) details.push('Label removed');
@@ -94,6 +97,7 @@ function describe(
   }
   changed.delete('text');
   changed.delete('label');
+  changed.delete('name');
 
   // A connector's ends: which shape each is on is what a person changes; its
   // gap and focus, and its points while both ends are attached, follow the

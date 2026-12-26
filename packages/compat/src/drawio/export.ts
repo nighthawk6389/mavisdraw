@@ -1,6 +1,8 @@
+import { compareFrames, frameOfEach } from '@mavisdraw/math';
 import type {
   MavisElement,
   Diagram,
+  FrameElement,
   RectangleElement,
   LinearElement,
   PortalElement,
@@ -61,19 +63,36 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
     }
   }
 
-  for (const el of elements) {
+  // A frame is a container there: its shapes are its children, placed from
+  // its corner, so they move with it. Containers come before what's in them.
+  const frameOf = frameOfEach(elements);
+  const byId = new Map(elements.map((el) => [el.id, el]));
+  const within = <T extends MavisElement>(el: T): { el: T; parent: string } => {
+    const frame = byId.get(frameOf.get(el.id) ?? '');
+    return frame
+      ? { el: { ...el, x: el.x - frame.x, y: el.y - frame.y }, parent: frame.id }
+      : { el, parent: '1' };
+  };
+
+  for (const original of [...elements].sort(compareFrames)) {
+    // (Connectors keep the page's own coordinates)
+    const { el, parent } =
+      original.type === 'line' || original.type === 'arrow'
+        ? { el: original, parent: '1' }
+        : within(original);
     // Skip bound text elements — they're merged into parent's value
     if (el.type === 'text' && (el as TextElement).containerId) continue;
     // A nested system: a box with its name that opens its page (draw.io's
     // page links), so the connectors to it have an end
     if (el.type === 'portal') {
-      lines.push(portalToMxCell(el as PortalElement, pages));
+      lines.push(portalToMxCell(el as PortalElement, pages, parent));
       continue;
     }
     // Skip images — draw.io handles them differently
     if (el.type === 'image') continue;
 
-    const cellXml = elementToMxCell(el, boundTextMap);
+    const cellXml =
+      el.type === 'frame' ? frameToMxCell(el, parent) : elementToMxCell(el, boundTextMap, parent);
     if (cellXml) lines.push(cellXml);
   }
 
@@ -87,6 +106,7 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
 function elementToMxCell(
   el: MavisElement,
   boundTextMap: Map<string, TextElement>,
+  parent: string,
 ): string | null {
   switch (el.type) {
     case 'rectangle':
@@ -95,9 +115,9 @@ function elementToMxCell(
     case 'triangle':
     case 'cylinder':
     case 'queue':
-      return shapeToMxCell(el, boundTextMap);
+      return shapeToMxCell(el, boundTextMap, parent);
     case 'text':
-      return textToMxCell(el as TextElement);
+      return textToMxCell(el as TextElement, parent);
     case 'line':
     case 'arrow':
       return linearToMxCell(el as LinearElement, boundTextMap);
@@ -108,9 +128,36 @@ function elementToMxCell(
   }
 }
 
+/** A frame: draw.io's container, its name above its top left corner. */
+function frameToMxCell(el: FrameElement, parent: string): string {
+  const styles = new Map<string, string>([
+    ['rounded', '0'],
+    ['whiteSpace', 'wrap'],
+    ['html', '1'],
+    ['container', '1'],
+    ['collapsible', '0'],
+    ['dropTarget', '1'],
+    ['fillColor', el.fillStyle === 'none' ? 'none' : el.backgroundColor],
+    ['strokeColor', el.strokeColor],
+    ['strokeWidth', String(el.strokeWidth)],
+    ['verticalLabelPosition', 'top'],
+    ['verticalAlign', 'bottom'],
+    ['align', 'left'],
+  ]);
+  if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
+  if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  return (
+    `        <mxCell id="${el.id}" value="${escapeXml(el.name)}" ` +
+    `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
+    `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
+    `        </mxCell>`
+  );
+}
+
 function shapeToMxCell(
   el: MavisElement,
   boundTextMap: Map<string, TextElement>,
+  parent: string,
 ): string {
   const styles = new Map<string, string>();
 
@@ -163,13 +210,13 @@ function shapeToMxCell(
 
   return (
     `        <mxCell id="${el.id}" value="${value}" ` +
-    `style="${buildDrawioStyle(styles)}" vertex="1" parent="1">\n` +
+    `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
   );
 }
 
-function portalToMxCell(el: PortalElement, pages: Set<string>): string {
+function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): string {
   const styles = new Map<string, string>([
     ['rounded', '1'],
     ['arcSize', '8'],
@@ -186,7 +233,7 @@ function portalToMxCell(el: PortalElement, pages: Set<string>): string {
     `<mxGeometry x="${el.x}" y="${el.y}" ` +
     `width="${el.width}" height="${el.height}" as="geometry" />`;
   const cell = (id: string, value: string) =>
-    `<mxCell ${id}${value}style="${buildDrawioStyle(styles)}" vertex="1" parent="1">\n` +
+    `<mxCell ${id}${value}style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `            ${geometry}\n` +
     `          </mxCell>`;
   const label = escapeXml(el.label || 'Nested diagram');
@@ -201,7 +248,7 @@ function portalToMxCell(el: PortalElement, pages: Set<string>): string {
   return `        ${cell(`id="${el.id}" `, `value="${label}" `)}`;
 }
 
-function textToMxCell(el: TextElement): string {
+function textToMxCell(el: TextElement, parent: string): string {
   const styles = new Map<string, string>();
   styles.set('_shape', 'text');
   styles.set('html', '1');
@@ -212,7 +259,7 @@ function textToMxCell(el: TextElement): string {
 
   return (
     `        <mxCell id="${el.id}" value="${escapeXml(el.text)}" ` +
-    `style="${buildDrawioStyle(styles)}" vertex="1" parent="1">\n` +
+    `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
   );

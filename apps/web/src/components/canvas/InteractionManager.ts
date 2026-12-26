@@ -6,6 +6,7 @@ import {
   labelledShapeMinHeight,
 } from '../../stores/elementBindings';
 import { wrappedTextHeight } from '../../utils/textLayout';
+import { isFrame, withFrameContents, withoutFrameContents } from '@mavisdraw/math';
 import type { ViewportManager } from './ViewportManager';
 import {
   hitTestElements,
@@ -206,6 +207,7 @@ const SHAPE_TOOLS = new Set<Tool>([
   'cylinder',
   'queue',
   'note',
+  'frame',
   'line',
   'arrow',
   'freedraw',
@@ -250,6 +252,7 @@ const BOX_TOOLS = new Set<Tool>([
   'queue',
   'portal',
   'note',
+  'frame',
 ]);
 
 /** Direction each handle pulls in, degrees clockwise from "right" (y points down). */
@@ -374,6 +377,9 @@ export class InteractionManager {
   /** The add-next arrow under the pointer, and the one pressed (a click on it adds a shape). */
   private hoveredQuickAdd: AnchorPosition | null = null;
   private quickAddPressed: AnchorPosition | null = null;
+  /** The frame under what's being dragged, and the one it was in when the drag began. */
+  private frameTarget: MavisElement | null = null;
+  private frameLeft: MavisElement | null = null;
   /**
    * Where the dragged connector end was last pulled to and the shape that
    * caught it: letting go there attaches it as shown.
@@ -960,7 +966,7 @@ export class InteractionManager {
 
         // Start drag (it begins moving once the pointer passes the threshold)
         this.mode = 'dragging';
-        this.captureElementPositions(elements, this.callbacks.getSelectedIds());
+        this.captureElementPositions(elements, this.callbacks.getSelectedIds(), true);
         this.callbacks.pushHistory();
         return;
       }
@@ -993,7 +999,7 @@ export class InteractionManager {
       if (frame && !event.shiftKey && this.frameContains(frame, canvasPoint, zoom)) {
         this.pressedOnFrame = true;
         this.mode = 'dragging';
-        this.captureElementPositions(elements, selectedIds);
+        this.captureElementPositions(elements, selectedIds, true);
         this.callbacks.pushHistory();
         return;
       }
@@ -2001,6 +2007,11 @@ export class InteractionManager {
       this.callbacks.startTextEditing(element, false);
       return true;
     }
+    if (isFrame(element)) {
+      this.callbacks.select(element.id);
+      this.callbacks.startTextEditing(element, false);
+      return true;
+    }
     if (!LABELLED_TYPES.has(element.type)) return false;
     this.callbacks.select(element.id);
     for (const bound of element.boundElements) {
@@ -2280,7 +2291,8 @@ export class InteractionManager {
     }
     const locked = this.callbacks.isToolLocked();
     // A note is for writing on: straight into its words (Miro, FigJam)
-    if (!locked && this.callbacks.getActiveTool() === 'note') {
+    // …and a frame is for naming
+    if (!locked && ['note', 'frame'].includes(this.callbacks.getActiveTool())) {
       this.callbacks.startTextEditing(element, true);
     }
     if (!keepTool && !locked) {
@@ -2422,11 +2434,13 @@ export class InteractionManager {
       if (copies.length > 0) {
         this.duplicateIds = copies.map((c) => c.id);
         const copyIds = new Set(this.duplicateIds);
-        const topLevel = copies
-          .filter((c) => !(c.type === 'text' && c.containerId && copyIds.has(c.containerId)))
-          .map((c) => c.id);
+        const topLevel = withoutFrameContents(
+          copies.filter(
+            (c) => !(c.type === 'text' && c.containerId && copyIds.has(c.containerId)),
+          ),
+        ).map((c) => c.id);
         this.callbacks.selectMultiple(topLevel);
-        this.captureElementPositions(copies, new Set(topLevel));
+        this.captureElementPositions(copies, new Set(topLevel), true);
         // The originals never move, so Escape only has to drop the copies
         this.gestureOriginals = new Map();
       }
@@ -2436,6 +2450,7 @@ export class InteractionManager {
     for (const id of this.callbacks.getSelectedIds()) moving.add(id);
     this.detachLoneConnectors(moving);
     this.snapContext = this.buildSnapContext(moving);
+    this.frameLeft = this.frameUnder(this.dragStartBounds);
   }
 
   /**
@@ -2501,10 +2516,35 @@ export class InteractionManager {
       updates.push({ id, changes: { x: pos.x + delta.x, y: pos.y + delta.y } });
     }
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
+    this.frameTarget = start
+      ? this.frameUnder({ ...start, x: start.x + delta.x, y: start.y + delta.y })
+      : null;
     this.callbacks.invalidateStatic();
   }
 
+  /** The frame something this size here would be in (the innermost), of those not moving. */
+  private frameUnder(box: Bounds | null): MavisElement | null {
+    if (!box) return null;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const area = (b: Bounds) => b.width * b.height;
+    let found: MavisElement | null = null;
+    for (const el of this.callbacks.getElements()) {
+      if (!isFrame(el) || el.isDeleted || this.dragStartPositions.has(el.id)) continue;
+      if (cx < el.x || cx > el.x + el.width || cy < el.y || cy > el.y + el.height) continue;
+      if (area(el) > area(box) && (!found || area(el) < area(found))) found = el;
+    }
+    return found;
+  }
+
+  /** The frame what's being dragged would go into on release, if that's a change. */
+  getFrameTarget(): MavisElement | null {
+    return this.frameTarget && this.frameTarget.id !== this.frameLeft?.id ? this.frameTarget : null;
+  }
+
   private endTransformGesture(): void {
+    this.frameTarget = null;
+    this.frameLeft = null;
     this.dragStartPositions.clear();
     this.dragStartSizes.clear();
     this.dragStartPoints.clear();
@@ -2805,7 +2845,18 @@ export class InteractionManager {
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
   }
 
-  private captureElementPositions(elements: MavisElement[], selectedIds: Set<string>): void {
+  /** Where everything in a gesture starts. `withContents`: frames take what's in them along. */
+  private captureElementPositions(
+    elements: MavisElement[],
+    picked: Set<string>,
+    withContents = false,
+  ): void {
+    const selectedIds =
+      withContents && elements.some((el) => picked.has(el.id) && isFrame(el))
+        ? new Set(
+            withFrameContents(new Map(elements.map((el) => [el.id, el])), picked, { moving: true }),
+          )
+        : picked;
     this.dragStartPositions.clear();
     this.dragStartSizes.clear();
     this.dragStartPoints.clear();
@@ -2816,7 +2867,8 @@ export class InteractionManager {
       if (el.isLocked) continue;
       if (el.type === 'text' && el.containerId && selectedIds.has(el.containerId)) continue;
       if (selectedIds.has(el.id)) {
-        moving.push(el);
+        // Lined up by what was picked, not by what comes along in a frame
+        if (picked.has(el.id)) moving.push(el);
         this.gestureOriginals.set(el.id, el);
         this.dragStartPositions.set(el.id, { x: el.x, y: el.y });
         this.dragStartSizes.set(el.id, { width: el.width, height: el.height });

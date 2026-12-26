@@ -1,6 +1,6 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
-import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
+import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
@@ -159,11 +159,13 @@ function looseNotes(
 /** Space left between the laid-out shapes and what's moved out of their way. */
 const ASIDE_GAP = 60;
 
+type Placed = Pick<LaidBox, 'id' | 'x' | 'y' | 'width' | 'height'>;
+
 /** Moves the notes the new layout landed on below it, together, as they were arranged. */
 function clearOf(
-  laid: LaidBox[],
-  notes: MavisElement[],
-): { id: string; changes: Partial<MavisElement> }[] {
+  laid: Placed[],
+  notes: Placed[],
+): { id: string; changes: { x: number; y: number } }[] {
   const covered = notes.filter((n) =>
     laid.some(
       (b) =>
@@ -182,11 +184,119 @@ function clearOf(
   return covered.map((n) => ({ id: n.id, changes: { x: n.x + dx, y: n.y + dy } }));
 }
 
+/** Room between a frame's edge and what's laid out in it. */
+const FRAME_PADDING = 40;
+
+/**
+ * Lays out nodes and, as one block each, the frames they're in: a frame's
+ * own contents first, then the frame round them, then what it stands
+ * beside. Positions come back relative to the top left of the whole.
+ */
+async function layoutInFrames(
+  nodes: Map<string, MavisElement>,
+  frames: Map<string, MavisElement>,
+  /** What else is in a frame (text, loose notes): kept where it is in it. */
+  loose: MavisElement[],
+  parentOf: Map<string, string>,
+  arrows: LinearElement[],
+  all: Map<string, MavisElement>,
+  direction: LayoutDirection,
+): Promise<Placed[]> {
+  const placed = new Map<string, Placed>();
+  /** The item of `parent` that holds `id` (itself, or the frame it's somewhere in). */
+  const itemIn = (id: string, parent: string | undefined): string | null => {
+    let at: string | undefined = id;
+    while (at !== undefined) {
+      const up = parentOf.get(at);
+      if (up === parent) return at;
+      at = up;
+    }
+    return null;
+  };
+  const shift = (id: string, dx: number, dy: number) => {
+    const box = placed.get(id)!;
+    placed.set(id, { ...box, x: box.x + dx, y: box.y + dy });
+    if (!frames.has(id)) return;
+    for (const child of placed.keys()) if (parentOf.get(child) === id) shift(child, dx, dy);
+  };
+
+  const layout = async (parent: string | undefined): Promise<void> => {
+    const items: LayoutNode[] = [];
+    for (const [id, n] of nodes) {
+      if (parentOf.get(id) !== parent) continue;
+      placed.set(id, { id, x: 0, y: 0, width: n.width, height: n.height });
+      items.push({ id, width: n.width, height: n.height });
+    }
+    for (const id of frames.keys()) {
+      if (parentOf.get(id) !== parent) continue;
+      await layout(id);
+      const { width, height } = placed.get(id)!;
+      items.push({ id, width, height });
+    }
+    const edges = arrows.flatMap((a): LayoutEdge[] => {
+      const from = itemIn(a.startBinding!.elementId, parent);
+      const to = itemIn(a.endBinding!.elementId, parent);
+      return from && to && from !== to ? [{ from, to, label: labelSize(a, all) }] : [];
+    });
+    for (const [id, at] of await computeLayout(items, edges, direction)) shift(id, at.x, at.y);
+
+    const frame = parent === undefined ? undefined : frames.get(parent);
+    if (!frame) return;
+    const others = loose
+      .filter((el) => parentOf.get(el.id) === frame.id)
+      .map(({ id, x, y, width, height }) => ({
+        id,
+        x: x - frame.x,
+        y: y - frame.y,
+        width,
+        height,
+      }));
+    if (items.length === 0) {
+      // Nothing to lay out in it: it goes as it is
+      for (const el of others) placed.set(el.id, el);
+      placed.set(frame.id, {
+        id: frame.id,
+        x: 0,
+        y: 0,
+        width: frame.width,
+        height: frame.height,
+      });
+      return;
+    }
+    // Below what stays above it (a heading), and round everything
+    const boxes = items.map((n) => placed.get(n.id)!);
+    const firstNode = Math.min(
+      ...[...nodes.values(), ...frames.values()]
+        .filter((n) => parentOf.get(n.id) === frame.id)
+        .map((n) => n.y - frame.y),
+    );
+    const top = Math.max(
+      FRAME_PADDING,
+      ...others.filter((o) => o.y + o.height <= firstNode).map((o) => o.y + o.height + 20),
+    );
+    for (const b of boxes) shift(b.id, FRAME_PADDING, top);
+    const laid = items.map((n) => placed.get(n.id)!);
+    const moved = new Map(clearOf(laid, others).map((m) => [m.id, m.changes]));
+    for (const el of others) placed.set(el.id, { ...el, ...moved.get(el.id) });
+    const inside = [...laid, ...others.map((el) => placed.get(el.id)!)];
+    placed.set(frame.id, {
+      id: frame.id,
+      x: 0,
+      y: 0,
+      width: Math.max(...inside.map((b) => b.x + b.width)) + FRAME_PADDING,
+      height: Math.max(...inside.map((b) => b.y + b.height)) + FRAME_PADDING,
+    });
+  };
+  await layout(undefined);
+  return Array.from(placed.values());
+}
+
 /**
  * "Tidy up": re-lay out the shapes of a diagram (or just `onlyIds`) along
  * their connections, as one undoable step, left to right unless it clearly
  * runs up and down. Labels follow their shapes; connectors become right
- * angled (elbow), routed afresh.
+ * angled (elbow), routed afresh. Each frame is laid out within, fitted
+ * round what's in it, and placed as one block.
  */
 export async function tidyUpDiagram(
   diagramId: string,
@@ -195,17 +305,37 @@ export async function tidyUpDiagram(
 ): Promise<boolean> {
   const all = useElementsStore.getState().elements;
   const nodes = new Map<string, MavisElement>();
-  for (const el of all.values()) {
-    if (el.diagramId !== diagramId || el.isDeleted || el.isLocked) continue;
-    if (!NODE_TYPES.has(el.type)) continue;
-    if (onlyIds && !onlyIds.has(el.id)) continue;
-    nodes.set(el.id, el);
+  const frames = new Map<string, MavisElement>();
+  const live = Array.from(all.values()).filter((el) => el.diagramId === diagramId && !el.isDeleted);
+  const parentOf = frameOfEach(live);
+  /** In a locked frame, at any depth: it stays as it is. */
+  const held = (id: string): boolean => {
+    const up = parentOf.get(id);
+    return up !== undefined && (all.get(up)!.isLocked || held(up));
+  };
+  for (const el of live) {
+    if (el.isLocked || (onlyIds && !onlyIds.has(el.id)) || held(el.id)) continue;
+    if (isFrame(el)) frames.set(el.id, el);
+    else if (NODE_TYPES.has(el.type)) nodes.set(el.id, el);
   }
+  // Only the frames being laid out hold anything here
+  for (const [id, frame] of parentOf) if (!frames.has(frame)) parentOf.delete(id);
   // Sticky notes nobody joined to anything aren't part of the flow: they stay
   // where they are (picked out on their own, they're what's being arranged)
-  const aside = looseNotes(nodes, all);
-  if (aside.length < nodes.size) for (const n of aside) nodes.delete(n.id);
+  const notes = looseNotes(nodes, all);
+  if (notes.length < nodes.size) for (const n of notes) nodes.delete(n.id);
   if (nodes.size < 2) return false;
+  const aside = notes.filter((n) => !parentOf.has(n.id));
+  // What else sits in a frame goes along with it
+  const loose = live.filter(
+    (el) =>
+      parentOf.has(el.id) &&
+      !el.isLocked &&
+      !nodes.has(el.id) &&
+      !isFrame(el) &&
+      el.type !== 'arrow' &&
+      el.type !== 'line',
+  );
 
   const arrows: LinearElement[] = [];
   for (const el of all.values()) {
@@ -217,32 +347,33 @@ export async function tidyUpDiagram(
   }
 
   const dir = direction ?? (arrows.length > 0 ? inferDirection(nodes, arrows) : 'LR');
-  const positions = await computeLayout(
-    Array.from(nodes.values()).map((n) => ({ id: n.id, width: n.width, height: n.height })),
-    arrows.map((a) => ({
-      from: a.startBinding!.elementId,
-      to: a.endBinding!.elementId,
-      label: labelSize(a, all),
-    })),
-    dir,
-  );
+  const positions = await layoutInFrames(nodes, frames, loose, parentOf, arrows, all, dir);
 
   // Keep the layout where the content already was
   let originX = Infinity;
   let originY = Infinity;
-  for (const n of nodes.values()) {
+  for (const n of [...nodes.values(), ...frames.values()]) {
+    if (parentOf.has(n.id)) continue;
     originX = Math.min(originX, n.x);
     originY = Math.min(originY, n.y);
   }
 
   const updates: { id: string; changes: Partial<MavisElement> }[] = [];
   const laid: LaidBox[] = [];
-  for (const [id, p] of positions) {
-    updates.push({ id, changes: { x: originX + p.x, y: originY + p.y } });
-    const n = nodes.get(id)!;
-    laid.push({ id, x: originX + p.x, y: originY + p.y, width: n.width, height: n.height });
+  for (const p of positions) {
+    const box = { ...p, x: originX + p.x, y: originY + p.y };
+    if (nodes.has(p.id)) laid.push(box);
+    updates.push({
+      id: p.id,
+      changes: frames.has(p.id)
+        ? { x: box.x, y: box.y, width: box.width, height: box.height }
+        : { x: box.x, y: box.y },
+    });
   }
-  updates.push(...clearOf(laid, onlyIds ? [] : aside));
+  const outermost = positions
+    .filter((p) => !parentOf.has(p.id))
+    .map((p) => ({ ...p, x: originX + p.x, y: originY + p.y }));
+  updates.push(...clearOf(outermost, onlyIds ? [] : aside));
   // Connectors at right angles (elbow), as an imported map's: each between
   // the sides of its shapes that face each other, several on one side spread
   // along it and fixed there. The editor routes them around what's in the

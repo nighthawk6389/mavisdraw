@@ -6,3 +6,4 @@ export * from './transform.js';
 export * from './bezier.js';
 export * from './elbow.js';
 export * from './text.js';
+export * from './frames.js';

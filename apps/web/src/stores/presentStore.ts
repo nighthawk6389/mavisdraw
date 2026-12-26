@@ -15,6 +15,7 @@ import { useCommentsStore } from './commentsStore';
 import { ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { generateTour, stopId } from '../present/tour';
+import { frameWithTitle } from '../editor/frames';
 import { toast } from './toastStore';
 
 interface PresentState {
@@ -70,7 +71,10 @@ async function showStop(stop: TourStop): Promise<void> {
     await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => requestAnimationFrame(r));
   }
-  await getCanvasController()?.flyTo?.(stop.viewport);
+  const frame = stop.frameId ? useElementsStore.getState().elements.get(stop.frameId) : undefined;
+  const controller = getCanvasController();
+  if (frame && !frame.isDeleted) await controller?.flyToBox?.(frameWithTitle(frame));
+  else await controller?.flyTo?.(stop.viewport);
 }
 
 export const usePresentStore = create<PresentState>((set, get) => ({
@@ -147,7 +151,8 @@ export const usePresentStore = create<PresentState>((set, get) => ({
     set({ stops });
     saveSoon(stops);
     toast(
-      `Tour with ${stops.length} ${stops.length === 1 ? 'stop' : 'stops'} — one per level of the map.`,
+      `Tour with ${stops.length} ${stops.length === 1 ? 'stop' : 'stops'} — one per level of the map` +
+        `${stops.some((s) => s.frameId) ? ', and one per frame' : ''}.`,
       'success',
     );
   },

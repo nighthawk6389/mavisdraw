@@ -357,3 +357,51 @@ describe('text in exports wraps as in the editor', () => {
     expect(renderSvgMarkup([textEl({ width: 600 })]).match(/<tspan /g)).toHaveLength(1);
   });
 });
+
+describe('frames', () => {
+  const at = (id: string, type: string, extra: Record<string, unknown>) =>
+    ({
+      id,
+      type,
+      diagramId: 'd',
+      x: 100,
+      y: 100,
+      width: 300,
+      height: 200,
+      angle: 0,
+      strokeColor: '#868e96',
+      backgroundColor: 'transparent',
+      fillStyle: 'none',
+      strokeWidth: 1,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      seed: 1,
+      groupIds: [],
+      boundElements: [],
+      ...extra,
+    }) as unknown as MavisElement;
+  const box = at('box', 'rectangle', { x: 150, y: 150, width: 80, height: 40, roundness: 0 });
+  const frame = at('f', 'frame', { name: 'Payments <team>' });
+
+  it('are drawn beneath the rest, named above, with room for the name', () => {
+    const svg = renderSvgMarkup([box, frame], { padding: 0 });
+    expect(svg).toContain('Payments &lt;team&gt;');
+    expect(svg.indexOf('Payments')).toBeLessThan(svg.lastIndexOf('<rect'));
+    // From above its name down to its bottom edge
+    expect(svg).toMatch(/viewBox="[\d.]+ 7\d(\.\d+)? /);
+  });
+
+  it('cut a long name to the width of the frame', () => {
+    const long = at('f', 'frame', { name: 'Everything the payments team looks after today' });
+    expect(renderSvgMarkup([{ ...long, width: 100 } as MavisElement])).toMatch(
+      />Everything[^<]*…</,
+    );
+  });
+
+  it('stay clean in a hand-drawn picture', () => {
+    const svg = renderSvgMarkup([frame], { renderMode: 'sketchy', background: false });
+    expect(svg).toContain('<rect width="300" height="200"');
+    expect(svg).not.toContain('<path');
+  });
+});

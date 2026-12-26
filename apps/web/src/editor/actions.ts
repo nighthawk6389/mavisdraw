@@ -14,6 +14,10 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
 import { addNoteBeside, isNote } from './notes';
+import { isFrame, withFrameContents, withoutFrameContents } from '@mavisdraw/math';
+import { deleteFramesWithContents } from './frames';
+
+export { deleteFramesWithContents, frameSelection } from './frames';
 import { flipChanges, type FlipAxis } from './flip';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 
@@ -62,7 +66,8 @@ export function cut(): void {
   const envelope = copySelection();
   if (!envelope) return;
   void writeEnvelopeToSystemClipboard(envelope);
-  deleteSelection();
+  // What's in a frame was copied with it
+  deleteFramesWithContents();
 }
 
 /** Paste the in-app clipboard at the pointer (or viewport center). */
@@ -127,12 +132,12 @@ export function parseClipboardEnvelope(text: string): ClipboardEnvelope | null {
   return null;
 }
 
-/** Labels are selected along with their shape; don't list them separately. */
+/** Labels go with their shape, and what's in a frame with it: not selected separately. */
 function topLevelIds(elements: MavisElement[]): string[] {
   const ids = new Set(elements.map((el) => el.id));
-  return elements
-    .filter((el) => !(el.type === 'text' && el.containerId && ids.has(el.containerId)))
-    .map((el) => el.id);
+  return withoutFrameContents(
+    elements.filter((el) => !(el.type === 'text' && el.containerId && ids.has(el.containerId))),
+  ).map((el) => el.id);
 }
 
 export function duplicate(): void {
@@ -229,7 +234,8 @@ export function addConnectedShape(
       e.diagramId === source.diagramId &&
       e.type !== 'text' &&
       e.type !== 'arrow' &&
-      e.type !== 'line',
+      e.type !== 'line' &&
+      !isFrame(e),
   );
   const free = (x: number, y: number) =>
     !others.some(
@@ -345,7 +351,15 @@ export function shapeAtConnectorEnd(connectorId: string, type: EndShape): boolea
 
 /** Shift+H / Shift+V: mirror the selection (one undo step; connectors stay attached). */
 export function flip(axis: FlipAxis): void {
-  const updates = flipChanges(selectedElements(), axis);
+  // A frame stays put, and what's in it is mirrored inside it
+  const { elements } = useElementsStore.getState();
+  const updates = flipChanges(
+    withFrameContents(elements, selectedIds(), { moving: true })
+      .map((id) => elements.get(id)!)
+      .filter(Boolean),
+    axis,
+    unionVisualBounds(selectedElements().filter((el) => !el.isLocked)),
+  );
   if (updates.length === 0) return;
   const store = useElementsStore.getState();
   store.pushHistory();
@@ -532,10 +546,15 @@ export async function copySelectionAsPng(): Promise<boolean> {
   const els = selectedElements();
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const elements = useElementsStore.getState().elements;
-  // Labels of selected shapes are part of the picture
-  const ids = new Set(els.map((e) => e.id));
-  for (const el of els) {
-    for (const b of el.boundElements) if (b.type === 'text') ids.add(b.id);
+  // Labels of selected shapes, and what's in selected frames, are part of the picture
+  const ids = new Set(
+    withFrameContents(
+      elements,
+      els.map((e) => e.id),
+    ),
+  );
+  for (const id of Array.from(ids)) {
+    for (const b of elements.get(id)?.boundElements ?? []) if (b.type === 'text') ids.add(b.id);
   }
   const toRender =
     els.length > 0
@@ -564,9 +583,15 @@ export async function tidyUp(): Promise<void> {
   const { tidyUpDiagram } = await import('../layout/autoLayout');
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const ids = selectedIds();
-  const changed = await tidyUpDiagram(diagramId, ids.length >= 2 ? new Set(ids) : undefined);
+  // Several shapes, or a frame (what's in it), rather than the whole diagram
+  const { elements } = useElementsStore.getState();
+  const some = ids.length >= 2 || isFrame(elements.get(ids[0]));
+  const changed = await tidyUpDiagram(
+    diagramId,
+    some ? new Set(withFrameContents(elements, ids)) : undefined,
+  );
   if (changed) {
     getCanvasController()?.invalidate();
-    if (ids.length < 2) getCanvasController()?.zoomToFit();
+    if (!some) getCanvasController()?.zoomToFit();
   }
 }

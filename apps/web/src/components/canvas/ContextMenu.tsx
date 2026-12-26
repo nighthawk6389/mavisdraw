@@ -5,6 +5,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
+import { isFrame } from '@mavisdraw/math';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
 import { shortcut } from '../../utils/platform';
@@ -58,6 +59,18 @@ function buildItems(
         run: () => getCanvasController()?.openPortal?.(single.id),
       });
       sep('s-portal');
+    }
+
+    const frames = selected.filter(isFrame);
+    if (single && frames.length === 1 && !single.isLocked) {
+      items.push({
+        kind: 'item',
+        id: 'rename-frame',
+        label: 'Rename frame',
+        hint: 'Enter',
+        run: () => getCanvasController()?.editLabel?.(single.id),
+      });
+      sep('s-frame');
     }
 
     const labelable =
@@ -118,7 +131,8 @@ function buildItems(
       },
     );
     sep('s-order');
-    items.push(
+    // (Frames are always beneath the rest)
+    if (frames.length < selected.length) items.push(
       {
         kind: 'item',
         id: 'front',
@@ -217,6 +231,12 @@ function buildItems(
         run: () => void actions.tidyUp(),
       });
     }
+    items.push({
+      kind: 'item',
+      id: 'frame-selection',
+      label: 'Put in a frame',
+      run: () => void actions.frameSelection(),
+    });
     if (actions.canGroup()) {
       items.push({ kind: 'item', id: 'group', label: 'Group', hint: shortcut('Mod+G'), run: actions.group });
     }
@@ -240,11 +260,20 @@ function buildItems(
     items.push({
       kind: 'item',
       id: 'delete',
-      label: 'Delete',
+      label: frames.length === selected.length ? 'Delete frame, keep contents' : 'Delete',
       hint: shortcut('Delete'),
       danger: true,
       run: actions.deleteSelection,
     });
+    if (frames.length > 0) {
+      items.push({
+        kind: 'item',
+        id: 'delete-with-contents',
+        label: 'Delete frame and contents',
+        danger: true,
+        run: actions.deleteFramesWithContents,
+      });
+    }
   } else {
     items.push(
       {

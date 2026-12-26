@@ -95,7 +95,7 @@ export default function TourPanel() {
             </div>
             <div className="mt-1 pl-7 text-[11px] text-ui-subtle">
               ⧉ {diagrams.get(stop.diagramId)?.title ?? 'Diagram'}
-              {stop.viewport ? ' · saved view' : ' · whole level'}
+              {stop.frameId ? ' · frame' : stop.viewport ? ' · saved view' : ' · whole level'}
             </div>
             {canEdit ? (
               <textarea
