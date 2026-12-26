@@ -54,9 +54,9 @@ test.describe('Canvas look', () => {
     const [shape] = await els(page);
     expect(shape.backgroundColor).toBe('#ffec99');
 
-    // Paper: the page shows through the canvas, the fill as picked
+    // Paper: white, the fill as picked
     const empty = { x: box.x + box.width - 80, y: box.y + box.height - 160 };
-    expect((await pixel(page, empty.x, empty.y)).a).toBe(0);
+    expect(await pixel(page, empty.x, empty.y)).toMatchObject({ r: 255, g: 255, b: 255, a: 255 });
     expect(await pixel(page, box.x + 380, box.y + 250)).toMatchObject({ r: 255, g: 236, b: 153 });
 
     await page.getByTestId('view-menu-button').click();

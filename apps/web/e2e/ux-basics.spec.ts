@@ -1,0 +1,315 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mockAuthAndOpenEditor } from './helpers/auth';
+import { fromMore } from './helpers/topBar';
+
+/** Small things that decide whether the editor feels finished. */
+
+interface El {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  containerId?: string | null;
+}
+const elements = (page: Page) =>
+  page.evaluate(() =>
+    (
+      window as unknown as { __MAVISDRAW__: { getActiveElements: () => El[] } }
+    ).__MAVISDRAW__.getActiveElements(),
+  );
+const paste = (page: Page, text: string) =>
+  page.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, text);
+const canvas = (page: Page) => page.locator('canvas').nth(1);
+const zoom = async (page: Page) => parseInt(await page.getByTestId('zoom-level').innerText(), 10);
+
+const FLOW = `# Architecture: Shop
+
+### Elements
+
+- [rectangle] "Customer" (pattern: person)
+- [rectangle] "Storefront" (pattern: web-client)
+- [rectangle] "API Gateway" (pattern: gateway)
+- [rectangle] "Orders"
+- [rectangle] "Email"
+
+### Connections
+
+- "Customer" -->[browses, buys, uses] "Storefront"
+- "Storefront" -->[JSON over HTTPS] "API Gateway"
+- "API Gateway" -->[places orders] "Orders"
+- "Orders" -->[sends receipts] "Email"`;
+
+test.describe('Tidy up', () => {
+  test('leaves room for the connectors’ labels: none on a shape', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await paste(page, FLOW);
+    await expect(page.getByTestId('toast')).toContainText('Imported 5 shapes');
+    await page.keyboard.press('Escape');
+    const before = await elements(page);
+    await page.keyboard.press('Shift+Alt+T');
+    await expect
+      .poll(async () => JSON.stringify((await elements(page)).map((e) => [e.x, e.y])))
+      .not.toBe(JSON.stringify(before.map((e) => [e.x, e.y])));
+
+    const els = await elements(page);
+    const connectors = new Set(els.filter((e) => e.type === 'arrow').map((e) => e.id));
+    const labels = els.filter((e) => e.type === 'text' && connectors.has(e.containerId ?? ''));
+    const shapes = els.filter((e) => e.type !== 'text' && e.type !== 'arrow');
+    expect(labels).toHaveLength(4);
+    const covered = labels.flatMap((l) =>
+      shapes
+        .filter(
+          (s) =>
+            l.x < s.x + s.width &&
+            l.x + l.width > s.x &&
+            l.y < s.y + s.height &&
+            l.y + l.height > s.y,
+        )
+        .map(() => l.text),
+    );
+    expect(covered).toEqual([]);
+  });
+});
+
+test.describe('Pasting from other tools', () => {
+  test('shapes copied in Excalidraw arrive as shapes', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const shape = {
+      type: 'rectangle',
+      width: 100,
+      height: 60,
+      angle: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      groupIds: [],
+      seed: 1,
+      version: 1,
+      isDeleted: false,
+      boundElements: null,
+    };
+    await paste(
+      page,
+      JSON.stringify({
+        type: 'excalidraw/clipboard',
+        elements: [
+          { ...shape, id: 'a', x: 0, y: 0 },
+          { ...shape, id: 'b', x: 200, y: 0 },
+        ],
+        files: {},
+      }),
+    );
+    await expect
+      .poll(async () => (await elements(page)).map((e) => e.type))
+      .toEqual(['rectangle', 'rectangle']);
+  });
+
+  test('…and in draw.io, beside what’s already there', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const xml =
+      '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+      '<mxCell id="2" value="Orders" style="rounded=0;" vertex="1" parent="1">' +
+      '<mxGeometry x="10" y="10" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel>';
+    const boxes = async () => (await elements(page)).filter((e) => e.type === 'rectangle');
+    await paste(page, encodeURIComponent(xml));
+    await expect.poll(async () => (await boxes()).length).toBe(1);
+    await paste(page, encodeURIComponent(xml));
+    await expect.poll(async () => (await boxes()).length).toBe(2);
+    const [a, b] = await boxes();
+    expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(120);
+  });
+});
+
+test.describe('Labels', () => {
+  test('stay exactly where they were typed', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const b = (await canvas(page).boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.move(b.x + 400, b.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 560, b.y + 380, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.type('HHHH');
+    await expect(page.getByTestId('text-editor-frame')).toBeVisible();
+    // Rows with ink in the middle of the shape, from the pixels on screen
+    const ink = async () => {
+      const png = await page.screenshot({
+        clip: { x: b.x + 440, y: b.y + 306, width: 80, height: 68 },
+      });
+      return page.evaluate(
+        async (src) => {
+          const image = await createImageBitmap(await (await fetch(src)).blob());
+          const c = document.createElement('canvas');
+          c.width = image.width;
+          c.height = image.height;
+          const ctx = c.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data } = ctx.getImageData(0, 0, c.width, c.height);
+          const rows: number[] = [];
+          for (let y = 0; y < c.height; y++) {
+            let dark = 0;
+            for (let x = 0; x < c.width; x++) if (data[(y * c.width + x) * 4] < 110) dark++;
+            if (dark > 6) rows.push(y);
+          }
+          return { top: rows[0], bottom: rows[rows.length - 1] };
+        },
+        `data:image/png;base64,${png.toString('base64')}`,
+      );
+    };
+    const typing = await ink();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('text-editor-frame')).toHaveCount(0);
+    await page.mouse.move(b.x + 200, b.y + 200);
+    await expect.poll(async () => (await ink()).top).toBeDefined();
+    const done = await ink();
+    expect(Math.abs(done.top - typing.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(done.bottom - typing.bottom)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('Side panels', () => {
+  test('one at a time; the diagram is framed beside it, and as it was after', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await paste(page, FLOW);
+    await expect(page.getByTestId('toast')).toContainText('Imported');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+1');
+    const settled = async () => {
+      let last = -1;
+      await expect
+        .poll(async () => {
+          const now = await zoom(page);
+          const still = now === last;
+          last = now;
+          return still;
+        })
+        .toBe(true);
+      return last;
+    };
+    const wide = await settled();
+
+    await page.getByRole('button', { name: 'AI chat', exact: true }).click();
+    await expect.poll(() => zoom(page)).toBeLessThan(wide);
+    await page
+      .getByRole('textbox', { name: /ask/i })
+      .or(page.getByPlaceholder(/Ask/))
+      .first()
+      .fill('hi');
+
+    await fromMore(page, 'Version history');
+    await expect(page.getByRole('complementary', { name: 'Version history' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'AI chat' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close version history' }).click();
+    await expect.poll(() => zoom(page)).toBe(wide);
+
+    // What was being typed to the AI is still there
+    await page.getByRole('button', { name: 'AI chat', exact: true }).click();
+    await expect(page.getByPlaceholder(/Ask/)).toHaveValue('hi');
+  });
+});
+
+test.describe('Top bar', () => {
+  test('search stays put while saving comes and goes', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    const x = (await search.boundingBox())!.x;
+    const b = (await canvas(page).boundingBox())!;
+    await page.keyboard.press('r');
+    await page.mouse.click(b.x + 500, b.y + 300);
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    expect((await search.boundingBox())!.x).toBe(x);
+  });
+
+  test('on a phone: the project’s name, and nothing on top of anything', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockAuthAndOpenEditor(page);
+    const b = (await canvas(page).boundingBox())!;
+    await page.keyboard.press('r');
+    // The style panel leaves the canvas free to draw on
+    await expect(page.getByTestId('style-panel')).toHaveCount(0);
+    // Below the empty map's hint
+    await page.mouse.click(b.x + 200, b.y + 620);
+    const saved = page.getByText('Saved', { exact: true });
+    await expect(saved).toBeAttached();
+    const name = (await page.getByTestId('breadcrumb').boundingBox())!;
+    expect(name.width).toBeGreaterThan(80);
+    // Everything in the bar, left to right, each clear of the next and on screen
+    const boxes = await page
+      .locator('header')
+      .first()
+      .evaluate((header) =>
+        Array.from(header.querySelectorAll('button, nav'))
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 0)
+          .map((r) => [r.left, r.right])
+          .sort((p, q) => p[0] - q[0]),
+      );
+    for (let i = 1; i < boxes.length; i++) {
+      expect(boxes[i][0]).toBeGreaterThanOrEqual(boxes[i - 1][1] - 1);
+    }
+    expect(boxes[boxes.length - 1][1]).toBeLessThanOrEqual(390);
+    const mark = (await saved.locator('..').boundingBox())!;
+    expect(mark.x).toBeGreaterThanOrEqual(name.x + name.width - 1);
+  });
+});
+
+test.describe('Moving the view', () => {
+  test('zooming glides, and presses add up', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const seen = await page.evaluate(async () => {
+      const level = () =>
+        parseInt(document.querySelector('[data-testid="zoom-level"]')!.textContent!, 10);
+      const button = document.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!;
+      const values = new Set<number>();
+      button.click();
+      button.click();
+      const end = performance.now() + 600;
+      while (performance.now() < end) {
+        values.add(level());
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return Array.from(values);
+    });
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen[seen.length - 1]).toBe(144);
+  });
+
+  test('is immediate for people who ask for less motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockAuthAndOpenEditor(page);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    expect(await zoom(page)).toBe(120);
+  });
+});
+
+test.describe('Dark theme', () => {
+  test('a connector’s label sits on the canvas’s own colour', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('mavisdraw:theme', 'dark'));
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await mockAuthAndOpenEditor(page);
+    await paste(page, FLOW);
+    await expect(page.getByTestId('toast')).toContainText('Imported');
+    await page.keyboard.press('Escape');
+    // The stored drawing is opaque white between things: one colour, inverted as one
+    const alpha = await page
+      .locator('canvas')
+      .first()
+      .evaluate((c) => {
+        const d = (c as HTMLCanvasElement).getContext('2d')!.getImageData(3, 3, 1, 1).data;
+        return Array.from(d);
+      });
+    expect(alpha).toEqual([255, 255, 255, 255]);
+  });
+});

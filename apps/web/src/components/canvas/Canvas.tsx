@@ -8,7 +8,8 @@ import { renameEverywhere } from '../../services/modelSync';
 import { useToolStore } from '../../stores/toolStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { getVisualBounds, unionVisualBounds } from './HitTesting';
-import { shiftToKeepInView } from './keepInView';
+import { shiftToKeepInView, wasAllInView } from './keepInView';
+import { createCameraMotion, FRAME_MS, ZOOM_MS, type CameraMotion } from './cameraMotion';
 import { useUIStore } from '../../stores/uiStore';
 import { useLayerStore } from '../../stores/layerStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -57,6 +58,7 @@ import { shortcutsStandAside } from '../../hooks/useKeyboard';
 import UndoRedoControls from './UndoRedoControls';
 import Minimap from './Minimap';
 import type {
+  Viewport,
   LinearElement,
   MavisElement,
   TextElement,
@@ -219,13 +221,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // ─── Refs for render loop (avoid stale closures) ──────────
 
+  const motionRef = useRef<CameraMotion | null>(null);
   const activeDiagramIdRef = useRef(activeDiagramId);
   activeDiagramIdRef.current = activeDiagramId;
 
   const stateRef = useRef<RenderState>({
     renderMode,
     selectedIds,
-    hoveredId,
+    hoveredId: presenting ? null : hoveredId,
     selectionBox,
     creatingElement: null,
     showGrid,
@@ -265,7 +268,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   stateRef.current = {
     renderMode,
     selectedIds,
-    hoveredId,
+    hoveredId: presenting ? null : hoveredId,
     selectionBox,
     creatingElement: interactionMgr?.getCreatingElement() ?? null,
     showGrid,
@@ -954,15 +957,29 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const rect = container.getBoundingClientRect();
       return { width: rect.width, height: rect.height };
     };
+    const viewport = renderer.getViewport();
+    const motion = createCameraMotion({
+      get: () => viewport.getViewport(),
+      set: (vp) => {
+        viewport.setViewport(vp);
+        renderer.invalidateStatic();
+      },
+    });
+    motionRef.current = motion;
     const zoomAtCenter = (factor: number) => {
       const { width: w, height: h } = containerSize();
-      renderer.getViewport().zoomAt(w / 2, h / 2, factor);
-      renderer.invalidateStatic();
+      const from = motion.destination();
+      const probe = new ViewportManager();
+      probe.setViewport(from);
+      probe.zoomAt(w / 2, h / 2, factor);
+      void motion.glideTo(probe.getViewport(), ZOOM_MS);
     };
-    const fitBounds = (els: MavisElement[]) => {
+    /** The view that frames these elements. */
+    const viewOf = (els: MavisElement[]): Viewport => {
       const { width: w, height: h } = containerSize();
+      const probe = new ViewportManager();
       if (els.length === 0) {
-        renderer.getViewport().reset();
+        probe.reset();
       } else {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const el of els) {
@@ -972,7 +989,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           maxX = Math.max(maxX, b.maxX);
           maxY = Math.max(maxY, b.maxY);
         }
-        renderer.getViewport().zoomToFit(
+        probe.zoomToFit(
           { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
           w,
           h,
@@ -980,13 +997,16 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           fitFrame(container, w),
         );
       }
-      renderer.invalidateStatic();
+      return probe.getViewport();
+    };
+    const fitBounds = (els: MavisElement[], durationMs = FRAME_MS) => {
+      void motion.glideTo(viewOf(els), durationMs);
     };
 
     // Opening a diagram for the first time: frame its content
     if (!useDiagramStore.getState().getViewport(activeDiagramIdRef.current)) {
       const initial = computeElementList(false);
-      if (initial.length > 0) fitBounds(initial);
+      if (initial.length > 0) fitBounds(initial, 0);
     }
 
     // Nested systems' cards list what's inside them
@@ -995,10 +1015,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       zoomIn: () => zoomAtCenter(1.2),
       zoomOut: () => zoomAtCenter(1 / 1.2),
       resetZoom: () => {
-        const vp = renderer.getViewport().getViewport();
-        zoomAtCenter(1 / vp.zoom);
+        zoomAtCenter(1 / motion.destination().zoom);
       },
-      zoomToFit: () => fitBounds(computeElementList(false)),
+      zoomToFit: (options) =>
+        fitBounds(computeElementList(false), options?.instant ? 0 : FRAME_MS),
       zoomToSelection: () => {
         const ids = useSelectionStore.getState().selectedIds;
         const selected = computeElementList(false).filter((el) => ids.has(el.id));
@@ -1015,32 +1035,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       invalidate: () => renderer.invalidateStatic(),
       getViewport: () => renderer.getViewport().getViewport(),
       flyTo: (target, durationMs = 450) =>
-        new Promise<void>((resolve) => {
-          const vpm = renderer.getViewport();
-          const start = vpm.getViewport();
-          let end = target;
-          if (!end) {
-            // Work out the framing, then animate to it from where we are
-            fitBounds(computeElementList(false));
-            end = vpm.getViewport();
-            vpm.setViewport(start);
-          }
-          const to = end;
-          const t0 = performance.now();
-          const step = (now: number) => {
-            const t = Math.min(1, (now - t0) / durationMs);
-            const e = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-            vpm.setViewport({
-              zoom: start.zoom + (to.zoom - start.zoom) * e,
-              scrollX: start.scrollX + (to.scrollX - start.scrollX) * e,
-              scrollY: start.scrollY + (to.scrollY - start.scrollY) * e,
-            });
-            renderer.invalidateStatic();
-            if (t < 1) requestAnimationFrame(step);
-            else resolve();
-          };
-          requestAnimationFrame(step);
-        }),
+        motion.glideTo(target ?? viewOf(computeElementList(false)), durationMs),
       reveal: (bounds) => {
         const { width: w, height: h } = containerSize();
         const vp = renderer.getViewport().getViewport();
@@ -1060,20 +1055,21 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           return;
         }
         // Into view, closer only if it was already that close
-        renderer
-          .getViewport()
-          .zoomToFit(bounds, w, h, margin, { ...frame, maxZoom: Math.min(1.5, vp.zoom) });
-        renderer.invalidateStatic();
+        const probe = new ViewportManager();
+        probe.zoomToFit(bounds, w, h, margin, { ...frame, maxZoom: Math.min(1.5, vp.zoom) });
+        void motion.glideTo(probe.getViewport(), FRAME_MS);
       },
       centerOn: (point: Point) => {
         const { width: w, height: h } = containerSize();
         const vp = renderer.getViewport().getViewport();
-        renderer.getViewport().setViewport({
-          ...vp,
-          scrollX: w / 2 - point.x * vp.zoom,
-          scrollY: h / 2 - point.y * vp.zoom,
-        });
-        renderer.invalidateStatic();
+        void motion.glideTo(
+          {
+            ...vp,
+            scrollX: w / 2 - point.x * vp.zoom,
+            scrollY: h / 2 - point.y * vp.zoom,
+          },
+          FRAME_MS,
+        );
       },
       openPortal: (portalId: string) => {
         const portal = useElementsStore.getState().elements.get(portalId);
@@ -1243,7 +1239,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         onPortalCreated: (portalElement: MavisElement) => {
           handlePortalCreated(portalElement);
         },
-        isReadOnly: () => !usePermissionStore.getState().canEdit,
+        // A presentation shows the map: nothing to hover, connect or move
+        isReadOnly: () => {
+          const { presenting, following } = usePresentStore.getState();
+          return presenting || following || !usePermissionStore.getState().canEdit;
+        },
         notify: (message) => toast(message, 'info'),
         offerShapeAtEnd: (connectorId, at) => {
           const screen = renderer.getViewport().canvasToScreen(at.x, at.y);
@@ -1320,12 +1320,16 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     [],
   );
 
+  const computeElementListRef = useRef(computeElementList);
+  computeElementListRef.current = computeElementList;
+
   // ─── ResizeObserver ───────────────────────────────────────
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     let lastWidth = container.clientWidth;
+    let reframed: { from: Viewport; to: Viewport } | null = null;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
@@ -1334,25 +1338,39 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         // A column opening beside the canvas (layers, comments, history)
         // mustn't cover what's selected: scroll it back into view (never in
         // the middle of a drag, which moves the view itself)
-        if (renderer && width < lastWidth && !interactionRef.current?.isGestureActive()) {
-          const selected = Array.from(useSelectionStore.getState().selectedIds)
-            .map((id) => useElementsStore.getState().elements.get(id))
-            .filter((el): el is MavisElement => !!el && !el.isDeleted);
+        const motion = motionRef.current;
+        if (renderer && motion && !interactionRef.current?.isGestureActive()) {
+          const vp = renderer.getViewport().getViewport();
+          const all = computeElementListRef.current(false);
+          const selected = all.filter((el) => useSelectionStore.getState().selectedIds.has(el.id));
           const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
-          if (bounds) {
-            const vp = renderer.getViewport().getViewport();
-            const shift = shiftToKeepInView(
-              {
-                left: bounds.x * vp.zoom + vp.scrollX,
-                right: (bounds.x + bounds.width) * vp.zoom + vp.scrollX,
-              },
-              lastWidth,
-              width,
-            );
+          const content = all.length > 0 ? unionVisualBounds(all) : null;
+          if (width < lastWidth) {
+            const shift = bounds
+              ? shiftToKeepInView(
+                  {
+                    left: bounds.x * vp.zoom + vp.scrollX,
+                    right: (bounds.x + bounds.width) * vp.zoom + vp.scrollX,
+                  },
+                  lastWidth,
+                  width,
+                )
+              : 0;
             if (shift > 0) {
-              renderer.getViewport().setViewport({ ...vp, scrollX: vp.scrollX - shift });
-              renderer.invalidateStatic();
+              void motion.glideTo({ ...vp, scrollX: vp.scrollX - shift }, FRAME_MS);
+            } else if (!bounds && content && wasAllInView(content, vp, lastWidth, width)) {
+              // The whole diagram was in view: it still is, beside the panel
+              getCanvasController()?.zoomToFit();
+              reframed = { from: vp, to: motion.destination() };
             }
+          } else if (width > lastWidth && reframed) {
+            // The panel closed and nobody has moved the view since: as it was
+            const { from, to } = reframed;
+            const at = motion.destination();
+            if (at.zoom === to.zoom && at.scrollX === to.scrollX && at.scrollY === to.scrollY) {
+              void motion.glideTo(from, FRAME_MS);
+            }
+            reframed = null;
           }
         }
         lastWidth = width;
@@ -1390,8 +1408,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           width - inset,
         );
         if (shift > 0) {
-          renderer.getViewport().setViewport({ ...vp, scrollX: vp.scrollX - shift });
-          renderer.invalidateStatic();
+          void motionRef.current?.glideTo({ ...vp, scrollX: vp.scrollX - shift }, FRAME_MS);
         }
       }),
     [],

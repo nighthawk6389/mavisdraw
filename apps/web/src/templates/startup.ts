@@ -88,7 +88,7 @@ export async function insertTemplate(
   getCanvasController()?.invalidate();
   // Let the canvas and the panels settle before framing the map
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  getCanvasController()?.zoomToFit();
+  getCanvasController()?.zoomToFit({ instant: true });
   return result;
 }
 

@@ -26,6 +26,23 @@ export function cssFont(fontSize: number, family: FontFamily | string | undefine
   return `${fontSize}px ${fontStack(family)}`;
 }
 
+/**
+ * How far below the top of a line its baseline is, as CSS places it: the
+ * font's own height centred in the line. The canvas draws text there (with
+ * `textBaseline = 'alphabetic'`), so a label stays put when the in-place
+ * editor closes. `ctx.font` must be set.
+ */
+export function baselineInLine(
+  ctx: CanvasRenderingContext2D,
+  fontSize: number,
+  lineHeightPx: number,
+): number {
+  const m = ctx.measureText('x');
+  const ascent = m.fontBoundingBoxAscent ?? fontSize * 0.905;
+  const descent = m.fontBoundingBoxDescent ?? fontSize * 0.212;
+  return (lineHeightPx - ascent - descent) / 2 + ascent;
+}
+
 let measureCtx: CanvasRenderingContext2D | null = null;
 
 /** Measure the widest line and total height of a block of text. */

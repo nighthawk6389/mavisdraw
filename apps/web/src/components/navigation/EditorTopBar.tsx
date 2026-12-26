@@ -11,7 +11,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   Presentation,
-  Save,
   Search,
   Sparkles,
   Upload,
@@ -34,6 +33,7 @@ import { useProposalsStore } from '../../stores/proposalsStore';
 import { useJournalStore } from '../../services/offlineJournal';
 import { openImportDialog } from '../export/ImportHandler';
 import { shortcut } from '../../utils/platform';
+import { useNarrow } from '../../hooks/useNarrow';
 import type { SaveStatus } from '../../hooks/useAutoSave';
 
 function useOnline(): boolean {
@@ -52,7 +52,7 @@ function useOnline(): boolean {
 }
 
 /** Saving, saved, or kept on this device until the connection is back. */
-function SaveIndicator({ status }: { status: SaveStatus }) {
+function SaveIndicator({ status, onRetry }: { status: SaveStatus; onRetry: () => void }) {
   const pending = useJournalStore((s) => s.pending);
   const online = useOnline();
   // Edits that exist only on this device: say so plainly (they're safe, and
@@ -65,8 +65,11 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
         title="Your changes are stored in this browser and will be saved when you're back online, even if you close the tab."
       >
         <CloudOff size={13} aria-hidden="true" />
-        {online ? 'Not saved yet' : 'Offline'} · {pending} {pending === 1 ? 'change' : 'changes'}{' '}
-        kept on this device
+        {online ? 'Not saved yet' : 'Offline'}
+        <span className="max-md:sr-only">
+          {' '}
+          · {pending} {pending === 1 ? 'change' : 'changes'} kept on this device
+        </span>
       </span>
     );
   }
@@ -75,7 +78,7 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 px-1 text-xs text-ui-subtle">
         <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-        Saving…
+        <span className="max-sm:sr-only">Saving…</span>
       </span>
     );
   }
@@ -86,14 +89,21 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
         className="inline-flex shrink-0 animate-fade-in items-center gap-1 px-1 text-xs text-ui-subtle"
       >
         <Check size={13} className="text-ui-success" aria-hidden="true" />
-        Saved
+        <span className="max-sm:sr-only">Saved</span>
       </span>
     );
   }
   return (
     <span className="inline-flex shrink-0 items-center gap-1 px-1 text-xs font-medium text-ui-danger">
       <AlertCircle size={13} aria-hidden="true" />
-      Save failed
+      <span className="max-sm:sr-only">Save failed</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded px-1 underline underline-offset-2 hover:bg-ui-hover"
+      >
+        Retry
+      </button>
     </span>
   );
 }
@@ -139,9 +149,10 @@ function ProposalsButton() {
 
 /**
  * The editor's top bar: where you are (back to projects, the diagram's
- * path, whether it's saved), search, the project's tools as icons with
- * tooltips, who's here, Share, notifications and your account. Narrower than
- * 1280px, the less-used tools move under More.
+ * path, whether it's saved), search in the middle where it stays put, who's
+ * here, the tools used all the time (comments, presenting, AI), Share,
+ * notifications and your account. Files, history and code are named under
+ * More; on a phone, search, presenting and AI join them.
  */
 export default function EditorTopBar({
   onBack,
@@ -163,15 +174,43 @@ export default function EditorTopBar({
   const tourOpen = usePresentStore((s) => s.panelOpen);
   const repoDrift = useRepoStore((s) => (s.drift ? s.drift.length - s.applied.size : 0));
   const agentOpen = useUIStore((s) => s.showAgentChat);
-  const historyOpen = useUIStore((s) => s.showVersionHistory);
+  const narrow = useNarrow();
 
   const more: MenuItem[] = [
+    // On a phone these have no room of their own: the map's name needs it
+    ...(narrow
+      ? [
+          {
+            id: 'search',
+            label: 'Search',
+            icon: Search,
+            run: () => useUIStore.getState().setShowCommandPalette(true),
+          },
+          {
+            id: 'present',
+            label: 'Present',
+            icon: Presentation,
+            run: () => usePresentStore.getState().setPanelOpen(!tourOpen),
+          },
+          ...(canEdit
+            ? [
+                {
+                  id: 'ai',
+                  label: 'AI chat',
+                  icon: Sparkles,
+                  run: () => useUIStore.getState().toggleAgentChat(),
+                },
+              ]
+            : []),
+        ]
+      : []),
     ...(canEdit
       ? [
           {
             id: 'import',
             label: 'Import…',
             icon: Upload,
+            separated: narrow,
             hint: shortcut('Mod+O'),
             run: openImportDialog,
           },
@@ -195,24 +234,24 @@ export default function EditorTopBar({
       ? [
           {
             id: 'code',
-            label: 'Code: map a repository',
+            label: 'Map a repository…',
             icon: Code2,
+            separated: true,
             run: () => useRepoStore.getState().setDialogOpen(true),
           },
           {
             id: 'github',
-            label: 'GitHub connections',
+            label: 'GitHub connections…',
             icon: GitBranch,
             run: () => useUIStore.getState().toggleGitHubDialog(),
           },
-          { id: 'save', label: 'Save', icon: Save, run: onSave, separated: true },
         ]
       : []),
   ];
 
   return (
     <header
-      className={`relative z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-ui-border bg-ui-surface px-2 ${
+      className={`relative z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-ui-border bg-ui-surface px-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] ${
         hidden ? 'hidden' : ''
       }`}
     >
@@ -232,9 +271,9 @@ export default function EditorTopBar({
           />
           <LogoMark size={22} />
         </button>
-        <span className="mx-1 h-5 w-px shrink-0 bg-ui-border" aria-hidden="true" />
+        <span className="mx-1 h-5 w-px shrink-0 bg-ui-border max-sm:hidden" aria-hidden="true" />
         <Breadcrumb />
-        <SaveIndicator status={saveStatus} />
+        <SaveIndicator status={saveStatus} onRetry={onSave} />
       </div>
 
       {/* Find anything */}
@@ -251,7 +290,7 @@ export default function EditorTopBar({
       </button>
 
       {/* The project's tools, who's here, sharing, you */}
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex items-center justify-end gap-0.5">
         {!canEdit && (
           <span
             className="mr-1 rounded-full bg-ui-warning/10 px-2 py-0.5 text-xs font-medium text-ui-warning"
@@ -266,77 +305,45 @@ export default function EditorTopBar({
           icon={Search}
           label="Search"
           shortcut={shortcut('Mod+K')}
-          className="lg:hidden"
+          className="max-sm:hidden lg:hidden"
           onClick={() => useUIStore.getState().setShowCommandPalette(true)}
         />
-        <div className="hidden items-center gap-0.5 xl:flex">
-          {canEdit && (
-            <IconButton
-              icon={Upload}
-              label="Import"
-              shortcut={shortcut('Mod+O')}
-              onClick={openImportDialog}
-            />
-          )}
-          <IconButton
-            icon={Download}
-            label="Export"
-            shortcut={shortcut('Mod+Shift+E')}
-            onClick={() => useUIStore.getState().toggleExportDialog()}
-          />
-          <IconButton
-            icon={History}
-            label="History"
-            pressed={historyOpen}
-            onClick={() => useUIStore.getState().toggleVersionHistory()}
-          />
-          <span className="mx-1 h-5 w-px bg-ui-border" aria-hidden="true" />
-        </div>
         <CommentsButton />
         <ProposalsButton />
         <IconButton
           icon={Presentation}
           label="Present"
           pressed={tourOpen}
+          className="max-sm:hidden"
           onClick={() => usePresentStore.getState().setPanelOpen(!tourOpen)}
         />
-        {canEdit && (
-          <>
-            <IconButton
-              icon={Code2}
-              label={`Code${repoDrift ? ` · ${repoDrift} changes` : ''}`}
-              className={repoDrift ? '' : 'hidden xl:inline-flex'}
-              onClick={() => useRepoStore.getState().setDialogOpen(true)}
-              badge={<CountBadge count={repoDrift} tone="warning" />}
-            />
-            <IconButton
-              icon={GitBranch}
-              label="GitHub"
-              className="hidden xl:inline-flex"
-              onClick={() => useUIStore.getState().toggleGitHubDialog()}
-            />
-            <IconButton
-              icon={Sparkles}
-              label="AI chat"
-              pressed={agentOpen}
-              onClick={() => useUIStore.getState().toggleAgentChat()}
-            />
-          </>
+        {canEdit && repoDrift > 0 && (
+          <IconButton
+            icon={Code2}
+            label={`Code · ${repoDrift} changes`}
+            onClick={() => useRepoStore.getState().setDialogOpen(true)}
+            badge={<CountBadge count={repoDrift} tone="warning" />}
+          />
         )}
         {canEdit && (
-          <IconButton icon={Save} label="Save" className="hidden xl:inline-flex" onClick={onSave} />
+          <IconButton
+            icon={Sparkles}
+            label="AI chat"
+            pressed={agentOpen}
+            className="max-sm:hidden"
+            onClick={() => useUIStore.getState().toggleAgentChat()}
+          />
         )}
         <Menu
           label="More"
-          tip="More"
-          className="xl:hidden"
+          tip="Import, export, history…"
           trigger={<MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />}
           items={more}
         />
         {canShare && (
           <button type="button" onClick={onShare} className="ui-btn ui-btn-primary mx-1.5">
             <UserPlus size={15} aria-hidden="true" />
-            Share
+            <span className="max-sm:sr-only">Share</span>
           </button>
         )}
         <NotificationBell />

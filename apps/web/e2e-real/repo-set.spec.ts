@@ -9,6 +9,7 @@ import {
   registerUser,
   screenCenterOf,
 } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 type El = Awaited<ReturnType<typeof getActiveElements>>[number];
 const pkg = (o: Record<string, unknown>) => JSON.stringify(o, null, 2);
@@ -89,7 +90,7 @@ const arrows = (els: El[]) => {
 };
 
 async function openCodeDialog(page: Page) {
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await expect(page.getByTestId('repo-dialog')).toBeVisible();
 }
 

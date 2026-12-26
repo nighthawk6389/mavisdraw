@@ -157,7 +157,7 @@ canvas:focus-visible {
   }
   /* A panel docked beside the canvas (comments, versions, tour…) and its top */
   .ui-side-panel {
-    @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface;
+    @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface max-sm:absolute max-sm:inset-0 max-sm:z-50 max-sm:w-full;
   }
   .ui-panel-head {
     @apply flex h-11 shrink-0 items-center gap-1 border-b border-ui-border pl-3 pr-1.5;

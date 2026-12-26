@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { API_URL, apiCreateProject, getActiveElements, openProject, registerUser } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => path.join(here, 'fixtures', name);
@@ -41,7 +42,7 @@ test('a checkout is checked against its map, and the update it needs is proposed
 
   // The map, made from the code as it was (shop-v1)
   await openProject(page, 'Shop Architecture');
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toBeVisible();
   await expect(page.getByTestId('repo-dialog')).toBeHidden();

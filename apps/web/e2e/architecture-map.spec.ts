@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
 import { choose } from './helpers/select';
+import { fromMore } from './helpers/topBar';
 
 type El = {
   id: string;
@@ -338,7 +339,7 @@ test.describe('Living architecture map', () => {
   });
 
   test('the Import dialog says what it reads, and chooses a file too', async ({ page }) => {
-    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+    await fromMore(page, /Import/);
     const dialog = page.getByRole('dialog', { name: 'Import' });
     await dialog.getByRole('textbox', { name: 'Diagram to import' }).fill('{"hello": "world"}');
     await dialog.getByRole('button', { name: 'Import', exact: true }).click();

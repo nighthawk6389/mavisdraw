@@ -102,6 +102,7 @@ import {
   toDiagram,
 } from './services/diagramSync';
 import { recordSaved, resetSaveTracking } from './services/saveTracker';
+import { keepOneSidePanel } from './stores/sidePanels';
 import type { MavisElement, Diagram } from '@mavisdraw/types';
 
 const closeCommandPalette = () => useUIStore.getState().setShowCommandPalette(false);
@@ -125,12 +126,17 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
     return () => clearTimeout(id);
   }, []);
   useAutoSnapshot();
+  useEffect(() => keepOneSidePanel(), []);
 
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
 
   const { saveStatus, manualSave } = useAutoSave(activeDiagramId);
   const showAgentChat = useUIStore((s) => s.showAgentChat);
+  // Once opened it stays (hidden): the conversation isn't lost, nor an answer
+  // cut short, when another panel takes its place
+  const [agentOpened, setAgentOpened] = useState(false);
+  if (showAgentChat && !agentOpened) setAgentOpened(true);
   const showExportDialog = useUIStore((s) => s.showExportDialog);
   const showCommandPalette = useUIStore((s) => s.showCommandPalette);
   const showImportDialog = useUIStore((s) => s.showImportDialog);
@@ -205,7 +211,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           store.activeDiagramId === activeDiagramId &&
           !store.getViewport(activeDiagramId)
         ) {
-          getCanvasController()?.zoomToFit();
+          getCanvasController()?.zoomToFit({ instant: true });
         }
       })
       .catch((err) => console.error('Failed to load diagram:', err));
@@ -246,7 +252,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       )}
 
       {/* Main content area */}
-      <div className="flex min-h-0 flex-1 overflow-clip">
+      <div className="relative flex min-h-0 flex-1 overflow-clip">
         {!inPresentation && <DiagramTreeSidebar />}
 
         {/* Canvas area with optional portal properties panel */}
@@ -330,7 +336,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
                 <TourPanel />
               </Suspense>
             )}
-            {showAgentChat && canEditProject && (
+            {agentOpened && canEditProject && (
               <Suspense fallback={null}>
                 <AgentPanel />
               </Suspense>

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { fromMore } from './helpers/topBar';
 
 /** The editor's chrome: toolbar, menus, palette, shortcuts, small screens. */
 
@@ -116,8 +117,17 @@ test.describe('Top bar', () => {
   }) => {
     await mockAuthAndOpenEditor(page);
     // Each icon has a name and a tooltip, with its shortcut where it has one
-    const exportButton = page.getByRole('button', { name: 'Export', exact: true });
-    await expect(exportButton).toHaveAttribute('data-tip', /^Export {2}· {2}(Ctrl|⌘)/);
+    await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveAttribute(
+      'data-tip',
+      'Comments  ·  C',
+    );
+    // What's used now and then is named, under More
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const moreMenu = page.getByRole('menu', { name: 'More' });
+    for (const item of [/Import/, /Export/, 'Version history', 'Map a repository…', /GitHub/]) {
+      await expect(moreMenu.getByRole('menuitem', { name: item })).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'AI chat' })).toHaveAttribute(
       'data-tip',
       'AI chat',
@@ -156,11 +166,12 @@ test.describe('Top bar', () => {
 test.describe('Panels and fields', () => {
   test('each side panel has its title and a ✕ that says what it closes', async ({ page }) => {
     await mockAuthAndOpenEditor(page);
-    for (const [button, name, closeLabel] of [
-      ['History', 'Version history', 'Close version history'],
-      ['AI chat', 'AI chat', 'Close AI chat'],
+    for (const [name, closeLabel] of [
+      ['Version history', 'Close version history'],
+      ['AI chat', 'Close AI chat'],
     ] as const) {
-      await page.getByRole('button', { name: button, exact: true }).click();
+      if (name === 'AI chat') await page.getByRole('button', { name, exact: true }).click();
+      else await fromMore(page, name);
       const panel = page.getByRole('complementary', { name });
       await expect(panel.getByRole('heading', { name })).toBeVisible();
       const close = panel.getByRole('button', { name: closeLabel, exact: true });
@@ -176,7 +187,7 @@ test.describe('Panels and fields', () => {
     page,
   }) => {
     await mockAuthAndOpenEditor(page);
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await fromMore(page, /Export/);
     const dialog = page.getByRole('dialog', { name: 'Export' });
     const format = dialog.getByRole('combobox', { name: 'Format' });
     await expect(format).toHaveText('PNG Image');

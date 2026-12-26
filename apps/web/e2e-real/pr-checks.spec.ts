@@ -15,6 +15,7 @@ import {
   registerUser,
   type TestUser,
 } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -110,7 +111,7 @@ test('a pull request is checked against the map, commented on, and its update ap
   const user = await registerUser(context, 'Architect');
   const project = await apiCreateProject(context.request, user, 'Shop Architecture');
   await openProject(page, 'Shop Architecture');
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await page.getByTestId('repo-folder-input').setInputFiles(path.join(here, 'fixtures', 'shop-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toBeVisible();
   const saved = (await (
@@ -145,7 +146,7 @@ test('a pull request is checked against the map, commented on, and its update ap
     ((await viaRead.json()) as { repoSource: { host?: string } }).repoSource.host,
   ).toBeUndefined();
   await page.reload();
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await expect(page.getByTestId('pr-checks-off')).toContainText('can push to');
   await page.keyboard.press('Escape');
 
@@ -157,7 +158,7 @@ test('a pull request is checked against the map, commented on, and its update ap
 
   // The Code dialog explains pull request checks
   await page.reload();
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   const checks = page.getByTestId('pr-checks');
   await expect(checks).toContainText(`Every pull request on ${fullName}`);
   await expect(
@@ -271,7 +272,7 @@ test('a pull request is checked against the map, commented on, and its update ap
 
   // The owner turns pull request checks off for this map: a new PR gets nothing
   await page.goto(`/p/${project.id}`);
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   const toggle = page.getByTestId('pr-checks-toggle');
   await expect(toggle).toBeChecked();
   await toggle.uncheck();

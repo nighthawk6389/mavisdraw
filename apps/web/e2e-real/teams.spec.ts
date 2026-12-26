@@ -10,6 +10,7 @@ import {
   twoPeople,
   types,
 } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 test.describe('Teams', () => {
   test('a share link opens the project, and the URL deep-links the diagram', async ({
@@ -160,13 +161,13 @@ test.describe('Teams', () => {
     await expect.poll(() => types(b)).toEqual(['rectangle']);
 
     // Alice saves a named version
-    await a.getByRole('button', { name: 'History' }).click();
+    await fromMore(a, 'Version history');
     await a.getByPlaceholder('Version label...').fill('Before the redesign');
     await a.getByPlaceholder('Version label...').press('Enter');
     await expect(a.getByTestId('version-history').getByText('Before the redesign')).toBeVisible();
 
     // Bob sees it in his history
-    await b.getByRole('button', { name: 'History' }).click();
+    await fromMore(b, 'Version history');
     await expect(b.getByTestId('version-history').getByText('Before the redesign')).toBeVisible();
 
     // Alice keeps editing (focus is still in the label field, so she picks

@@ -11,6 +11,7 @@ import {
   registerUser,
   screenCenterOf,
 } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => path.join(here, 'fixtures', name);
@@ -27,7 +28,7 @@ const labels = (els: El[]) => {
 };
 
 async function openCodeDialog(page: Page) {
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await expect(page.getByTestId('repo-dialog')).toBeVisible();
 }
 
@@ -221,7 +222,8 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   await expect(
     page.getByTestId('toast').filter({ hasText: 'up to date with the code' }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Code', exact: true })).toBeVisible();
+  // Nothing left to fix: the button that says so is gone
+  await expect(page.getByRole('button', { name: /^Code · / })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close' }).click();
   await openCodeDialog(page);
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v2'));

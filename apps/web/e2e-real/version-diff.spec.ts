@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dragOnCanvas, getActiveElements, interactiveCanvas, twoPeople } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 async function labelledBox(
   page: Page,
@@ -24,7 +25,7 @@ test('a reviewer sees exactly what changed since a version, on the canvas', asyn
   await labelledBox(a, { x: 120, y: 120 }, { x: 280, y: 200 }, 'Auth');
   await labelledBox(a, { x: 360, y: 120 }, { x: 520, y: 200 }, 'Legacy Cache');
   await expect.poll(async () => (await getActiveElements(b)).length).toBe(4);
-  await a.getByRole('button', { name: 'History' }).click();
+  await fromMore(a, 'Version history');
   await a.getByPlaceholder('Version label...').fill('First cut');
   await a.getByPlaceholder('Version label...').press('Enter');
   await expect(a.getByTestId('version-entry').filter({ hasText: 'First cut' })).toBeVisible();
@@ -43,7 +44,7 @@ test('a reviewer sees exactly what changed since a version, on the canvas', asyn
 
   // Bob (view only) compares that version with now
   await expect.poll(async () => (await getActiveElements(b)).length).toBe(4);
-  await b.getByRole('button', { name: 'History' }).click();
+  await fromMore(b, 'Version history');
   const entry = b.getByTestId('version-entry').filter({ hasText: 'First cut' });
   await entry.hover();
   await entry.getByRole('button', { name: 'Compare' }).click();

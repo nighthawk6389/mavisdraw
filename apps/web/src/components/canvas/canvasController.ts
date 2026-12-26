@@ -9,7 +9,8 @@ export interface CanvasController {
   zoomIn: () => void;
   zoomOut: () => void;
   resetZoom: () => void;
-  zoomToFit: () => void;
+  /** Frame everything, gliding there (`instant`: the diagram has only just appeared). */
+  zoomToFit: (options?: { instant?: boolean }) => void;
   zoomToSelection: () => void;
   /** Pointer position in canvas coordinates, or the viewport center if unknown. */
   getPasteAnchor: () => Point;

@@ -11,6 +11,7 @@ import {
   openProject,
   registerUser,
 } from './helpers';
+import { fromMore } from '../e2e/helpers/topBar';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,7 +28,7 @@ function readTree(dir: string, prefix = ''): Record<string, string> {
 }
 
 async function openCodeDialog(page: Page) {
-  await page.getByRole('button', { name: /^Code/ }).click();
+  await fromMore(page, 'Map a repository…');
   await expect(page.getByTestId('repo-dialog')).toBeVisible();
 }
 

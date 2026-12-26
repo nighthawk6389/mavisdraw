@@ -13,7 +13,7 @@ test.describe('Collaboration UI', () => {
     await expect(page.locator('canvas').first()).toBeVisible();
     await expect(page.getByText('Root Diagram').first()).toBeVisible();
     // No presence indicator: nobody is connected live
-    await expect(page.locator('[title="Connected"]')).toHaveCount(0);
+    await expect(page.getByTestId('presence')).toHaveCount(0);
   });
 
   test('the Share dialog creates a link to copy, says when it expires, and lists it until revoked', async ({
@@ -148,9 +148,6 @@ test.describe('Collaboration Components Structure', () => {
   test('PresenceAvatars not visible when not connected', async ({ page }) => {
     await mockAuthAndOpenEditor(page);
 
-    // The presence dot indicator should not be visible
-    const greenDot = page.locator('[title="Connected"]');
-    const count = await greenDot.count();
-    expect(count).toBe(0);
+    await expect(page.getByTestId('presence')).toHaveCount(0);
   });
 });

@@ -67,6 +67,35 @@ test('one click turns the map into a guided tour, and the audience follows acros
   for (const name of ['Zoom to fit', 'Undo', 'Overview map']) {
     await expect(a.getByRole('button', { name, exact: true })).toBeHidden();
   }
+  // …and nothing to edit with: no arrows or dots on a shape under the pointer
+  const over = await a.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __MAVISDRAW__: {
+          getActiveElements: () => Array<Record<string, number> & { type: string }>;
+          getViewport: () => { zoom: number; scrollX: number; scrollY: number };
+        };
+      }
+    ).__MAVISDRAW__;
+    const app = h.getActiveElements().find((e) => e.type === 'rectangle')!;
+    const v = h.getViewport();
+    return {
+      x: (app.x + app.width / 2) * v.zoom + v.scrollX,
+      y: (app.y + app.height / 2) * v.zoom + v.scrollY,
+    };
+  });
+  const canvasBox = (await interactiveCanvas(a).boundingBox())!;
+  await a.mouse.move(canvasBox.x + over.x - 5, canvasBox.y + over.y);
+  await a.mouse.move(canvasBox.x + over.x, canvasBox.y + over.y);
+  await expect
+    .poll(() =>
+      a.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getConnectionDots: () => unknown } }
+        ).__MAVISDRAW__.getConnectionDots(),
+      ),
+    )
+    .toBeNull();
   // A message while presenting stays clear of the stop card
   await a.evaluate(async () => {
     const m = await import('/src/stores/toastStore.ts');

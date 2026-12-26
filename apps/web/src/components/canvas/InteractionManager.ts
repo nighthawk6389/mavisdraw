@@ -497,7 +497,7 @@ export class InteractionManager {
    */
   getAnchorTarget(): MavisElement | null {
     const target = this.anchorTarget;
-    if (!target) return null;
+    if (!target || this.callbacks.isReadOnly?.()) return null;
     if (this.mode === 'dragging' || this.mode === 'resizing' || this.mode === 'rotating') {
       return null;
     }

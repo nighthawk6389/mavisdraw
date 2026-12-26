@@ -30,6 +30,7 @@ import Select from '../ui/Select';
 import { parseColour, parseFontSize } from '../../utils/styleInput';
 import { labelledShapeMinHeight, sizeToFitLabel } from '../../stores/elementBindings';
 import { SectionTitle } from '../ui/Panel';
+import { useNarrow } from '../../hooks/useNarrow';
 
 type Swatch = { value: string; name: string };
 
@@ -312,8 +313,11 @@ export default function StylePanel({
   }, [selectedIds, styleKey]);
 
   // Nothing selected and a drawing tool in hand: the panel sets the style
-  // the next shape gets (a preview of it, from the remembered style)
-  const drawingType = selectedElements.length === 0 ? DRAWING_TYPES[activeTool] : undefined;
+  // the next shape gets: a preview of it, from the remembered style
+  // (not on a phone, where it would cover the canvas about to be drawn on).
+  const narrow = useNarrow();
+  const drawingType =
+    selectedElements.length === 0 && !narrow ? DRAWING_TYPES[activeTool] : undefined;
   const preview = useMemo(
     () =>
       drawingType

@@ -27,7 +27,7 @@ import {
   selectionFrame,
 } from './HitTesting';
 import type { SnapGuide } from './gestures/snapping';
-import { cssFont } from '../../utils/fonts';
+import { baselineInLine, cssFont } from '../../utils/fonts';
 import type { Drawable } from 'roughjs/bin/core';
 import { changedSince, liveSpan, type LivePlan } from './staticLayerPlan';
 import {
@@ -568,12 +568,10 @@ export class CanvasRenderer {
   ): number {
     const vp = this.viewport.getViewport();
     if (background) {
-      ctx.clearRect(0, 0, width, height);
-      // The board is a colour of its own; paper is the page behind the canvas
-      if (this.canvasStyle !== 'paper') {
-        ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
-        ctx.fillRect(0, 0, width, height);
-      }
+      // Painted, not left clear: connector labels sit on patches of the same
+      // colour, which must match in the dark theme too (where it's inverted)
+      ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
+      ctx.fillRect(0, 0, width, height);
     }
 
     // Apply viewport transform
@@ -1622,7 +1620,7 @@ export class CanvasRenderer {
     ctx.font = cssFont(fontSize, fontFamily);
     ctx.fillStyle = strokeColor;
     ctx.textAlign = textAlign;
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'alphabetic';
 
     // Text in a shape, or free text given a width, wraps within it
     const maxWidth = containerId || element.autoResize === false ? width : undefined;
@@ -1658,8 +1656,9 @@ export class CanvasRenderer {
         anchorX = 0;
     }
 
+    const baseline = baselineInLine(ctx, fontSize, lineHeightPx);
     for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], anchorX, startY + i * lineHeightPx);
+      ctx.fillText(lines[i], anchorX, startY + baseline + i * lineHeightPx);
     }
   }
 
@@ -1687,22 +1686,20 @@ export class CanvasRenderer {
     const padX = 6;
     const padY = 2;
 
-    ctx.fillStyle = this.labelBackground;
+    ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
     ctx.beginPath();
     ctx.roundRect(mid.x - width / 2 - padX, mid.y - height / 2 - padY, width + padX * 2, height + padY * 2, 4);
     ctx.fill();
 
     ctx.fillStyle = label.strokeColor;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'alphabetic';
+    const baseline = baselineInLine(ctx, label.fontSize, lineHeightPx);
     lines.forEach((line, i) => {
-      ctx.fillText(line, mid.x, mid.y - height / 2 + i * lineHeightPx);
+      ctx.fillText(line, mid.x, mid.y - height / 2 + baseline + i * lineHeightPx);
     });
     ctx.restore();
   }
-
-  /** Background drawn behind connector labels (the canvas colour). */
-  labelBackground = '#ffffff';
 
   /** Where a connector's label is drawn (elbow and curved routes included). */
   private connectorMidpoint(el: LinearElement): Point {

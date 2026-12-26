@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 import { choose } from './helpers/select';
+import { fromMore } from './helpers/topBar';
 
 function toolButton(page: Page, titlePrefix: string) {
   return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
@@ -45,7 +46,7 @@ test.describe('Export Dialog', () => {
     await expect(page.locator('h2:has-text("Export")')).not.toBeVisible();
 
     // Click the Export button in the header bar
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await fromMore(page, /Export/);
     await expect(page.locator('h2:has-text("Export")')).toBeVisible();
 
     // Close with the X button

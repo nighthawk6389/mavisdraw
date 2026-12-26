@@ -176,7 +176,7 @@ function elementsFor(
 function showWholeMap(): void {
   useSelectionStore.getState().clearSelection();
   getCanvasController()?.invalidate();
-  getCanvasController()?.zoomToFit();
+  getCanvasController()?.zoomToFit({ instant: true });
 }
 
 export interface GenerateResult {

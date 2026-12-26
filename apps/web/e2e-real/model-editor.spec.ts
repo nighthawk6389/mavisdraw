@@ -11,6 +11,7 @@ import {
   waitForSaved,
 } from './helpers';
 import { choose } from '../e2e/helpers/select';
+import { fromMore } from '../e2e/helpers/topBar';
 
 /**
  * The model in the editor (docs/model-layer.md): copies across levels are the
@@ -223,7 +224,7 @@ test.describe('The model in the editor', () => {
     // The model exports as a C4 workspace (Structurizr DSL): Jobs is a
     // system with Worker inside, and the one Redis is shared
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Export' }).click();
+    await fromMore(page, /Export/);
     await choose(page.getByTestId('export-format'), 'Structurizr DSL — C4 model (.dsl)');
     const downloadPromise = page.waitForEvent('download');
     await page

@@ -22,3 +22,18 @@ export function shiftToKeepInView(
   const room = Math.max(0, selection.left - margin);
   return Math.min(overflow, room);
 }
+
+/**
+ * Whether the whole diagram was on screen, across, and a narrower canvas
+ * would now cut it off: then it's framed again beside the panel that opened.
+ */
+export function wasAllInView(
+  content: { x: number; width: number },
+  viewport: { zoom: number; scrollX: number },
+  oldWidth: number,
+  newWidth: number,
+): boolean {
+  const left = content.x * viewport.zoom + viewport.scrollX;
+  const right = left + content.width * viewport.zoom;
+  return left >= 0 && right <= oldWidth && right > newWidth - 24;
+}

@@ -10,6 +10,7 @@ import {
   waitForSaved,
 } from './helpers';
 import { choose } from '../e2e/helpers/select';
+import { fromMore } from '../e2e/helpers/topBar';
 
 const uniq = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -41,7 +42,7 @@ const box = (id: string, diagramId: string, x: number) => ({
 
 /** Export the open project as a .mavisdraw file and return its text. */
 async function exportFile(page: Page): Promise<string> {
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await fromMore(page, /Export/);
   await choose(page.getByTestId('export-format'), 'MavisDraw (.mavisdraw)');
   const download = page.waitForEvent('download');
   await page

@@ -11,20 +11,16 @@ export default function PresenceAvatars() {
   if (!showIndicator) return null;
 
   const statusColor =
-    connectionStatus === 'connected'
-      ? 'bg-ui-success'
-      : connectionStatus === 'connecting' || connectionStatus === 'syncing'
-        ? 'bg-ui-warning animate-pulse'
-        : 'bg-ui-subtle';
+    connectionStatus === 'connecting' || connectionStatus === 'syncing'
+      ? 'bg-ui-warning animate-pulse'
+      : 'bg-ui-subtle';
 
   const statusText =
-    connectionStatus === 'connected'
-      ? 'Connected'
-      : connectionStatus === 'connecting'
-        ? 'Connecting...'
-        : connectionStatus === 'syncing'
-          ? 'Syncing...'
-          : 'Offline';
+    connectionStatus === 'connecting'
+      ? 'Connecting…'
+      : connectionStatus === 'syncing'
+        ? 'Syncing…'
+        : 'Offline';
 
   const handleAvatarClick = (userId: string) => {
     // Toggle follow: click to follow, click again to unfollow
@@ -36,12 +32,16 @@ export default function PresenceAvatars() {
   };
 
   return (
-    <div className="mr-1 flex items-center gap-1.5">
-      {/* Connection status indicator */}
-      <div
-        className={`h-2 w-2 rounded-full ring-2 ring-ui-surface ${statusColor}`}
-        title={statusText}
-      />
+    <div className="mr-1 flex items-center gap-1.5" data-testid="presence">
+      {/* Only when something's up: connected is how it should be */}
+      {connectionStatus !== 'connected' && (
+        <div
+          className={`h-2 w-2 rounded-full ring-2 ring-ui-surface ${statusColor}`}
+          title={statusText}
+          role="status"
+          aria-label={statusText}
+        />
+      )}
 
       {/* Offline label when disconnected */}
       {connectionStatus === 'disconnected' && (

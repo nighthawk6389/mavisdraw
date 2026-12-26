@@ -568,7 +568,7 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
   const tspans = lines
     .map(
       (line, i) =>
-        `<tspan x="${num(mx)}" y="${num(my - height / 2 + size + i * lineHeight - size * 0.2)}">${escapeXml(line)}</tspan>`,
+        `<tspan x="${num(mx)}" y="${num(my - height / 2 + size + i * lineHeight)}">${escapeXml(line)}</tspan>`,
     )
     .join('');
   return (
