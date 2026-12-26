@@ -58,8 +58,8 @@ describe('decideRestore', () => {
   });
 
   it("knows it whatever order the database hands an element's fields back in", () => {
-    const arrow = (startBinding: object) =>
-      box('arrow', { version: 2, startBinding } as unknown as Partial<MavisElement>);
+    const base = box('arrow', { version: 2 });
+    const arrow = (startBinding: object) => ({ ...base, startBinding }) as unknown as MavisElement;
     const mine = arrow({ elementId: 'a', gap: 4 });
     expect(decideRestore({ element: mine }, arrow({ gap: 4, elementId: 'a' }))).toBe(
       'already-saved',
