@@ -77,6 +77,27 @@ export function recordChange(
   entry.after.set(id, after);
 }
 
+/**
+ * Whether two property values are the same, whatever order their fields are
+ * in: the database hands an object back with its fields in an order of its
+ * own ({ gap, elementId } for { elementId, gap }), which isn't a change.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  // (A field that's undefined is as good as absent: it isn't stored)
+  return (
+    Object.keys(x).every((k) => sameValue(x[k], y[k])) &&
+    Object.keys(y).every((k) => k in x || y[k] === undefined)
+  );
+}
+
 const IGNORED_KEYS = new Set(['version', 'updatedAt']);
 
 /** Structural equality ignoring bookkeeping fields. */
@@ -91,11 +112,7 @@ export function sameElementContent(
     if (IGNORED_KEYS.has(key)) continue;
     const av = (a as unknown as Record<string, unknown>)[key];
     const bv = (b as unknown as Record<string, unknown>)[key];
-    if (av === bv) continue;
-    if (typeof av !== 'object' || typeof bv !== 'object' || av === null || bv === null) {
-      return false;
-    }
-    if (JSON.stringify(av) !== JSON.stringify(bv)) return false;
+    if (!sameValue(av, bv)) return false;
   }
   return true;
 }
@@ -106,12 +123,6 @@ export function isNoopEntry(entry: HistoryEntry): boolean {
     if (!sameElementContent(before, entry.after.get(id))) return false;
   }
   return true;
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**

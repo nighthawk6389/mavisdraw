@@ -57,6 +57,16 @@ describe('decideRestore', () => {
     );
   });
 
+  it("knows it whatever order the database hands an element's fields back in", () => {
+    const arrow = (startBinding: object) =>
+      box('arrow', { version: 2, startBinding } as unknown as Partial<MavisElement>);
+    const mine = arrow({ elementId: 'a', gap: 4 });
+    expect(decideRestore({ element: mine }, arrow({ gap: 4, elementId: 'a' }))).toBe(
+      'already-saved',
+    );
+    expect(decideRestore({ element: mine }, arrow({ gap: 5, elementId: 'a' }))).toBe('apply');
+  });
+
   it('brings back a new element the server never got, but not one a teammate deleted', () => {
     expect(decideRestore({ element: box('new', { version: 2 }) }, undefined)).toBe('apply');
     expect(decideRestore({ element: box('gone', { version: 6 }), base: 5 }, undefined)).toBe(
