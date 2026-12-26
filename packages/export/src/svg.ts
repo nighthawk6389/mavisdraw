@@ -13,11 +13,14 @@ export function exportToSvg(
   elements: MavisElement[],
   options: SvgExportOptions,
   backgroundColor?: string,
+  /** The names of what's in a nested diagram, for its card. */
+  contentsOf?: (diagramId: string) => string[],
 ): string {
   return renderSvgMarkup(elements, {
     padding: options.padding,
     renderMode: options.renderMode,
     background: options.includeBackground && !!backgroundColor,
     backgroundColor,
+    contentsOf,
   });
 }

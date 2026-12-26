@@ -24,10 +24,18 @@ export function templatePreview(
             import('../../import/mermaidImport'),
             import('@mavisdraw/export/svg-markup'),
           ]);
-        const elements = await previewMermaidGraph(parseMermaidFlowchart(template.mermaid), {
-          nodeExtras: (id) => template.looks?.[id],
+        const { elements, contentsOf } = await previewMermaidGraph(
+          parseMermaidFlowchart(template.mermaid),
+          {
+            nodeExtras: (id) => template.looks?.[id],
+          },
+        );
+        const svg = renderSvgMarkup(elements, {
+          theme,
+          padding: 16,
+          background: false,
+          contentsOf,
         });
-        const svg = renderSvgMarkup(elements, { theme, padding: 16 });
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       } catch {
         return null;

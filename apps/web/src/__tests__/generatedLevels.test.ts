@@ -12,7 +12,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { applyDrift, generateMapFromRepo } from '../repo/repoMap';
 import { useRepoStore } from '../repo/repoStore';
 import { analyzeRepo, diffModels } from '@mavisdraw/compat';
-import { portalContents } from '../editor/portalContents';
+import { portalContents } from '@mavisdraw/export/portal-contents';
 
 // Creating nested diagrams also creates them on the server; not under test here
 vi.mock('../services/diagramSync', async (importOriginal) => ({

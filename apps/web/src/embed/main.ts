@@ -23,6 +23,8 @@ interface DiagramData {
   renderMode: string;
   viewBackgroundColor: string;
   elements: MavisElement[];
+  /** What each nested system holds, by name (its card lists them) */
+  contents?: Record<string, string[]>;
 }
 
 const REFRESH_MS = 60_000;
@@ -220,6 +222,7 @@ async function start() {
       theme,
       background: false,
       portalHooks: true,
+      contentsOf: (id) => data.contents?.[id] ?? [],
     });
     const svg = document.importNode(
       new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement,

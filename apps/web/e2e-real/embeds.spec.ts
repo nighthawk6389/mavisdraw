@@ -71,8 +71,10 @@ test.describe('Embeds', () => {
     expect(svg.headers()['content-security-policy']).toContain("default-src 'none'");
     expect(svg.headers()['x-content-type-options']).toBe('nosniff');
     const body = await svg.text();
-    for (const label of ['Web App', 'Platform', 'HTTPS']) expect(body).toContain(label);
-    expect(body).not.toContain('Orders DB'); // nested inside Platform
+    // What's inside Platform is listed on its card
+    for (const label of ['Web App', 'Platform', 'HTTPS', 'Orders DB']) {
+      expect(body).toContain(label);
+    }
     // Drawn clean, as the editor shows it (a box is a box, not hand-drawn strokes)…
     expect(body).toMatch(/<rect [^>]*width="/);
     // …unless the image asks for the hand-drawn look

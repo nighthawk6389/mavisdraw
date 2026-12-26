@@ -50,6 +50,8 @@ export interface SvgMarkupOptions {
   background?: boolean;
   /** Mark portals (data-portal / data-label) so a viewer can make them clickable. */
   portalHooks?: boolean;
+  /** The names of what's in a nested diagram: its card lists them, as in the editor. */
+  contentsOf?: (diagramId: string) => string[];
   /** Cap the width attribute (the drawing scales down; viewBox is unchanged). */
   maxWidth?: number;
 }
@@ -88,7 +90,6 @@ export function escapeXml(value: string): string {
 interface Palette {
   background: string;
   portalFill: string;
-  portalLabel: string;
   /** Dark default ink becomes light on dark pages; other colors stay. */
   ink: (color: string) => string;
 }
@@ -103,12 +104,11 @@ function luminance(hex: string): number | null {
 
 function palette(theme: 'light' | 'dark', background: string): Palette {
   if (theme === 'light') {
-    return { background, portalFill: '#f0f4ff', portalLabel: '#4a5568', ink: (c) => c };
+    return { background, portalFill: '#f8f9fb', ink: (c) => c };
   }
   return {
     background: '#0d1117',
     portalFill: '#1c2433',
-    portalLabel: '#c9d1d9',
     ink: (c) => {
       const l = luminance(c);
       return l !== null && l < 0.25 ? '#e6edf3' : c;
@@ -144,6 +144,7 @@ interface Ctx {
   sketchy: boolean;
   gen: ReturnType<typeof rough.generator> | null;
   portalHooks: boolean;
+  contentsOf: (diagramId: string) => string[];
   /** Every element by id: elbow connectors route around the shapes they join. */
   byId: Map<string, MavisElement>;
 }
@@ -607,20 +608,53 @@ function text(el: TextElement, ctx: Ctx): string {
   return `<text font-family="${family}" font-size="${size}" fill="${strokeOf(el, ctx)}" text-anchor="${anchor}">${tspans}</text>`;
 }
 
+/** A nested system's card, as the editor draws it (PortalRenderer). */
+const CARD_RADIUS = 12;
+const CARD_TITLE = 32;
+const CARD_PAD = 8;
+const CARD_LINE = 17;
+
+/** Text cut to about `width` (there's no canvas here to measure it with). */
+function fitted(text: string, width: number, fontSize: number): string {
+  const fits = Math.max(1, Math.floor(width / (fontSize * 0.54)));
+  return text.length > fits ? `${text.slice(0, Math.max(1, fits - 1)).trimEnd()}…` : text;
+}
+
 function portal(el: PortalElement, ctx: Ctx): string {
   const w = num(el.width);
   const h = num(el.height);
   const fill = safeColor(el.backgroundColor, 'transparent');
-  const parts = [
-    `<rect width="${w}" height="${h}" rx="10" fill="${fill === 'transparent' ? ctx.pal.portalFill : fill}" ${strokeAttrs(el, ctx)} />`,
-    // A second card peeking out behind: "there's more inside"
-    `<path d="M 8 ${h + 4} L ${w - 8} ${h + 4}" stroke="${strokeOf(el, ctx)}" stroke-width="1" opacity="0.5" />`,
-  ];
-  if (el.label) {
-    parts.push(
-      `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" font-family="${SANS}" font-size="15" font-weight="600" fill="${ctx.pal.portalLabel}">${escapeXml(el.label)}</text>`,
-    );
+  const ink = strokeOf(el, ctx);
+  const label = typeof el.label === 'string' ? el.label : '';
+  const box = `<rect width="${w}" height="${h}" rx="${CARD_RADIUS}" fill="${fill === 'transparent' ? ctx.pal.portalFill : fill}" ${strokeAttrs(el, ctx)} />`;
+  if (el.portalStyle === 'badge' || h < CARD_TITLE + 12) {
+    return `${box}<text x="${num(w / 2)}" y="${num(h / 2)}" text-anchor="middle" dominant-baseline="central" font-family="${SANS}" font-size="13" font-weight="600" fill="${ink}">${escapeXml(fitted(label, w - 24, 13))}</text>`;
   }
+  // As the editor's card: its name in a title bar, an arrow into it, and
+  // the names of what's inside
+  const r = CARD_RADIUS;
+  const ax = w - CARD_PAD - 14;
+  const ay = CARD_TITLE / 2;
+  const parts = [
+    box,
+    `<path d="M0 ${CARD_TITLE}V${r}A${r} ${r} 0 0 1 ${r} 0H${num(w - r)}A${r} ${r} 0 0 1 ${w} ${r}V${CARD_TITLE}Z" fill="${ink}" fill-opacity="0.08" />`,
+    `<path d="M0 ${CARD_TITLE}H${w}" stroke="${ink}" stroke-opacity="0.15" />`,
+    `<text x="${CARD_PAD}" y="${ay}" dominant-baseline="central" font-family="${SANS}" font-size="13" font-weight="700" fill="${ink}">${escapeXml(fitted(label, w - CARD_PAD * 3 - 14, 13.5))}</text>`,
+    `<path d="M${num(ax)} ${ay + 7}L${num(ax + 14)} ${ay - 7}M${num(ax + 8.4)} ${ay - 7}H${num(ax + 14)}V${ay - 1.4}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />`,
+  ];
+  const names = el.targetDiagramId ? ctx.contentsOf(el.targetDiagramId) : [];
+  const fits = Math.max(1, Math.floor((h - CARD_TITLE - CARD_PAD * 2) / CARD_LINE));
+  const lines =
+    names.length > fits
+      ? [...names.slice(0, fits - 1), `+${names.length - (fits - 1)} more`]
+      : names;
+  lines.forEach((name, i) => {
+    const more = names.length > fits && i === lines.length - 1;
+    const y = num(CARD_TITLE + CARD_PAD + CARD_LINE * (i + 0.5));
+    parts.push(
+      `<text x="${CARD_PAD + 2}" y="${y}" dominant-baseline="central" font-family="${SANS}" font-size="12" fill="${ink}" fill-opacity="${more ? 0.55 : 0.8}">${escapeXml(more ? name : fitted(`· ${name}`, w - CARD_PAD * 2 - 4, 12))}</text>`,
+    );
+  });
   return parts.join('');
 }
 
@@ -676,6 +710,7 @@ export function renderSvgMarkup(
     sketchy,
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
+    contentsOf: options.contentsOf ?? (() => []),
     byId: new Map(live.map((el) => [el.id, el])),
   };
 
@@ -683,8 +718,7 @@ export function renderSvgMarkup(
   const x = num((bounds?.x ?? 0) - padding);
   const y = num((bounds?.y ?? 0) - padding);
   const w = num((bounds?.width ?? 200) + padding * 2);
-  // Room for the portals' "more inside" line under the lowest card
-  const h = num((bounds?.height ?? 100) + padding * 2 + 6);
+  const h = num((bounds?.height ?? 100) + padding * 2);
   const width = options.maxWidth && w > options.maxWidth ? options.maxWidth : w;
   const height = num((h * width) / w);
 

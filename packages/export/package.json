@@ -51,6 +51,14 @@
       "types": "./src/rightAngle.ts",
       "default": "./src/rightAngle.ts"
     },
+    "./portal-contents": {
+      "node": {
+        "types": "./dist/portalContents.d.ts",
+        "default": "./dist/portalContents.js"
+      },
+      "types": "./src/portalContents.ts",
+      "default": "./src/portalContents.ts"
+    },
     "./remap": {
       "node": {
         "types": "./dist/remapScene.d.ts",

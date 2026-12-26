@@ -96,6 +96,16 @@ export async function getDiagramElements(id: string): Promise<unknown[]> {
   return (row?.elements as unknown[] | undefined) ?? [];
 }
 
+/** The stored elements of some of a project's diagrams, together. */
+export async function getElementsOf(projectId: string, ids: string[]): Promise<unknown[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.query.diagrams.findMany({
+    where: and(eq(diagrams.projectId, projectId), inArray(diagrams.id, ids)),
+    columns: { elements: true },
+  });
+  return rows.flatMap((row) => (row.elements as unknown[] | null) ?? []);
+}
+
 /** Every diagram of a project with its elements (not its CRDT state). */
 export async function getDiagramsByProject(projectId: string) {
   return db.query.diagrams.findMany({

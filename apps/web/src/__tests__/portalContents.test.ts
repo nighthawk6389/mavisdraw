@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { PortalElement } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
-import { portalContents } from '../editor/portalContents';
+import { portalContents } from '@mavisdraw/export/portal-contents';
 
 const D = 'inside';
 const store = () => useElementsStore.getState();

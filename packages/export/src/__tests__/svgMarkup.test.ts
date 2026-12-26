@@ -126,6 +126,21 @@ describe('renderSvgMarkup', () => {
     expect(renderSvgMarkup([onArrow, long]).match(/<tspan /g)!.length).toBeGreaterThan(1);
   });
 
+  it('draws a nested system as its card: the name on top, and what’s inside', () => {
+    const contentsOf = (id: string) =>
+      id === 'child-1' ? ['Payments API', 'Ledger <db>', 'Fraud checks', 'Webhooks'] : [];
+    const svg = renderSvgMarkup([portal], { contentsOf });
+    expect(svg).toContain('>· Payments API</text>');
+    // As many as fit, then how many more there are
+    expect(svg).toContain('>+3 more</text>');
+    expect(svg).not.toContain('Webhooks');
+    const tall = el({ ...portal, height: 140 });
+    expect(renderSvgMarkup([tall], { contentsOf })).toContain('· Ledger &lt;db&gt;');
+    // A name too long for the card is cut, not drawn over its edge
+    const long = el({ ...portal, label: 'Payments, invoicing and reconciliation' });
+    expect(renderSvgMarkup([long])).toMatch(/>Payments, invoi[a-z]*…<\/text>/);
+  });
+
   it('puts labels right above their container, whatever the array order', () => {
     const svg = renderSvgMarkup([label, el({ ...rect, zIndex: 5 }), el({ ...portal, zIndex: 1 })]);
     const at = (s: string) => svg.indexOf(s);

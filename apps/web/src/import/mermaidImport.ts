@@ -400,7 +400,7 @@ function labelRoom(text: string): { width: number; height: number } {
 export async function previewMermaidGraph(
   graph: MermaidGraph,
   options: Pick<MermaidImportOptions, 'nodeExtras'> = {},
-): Promise<MavisElement[]> {
+): Promise<{ elements: MavisElement[]; contentsOf: (diagramId: string) => string[] }> {
   const { entitiesByLevel, edgesByLevel } = collectLevels(graph, options);
   const { created } = await buildLevel(
     graph,
@@ -408,12 +408,15 @@ export async function previewMermaidGraph(
     entitiesByLevel.get(null) ?? [],
     Array.from(edgesByLevel.get(null)?.values() ?? []),
     'preview',
-    // Portals open nothing in a preview
-    (sgId) => ({ id: `preview-${sgId}`, targetDiagramId: '' }),
+    // Portals open nothing in a preview, but their cards say what's inside
+    (sgId) => ({ id: `preview-${sgId}`, targetDiagramId: sgId }),
     null,
     options,
   );
-  return created;
+  return {
+    elements: created,
+    contentsOf: (sgId) => (entitiesByLevel.get(sgId) ?? []).map((entity) => entity.label),
+  };
 }
 
 export async function importMermaidGraph(

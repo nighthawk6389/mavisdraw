@@ -9,6 +9,7 @@
     "src/library.ts",
     "src/layoutScene.ts",
     "src/remapScene.ts",
-    "src/rightAngle.ts"
+    "src/rightAngle.ts",
+    "src/portalContents.ts"
   ]
 }

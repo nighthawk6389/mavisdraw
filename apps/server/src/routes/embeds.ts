@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { MavisElement } from '@mavisdraw/types';
+import type { MavisElement, PortalElement } from '@mavisdraw/types';
+import { portalContents } from '@mavisdraw/export/portal-contents';
 import { renderSvgMarkup } from '@mavisdraw/export/svg-markup';
 import { requireAuth } from '../middleware/auth.js';
 import { embedRateLimit } from '../middleware/rateLimit.js';
@@ -11,6 +12,7 @@ import {
   getDiagramElements,
   getDiagramMeta,
   getDiagramSummaries,
+  getElementsOf,
 } from '../services/diagramService.js';
 import { getEmbed, publishEmbed, resolveEmbed, unpublishEmbed } from '../services/embedService.js';
 import { loadedRoom } from '../ws/hocuspocus.js';
@@ -33,6 +35,32 @@ const SVG_CACHE_BYTES = 32 * 1024 * 1024;
 const RENDERER_ID = randomUUID();
 
 const sha1 = (value: string | Uint8Array) => createHash('sha1').update(value).digest('base64url');
+
+/** Nested systems whose contents are looked up for one picture. */
+const MAX_CARDS = 100;
+
+/**
+ * What a diagram's nested systems hold, by name: their cards list it, as in
+ * the editor. Only diagrams of the same project are looked into.
+ */
+async function nestedContents(
+  projectId: string,
+  elements: MavisElement[],
+): Promise<Record<string, string[]>> {
+  const ids = new Set<string>();
+  for (const el of elements) {
+    const target = el.type === 'portal' ? (el as PortalElement).targetDiagramId : null;
+    if (target && ids.size < MAX_CARDS) ids.add(target);
+  }
+  if (ids.size === 0) return {};
+  const inside = (await getElementsOf(projectId, [...ids])) as MavisElement[];
+  const all = new Map([...elements, ...inside].map((el) => [el.id, el]));
+  return Object.fromEntries([...ids].map((id) => [id, portalContents(all, id)]));
+}
+
+/** When a project's diagrams last changed: a nested level shows on its parent's card. */
+const lastChange = (diagrams: { updatedAt: Date }[]) =>
+  Math.max(0, ...diagrams.map((d) => d.updatedAt.getTime()));
 
 /**
  * An SVG is a document: if someone opens the URL directly, nothing in it
@@ -103,7 +131,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       project,
       diagram,
       /** Changes whenever what would be drawn does (cheap: nothing is read or drawn). */
-      version: `${diagram.updatedAt.toISOString()}:${live ? sha1(Y.encodeStateVector(live)) : ''}`,
+      version: `${lastChange(await getDiagramSummaries(project.id))}:${live ? sha1(Y.encodeStateVector(live)) : ''}`,
       elements: async () =>
         (
           (live ? readLiveElements(live) : await getDiagramElements(diagram.id)) as MavisElement[]
@@ -135,17 +163,19 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: 'Project not found' });
     }
     // Its top level, as it is now (the live room first, as embeds do)
-    const top = (await getDiagramSummaries(id)).find((d) => d.parentDiagramId === null);
+    const levels = await getDiagramSummaries(id);
+    const top = levels.find((d) => d.parentDiagramId === null);
     if (!top) return reply.send({ svg: null });
     const live = loadedRoom(app.hocuspocus.documents, top.id);
     const theme = query.data.theme ?? 'light';
-    const version = `${top.updatedAt.toISOString()}:${live ? sha1(Y.encodeStateVector(live)) : ''}`;
+    const version = `${lastChange(levels)}:${live ? sha1(Y.encodeStateVector(live)) : ''}`;
     const key = ['thumb', RENDERER_ID, top.id, version, theme].join('|');
     let svg = svgCache.get(key);
     if (svg === undefined) {
       const elements = (
         (live ? readLiveElements(live) : await getDiagramElements(top.id)) as MavisElement[]
       ).filter((el) => !el.isDeleted);
+      const contents = await nestedContents(id, elements);
       // An empty map has no picture (the card says it's empty)
       svg =
         elements.length === 0
@@ -155,6 +185,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
               renderMode: 'clean',
               background: false,
               padding: 16,
+              contentsOf: (d) => contents[d] ?? [],
               maxWidth: 560,
             });
       remember(key, svg);
@@ -188,13 +219,15 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       const { token, diagramId } = request.params as { token: string; diagramId: string };
       const found = await embeddedDiagram(token, diagramId);
       if (!found) return gone(reply);
+      const elements = await found.elements();
       return reply.header('Cache-Control', 'no-cache').send({
         diagram: {
           id: found.diagram.id,
           title: found.diagram.title,
           renderMode: found.diagram.renderMode,
           viewBackgroundColor: found.diagram.viewBackgroundColor,
-          elements: await found.elements(),
+          elements,
+          contents: await nestedContents(found.project.id, elements),
         },
       });
     },
@@ -218,7 +251,9 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     let svg = svgCache.get(key);
     if (svg === undefined) {
       const elements = await found.elements();
+      const contents = await nestedContents(found.project.id, elements);
       svg = renderSvgMarkup(elements, {
+        contentsOf: (d) => contents[d] ?? [],
         theme,
         renderMode:
           style === 'sketchy' && elements.length <= SKETCHY_MAX_ELEMENTS ? style : 'clean',
