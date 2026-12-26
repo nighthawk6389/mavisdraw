@@ -246,6 +246,8 @@ test.describe('Coding agents signing in through the browser', () => {
     const back = new URL(reached()!);
     expect(back.searchParams.get('error')).toBe('access_denied');
     expect(back.searchParams.has('code')).toBe(false);
+    // (Asked for isn't arrived: going elsewhere before that would be cut short)
+    await page.waitForURL(`${CALLBACK_ORIGIN}/**`);
 
     // An answered sign-in's link is used up
     await page.goto(auth.authorizationUrl!.toString());

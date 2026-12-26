@@ -40,7 +40,10 @@ test('a frame and a note in it are saved, and shown in the published picture', a
 
   await page.reload();
   await openProject(page, 'Framed Shop');
-  await expect.poll(async () => (await getActiveElements(page)).length).toBe(3);
+  // (By type, so a failure says which one is missing)
+  await expect
+    .poll(async () => (await getActiveElements(page)).map((e) => e.type).sort())
+    .toEqual(['frame', 'rectangle', 'text']);
   const after = await getActiveElements(page);
   expect(after.find((e) => e.type === 'frame')).toMatchObject({ name: 'Payments', x: 200 });
   expect(after.find((e) => e.type === 'rectangle')).toMatchObject({ stencil: 'sticky-note' });
