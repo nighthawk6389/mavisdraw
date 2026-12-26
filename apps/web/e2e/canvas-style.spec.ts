@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
+
+test.beforeEach(({ page }) => keepStylePanelOpen(page));
 
 /**
  * Each person's look: paper (ink on white) or board (cards on a grey

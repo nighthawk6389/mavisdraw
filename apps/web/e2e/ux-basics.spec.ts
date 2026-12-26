@@ -187,15 +187,20 @@ test.describe('Side panels', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     const settled = async () => {
+      // Still for three looks: the end of the move changes it slowly
       let last = -1;
+      let still = 0;
       await expect
-        .poll(async () => {
-          const now = await zoom(page);
-          const still = now === last;
-          last = now;
-          return still;
-        })
-        .toBe(true);
+        .poll(
+          async () => {
+            const now = await zoom(page);
+            still = now === last ? still + 1 : 0;
+            last = now;
+            return still;
+          },
+          { intervals: [100] },
+        )
+        .toBeGreaterThan(2);
       return last;
     };
     const wide = await settled();

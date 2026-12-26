@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
+
+test.beforeEach(({ page }) => keepStylePanelOpen(page));
 
 interface El {
   id: string;

@@ -63,13 +63,13 @@ test.describe('Comments', () => {
     const pin = await pinBox(b);
     expect(pin.y + pin.height).toBeLessThan(center.y - 20);
     expect(pin.x).toBeGreaterThan(center.x + 40);
-    // Its number is dark on amber in the dark theme too
+    // Its number is white on the author's own colour in the dark theme too
     const pinText = () =>
       pins(a)
         .first()
         .evaluate((el) => getComputedStyle(el).color);
     await a.evaluate(() => document.documentElement.classList.add('dark'));
-    expect(await pinText()).toBe('rgb(69, 26, 3)');
+    expect(await pinText()).toBe('rgb(255, 255, 255)');
     await a.evaluate(() => document.documentElement.classList.remove('dark'));
     await expect(a.getByTestId('notification-count')).toHaveText('1');
     await a.getByTestId('notification-bell').click();

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockSignedIn, TEST_PROJECT, TEST_USER } from './helpers/auth';
+import { mockAuthAndOpenEditor, mockSignedIn, TEST_PROJECT, TEST_USER } from './helpers/auth';
 
 const card = (page: import('@playwright/test').Page, name: string) =>
   page.getByTestId('project-card').filter({ hasText: name });
@@ -68,10 +68,8 @@ test.describe('The dashboard', () => {
   });
 
   test('the shortcuts fit the window', async ({ page }) => {
-    await mockSignedIn(page);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto(`/p/${TEST_PROJECT.id}`);
-    await expect(page.locator('canvas').last()).toBeVisible();
+    await mockAuthAndOpenEditor(page);
     await page.keyboard.press('?');
     const dialog = page.getByTestId('shortcuts-dialog');
     await expect(dialog.locator('kbd').first()).toBeVisible();

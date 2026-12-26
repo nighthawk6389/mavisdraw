@@ -34,9 +34,9 @@ test('selecting a shape on the right neither resizes the canvas nor moves the vi
 
   // Draw a box just left of the panel (it's selected after)
   const viewBefore = (await hooks(page)).vp;
-  await page.mouse.move(before.x + before.width - 400, before.y + 200);
+  await page.mouse.move(before.x + before.width - 420, before.y + 200);
   await page.mouse.down();
-  await page.mouse.move(before.x + before.width - 280, before.y + 260, { steps: 6 });
+  await page.mouse.move(before.x + before.width - 300, before.y + 260, { steps: 6 });
   await page.mouse.up();
   await expect(page.getByTestId('style-panel')).toBeVisible();
   await expect(page.getByTestId('next-shape-style')).toBeHidden();

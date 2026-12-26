@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import {
   registerUser,
@@ -13,9 +14,10 @@ import {
 } from './helpers';
 
 async function activeDiagramId(page: Page): Promise<string> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __MAVISDRAW__: { getActiveDiagramId: () => string } }).__MAVISDRAW__.getActiveDiagramId(),
+  return page.evaluate(() =>
+    (
+      window as unknown as { __MAVISDRAW__: { getActiveDiagramId: () => string } }
+    ).__MAVISDRAW__.getActiveDiagramId(),
   );
 }
 
@@ -30,9 +32,9 @@ test.describe('Nested diagrams persist', () => {
     // Draw a portal: it creates a nested diagram
     await page.keyboard.press('o');
     await dragOnCanvas(page, { x: 200, y: 160 }, { x: 420, y: 300 });
-    await expect.poll(async () => (await getActiveElements(page)).map((e) => e.type)).toEqual([
-      'portal',
-    ]);
+    await expect
+      .poll(async () => (await getActiveElements(page)).map((e) => e.type))
+      .toEqual(['portal']);
     const [portal] = await getActiveElements(page);
     const childId = portal.targetDiagramId as string;
     expect(childId).toBeTruthy();
@@ -71,9 +73,7 @@ test.describe('Nested diagrams persist', () => {
     await expect.poll(() => activeDiagramId(page)).toBe(childId);
     await expect
       .poll(async () =>
-        (await getActiveElements(page))
-          .filter((e) => e.type === 'text')
-          .map((e) => e.text),
+        (await getActiveElements(page)).filter((e) => e.type === 'text').map((e) => e.text),
       )
       .toEqual(['Payments DB']);
   });
@@ -157,18 +157,19 @@ test.describe('Nested diagrams persist', () => {
     // opening it: its level loads in the background (one level down only)
     await page.reload();
     const contents = (id: string) =>
-      page.evaluate(async (diagramId) => {
-        const [{ useElementsStore }, { portalContents }] = await Promise.all([
-          import('/src/stores/elementsStore.ts'),
-          import('/src/editor/portalContents.ts'),
-        ]);
-        return portalContents(useElementsStore.getState().elements, diagramId).sort();
-      }, id);
-    await expect.poll(() => contents(platform.id), { timeout: 10_000 }).toEqual([
-      'Gateway',
-      'Orders',
-      'Storage',
-    ]);
+      page.evaluate(
+        async ([diagramId, source]) => {
+          const [{ useElementsStore }, { portalContents }] = await Promise.all([
+            import('/src/stores/elementsStore.ts'),
+            import(source) as Promise<typeof import('@mavisdraw/export/portal-contents')>,
+          ]);
+          return portalContents(useElementsStore.getState().elements, diagramId).sort();
+        },
+        [id, `/@fs${resolve('../../packages/export/src/portalContents.ts')}`],
+      );
+    await expect
+      .poll(() => contents(platform.id), { timeout: 10_000 })
+      .toEqual(['Gateway', 'Orders', 'Storage']);
     expect(await contents(storage.id)).toEqual([]);
   });
 });
