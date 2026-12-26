@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { withFrameContents } from '@mavisdraw/math';
 import { useCommentsStore } from '../stores/commentsStore';
 import { useVersionStore } from '../stores/versionStore';
@@ -154,7 +154,9 @@ export function shortcutsStandAside(event: KeyboardEvent): boolean {
 export function useKeyboard(
   interactionManagerRef: React.MutableRefObject<{ setSpacePressed: (p: boolean) => void } | null>,
 ) {
-  useEffect(() => {
+  // (Before the canvas is on screen, not some time after: a key pressed as
+  // soon as it shows would be lost)
+  useLayoutEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (shortcutsStandAside(event)) return;
       // The palette (still loading) or the shortcut sheet is open: keys are theirs

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import type { TextElement } from '@mavisdraw/types';
 import {
   copySelection,
@@ -80,7 +80,9 @@ let inPlaceUntil = 0;
 
 /** Wire the system clipboard to the canvas (mount once in the editor). */
 export function useClipboard(enabled = true): void {
-  useEffect(() => {
+  // (Before the canvas is on screen, not some time after: a key pressed as
+  // soon as it shows would be lost)
+  useLayoutEffect(() => {
     if (!enabled) return;
 
     const onCopy = (e: ClipboardEvent) => {
