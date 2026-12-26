@@ -458,3 +458,16 @@ describe('exportToDrawio', () => {
     expect(cells.length).toBeGreaterThanOrEqual(3); // id=0, id=1, rect-1
   });
 });
+
+describe('draw.io clipboard', () => {
+  it('reads a model with no file or page around it', () => {
+    const { elements } = importFromDrawio(
+      '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+        '<mxCell id="2" value="Orders" style="rounded=0;" vertex="1" parent="1">' +
+        '<mxGeometry x="10" y="20" width="120" height="60" as="geometry"/></mxCell>' +
+        '</root></mxGraphModel>',
+    );
+    expect(elements.find((e) => e.type === 'rectangle')).toMatchObject({ x: 10, y: 20 });
+    expect(elements.some((e) => e.type === 'text' && e.text === 'Orders')).toBe(true);
+  });
+});

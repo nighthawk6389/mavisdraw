@@ -52,12 +52,14 @@ export function importFromDrawio(xmlString: string): {
 }
 
 function parseDrawioXml(doc: Document): DrawioFile {
-  const diagramNodes = doc.querySelectorAll('diagram');
+  const pages = Array.from(doc.querySelectorAll('diagram'));
   const diagrams: DrawioDiagram[] = [];
 
-  for (const diagNode of diagramNodes) {
-    const name = diagNode.getAttribute('name') || 'Untitled';
-    const id = diagNode.getAttribute('id') || generateId();
+  // Without a <diagram>, the model on its own: what draw.io's clipboard holds
+  for (const diagNode of pages.length > 0 ? pages : [doc]) {
+    const page = diagNode instanceof Element ? diagNode : null;
+    const name = page?.getAttribute('name') || 'Untitled';
+    const id = page?.getAttribute('id') || generateId();
 
     // Find mxGraphModel — could be direct child or nested
     const graphModel = diagNode.querySelector('mxGraphModel');

@@ -232,3 +232,20 @@ describe('importing pasted text', () => {
     expect(live()).toHaveLength(0);
   });
 });
+
+describe('other tools’ clipboards', () => {
+  it('reads what Excalidraw copies', () => {
+    expect(detectTextFormat('{"type":"excalidraw/clipboard","elements":[],"files":{}}')).toBe(
+      'excalidraw',
+    );
+  });
+
+  it('decodes what draw.io copies, and only that', () => {
+    const xml = '<mxGraphModel><root><mxCell id="0"/></root></mxGraphModel>';
+    expect(unfence(encodeURIComponent(xml))).toBe(xml);
+    expect(detectTextFormat(unfence(encodeURIComponent(xml)))).toBe('drawio');
+    expect(unfence('100%3Cmx')).toBe('100%3Cmx');
+    // Cut short in the middle of an escape: left as it came
+    expect(unfence('%3CmxGraphModel%3E%')).toBe('%3CmxGraphModel%3E%');
+  });
+});

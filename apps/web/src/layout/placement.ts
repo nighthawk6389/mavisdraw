@@ -89,3 +89,33 @@ export function spotBeside(
   }
   return { x: Math.round(right + 160), y: Math.round(top) };
 }
+
+/** The area a set of elements covers (deleted ones aside), if any. */
+function boundsOf(elements: Iterable<MavisElement>): Box | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const el of elements) {
+    if (el.isDeleted) continue;
+    minX = Math.min(minX, el.x);
+    minY = Math.min(minY, el.y);
+    maxX = Math.max(maxX, el.x + el.width);
+    maxY = Math.max(maxY, el.y + el.height);
+  }
+  return minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * How far to move what's coming in so it doesn't land on what's there: to
+ * the right of it, tops level. Null when the two don't meet.
+ */
+export function shiftClearOf(
+  incoming: Iterable<MavisElement>,
+  existing: Iterable<MavisElement>,
+): Point | null {
+  const a = boundsOf(incoming);
+  const b = boundsOf(existing);
+  if (!a || !b || !overlaps(a, b, CLEARANCE)) return null;
+  return { x: Math.round(b.x + b.width + 160 - a.x), y: Math.round(b.y - a.y) };
+}

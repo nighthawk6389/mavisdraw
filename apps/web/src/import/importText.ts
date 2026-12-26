@@ -9,6 +9,7 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { registerTextPasteHandler } from '../hooks/useClipboard';
 import { remapImport } from './remapImport';
+import { shiftClearOf } from '../layout/placement';
 import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
 
 export type ImportFormat = 'mavisdraw' | 'excalidraw' | 'drawio' | 'markdown' | 'mermaid' | 'png';
@@ -20,11 +21,21 @@ export function looksLikeMapMarkdown(text: string): boolean {
 
 /**
  * Text as it was meant: what's inside a fenced code block (```json … ```)
- * when that's all there is, as an assistant's answer often wraps a file.
+ * when that's all there is, as an assistant's answer often wraps a file, or
+ * draw.io's clipboard decoded.
  */
 export function unfence(text: string): string {
   const fenced = /^\s*```[\w-]*\s*\n([\s\S]*?)\n\s*```\s*$/.exec(text);
-  return fenced ? fenced[1] : text;
+  const inner = fenced ? fenced[1] : text;
+  // draw.io puts what you copy on the clipboard as URL-encoded XML
+  if (/^\s*%3Cmx(GraphModel|file)/i.test(inner)) {
+    try {
+      return decodeURIComponent(inner.trim());
+    } catch {
+      return inner;
+    }
+  }
+  return inner;
 }
 
 /**
@@ -43,7 +54,7 @@ export function detectTextFormat(text: string, filename?: string): ImportFormat 
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
     if (parsed.type === 'mavisdraw') return 'mavisdraw';
-    if (parsed.type === 'excalidraw') return 'excalidraw';
+    if (parsed.type === 'excalidraw' || parsed.type === 'excalidraw/clipboard') return 'excalidraw';
     if (asScene(parsed)) return 'mavisdraw';
   } catch {
     if (text.includes('<mxfile') || text.includes('<mxGraphModel')) return 'drawio';
@@ -179,6 +190,17 @@ export async function importScene(
     const imported = remapImport({ diagrams, elements, rootDiagramId }, target);
 
     const store = useElementsStore.getState();
+    // Beside what's already on this diagram, never on top of it
+    const onScreen = imported.elements.filter((el) => el.diagramId === target.id);
+    const shift = shiftClearOf(
+      onScreen,
+      Array.from(store.elements.values()).filter((el) => el.diagramId === target.id),
+    );
+    if (shift) {
+      imported.elements = imported.elements.map((el) =>
+        el.diagramId === target.id ? { ...el, x: el.x + shift.x, y: el.y + shift.y } : el,
+      );
+    }
     store.beginHistoryBatch();
     try {
       store.pushHistory();
