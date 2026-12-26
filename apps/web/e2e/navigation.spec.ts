@@ -198,3 +198,77 @@ test.describe('Portal and Drill-down', () => {
     expect(errors, 'Expected no errors after portal creation').toEqual([]);
   });
 });
+
+// ─── Opening a level while the last one is still zooming out ───
+
+interface EditorHook {
+  getViewport: () => { zoom: number; scrollX: number; scrollY: number };
+  getActiveDiagramId: () => string;
+  getActiveElements: () => {
+    type: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }[];
+}
+
+test('a nested diagram opens while the view is still zooming out of the one just left', async ({
+  page,
+}) => {
+  // Animations take ten times as long once `slow` is on, so the test is
+  // surely in the middle of one
+  await page.addInitScript(() => {
+    const w = window as unknown as { slow?: number };
+    const now = performance.now.bind(performance);
+    const slowed = (t: number) => (w.slow === undefined ? t : w.slow + (t - w.slow) / 10);
+    performance.now = () => slowed(now());
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => raf((t) => fn(slowed(t)));
+  });
+  const hook = <T>(read: (h: EditorHook) => T) =>
+    page.evaluate<T>(`(${read.toString()})(window.__MAVISDRAW__)` as unknown as string);
+  const view = () => hook((h) => h.getViewport());
+  const level = () => hook((h) => h.getActiveDiagramId());
+  const openPortal = async () => {
+    const box = (await page.locator('canvas').last().boundingBox())!;
+    const at = await hook((h) => {
+      const v = h.getViewport();
+      const p = h.getActiveElements().find((e) => e.type === 'portal')!;
+      return {
+        x: (p.x + p.width / 2) * v.zoom + v.scrollX,
+        y: (p.y + p.height / 2) * v.zoom + v.scrollY,
+      };
+    });
+    await page.mouse.dblclick(box.x + at.x, box.y + at.y);
+  };
+  const goUp = () => page.getByTestId('breadcrumb').getByRole('button').first().click();
+
+  await mockAuthAndOpenEditor(page);
+  await page.keyboard.press('o');
+  const box = (await page.locator('canvas').last().boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 400, box.y + 320, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  const root = await level();
+  const resting = await view();
+  await openPortal();
+  await expect.poll(level).not.toBe(root);
+  const nested = await level();
+
+  await page.evaluate(() => {
+    (window as unknown as { slow: number }).slow = performance.now();
+  });
+  await goUp();
+  await expect.poll(level).toBe(root);
+  expect((await view()).zoom).not.toBeCloseTo(resting.zoom, 2); // on its way
+  await openPortal();
+  await expect.poll(level, { timeout: 10_000 }).toBe(nested);
+
+  // And what's kept for the level left in passing is where it was heading
+  await goUp();
+  await expect.poll(async () => (await view()).zoom, { timeout: 10_000 }).toBe(resting.zoom);
+  expect(await view()).toEqual(resting);
+});

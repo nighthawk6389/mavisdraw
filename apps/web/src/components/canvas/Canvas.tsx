@@ -123,6 +123,17 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const interactionRef = useRef<InteractionManager | null>(null);
   const animatingRef = useRef(false);
+  /** The zoom out of a level just left, and where it ends. We're already there: it can be cut short. */
+  const settlingRef = useRef<{ frame: number; target: Viewport } | null>(null);
+  /** Stop that zoom, if it's playing; returns the view it was heading for. */
+  const stopSettling = useCallback((): Viewport | null => {
+    const settling = settlingRef.current;
+    if (!settling) return null;
+    cancelAnimationFrame(settling.frame);
+    settlingRef.current = null;
+    animatingRef.current = false;
+    return settling.target;
+  }, []);
 
   // Text editing state
   const [textEditState, setTextEditState] = useState<TextEditState | null>(null);
@@ -630,13 +641,17 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
       const renderer = rendererRef.current;
       const container = containerRef.current;
-      if (!renderer || !container || animatingRef.current) return;
+      if (!renderer || !container) return;
+      // Still zooming out of the level just left: that gives way (on its way
+      // into another level already: this is a stray click)
+      const restingView = stopSettling();
+      if (animatingRef.current) return;
 
       const viewport = renderer.getViewport();
       const currentDiagramId = activeDiagramIdRef.current;
 
       // Save current viewport
-      saveViewport(currentDiagramId, viewport.getViewport());
+      saveViewport(currentDiagramId, restingView ?? viewport.getViewport());
 
       // Generate thumbnail for current diagram before leaving
       const thumbnailDataUrl = generateThumbnailForDiagram(currentDiagramId);
@@ -731,7 +746,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
       requestAnimationFrame(animate);
     },
-    [clearSelection, navigateToDiagram, saveViewport, generateThumbnailForDiagram],
+    [clearSelection, navigateToDiagram, saveViewport, generateThumbnailForDiagram, stopSettling],
   );
 
   const startTextEditingRef = useRef(startTextEditing);
@@ -785,7 +800,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       return;
     }
 
-    saveViewport(previous, viewport.getViewport());
+    saveViewport(previous, stopSettling() ?? viewport.getViewport());
     const thumbnail = generateThumbnailForDiagram(previous);
     if (thumbnail) {
       for (const el of useElementsStore.getState().elements.values()) {
@@ -852,11 +867,15 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         zoom: start.zoom + (target.zoom - start.zoom) * ease,
       });
       renderer.invalidateStatic();
-      if (t < 1) requestAnimationFrame(step);
-      else animatingRef.current = false;
+      if (t < 1) {
+        settlingRef.current = { frame: requestAnimationFrame(step), target };
+      } else {
+        settlingRef.current = null;
+        animatingRef.current = false;
+      }
     };
-    requestAnimationFrame(step);
-  }, [activeDiagramId, saveViewport, generateThumbnailForDiagram]);
+    settlingRef.current = { frame: requestAnimationFrame(step), target };
+  }, [activeDiagramId, saveViewport, generateThumbnailForDiagram, stopSettling]);
 
 
   // ─── Initialize renderer + interaction manager ────────────
