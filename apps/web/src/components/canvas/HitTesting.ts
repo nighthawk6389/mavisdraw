@@ -344,11 +344,21 @@ export function connectorLabelPoint(
       route,
       connectorsOn(elementsMap, el.startBinding?.elementId),
       connectorsOn(elementsMap, el.endBinding?.elementId),
+      labelOf(el, elementsMap),
     );
     if (own) return { x: el.x + own[0], y: el.y + own[1] };
   }
   const [x, y] = pointAlongPolyline(route, t);
   return { x: el.x + x, y: el.y + y };
+}
+
+/** A connector's label, for its size. */
+function labelOf(el: LinearElement, elementsMap: Map<string, MavisElement>): MavisElement | null {
+  for (const bound of el.boundElements) {
+    const label = bound.type === 'text' ? elementsMap.get(bound.id) : undefined;
+    if (label && !label.isDeleted) return label;
+  }
+  return null;
 }
 
 /** How many connectors a shape has (0 for none, or no shape). */

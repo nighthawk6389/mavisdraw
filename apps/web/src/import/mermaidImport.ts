@@ -15,11 +15,13 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { registerNewDiagram } from '../services/diagramSync';
 import { flushPendingSaves } from '../services/saveTracker';
-import { layoutGraph, type LayoutDirection } from '../layout/autoLayout';
+import { labelSpots } from '../layout/labelSpots';
+import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
+import { BOX_CORNER } from '../editor/shapeDefaults';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
-import { getBindingEdgePoint, labelInsets } from '../stores/elementBindings';
-import { segmentCrossesRect } from '@mavisdraw/math';
+import { labelInsets, reglueArrowEndpoints } from '../stores/elementBindings';
+import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourNewShape } from '../editor/patternStyle';
 
 /**
@@ -56,6 +58,8 @@ interface LevelEdge {
 
 const PORTAL_SIZE = { width: 220, height: 130 };
 const LABEL_FONT = 20;
+/** What a plain box's corner icon takes from each side of its name. */
+const ICON_ROOM = 16;
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
 
@@ -77,6 +81,7 @@ function nodeSize(
   node: MermaidNode,
   type: string,
   stencil?: StencilId,
+  icon?: string,
 ): { width: number; height: number } {
   if (type === 'text') {
     const note = measureText(node.label, NOTE_FONT, 'hand-drawn', 1.25);
@@ -97,6 +102,8 @@ function nodeSize(
     const caps = labelInsets(type, width * 1.2, height * 1.5, stencil);
     width += caps.left + caps.right;
     height += caps.top + caps.bottom;
+    // Its corner icon beside the name, not on it (both sides: the name is centred)
+    if (icon && type === 'rectangle' && !stencil) width += ICON_ROOM * 2;
     // A pattern shape is never smaller than it's drawn in the library
     const own = type === 'rectangle' && stencilById(stencil)?.size;
     if (own) {
@@ -184,7 +191,7 @@ function collectLevels(
       label: node.label,
       kind: 'node',
       shape: node.shape,
-      ...nodeSize(node, elementTypeOf(node, extras), extras?.stencil),
+      ...nodeSize(node, elementTypeOf(node, extras), extras?.stencil, extras?.icon),
     });
   }
 
@@ -241,7 +248,7 @@ async function buildLevel(
   const store = useElementsStore.getState();
   const direction: LayoutDirection =
     (level ? graph.subgraphs.get(level)?.direction : null) ?? graph.direction;
-  const { positions, routes } = await layoutGraph(
+  const positions = await computeLayout(
     entities.map((e) => ({ id: e.key, width: e.width, height: e.height })),
     levelEdges.map((e) => ({
       from: e.from,
@@ -318,7 +325,7 @@ async function buildLevel(
     if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
     if (type === 'rectangle') {
       const rounded = entity.shape === 'round' || entity.shape === 'stadium';
-      (shape as RectangleElement).roundness = rounded ? 16 : 0;
+      (shape as RectangleElement).roundness = rounded ? 16 : BOX_CORNER;
       if (extras?.stencil) (shape as RectangleElement).stencil = extras.stencil;
     }
     const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT);
@@ -327,88 +334,63 @@ async function buildLevel(
     created.push(shape, label);
   }
 
-  const shapes = Array.from(elementFor.values());
-  for (const [i, edge] of levelEdges.entries()) {
-    if (edge.layoutOnly) continue;
-    const from = elementFor.get(edge.from);
-    const to = elementFor.get(edge.to);
-    if (!from || !to) continue;
-    const arrow = connectElements(diagramId, from, to, edge);
-    const route = routes[i];
-    if (route) {
-      const others = shapes.filter((s) => s.id !== from.id && s.id !== to.id);
-      bendAround(
-        arrow,
-        from,
-        to,
-        route.map((p) => ({ x: p.x + offsetX, y: p.y + offsetY })),
-        others,
-        edge.labels.length > 0,
-      );
-    }
+  // Connectors at right angles (as Tidy up and an imported map's): between
+  // the sides that face each other, several on one side spread along it
+  const drawn = levelEdges.filter(
+    (e) => !e.layoutOnly && elementFor.has(e.from) && elementFor.has(e.to),
+  );
+  const ends = rightAngleEnds(
+    Array.from(elementFor.values()).map(({ id, x, y, width, height }) => ({
+      id,
+      x,
+      y,
+      width,
+      height,
+    })),
+    drawn.map((e) => ({ from: elementFor.get(e.from)!.id, to: elementFor.get(e.to)!.id })),
+  );
+  const arrows: string[] = [];
+  drawn.forEach((edge, i) => {
+    const arrow = connectElements(
+      diagramId,
+      elementFor.get(edge.from)!,
+      elementFor.get(edge.to)!,
+      edge,
+    );
+    arrow.routingMode = 'elbow';
+    // Its own choice of straight or around would undo the right angles
+    arrow.autoRoute = false;
+    const { startAnchor, endAnchor } = ends[i];
+    if (startAnchor) arrow.startBinding = { ...arrow.startBinding!, anchor: startAnchor };
+    if (endAnchor) arrow.endBinding = { ...arrow.endBinding!, anchor: endAnchor };
+    arrows.push(arrow.id);
     created.push(arrow);
     if (edge.labels.length > 0) {
       const label = makeLabel(diagramId, arrow, edge.labels.join(', '), 16);
       arrow.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
+  });
+  // Each end onto its shape's side, now that every shape is there
+  const byId = new Map(created.map((el) => [el.id, el]));
+  for (const id of arrows) reglueArrowEndpoints(byId, id);
+  const spots = labelSpots(
+    arrows.map((id) => byId.get(id) as LinearElement),
+    byId,
+  );
+  for (const [id, labelPosition] of spots) {
+    byId.set(id, { ...(byId.get(id) as LinearElement), labelPosition });
   }
-  return { created, elementFor };
-}
-
-function distanceToSegment(p: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  return {
+    created: created.map((el) => byId.get(el.id)!),
+    elementFor: new Map(Array.from(elementFor, ([key, el]) => [key, byId.get(el.id)!])),
+  };
 }
 
 /** The room an arrow's label takes in the layout (its text, and a margin). */
 function labelRoom(text: string): { width: number; height: number } {
   const size = measureText(text, 16, 'hand-drawn', 1.25);
   return { width: size.width + 26, height: size.height + 10 };
-}
-
-/**
- * A connector that spans more than one rank, or whose straight line would cut
- * through other shapes, follows the layout's route instead: around the shapes
- * in between, and through the room the layout kept for its label (on a
- * straight line the label would land on another's). A smooth curve through
- * its bends, each end leaving its shape towards the first bend (as a bent
- * connector does). A connector between neighbours stays straight.
- */
-function bendAround(
-  arrow: LinearElement,
-  from: MavisElement,
-  to: MavisElement,
-  route: Point[],
-  others: MavisElement[],
-  labelled: boolean,
-): void {
-  const first = arrow.points[0];
-  const last = arrow.points[arrow.points.length - 1];
-  const start = { x: arrow.x + first[0], y: arrow.y + first[1] };
-  const end = { x: arrow.x + last[0], y: arrow.y + last[1] };
-  const crosses = (a: Point, b: Point) => others.some((s) => segmentCrossesRect(a, b, s, 8));
-  const bends = route.slice(1, -1);
-  // Neighbouring ranks: the start, the label's (or the middle's) point, the end
-  const spansRanks = route.length > 3;
-  // The room kept for its label is off the straight line: there, the label
-  // would land where something else is
-  const offLine = labelled && bends.some((p) => distanceToSegment(p, start, end) > 10);
-  if (bends.length === 0 || (!spansRanks && !offLine && !crosses(start, end))) return;
-  const s = getBindingEdgePoint(from, bends[0].x, bends[0].y, 4);
-  const e = getBindingEdgePoint(to, bends[bends.length - 1].x, bends[bends.length - 1].y, 4);
-  const path = [s, ...bends, e];
-  arrow.x = s.x;
-  arrow.y = s.y;
-  arrow.points = path.map((p) => [p.x - s.x, p.y - s.y] as [number, number]);
-  const xs = arrow.points.map((p) => p[0]);
-  const ys = arrow.points.map((p) => p[1]);
-  arrow.width = Math.max(...xs) - Math.min(...xs);
-  arrow.height = Math.max(...ys) - Math.min(...ys);
-  arrow.routingMode = 'curved';
 }
 
 /**

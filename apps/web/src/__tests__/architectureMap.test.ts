@@ -16,6 +16,7 @@ import { computeLayout, tidyUpDiagram } from '../layout/autoLayout';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { applyProposal } from '../components/agent/applyProposal';
 import { segmentCrossesRect } from '@mavisdraw/math';
+import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 
 // Creating nested diagrams also creates them on the server; not under test here
 const saveRelationship = vi.hoisted(() => vi.fn(async () => ({})));
@@ -65,6 +66,13 @@ function labelled(diagramId: string): Map<string, MavisElement> {
   for (const p of els) if (p.type === 'portal') out.set((p as PortalElement).label, p);
   return out;
 }
+
+/** A connector's route as it's drawn, in canvas coordinates. */
+const routeOf = (arrow: LinearElement) =>
+  computeElbowPoints(arrow, useElementsStore.getState().elements).map(([x, y]) => ({
+    x: arrow.x + x,
+    y: arrow.y + y,
+  }));
 
 describe('connector labels', () => {
   beforeEach(resetStores);
@@ -272,17 +280,22 @@ describe('Mermaid import', () => {
     for (const arrow of arrows) {
       const joins = [arrow.startBinding?.elementId, arrow.endBinding?.elementId];
       const others = shapes.filter((s) => !joins.includes(s.id));
-      for (let i = 1; i < arrow.points.length; i++) {
-        const p = { x: arrow.x + arrow.points[i - 1][0], y: arrow.y + arrow.points[i - 1][1] };
-        const q = { x: arrow.x + arrow.points[i][0], y: arrow.y + arrow.points[i][1] };
+      // As drawn: its route at right angles
+      const route = routeOf(arrow);
+      for (let i = 1; i < route.length; i++) {
+        const [p, q] = [route[i - 1], route[i]];
         for (const s of others) {
           expect(segmentCrossesRect(p, q, s), `${arrow.id} × ${s.id}`).toBe(false);
         }
       }
     }
-    const labels = all().filter(
-      (e) => e.type === 'text' && arrows.some((a) => a.id === (e as TextElement).containerId),
-    );
+    // Labels where they're drawn
+    const labels = all().flatMap((e) => {
+      const arrow = arrows.find((a) => e.type === 'text' && a.id === e.containerId);
+      if (!arrow) return [];
+      const at = connectorLabelPoint(arrow, useElementsStore.getState().elements);
+      return [{ ...e, x: at.x - e.width / 2, y: at.y - e.height / 2 }];
+    });
     expect(labels).toHaveLength(9);
     for (const label of labels) {
       for (const s of shapes) {
@@ -320,19 +333,23 @@ describe('Mermaid import', () => {
     const skip = arrows.find(
       (x) => x.startBinding?.elementId === a.id && x.endBinding?.elementId === d.id,
     )!;
-    expect(skip.routingMode).toBe('curved');
-    expect(skip.points.length).toBeGreaterThan(2);
-    for (let i = 1; i < skip.points.length; i++) {
-      const p = { x: skip.x + skip.points[i - 1][0], y: skip.y + skip.points[i - 1][1] };
-      const q = { x: skip.x + skip.points[i][0], y: skip.y + skip.points[i][1] };
+    expect(skip.routingMode).toBe('elbow');
+    const route = routeOf(skip);
+    expect(route.length).toBeGreaterThan(2);
+    for (let i = 1; i < route.length; i++) {
+      const [p, q] = [route[i - 1], route[i]];
+      // Right angles only
+      expect(Math.abs(p.x - q.x) < 0.5 || Math.abs(p.y - q.y) < 0.5).toBe(true);
       expect(segmentCrossesRect(p, q, b)).toBe(false);
       expect(segmentCrossesRect(p, q, c)).toBe(false);
     }
-    // Its ends leave towards its first and last bends, still on the shapes they join
+    // Still on the shapes it joins
     expect(skip.startBinding?.elementId).toBe(a.id);
     expect(skip.endBinding?.elementId).toBe(d.id);
-    // Neighbours stay straight
-    expect(arrows.filter((x) => x !== skip).every((x) => x.points.length === 2)).toBe(true);
+    // Neighbours: a line, or one step at most
+    for (const x of arrows.filter((y) => y !== skip)) {
+      expect(routeOf(x).length).toBeLessThanOrEqual(4);
+    }
   });
 
   it('gives a database or a queue room for its label inside its lid and ends', async () => {

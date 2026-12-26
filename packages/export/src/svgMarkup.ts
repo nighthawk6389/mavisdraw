@@ -545,6 +545,7 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
       route,
       connectors(el.startBinding?.elementId),
       connectors(el.endBinding?.elementId),
+      el.boundElements?.map((b) => ctx.byId.get(b.id)).find((l) => l?.type === 'text'),
     );
     if (own) return [ox + own[0], oy + own[1]];
   }

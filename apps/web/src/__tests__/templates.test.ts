@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { Diagram, PortalElement, TextElement } from '@mavisdraw/types';
+import type { Diagram, LinearElement, PortalElement, TextElement } from '@mavisdraw/types';
+import { segmentCrossesRect } from '@mavisdraw/math';
+import { iconById } from '@mavisdraw/export/library';
+import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 import { parseMermaidFlowchart } from '@mavisdraw/compat';
 import { TEMPLATES, SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
 import {
@@ -69,6 +72,50 @@ describe('templates', () => {
       }
       for (const node of graph.nodes.values()) {
         expect(node.label, `${template.id}: ${node.id} has a real label`).not.toBe(node.id);
+      }
+    });
+  }
+});
+
+describe('how templates look', () => {
+  beforeEach(resetStores);
+
+  for (const template of TEMPLATES) {
+    it(`“${template.name}”: right angles, clear labels and real icons, on every level`, async () => {
+      for (const look of Object.values(template.looks ?? {})) {
+        if (look.icon) expect(iconById(look.icon), look.icon).not.toBeNull();
+      }
+      await insertTemplate(template, { x: 0, y: 0 });
+      const map = useElementsStore.getState().elements;
+      const all = Array.from(map.values());
+      const arrows = all.filter((e): e is LinearElement => e.type === 'arrow');
+      expect(arrows.length).toBeGreaterThan(0);
+      for (const arrow of arrows) {
+        expect(arrow.routingMode).toBe('elbow');
+        const level = all.filter(
+          (e) => e.diagramId === arrow.diagramId && e.type !== 'text' && e.type !== 'arrow',
+        );
+        const joins = [arrow.startBinding?.elementId, arrow.endBinding?.elementId];
+        const route = computeElbowPoints(arrow, map).map(([x, y]) => ({
+          x: arrow.x + x,
+          y: arrow.y + y,
+        }));
+        for (let i = 1; i < route.length; i++) {
+          for (const s of level.filter((e) => !joins.includes(e.id))) {
+            expect(segmentCrossesRect(route[i - 1], route[i], s), `through ${s.id}`).toBe(false);
+          }
+        }
+        const label = all.find(
+          (e): e is TextElement => e.type === 'text' && e.containerId === arrow.id,
+        );
+        if (!label) continue;
+        const at = connectorLabelPoint(arrow, map);
+        for (const s of level) {
+          const covers =
+            Math.abs(at.x - (s.x + s.width / 2)) < (label.width + s.width) / 2 &&
+            Math.abs(at.y - (s.y + s.height / 2)) < (label.height + s.height) / 2;
+          expect(covers, `“${label.text}” on a shape`).toBe(false);
+        }
       }
     });
   }

@@ -672,18 +672,23 @@ function routeStartDirection(
  * of its own. Connectors leaving a shape that many leave (a fan-out) run
  * together at first, so it goes on the last leg; arriving where many
  * arrive, on the first. Null otherwise (halfway along, as any connector),
- * or when that leg is too short to hold it. `fanOut` and `fanIn`: how many
- * connectors the shapes at its start and end have.
+ * or when that leg is too short to hold it (a label wider than the leg would
+ * lie on the shape at its end). `fanOut` and `fanIn`: how many connectors the
+ * shapes at its start and end have; `label`: its size, when known.
  */
 export function elbowLabelPoint(
   route: readonly [number, number][],
   fanOut: number,
   fanIn: number,
+  label?: { width: number; height: number } | null,
 ): [number, number] | null {
   if (route.length < 3 || fanOut === fanIn) return null;
   const [a, b] =
     fanOut > fanIn ? [route[route.length - 2], route[route.length - 1]] : [route[0], route[1]];
-  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 40) return null;
+  const along = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? label?.width : label?.height;
+  // Room for the label, and a little line showing at the arrow's end
+  const room = Math.max(40, along === undefined ? 0 : along + 20);
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < room) return null;
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 

@@ -30,7 +30,8 @@ describe('elementsStore', () => {
       expect(el.diagramId).toBe('diagram-1');
       expect(el.id).toBeTruthy();
       if (el.type === 'rectangle') {
-        expect(el.roundness).toBe(0);
+        // A little round: a card, not a hard frame
+        expect(el.roundness).toBe(8);
       }
     });
 

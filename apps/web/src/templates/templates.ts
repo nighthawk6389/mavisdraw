@@ -30,6 +30,8 @@ const pattern = (stencil: StencilId, icon?: string): NodeLook => ({
   stencil,
   ...(icon ? { icon } : {}),
 });
+/** A plain service, told apart by its icon. */
+const service = (icon: string): NodeLook => ({ type: 'rectangle', icon });
 const outside = (icon: string) => pattern('external-system', icon);
 
 export const TEMPLATES: Template[] = [
@@ -67,6 +69,9 @@ export const TEMPLATES: Template[] = [
       '  worker -->|sends receipts| email',
     ),
     looks: {
+      orders: service('shopping-cart'),
+      catalog: service('package'),
+      checkout: service('credit-card'),
       customer: pattern('person'),
       staff: pattern('person'),
       web: pattern('web-client'),
@@ -108,6 +113,10 @@ export const TEMPLATES: Template[] = [
       '  bus -->|OrderPlaced| notifications',
     ),
     looks: {
+      auth: service('key'),
+      orders_api: service('server'),
+      catalog_api: service('server'),
+      payments_api: service('server'),
       clients: pattern('web-client'),
       gateway: pattern('gateway'),
       search: pattern('search-index'),
@@ -145,6 +154,11 @@ export const TEMPLATES: Template[] = [
       '  vpc -->|logs & metrics| logs',
     ),
     looks: {
+      dns: service('earth'),
+      cdn: service('globe'),
+      alb: service('split'),
+      ecs: service('container'),
+      logs: service('activity'),
       users: pattern('person'),
       assets: pattern('object-store'),
       cache: pattern('cache'),
@@ -180,6 +194,11 @@ export const TEMPLATES: Template[] = [
       '  notifier -->|failed deliveries| dlq',
     ),
     looks: {
+      checkout: service('shopping-cart'),
+      inventory: service('warehouse'),
+      fulfilment: service('package'),
+      analytics: service('chart-column'),
+      notifier: service('bell'),
       orders_topic: pattern('event-log'),
       stock_topic: pattern('event-log'),
       dlq: pattern('dead-letter'),
@@ -213,6 +232,10 @@ export const TEMPLATES: Template[] = [
       '  warehouse --> ml',
     ),
     looks: {
+      bi: service('chart-column'),
+      ml: service('brain-circuit'),
+      cdc: service('arrow-right-left'),
+      collector: service('activity'),
       events: pattern('event-log'),
       saas: outside('globe'),
       lake: pattern('object-store'),
@@ -250,6 +273,7 @@ export const TEMPLATES: Template[] = [
       '  platform -->|errors| sentry',
     ),
     looks: {
+      api: service('server'),
       customers: pattern('person'),
       web: pattern('web-client'),
       mobile: pattern('mobile-client'),

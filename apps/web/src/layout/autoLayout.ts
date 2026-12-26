@@ -2,6 +2,7 @@ import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
+import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
 
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
@@ -21,17 +22,6 @@ export interface LayoutEdge {
   label?: { width: number; height: number };
 }
 
-export interface LayoutResult {
-  /** Top-left of each node, the layout's bounding box starting at (0, 0). */
-  positions: Map<string, Point>;
-  /**
-   * Each edge's route (by index in `edges`), from one node's outline to the
-   * other's, in the same coordinates; an edge spanning several ranks bends
-   * around the nodes in between. Null for an edge that wasn't laid out.
-   */
-  routes: Array<Point[] | null>;
-}
-
 /**
  * Layered (Sugiyama) layout via dagre, loaded on first use so it never
  * weighs down the editor bundle. Returns top-left positions with the
@@ -42,18 +32,8 @@ export async function computeLayout(
   edges: LayoutEdge[],
   direction: LayoutDirection = 'TB',
 ): Promise<Map<string, Point>> {
-  return (await layoutGraph(nodes, edges, direction)).positions;
-}
-
-/** `computeLayout`, with the route each edge takes. */
-export async function layoutGraph(
-  nodes: LayoutNode[],
-  edges: LayoutEdge[],
-  direction: LayoutDirection = 'TB',
-): Promise<LayoutResult> {
   const result = new Map<string, Point>();
-  const routes: Array<Point[] | null> = edges.map(() => null);
-  if (nodes.length === 0) return { positions: result, routes };
+  if (nodes.length === 0) return result;
 
   const dagreModule = await import('@dagrejs/dagre');
   const dagre = (dagreModule as unknown as { default?: typeof dagreModule }).default ?? dagreModule;
@@ -98,16 +78,7 @@ export async function layoutGraph(
     minY = Math.min(minY, y);
   }
   for (const [id, p] of result) result.set(id, { x: p.x - minX, y: p.y - minY });
-  edges.forEach((e, i) => {
-    if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) return;
-    const laid = g.edge({ v: e.from, w: e.to, name: `e${i}` }) as
-      | { points?: { x: number; y: number }[] }
-      | undefined;
-    if (laid?.points?.length) {
-      routes[i] = laid.points.map((p) => ({ x: p.x - minX, y: p.y - minY }));
-    }
-  });
-  return { positions: result, routes };
+  return result;
 }
 
 const NODE_TYPES = new Set([
@@ -255,5 +226,19 @@ export async function tidyUpDiagram(
   useElementsStore
     .getState()
     .updateElementsSilent(arrows.map((a) => ({ id: a.id, changes: {} })));
+  // …then the labels, each where it can be read (one someone had moved along
+  // its old route goes back to the middle first)
+  const now = useElementsStore.getState().elements;
+  const placed = arrows.map((a) => {
+    const { labelPosition: _moved, ...rest } = now.get(a.id) as LinearElement;
+    void _moved;
+    return rest as LinearElement;
+  });
+  const spots = labelSpots(placed, now);
+  const moves = arrows.flatMap((a) => {
+    const at = spots.get(a.id) ?? (a.labelPosition === undefined ? undefined : 0.5);
+    return at === undefined ? [] : [{ id: a.id, changes: { labelPosition: at } }];
+  });
+  if (moves.length > 0) useElementsStore.getState().updateElementsSilent(moves);
   return true;
 }

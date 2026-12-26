@@ -31,6 +31,7 @@ import {
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
+import { BOX_CORNER } from '../editor/shapeDefaults';
 import {
   type HistoryEntry,
   COALESCE_WINDOW_MS,
@@ -769,7 +770,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
     switch (type) {
       case 'rectangle':
-        return { ...base, type: 'rectangle', roundness: 0 } as RectangleElement;
+        return { ...base, type: 'rectangle', roundness: BOX_CORNER } as RectangleElement;
 
       case 'ellipse':
         return { ...base, type: 'ellipse' } as EllipseElement;

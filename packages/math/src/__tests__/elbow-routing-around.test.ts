@@ -172,6 +172,11 @@ describe('where an elbow connector’s label sits by default', () => {
     expect(elbowLabelPoint(route, 1, 3)).toEqual([175, 30]);
   });
 
+  it('a label wider than that leg goes halfway instead of onto the shape', () => {
+    expect(elbowLabelPoint(route, 3, 1, { width: 30, height: 20 })).toEqual([325, 330]);
+    expect(elbowLabelPoint(route, 3, 1, { width: 400, height: 20 })).toBeNull();
+  });
+
   it('otherwise halfway along as any connector, or when that leg is too short', () => {
     expect(elbowLabelPoint(route, 2, 2)).toBeNull();
     expect(
