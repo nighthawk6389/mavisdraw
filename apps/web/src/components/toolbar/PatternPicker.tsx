@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   PATTERN_TONES,
   searchStencils,
@@ -189,9 +190,7 @@ export default function PatternPicker({
           </svg>
         )}
         <span className="flex-1 truncate">{currentLabel}</span>
-        <span className="text-ui-subtle" aria-hidden="true">
-          ▾
-        </span>
+        <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-ui-subtle" />
       </button>
       {open && (
         <div

@@ -76,6 +76,7 @@ interface UIState {
 
 /** Per-browser preferences (try/catch: storage can be blocked). */
 const MINIMAP_KEY = 'mavisdraw:minimap';
+const STYLE_PANEL_KEY = 'mavisdraw:style-panel';
 const WHEEL_SCROLLS_KEY = 'mavisdraw:wheel-scrolls';
 function readFlag(key: string): boolean {
   try {
@@ -97,7 +98,7 @@ function writeFlag(key: string, on: boolean): void {
 }
 
 export const useUIStore = create<UIState>((set) => ({
-  showStylePanel: true,
+  showStylePanel: readFlag(STYLE_PANEL_KEY),
   showLayerPanel: false,
   showLibrary: false,
   showDiagramTree: false,
@@ -119,7 +120,10 @@ export const useUIStore = create<UIState>((set) => ({
   gridSize: 20,
 
   toggleStylePanel: () => {
-    set((state) => ({ showStylePanel: !state.showStylePanel }));
+    set((state) => {
+      writeFlag(STYLE_PANEL_KEY, !state.showStylePanel);
+      return { showStylePanel: !state.showStylePanel };
+    });
   },
 
   toggleLayerPanel: () => {

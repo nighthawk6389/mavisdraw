@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
+
+test.beforeEach(({ page }) => keepStylePanelOpen(page));
 
 /**
  * Dark mode: follows the system until the person picks one, is remembered,

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Member } from '../../services/api';
-import { activeMentionQuery, initials, insertMention, matchMembers } from './commentUtils';
+import { activeMentionQuery, insertMention, matchMembers } from './commentUtils';
+import { Avatar } from '../ui/Logo';
 
 interface MentionTextareaProps {
   value: string;
@@ -142,9 +143,7 @@ export default function MentionTextarea({
               }}
               onMouseEnter={() => setHighlight(i)}
             >
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ui-border text-[9px] font-semibold text-ui-muted">
-                {initials(m.name)}
-              </span>
+              <Avatar id={m.id} name={m.name} size={20} />
               {m.name}
             </li>
           ))}

@@ -76,13 +76,40 @@ const GROUPS: { title: string; rows: Row[] }[] = [
   },
 ];
 
+/** Side by side, about as long as each other. */
+const COLUMNS = [['Tools', 'View'], ['Edit', 'Files'], ['Arrange']].map((titles) =>
+  titles.map((title) => GROUPS.find((g) => g.title === title)!),
+);
+
+/** The keys of a shortcut, one by one: "Ctrl+Shift+Z" or "⌘⇧Z". */
+export function keysOf(combo: string): string[] {
+  return combo.match(/[⌘⇧⌥]|[^⌘⇧⌥+]+/g) ?? [combo];
+}
+
+/** Shortcuts as key caps, alternatives beside each other. */
+function Keys({ of }: { of: string }) {
+  return (
+    <>
+      {of.split(' · ').map((combo) => (
+        <span key={combo} className="inline-flex items-center gap-0.5">
+          {keysOf(combo).map((key) => (
+            <kbd key={key} className="ui-kbd">
+              {key}
+            </kbd>
+          ))}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** Every shortcut on one page (`?`, or "Keyboard shortcuts" in the palette). */
 export default function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalDialog(dialogRef, onClose);
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4 pt-[8vh]"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px] animate-fade-in p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -94,29 +121,36 @@ export default function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="shortcuts-title"
         data-testid="shortcuts-dialog"
-        className="w-[760px] max-w-full rounded-2xl border border-ui-border bg-ui-surface p-5 shadow-dialog animate-dialog-in"
+        className="flex max-h-full w-[1040px] max-w-full flex-col rounded-2xl border border-ui-border bg-ui-surface shadow-dialog animate-dialog-in"
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-ui-border py-3 pl-5 pr-3">
           <h2 id="shortcuts-title" className="text-base font-semibold text-ui-fg">
             Keyboard shortcuts
           </h2>
           <CloseButton onClick={onClose} />
         </div>
-        <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-          {GROUPS.map((group) => (
-            <section key={group.title} aria-label={group.title}>
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-ui-subtle">
-                {group.title}
-              </h3>
-              <dl className="text-sm">
-                {group.rows.map(([keys, what]) => (
-                  <div key={keys + what} className="flex items-baseline gap-3 py-0.5">
-                    <dt className="w-40 shrink-0 font-mono text-xs text-ui-muted">{keys}</dt>
-                    <dd className="text-ui-fg">{what}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+        <div className="grid min-h-0 gap-x-8 gap-y-5 overflow-y-auto p-5 sm:grid-cols-2 lg:grid-cols-3">
+          {COLUMNS.map((groups) => (
+            <div key={groups[0].title} className="space-y-5">
+              {groups.map((group) => (
+                <section key={group.title} aria-label={group.title}>
+                  <h3 className="ui-label mb-1.5">{group.title}</h3>
+                  <dl className="text-[13px]">
+                    {group.rows.map(([keys, what]) => (
+                      <div
+                        key={keys + what}
+                        className="flex items-start justify-between gap-3 py-1"
+                      >
+                        <dt className="order-2 flex shrink-0 flex-wrap justify-end gap-1.5">
+                          <Keys of={keys} />
+                        </dt>
+                        <dd className="pt-0.5 leading-snug text-ui-fg">{what}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
           ))}
         </div>
       </div>

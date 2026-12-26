@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { personColor } from '../../utils/personColor';
 
 // Mock HocuspocusProvider before imports
 const sockets = vi.hoisted(() => [] as Array<{ url: string; destroy: () => void }>);
@@ -58,7 +59,6 @@ vi.mock('../../services/api', async (importOriginal) => ({
 import {
   useCollaborationStore,
   isLiveSynced,
-  colorFor,
   presenceClients,
   WRITE_INTERVAL_MS,
 } from '../collaborationStore';
@@ -209,7 +209,7 @@ describe('collaborationStore', () => {
     expect(connectedUsers[0]).toMatchObject({
       id: 'mallory',
       name: 'Mallory',
-      color: colorFor('mallory'),
+      color: personColor('mallory'),
       cursor: { x: 5, y: 6 },
     });
     expect(remoteCursors.get('mallory')?.userName).toBe('Mallory');
@@ -556,8 +556,8 @@ describe('collaborationStore', () => {
     });
 
     it('gives each person a stable colour', () => {
-      expect(colorFor('user-1')).toBe(colorFor('user-1'));
-      expect(new Set(['a', 'b', 'c', 'd', 'e'].map(colorFor)).size).toBeGreaterThan(1);
+      expect(personColor('user-1')).toBe(personColor('user-1'));
+      expect(new Set(['a', 'b', 'c', 'd', 'e'].map(personColor)).size).toBeGreaterThan(1);
     });
   });
 });

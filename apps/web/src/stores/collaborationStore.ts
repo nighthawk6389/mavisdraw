@@ -60,6 +60,7 @@ import { usePermissionStore, type ProjectRole } from './permissionStore';
 import { toast } from './toastStore';
 import { navigate } from '../routing';
 import type { LinearElement, MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
+import { personColor } from '../utils/personColor';
 
 /**
  * WebSocket endpoint of the collaboration server. Accepts VITE_WS_URL or
@@ -300,20 +301,6 @@ interface CollaborationState {
   getActiveUsersInDiagram: (diagramId: string) => CollaborationUser[];
 }
 
-const USER_COLORS = [
-  '#FF6B6B',
-  '#4ECDC4',
-  '#45B7D1',
-  '#FFA07A',
-  '#98D8C8',
-  '#F7DC6F',
-  '#BB8FCE',
-  '#85C1E9',
-  '#F8C471',
-  '#82E0AA',
-  '#F0B27A',
-  '#AED6F1',
-];
 
 /**
  * Pointer moves and pans fire up to 60+ times a second; every awareness
@@ -345,13 +332,6 @@ function throttledAwareness(provider: HocuspocusProvider, field: string, value: 
     },
     Math.max(0, wait),
   );
-}
-
-/** A stable colour per person, so it doesn't change every time they drill in. */
-export function colorFor(userId: string): string {
-  let hash = 0;
-  for (let i = 0; i < userId.length; i++) hash = (hash * 31 + userId.charCodeAt(i)) | 0;
-  return USER_COLORS[Math.abs(hash) % USER_COLORS.length];
 }
 
 export const useCollaborationStore = create<CollaborationState>((set, get) => ({
@@ -389,7 +369,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     });
 
     const doc = new Y.Doc();
-    const userColor = colorFor(userId);
+    const userColor = personColor(userId);
     // Local edits are written to the doc only after the first sync: writing
     // into a fresh, empty doc would duplicate every element already on the
     // server. Reconnects keep writing (the doc holds the state; Y merges).
@@ -408,7 +388,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
         const who = verified.get(state.clientId);
         if (!who || who.userId === userId) continue;
         const name = who.name || 'Someone';
-        const color = colorFor(who.userId);
+        const color = personColor(who.userId);
 
         const cursor = state.cursor as { x?: number; y?: number } | undefined;
         const selectedIds = (state.selectedElementIds as string[]) ?? [];

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { ICONS } from '@mavisdraw/export/library';
 import { LibraryIcon } from '../library/LibraryIcon';
 
@@ -90,9 +91,7 @@ export default function IconPicker({
           />
         )}
         <span className="flex-1 truncate">{current?.label ?? 'None'}</span>
-        <span className="text-ui-subtle" aria-hidden="true">
-          ▾
-        </span>
+        <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-ui-subtle" />
       </button>
       {open && (
         <div

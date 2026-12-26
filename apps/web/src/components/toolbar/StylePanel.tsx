@@ -1,13 +1,20 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useElementsStore, type AlignmentType, type DistributeDirection } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
 import { useStylePrefs } from '../../stores/stylePrefsStore';
-import { useThemeStore } from '../../stores/themeStore';
-import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
-import { styleColor } from '../../editor/canvasStyle';
 import * as actions from '../../editor/actions';
+import {
+  applyStyle,
+  BACKGROUND_COLORS,
+  DEFAULT_FILL,
+  FILLABLE,
+  fillChange,
+  STROKE_COLORS,
+} from '../../editor/styleChanges';
+import ColorPicker from './ColorPicker';
+import CommitField from './CommitField';
 import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
 import { recolourFor } from '../../editor/patternStyle';
@@ -27,53 +34,10 @@ import type {
   RectangleElement,
 } from '@mavisdraw/types';
 import Select from '../ui/Select';
-import { parseColour, parseFontSize } from '../../utils/styleInput';
+import { parseFontSize } from '../../utils/styleInput';
 import { labelledShapeMinHeight, sizeToFitLabel } from '../../stores/elementBindings';
-import { SectionTitle } from '../ui/Panel';
+import { CloseButton, SectionTitle } from '../ui/Panel';
 import { useNarrow } from '../../hooks/useNarrow';
-
-type Swatch = { value: string; name: string };
-
-const STROKE_COLORS: Swatch[] = [
-  { value: '#1e1e1e', name: 'Black' },
-  { value: '#e03131', name: 'Red' },
-  { value: '#2f9e44', name: 'Green' },
-  { value: '#1971c2', name: 'Blue' },
-  { value: '#f08c00', name: 'Orange' },
-  { value: '#7048e8', name: 'Violet' },
-  { value: '#0c8599', name: 'Teal' },
-  { value: '#e64980', name: 'Pink' },
-  { value: '#868e96', name: 'Grey' },
-  { value: '#ffffff', name: 'White' },
-];
-
-/** Fills are lighter tints, so outlines and labels stay readable (Excalidraw). */
-const BACKGROUND_COLORS: Swatch[] = [
-  { value: '#ffc9c9', name: 'Light red' },
-  { value: '#b2f2bb', name: 'Light green' },
-  { value: '#a5d8ff', name: 'Light blue' },
-  { value: '#ffec99', name: 'Light yellow' },
-  { value: '#ffd8a8', name: 'Light orange' },
-  { value: '#d0bfff', name: 'Light violet' },
-  { value: '#99e9f2', name: 'Light teal' },
-  { value: '#fcc2d7', name: 'Light pink' },
-  { value: '#e9ecef', name: 'Light grey' },
-  { value: '#ffffff', name: 'White' },
-];
-
-/** The fill a shape gets when a fill style is picked while it has no colour. */
-const DEFAULT_FILL = '#a5d8ff';
-
-/** Shapes that can be filled (not connectors, text or images). */
-const FILLABLE = new Set([
-  'rectangle',
-  'ellipse',
-  'diamond',
-  'triangle',
-  'cylinder',
-  'queue',
-  'portal',
-]);
 
 /**
  * Shapes that can be drawn as another (a box, an ellipse, a diamond, a
@@ -365,14 +329,16 @@ export default function StylePanel({
       remembered: Record<string, unknown>,
       coalesce?: string,
     ) => {
-      useStylePrefs.getState().remember(remembered);
-      if (preview) return;
-      const store = useElementsStore.getState();
-      // Locked shapes (and their labels) keep their look
-      const open = elements.filter((el) => !isLockedIn(store.elements, el));
-      if (open.length === 0) return;
-      store.pushHistory(coalesce ? `${coalesce}:${selectionKey}` : `panel:${selectionKey}`);
-      store.updateElementsSilent(open.map((el) => ({ id: el.id, changes: changesFor(el) })));
+      if (preview) {
+        useStylePrefs.getState().remember(remembered);
+        return;
+      }
+      applyStyle(
+        elements,
+        changesFor,
+        remembered,
+        coalesce ? `${coalesce}:${selectionKey}` : `panel:${selectionKey}`,
+      );
     },
     [preview, selectionKey],
   );
@@ -385,18 +351,10 @@ export default function StylePanel({
 
   // A colour shows at once: picking one fills shapes that had no fill
   const setBackground = useCallback(
-    (color: string) =>
-      applyEach(
-        targets,
-        (el) =>
-          color !== 'transparent' && el.fillStyle === 'none'
-            ? { backgroundColor: color, fillStyle: 'solid' }
-            : { backgroundColor: color },
-        color === 'transparent'
-          ? { backgroundColor: color }
-          : { backgroundColor: color, fillStyle: 'solid' },
-        'backgroundColor',
-      ),
+    (color: string) => {
+      const { changesFor, remembered } = fillChange(color);
+      applyEach(targets, changesFor, remembered, 'backgroundColor');
+    },
     [applyEach, targets],
   );
 
@@ -606,7 +564,16 @@ export default function StylePanel({
         aria-label="Style"
         className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3 overflow-y-auto p-3 [scrollbar-width:thin]"
       >
-        <SectionTitle>Style</SectionTitle>
+        <SectionTitle
+        actions={
+          <CloseButton
+            label="Close style panel"
+            onClick={() => useUIStore.getState().toggleStylePanel()}
+          />
+        }
+      >
+        Style
+      </SectionTitle>
         <p data-testid="locked-note" className="text-xs text-ui-muted">
           {lockedCount === 1 ? 'This is locked' : 'These are locked'}: unlock to change how{' '}
           {lockedCount === 1 ? 'it looks or what it says' : 'they look or what they say'}.
@@ -651,7 +618,16 @@ export default function StylePanel({
       aria-label="Style"
       className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 overflow-y-auto p-3 [scrollbar-width:thin]"
     >
-      <SectionTitle>Style</SectionTitle>
+      <SectionTitle
+        actions={
+          <CloseButton
+            label="Close style panel"
+            onClick={() => useUIStore.getState().toggleStylePanel()}
+          />
+        }
+      >
+        Style
+      </SectionTitle>
       {preview && (
         <p data-testid="next-shape-style" className="-mt-2 text-xs text-ui-subtle">
           For the next {preview.type === 'freedraw' ? 'drawing' : preview.type} you draw
@@ -699,8 +675,9 @@ export default function StylePanel({
         </Section>
       )}
 
-      {/* Square or rounded corners, for boxes (Excalidraw's edges) */}
-      {targets.length > 0 && targets.every((el) => el.type === 'rectangle') && (
+      {/* Square or rounded corners, for plain boxes (a pattern has its own outline) */}
+      {targets.length > 0 &&
+        targets.every((el) => el.type === 'rectangle' && !(el as RectangleElement).stencil) && (
         <Section label="Corners">
           <div className="flex gap-1">
             {(
@@ -762,12 +739,12 @@ export default function StylePanel({
       </Section>
 
       {/* Fill Style */}
-      <Section label="Fill Style">
-        <div className="flex flex-wrap gap-1">
+      <Section label="Fill style">
+        <div className="grid grid-cols-4 gap-1">
           {FILL_STYLES.map((fs) => (
             <button
               key={fs.value}
-              className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+              className={`h-7 rounded-md border px-0 text-xs font-medium transition-colors ${
                 fillStyle === fs.value
                   ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
                   : 'border-ui-border text-ui-muted hover:bg-ui-hover'
@@ -786,7 +763,7 @@ export default function StylePanel({
       {hasOutline && (
         <>
       {/* Stroke Width */}
-      <Section label="Stroke Width">
+      <Section label="Stroke width">
         <div className="flex flex-wrap gap-1">
           {STROKE_WIDTHS.map((sw) => (
             <button
@@ -819,7 +796,7 @@ export default function StylePanel({
       </Section>
 
       {/* Stroke Style */}
-      <Section label="Stroke Style">
+      <Section label="Stroke style">
         <div className="flex flex-wrap gap-1">
           {STROKE_STYLES.map((ss) => (
             <button
@@ -881,7 +858,7 @@ export default function StylePanel({
 
       {hasLinearSelected && (
         <>
-          <Section label="Arrow Routing">
+          <Section label="Routing">
             <div className="grid grid-cols-2 gap-1">
               {ROUTING_MODES.map((rm) => (
                 <button
@@ -903,8 +880,8 @@ export default function StylePanel({
 
           {(
             [
-              ['Start Arrowhead', 'startArrowhead', startHead],
-              ['End Arrowhead', 'endArrowhead', endHead],
+              ['Start arrowhead', 'startArrowhead', startHead],
+              ['End arrowhead', 'endArrowhead', endHead],
             ] as const
           ).map(([title, key, current]) => (
             <Section key={key} label={title}>
@@ -1042,13 +1019,6 @@ export default function StylePanel({
   );
 }
 
-/** Locked, or the label of a locked shape or connector. */
-function isLockedIn(elements: Map<string, MavisElement>, el: MavisElement): boolean {
-  if (el.isLocked) return true;
-  const containerId = el.type === 'text' ? (el as TextElement).containerId : null;
-  return !!containerId && !!elements.get(containerId)?.isLocked;
-}
-
 /** A shape's label, if it has one. */
 function labelOfShape(el: MavisElement): TextElement | undefined {
   const elements = useElementsStore.getState().elements;
@@ -1061,57 +1031,6 @@ function labelOfShape(el: MavisElement): TextElement | undefined {
 
 // ─── Sub-components ────────────────────────────────────────────
 
-/**
- * A field that applies what's typed on Enter or when it's left, not on every
- * keystroke (Figma, Miro): checked first (`parse`), and anything that isn't
- * a value goes back to what it was. Enter and Escape give the keyboard back
- * to the canvas, so Delete or Ctrl+Z act on the drawing again.
- */
-function CommitField({
-  value,
-  parse,
-  onCommit,
-  ...input
-}: {
-  value: string;
-  parse: (raw: string) => string | null;
-  onCommit: (value: string) => void;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const [draft, setDraft] = useState<string | null>(null);
-  // What's typed, for the handlers in the same event (Enter, then blur)
-  const typed = useRef<string | null>(null);
-  const commit = () => {
-    const raw = typed.current;
-    typed.current = null;
-    setDraft(null);
-    if (raw === null) return;
-    const parsed = parse(raw);
-    if (parsed !== null && parsed !== value) onCommit(parsed);
-  };
-  return (
-    <input
-      type="text"
-      {...input}
-      value={draft ?? value}
-      onChange={(e) => {
-        typed.current = e.target.value;
-        setDraft(e.target.value);
-      }}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          commit();
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          typed.current = null;
-          setDraft(null);
-          e.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
-
 function Section({
   label,
   children,
@@ -1123,85 +1042,6 @@ function Section({
     <div className="flex flex-col gap-1" role="group" aria-label={label}>
       <span className="text-[11px] font-medium text-ui-subtle">{label}</span>
       {children}
-    </div>
-  );
-}
-
-function ColorPicker({
-  label,
-  colors,
-  role,
-  value,
-  onChange,
-}: {
-  label: string;
-  colors: Swatch[];
-  /** What the colour is for: the board look shows each palette colour its own way. */
-  role: 'stroke' | 'fill';
-  /** null: the selection's colours differ */
-  value: string | null;
-  onChange: (color: string) => void;
-}) {
-  const dark = useThemeStore((s) => s.theme === 'dark');
-  const canvasStyle = useCanvasStyleStore((s) => s.style);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-1">
-        {colors.map(({ value: color, name }) => (
-          <button
-            key={color}
-            className={`mavis-color h-6 w-6 rounded-md border transition-transform duration-100 hover:scale-110 ${
-              value === color ? 'border-ui-accent ring-2 ring-ui-accent/30' : 'border-black/10'
-            }`}
-            // As the canvas draws it for you; what's stored is the palette's colour
-            style={{ backgroundColor: styleColor(color, role, canvasStyle) }}
-            onClick={() => onChange(color)}
-            title={name}
-            aria-label={`${label}: ${name}`}
-            aria-pressed={value === color}
-          />
-        ))}
-        <button
-          className={`h-6 w-6 rounded-md border transition-transform duration-100 hover:scale-110 ${
-            value === 'transparent'
-              ? 'border-ui-accent ring-2 ring-ui-accent/30'
-              : 'border-ui-border'
-          }`}
-          style={{
-            background:
-              'linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%), linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%)',
-            backgroundSize: '6px 6px',
-            backgroundPosition: '0 0, 3px 3px',
-          }}
-          onClick={() => onChange('transparent')}
-          title="Transparent"
-          aria-label={`${label}: transparent`}
-          aria-pressed={value === 'transparent'}
-        />
-      </div>
-      <div className="flex gap-1 items-center">
-        {/* The colour as stored, beside its code: the swatches above show
-            colours as the board does (inverted on the dark one) */}
-        <input
-          type="color"
-          value={value === null || value === 'transparent' ? '#ffffff' : value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-6 h-6 cursor-pointer border-0 p-0"
-          aria-label={`${label}: pick any`}
-          title={
-            dark ? 'The colour as stored; the dark board shows it inverted' : 'Pick any colour'
-          }
-        />
-        <CommitField
-          value={value ?? ''}
-          parse={parseColour}
-          onCommit={onChange}
-          className="min-w-0 flex-1 text-xs border border-ui-border rounded px-1 py-0.5"
-          placeholder={value === null ? 'Mixed' : '#hex'}
-          aria-label={`${label} (hex)`}
-          spellCheck={false}
-        />
-      </div>
     </div>
   );
 }

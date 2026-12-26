@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
 
 type El = {
   id: string;
@@ -33,6 +34,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 
 test.describe('Connectors', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 

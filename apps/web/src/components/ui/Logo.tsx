@@ -1,3 +1,5 @@
+import { personColor } from '../../utils/personColor';
+
 /**
  * MavisDraw's mark: a map with a level inside it (drill down), on the
  * accent colour. Original drawing.
@@ -45,12 +47,14 @@ export function Logo({ size = 24 }: { size?: number }) {
   );
 }
 
-/** Someone's initials on a colour that's always theirs. */
+/** Someone's initials on the colour that's theirs everywhere (`id`: their user id). */
 export function Avatar({
+  id,
   name,
   size = 28,
   className = '',
 }: {
+  id: string;
   name: string;
   size?: number;
   className?: string;
@@ -62,9 +66,6 @@ export function Avatar({
       .slice(0, 2)
       .map((w) => w[0]!.toUpperCase())
       .join('') || '?';
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-  const hue = Math.abs(hash) % 360;
   return (
     <span
       aria-hidden="true"
@@ -73,7 +74,7 @@ export function Avatar({
         width: size,
         height: size,
         fontSize: size * 0.4,
-        background: `linear-gradient(135deg, hsl(${hue} 70% 58%), hsl(${(hue + 40) % 360} 70% 48%))`,
+        background: personColor(id),
       }}
     >
       {initials}

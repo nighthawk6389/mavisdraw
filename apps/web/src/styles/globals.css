@@ -16,7 +16,7 @@
   --ui-border-strong: 206 210 218;
   --ui-fg: 17 19 24;
   --ui-muted: 75 80 92;
-  --ui-subtle: 112 117 130;
+  --ui-subtle: 95 100 113;
   --ui-accent: 37 99 235;
   --ui-accent-hover: 29 78 216;
   --ui-accent-soft: 236 242 255;
@@ -44,7 +44,7 @@
   --ui-border-strong: 68 68 78;
   --ui-fg: 236 236 240;
   --ui-muted: 178 178 190;
-  --ui-subtle: 138 138 152;
+  --ui-subtle: 156 156 170;
   --ui-accent: 96 140 250;
   --ui-accent-hover: 128 162 252;
   --ui-accent-soft: 35 42 66;
@@ -136,6 +136,15 @@ canvas:focus-visible {
   }
   .ui-icon-btn {
     @apply relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-ui-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-ui-hover hover:text-ui-fg active:scale-95 disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent aria-expanded:bg-ui-hover aria-expanded:text-ui-fg;
+  }
+
+  /* A finger needs more than the icon: 44px to hit, the look unchanged */
+  @media (pointer: coarse) {
+    .ui-icon-btn::before {
+      content: '';
+      position: absolute;
+      inset: -6px;
+    }
   }
 
   /* ── Surfaces ──────────────────────────────────────────────── */

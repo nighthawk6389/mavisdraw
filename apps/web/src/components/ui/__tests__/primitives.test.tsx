@@ -102,10 +102,10 @@ describe('an avatar', () => {
   it('shows initials on a colour that is always the same person’s', () => {
     render(
       <>
-        <Avatar name="Ada Lovelace" />
-        <Avatar name="Ada Lovelace" />
-        <Avatar name="grace" />
-        <Avatar name="" />
+        <Avatar id="ada" name="Ada Lovelace" />
+        <Avatar id="ada" name="Ada Lovelace" />
+        <Avatar id="grace" name="grace" />
+        <Avatar id="" name="" />
       </>,
     );
     const [a, b, c, d] = Array.from(container.querySelectorAll('span'));

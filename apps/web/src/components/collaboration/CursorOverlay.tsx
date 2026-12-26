@@ -50,20 +50,18 @@ function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number, cursor:
   ctx.stroke();
 
   // Name tag
-  ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   const label = cursor.userName;
   const width = ctx.measureText(label).width;
-  const padX = 4;
-  const padY = 2;
+  const padX = 7;
+  const height = 20;
   ctx.fillStyle = cursor.userColor;
-  ctx.globalAlpha = 0.9;
   ctx.beginPath();
-  ctx.roundRect(16, 16, width + padX * 2, 12 + padY * 2, 3);
+  ctx.roundRect(12, 16, width + padX * 2, height, 6);
   ctx.fill();
-  ctx.globalAlpha = 1;
   ctx.fillStyle = 'white';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 16 + padX, 24);
+  ctx.fillText(label, 12 + padX, 16 + height / 2 + 0.5);
 
   ctx.restore();
 }

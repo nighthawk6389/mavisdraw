@@ -20,6 +20,8 @@ import {
 import { CloseButton } from '../ui/Panel';
 import IconButton from '../ui/IconButton';
 import { Trash2 } from 'lucide-react';
+import { Avatar } from '../ui/Logo';
+import { personColor } from '../../utils/personColor';
 
 const POPOVER_WIDTH = 300;
 
@@ -167,8 +169,12 @@ const CommentPin = memo(function CommentPin({
       aria-label={`Comment by ${first.author.name}: ${first.body}${replies ? ` (${replies} ${replies === 1 ? 'reply' : 'replies'})` : ''}`}
       className={`pointer-events-auto absolute flex h-7 min-w-7 items-center gap-1 rounded-full rounded-bl-none border-2 px-1 text-[10px] font-semibold shadow-md transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent ${
         active ? 'scale-110 border-ui-accent' : 'border-ui-surface'
-      } ${resolved ? 'bg-ui-border-strong text-ui-muted' : 'bg-amber-400 text-amber-950'}`}
-      style={{ left: x, top: y - 28 }}
+      } ${resolved ? 'bg-ui-border-strong text-ui-muted' : 'text-white'}`}
+      style={{
+        left: x,
+        top: y - 28,
+        backgroundColor: resolved ? undefined : personColor(first.author.id),
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => useCommentsStore.getState().openThread(active ? null : thread.id)}
     >
@@ -367,9 +373,7 @@ function CommentItem({
   return (
     <li className="group mb-3 last:mb-0" data-testid="comment">
       <div className="flex items-center gap-2">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ui-accent-soft text-[10px] font-semibold text-ui-accent">
-          {initials(comment.author.name)}
-        </span>
+        <Avatar id={comment.author.id} name={comment.author.name} size={24} />
         <span className="text-xs font-semibold text-ui-fg">{comment.author.name}</span>
         <span
           className="text-[11px] text-ui-subtle"

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor, collectErrors } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
 
 function toolButton(page: Page, titlePrefix: string) {
   return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
@@ -47,6 +48,7 @@ async function ensureStylePanelOpen(page: Page) {
 
 test.describe('Arrow Routing Fixes (Phase 1)', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -120,6 +122,7 @@ test.describe('Arrow Routing Fixes (Phase 1)', () => {
 
 test.describe('Arrowhead Controls (Phase 2)', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -132,8 +135,8 @@ test.describe('Arrowhead Controls (Phase 2)', () => {
 
     const panel = await ensureStylePanelOpen(page);
 
-    const startArrowheadLabel = panel.getByText('Start Arrowhead');
-    const endArrowheadLabel = panel.getByText('End Arrowhead');
+    const startArrowheadLabel = panel.getByText('Start arrowhead');
+    const endArrowheadLabel = panel.getByText('End arrowhead');
     await expect(startArrowheadLabel).toBeVisible({ timeout: 3000 });
     await expect(endArrowheadLabel).toBeVisible({ timeout: 3000 });
   });
@@ -168,8 +171,11 @@ test.describe('Arrowhead Controls (Phase 2)', () => {
     await page.keyboard.press('Escape');
 
     const els = await page.evaluate(() =>
-      (window as unknown as { __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> } })
-        .__MAVISDRAW__.getActiveElements(),
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> };
+        }
+      ).__MAVISDRAW__.getActiveElements(),
     );
     const arrow = els.find((e) => e.type === 'arrow')!;
     const label = els.find((e) => e.type === 'text')!;
@@ -186,10 +192,15 @@ test.describe('Arrowhead Controls (Phase 2)', () => {
     await drawArrow(page, box.x + 100, box.y + 300, box.x + 400, box.y + 300);
     await page.mouse.click(box.x + 250, box.y + 300, { button: 'right' });
     await page.getByRole('menuitemcheckbox', { name: /Elbow connector/ }).click();
-    const routing = await page.evaluate(() =>
-      (window as unknown as { __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> } })
-        .__MAVISDRAW__.getActiveElements()
-        .find((e) => e.type === 'arrow')?.routingMode,
+    const routing = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __MAVISDRAW__: { getActiveElements: () => Array<Record<string, unknown>> };
+          }
+        ).__MAVISDRAW__
+          .getActiveElements()
+          .find((e) => e.type === 'arrow')?.routingMode,
     );
     expect(routing).toBe('elbow');
   });
@@ -199,6 +210,7 @@ test.describe('Arrowhead Controls (Phase 2)', () => {
 
 test.describe('Edge-Initiated Connections (Phase 3)', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -256,6 +268,7 @@ test.describe('Edge-Initiated Connections (Phase 3)', () => {
 
 test.describe('Endpoint Dragging (Phase 4)', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -317,6 +330,7 @@ test.describe('Endpoint Dragging (Phase 4)', () => {
 
 test.describe('Midpoint Manipulation (Phase 5)', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -426,6 +440,7 @@ test.describe('Midpoint Manipulation (Phase 5)', () => {
 
 test.describe('Arrow Routing Mode Integration', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 

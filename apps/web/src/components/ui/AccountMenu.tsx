@@ -17,11 +17,11 @@ export default function AccountMenu() {
       label="Account"
       tip={name}
       triggerClassName="ui-icon-btn rounded-full"
-      trigger={<Avatar name={name} size={26} />}
+      trigger={<Avatar id={user?.id ?? ''} name={name} size={26} />}
       width="w-60"
       header={
         <div className="mb-1 flex items-center gap-2.5 border-b border-ui-border px-2 pb-2.5 pt-1.5">
-          <Avatar name={name} size={32} />
+          <Avatar id={user?.id ?? ''} name={name} size={32} />
           <div className="min-w-0">
             <div className="truncate text-[13px] font-medium text-ui-fg">{name}</div>
             {user?.email && <div className="truncate text-xs text-ui-subtle">{user.email}</div>}

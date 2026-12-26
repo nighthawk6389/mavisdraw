@@ -60,9 +60,9 @@ export default function EmptyCanvasHint() {
           Import
         </button>
         <span className="hidden sm:inline">
-          or draw: <kbd className="rounded bg-ui-hover px-1">R</kbd> box ·{' '}
-          <kbd className="rounded bg-ui-hover px-1">O</kbd> nested system ·{' '}
-          <kbd className="rounded bg-ui-hover px-1">A</kbd> arrow
+          or draw: <kbd className="ui-kbd">R</kbd> box ·{' '}
+          <kbd className="ui-kbd">O</kbd> nested system ·{' '}
+          <kbd className="ui-kbd">A</kbd> arrow
         </span>
         <button
           type="button"

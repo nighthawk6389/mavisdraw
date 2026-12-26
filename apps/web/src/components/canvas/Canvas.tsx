@@ -32,6 +32,7 @@ import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import ShapeOffer from './ShapeOffer';
+import SelectionToolbar from '../toolbar/SelectionToolbar';
 import { addConnectedShape, shapeAtConnectorEnd } from '../../editor/actions';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
@@ -49,7 +50,7 @@ import { elementWorldBounds } from './CanvasRenderer';
 import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
-import { portalContents } from '../../editor/portalContents';
+import { portalContents } from '@mavisdraw/export/portal-contents';
 import { preloadNestedLevels } from '../../editor/preloadLevels';
 import { installUndoReveal } from '../../editor/revealUndo';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
@@ -119,6 +120,15 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // Context menu (opened by a right-click without dragging)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  const canEdit = usePermissionStore((s) => s.canEdit);
+  /** The selection's menu, from its toolbar. */
+  const openSelectionMenu = useCallback((x: number, y: number) => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const canvasPoint = renderer.getViewport().screenToCanvas(x, y);
+    setContextMenu({ x, y, canvasPoint, onElement: true });
+  }, []);
 
   // Pointer tracking: last canvas position (paste anchor) and active touches (pinch)
   const lastPointerCanvasRef = useRef<Point | null>(null);
@@ -2096,6 +2106,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           </div>
         </>
       )}
+      {!presenting && canEdit && !textEditState && !contextMenu && !shapeOffer && (
+        <SelectionToolbar canvasRef={containerRef} onMore={openSelectionMenu} />
+      )}
       {shapeOffer && (
         <ShapeOffer
           x={shapeOffer.x}
@@ -2142,10 +2155,9 @@ const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navi
 
 /** The same element, faded: about to be erased. One copy per version of it. */
 const fadedCopies = new WeakMap<MavisElement, MavisElement>();
-/** The floating style panel's width plus its margins. */
-const INSPECTOR_INSET = 224 + 24;
+/** The floating inspector's width plus its margins. */
+const INSPECTOR_INSET = 240 + 24;
 
-/** How much of the canvas's right side the style panel covers (it shows for a selection). */
 /**
  * Where content is framed when the canvas fits it: clear of the tools on the
  * left and the inspector on the right (with something selected it floats
@@ -2163,12 +2175,18 @@ function fitFrame(container: HTMLElement, width: number): FitFrame {
   return { left: Math.min(left, width / 4), right, maxZoom: 1.5 };
 }
 
+/** How much of the canvas's right side the inspector covers (it shows for a selection). */
 function inspectorInset(): number {
-  const panelShows =
-    usePermissionStore.getState().canEdit &&
-    useUIStore.getState().showStylePanel &&
-    useSelectionStore.getState().selectedIds.size > 0;
-  return panelShows ? INSPECTOR_INSET : 0;
+  const { selectedIds } = useSelectionStore.getState();
+  if (!usePermissionStore.getState().canEdit || selectedIds.size === 0) return 0;
+  if (useUIStore.getState().showStylePanel) return INSPECTOR_INSET;
+  // Closed, a shape with a name still shows what it stands for there
+  if (selectedIds.size > 1) return 0;
+  const [id] = selectedIds;
+  const el = useElementsStore.getState().elements.get(id);
+  if (!el || el.type === 'arrow' || el.type === 'line' || el.type === 'text') return 0;
+  const named = el.type === 'portal' || el.boundElements.some((b) => b.type === 'text');
+  return named ? INSPECTOR_INSET : 0;
 }
 
 function fadedForEraser(el: MavisElement): MavisElement {

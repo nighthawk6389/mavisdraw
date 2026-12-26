@@ -87,7 +87,7 @@ export default function ToolButton({
       {showKey && shortcut && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0.5 right-0.5 text-[8.5px] font-medium leading-none text-ui-subtle/80"
+          className="pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-medium leading-none text-ui-subtle"
         >
           {shortcut}
         </span>

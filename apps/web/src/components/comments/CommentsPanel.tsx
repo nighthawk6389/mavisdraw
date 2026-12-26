@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useCommentsStore } from '../../stores/commentsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useToolStore } from '../../stores/toolStore';
-import { initials, relativeTime } from './commentUtils';
+import { relativeTime } from './commentUtils';
+import { Avatar } from '../ui/Logo';
 import { PanelHeader } from '../ui/Panel';
 
 type Scope = 'level' | 'all';
@@ -108,9 +109,7 @@ export default function CommentsPanel() {
                 onClick={() => void useCommentsStore.getState().goToThread(t.id)}
               >
                 <div className="flex items-center gap-2 text-[11px] text-ui-subtle">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ui-accent-soft text-[9px] font-semibold text-ui-accent">
-                    {initials(first.author.name)}
-                  </span>
+                  <Avatar id={first.author.id} name={first.author.name} size={20} />
                   <span className="font-medium text-ui-fg">{first.author.name}</span>
                   <span>{relativeTime(t.comments[t.comments.length - 1].createdAt)}</span>
                   {t.resolvedAt && (

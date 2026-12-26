@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
 
 /** The editor on a keyboard and with a screen reader. */
 
@@ -24,6 +25,7 @@ async function drawBox(page: Page, x: number, y: number) {
 
 test.describe('Accessibility', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 

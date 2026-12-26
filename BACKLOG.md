@@ -264,34 +264,9 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 ### UX review against Miro, Excalidraw and draw.io (2026-12-26)
 
-Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Not repeated here: items already listed above.
+Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Broken**
-
-- **Tidy up puts connector labels on shapes** (regression from b757af1): 4 of 6 labels overlapped shapes on a labelled flow, hiding the connector; the same map imported has none. `apps/web/src/layout/autoLayout.ts` `tidyUpDiagram` passes `labelled: true` but not each label's size, and now lays out left to right, where a label needs its width between ranks.
-- **Excalidraw and draw.io clipboards paste as raw text**: `apps/web/src/import/importText.ts` `detectTextFormat` knows `type: "excalidraw"` but not `"excalidraw/clipboard"`, and not draw.io's URL-encoded `%3CmxGraphModel`.
-- **A label moves up 3px when you stop typing** (20px text) and stays above the middle of its shape: `CanvasRenderer.renderText` and the in-place editor place the line differently.
-- **Phone: "Saved" is drawn over the Comments and Present buttons** (`navigation/EditorTopBar.tsx`); the project name isn't shown at all.
-- **Side panels stack without limit**: History, Comments, Tour and AI chat open together leave 214px of canvas at 1366px. Opening one also cuts the diagram off instead of keeping it in view.
-- **The search box moves 32px on every save**, as "Saved" comes and goes beside the title.
-- **Hover arrows and dots show while presenting** a tour.
-- **Dark mode: connector labels sit on darker patches** than the canvas.
-
-**Below premium**
-
-- **The sample and templates use the old curved connectors** (Mermaid layout), not the right-angle layout imports get; the AWS template's Route 53, CloudFront and CloudWatch are plain boxes though the library has their icons.
-- **A share link needs an account to view** (`routes/`): nobody can just look.
-- **The style panel covers the shape being edited** when it's on the right, and is about 780px tall for one box; there's no small toolbar by the selection.
-- **Camera moves are instant**: zoom to fit, zoom buttons, opening a nested diagram.
-- **Default shapes** are square, unfilled, 2px black.
-- **One person, three colours**: avatar, cursor and comment pin differ; cursor names are white on pale tints.
-- **Ten unlabelled icons in the top bar**, a Save button beside autosave, an unexplained green dot, Code and GitHub as separate buttons.
-- **The first thing a new account reads** is a banner saying the account may be removed.
-- **Dashboard**: no rename or duplicate on a project card, dates like "12/26/2026", Create with no name does nothing.
-- **Export preview, SVG and thumbnails draw nested systems as a plain blue box**, not the card on the canvas.
-- **Small things**: shortcuts dialog 1034px tall without key caps; three kinds of dropdown arrow in one panel; Title Case beside sentence case; contrast failures (axe) in tool shortcuts, search hint and dashboard labels; touch targets of 29–36px.
-
-**Missing that people expect**: sticky notes, frames, links on shapes, bold/italic/lists in text, tables and swimlanes, viewing without an account.
+**Missing that people expect**: sticky notes, frames, links on shapes, bold/italic/lists in text, tables and swimlanes.
 
 ### Testing / CI
 

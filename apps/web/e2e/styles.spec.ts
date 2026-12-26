@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
 
 type El = {
   id: string;
@@ -41,6 +42,7 @@ async function drawBox(page: Page, x: number, y: number, w = 120, h = 60) {
 
 test.describe('Styles', () => {
   test.beforeEach(async ({ page }) => {
+    await keepStylePanelOpen(page);
     await mockAuthAndOpenEditor(page);
   });
 
@@ -129,8 +131,8 @@ test.describe('Styles', () => {
       'aria-pressed',
       'true',
     );
-    const endTriangle = style.getByRole('button', { name: 'End Arrowhead: Triangle' });
-    await expect(style.getByRole('button', { name: 'End Arrowhead: Arrow' })).toHaveAttribute(
+    const endTriangle = style.getByRole('button', { name: 'End arrowhead: Triangle' });
+    await expect(style.getByRole('button', { name: 'End arrowhead: Arrow' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );

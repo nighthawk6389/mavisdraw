@@ -287,7 +287,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           {!inPresentation && (
             <div
               data-testid="inspector"
-              className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2"
+              className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2 max-sm:left-[60px] max-sm:top-auto max-sm:max-h-[42%]"
               style={{ bottom: showMinimap ? 200 : 56 }}
             >
               {showPortalProperties && (

@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor, mockSignedIn, TEST_PROJECT } from './helpers/auth';
+import { keepStylePanelOpen } from './helpers/stylePanel';
+
+test.beforeEach(({ page }) => keepStylePanelOpen(page));
 
 /**
  * What people see when the server says no or isn't there: every failure
@@ -84,9 +87,9 @@ test.describe('Error states', () => {
     );
     await page.goto('/');
     const card = page.getByTestId('project-card').filter({ hasText: TEST_PROJECT.name });
-    await card.hover();
     page.once('dialog', (d) => void d.accept());
-    await card.getByRole('button', { name: /delete/i }).click();
+    await card.getByRole('button', { name: /^Actions for/ }).click();
+    await card.getByRole('menuitem', { name: 'Delete' }).click();
     await expect(page.getByText('Only the owner can delete this project')).toBeVisible();
     await expect(card).toBeVisible();
   });
