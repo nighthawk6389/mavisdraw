@@ -12,6 +12,7 @@ import type {
   PortalElement,
 } from '@mavisdraw/types';
 import { canLink, diagramLink, webLink } from '@mavisdraw/math';
+import { readLabelHtml } from '../html';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
   parseDrawioStyle,
@@ -200,7 +201,7 @@ function convertDrawioFile(file: DrawioFile): {
         const portal: PortalElement = {
           ...rest,
           type: 'portal',
-          label: stripHtml(cell.value) || target.title,
+          label: readLabelHtml(cell.value).text || target.title,
           targetDiagramId: target.id,
           thumbnailDataUrl: null,
           portalStyle: 'card',
@@ -228,7 +229,7 @@ function convertDrawioFile(file: DrawioFile): {
           allElements.push({
             ...rest,
             type: 'frame',
-            name: stripHtml(cell.value) || 'Frame',
+            name: readLabelHtml(cell.value).text || 'Frame',
           } satisfies FrameElement);
           continue;
         }
@@ -262,7 +263,7 @@ function convertDrawioFile(file: DrawioFile): {
             boundElements: [],
             version: 1,
             updatedAt: Date.now(),
-            text: stripHtml(cell.value),
+            ...cellLabel(cell),
             fontSize: 14,
             fontFamily: 'sans-serif',
             textAlign: 'center',
@@ -394,7 +395,7 @@ function convertCell(
       return {
         ...base,
         type: 'text',
-        text: stripHtml(cell.value),
+        ...cellLabel(cell),
         fontSize: parseInt(style.get('fontSize') || '14', 10),
         fontFamily: 'sans-serif',
         textAlign: (style.get('align') as 'left' | 'center' | 'right') || 'center',
@@ -439,14 +440,11 @@ function convertCell(
   }
 }
 
-/** Strip HTML tags from a string (draw.io values often contain HTML). */
-function stripHtml(html: string): string {
-  if (!html) return '';
-  // Use DOMParser for safe HTML stripping
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    return doc.body.textContent || '';
-  } catch {
-    return html.replace(/<[^>]*>/g, '');
-  }
+/** What a cell says; its style can make all of it bold (1) or italic (2). */
+function cellLabel(cell: DrawioCell) {
+  const fontStyle = parseInt(parseDrawioStyle(cell.style).get('fontStyle') || '0', 10);
+  return readLabelHtml(cell.value, {
+    bold: (fontStyle & 1) !== 0,
+    italic: (fontStyle & 2) !== 0,
+  });
 }

@@ -99,7 +99,7 @@ describe('frames in other tools', () => {
 
   it('are draw.io containers holding their shapes, and come back in place', () => {
     const xml = exportToDrawio([diagram], new Map([['d', elements]]));
-    expect(xml).toMatch(/id="f" value="Payments &amp; billing"[^>]*container=1/);
+    expect(xml).toMatch(/id="f" value="Payments &amp;amp; billing"[^>]*container=1/);
     expect(xml).toMatch(/id="api"[^>]*parent="f"/);
     expect(xml).toMatch(/id="web"[^>]*parent="1"/);
 

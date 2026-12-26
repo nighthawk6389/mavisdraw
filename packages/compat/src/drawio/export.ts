@@ -1,3 +1,4 @@
+import { labelHtml } from '../html';
 import { canLink, compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
 import type {
   MavisElement,
@@ -157,6 +158,7 @@ function frameToMxCell(el: FrameElement, parent: string): string {
     ['container', '1'],
     ['collapsible', '0'],
     ['dropTarget', '1'],
+    ['html', '1'],
     ['fillColor', el.fillStyle === 'none' ? 'none' : el.backgroundColor],
     ['strokeColor', el.strokeColor],
     ['strokeWidth', String(el.strokeWidth)],
@@ -167,7 +169,7 @@ function frameToMxCell(el: FrameElement, parent: string): string {
   if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
   return (
-    `        <mxCell id="${el.id}" value="${escapeXml(el.name)}" ` +
+    `        <mxCell id="${el.id}" value="${htmlValue({ text: el.name })}" ` +
     `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
@@ -226,7 +228,7 @@ function shapeToMxCell(
 
   // Merge bound text into value
   const boundText = boundTextMap.get(el.id);
-  const value = boundText ? escapeXml(boundText.text) : '';
+  const value = boundText ? htmlValue(boundText) : '';
 
   return (
     `        <mxCell id="${el.id}" value="${value}" ` +
@@ -256,7 +258,7 @@ function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): 
     `<mxCell ${id}${value}style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `            ${geometry}\n` +
     `          </mxCell>`;
-  const label = escapeXml(el.label || 'Nested diagram');
+  const label = htmlValue({ text: el.label || 'Nested diagram' });
   if (el.targetDiagramId && pages.has(el.targetDiagramId)) {
     return (
       `        <UserObject id="${el.id}" label="${label}" ` +
@@ -278,7 +280,7 @@ function textToMxCell(el: TextElement, parent: string): string {
   styles.set('strokeColor', el.strokeColor);
 
   return (
-    `        <mxCell id="${el.id}" value="${escapeXml(el.text)}" ` +
+    `        <mxCell id="${el.id}" value="${htmlValue(el)}" ` +
     `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
@@ -320,7 +322,7 @@ function linearToMxCell(
 
   // Merge bound text
   const boundText = boundTextMap.get(el.id);
-  const value = boundText ? escapeXml(boundText.text) : '';
+  const value = boundText ? htmlValue(boundText) : '';
 
   let waypoints = '';
   if (el.points.length > 2) {
@@ -340,6 +342,10 @@ function linearToMxCell(
     `        </mxCell>`
   );
 }
+
+/** A label's value: draw.io reads it as HTML (`html=1`), so that's how it's written. */
+const htmlValue = (label: Pick<TextElement, 'text' | 'runs'>) =>
+  escapeXml(labelHtml(label, { bold: 'b', italic: 'i' }));
 
 function escapeXml(str: string): string {
   return str

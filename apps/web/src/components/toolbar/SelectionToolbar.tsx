@@ -1,5 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, Ellipsis, Link2, LockOpen, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  Bold,
+  ChevronDown,
+  Ellipsis,
+  Link2,
+  LockOpen,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import type { LinearElement, MavisElement, RoutingMode, TextElement } from '@mavisdraw/types';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
@@ -10,6 +18,7 @@ import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { styleColor } from '../../editor/canvasStyle';
 import * as actions from '../../editor/actions';
 import { isNote } from '../../editor/notes';
+import { applyFont, commonFormat, formatTexts, textsOf } from '../../editor/textFormat';
 import {
   applyStyle,
   BACKGROUND_COLORS,
@@ -27,6 +36,7 @@ import Select from '../ui/Select';
 import ColorPicker from './ColorPicker';
 import { selectionStyleKey } from './StylePanel';
 import { placeToolbar } from './placeToolbar';
+import { FormatButtons } from './TextFormatBar';
 
 const isConnector = (el: MavisElement): el is LinearElement =>
   el.type === 'arrow' || el.type === 'line';
@@ -70,7 +80,7 @@ export default function SelectionToolbar({
   const styleKey = useElementsStore((s) => selectionStyleKey(s.elements, selectedIds));
   const panelOpen = useUIStore((s) => s.showStylePanel);
   const canvasStyle = useCanvasStyleStore((s) => s.style);
-  const [picking, setPicking] = useState<'fill' | 'stroke' | null>(null);
+  const [picking, setPicking] = useState<'fill' | 'stroke' | 'text' | null>(null);
   const [pressing, setPressing] = useState(false);
   const linkEditorFor = useUIStore((s) => s.linkEditorFor);
   const link = useElementsStore((s) =>
@@ -223,8 +233,11 @@ export default function SelectionToolbar({
   const stroke = common(inked, (el) => el.strokeColor);
   const route = common(connectors, (el) => (el.autoRoute ? 'auto' : el.routingMode));
   const size = common(texts, (t) => t.fontSize);
+  // (A note's words too: their size is its own, not how they're written)
+  const written = textsOf(selected);
+  const look = commonFormat(written);
 
-  const togglePalette = (which: 'fill' | 'stroke') => {
+  const togglePalette = (which: 'fill' | 'stroke' | 'text') => {
     useUIStore.getState().setLinkEditorFor(null);
     setPicking((p) => (p === which ? null : which));
   };
@@ -314,16 +327,21 @@ export default function SelectionToolbar({
               placeholder={size === null ? 'Mixed' : `${Math.round(size)} px`}
               options={SIZES}
               onChange={(value) =>
-                applyStyle(
-                  texts,
-                  () => ({ fontSize: Number(value) }) as Partial<MavisElement>,
-                  { fontSize: Number(value) },
-                  undoKey('fontSize'),
-                )
+                applyFont(texts, { fontSize: Number(value) }, undoKey('fontSize'))
               }
             />
           )}
         </>
+      )}
+      {!locked && written.length > 0 && (
+        <IconButton
+          label="Text format"
+          icon={Bold}
+          tipSide="top"
+          aria-expanded={picking === 'text'}
+          className={look.bold || look.italic || look.list ? 'text-ui-accent' : ''}
+          onClick={() => togglePalette('text')}
+        />
       )}
       {!locked && linkable && (
         <IconButton
@@ -379,7 +397,15 @@ export default function SelectionToolbar({
           />
         </div>
       )}
-      {picking && (
+      {picking === 'text' && written.length > 0 && !locked && (
+        <div
+          className="ui-popover absolute left-[min(0px,calc(var(--room)-9.5rem))] p-1 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
+          data-testid="text-format-popover"
+        >
+          <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
+        </div>
+      )}
+      {(picking === 'fill' || picking === 'stroke') && (
         <div
           className="ui-popover absolute left-[min(0px,calc(var(--room)-14rem))] w-56 p-2.5 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
           data-testid="selection-palette"

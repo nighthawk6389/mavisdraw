@@ -134,6 +134,7 @@ function labelSize(
       label.fontSize,
       label.fontFamily,
       label.lineHeight,
+      label.runs,
     );
     return { width: size.width + LABEL_MARGIN, height: size.height + LABEL_MARGIN / 2 };
   }

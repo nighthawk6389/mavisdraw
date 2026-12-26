@@ -20,6 +20,8 @@ import PatternPicker, { type PatternChoice } from './PatternPicker';
 import { recolourFor } from '../../editor/patternStyle';
 import { stencilById } from '@mavisdraw/export/library';
 import { isNote } from '../../editor/notes';
+import { applyFont, commonFormat, formatTexts } from '../../editor/textFormat';
+import { FormatButtons } from './TextFormatBar';
 import type {
   MavisElement,
   FillStyle,
@@ -454,6 +456,12 @@ export default function StylePanel({
     [applyEach, textTargets],
   );
 
+  /** A font, or a size of it, with the room it takes. */
+  const setFont = (font: Parameters<typeof applyFont>[1], coalesce?: string) =>
+    preview
+      ? useStylePrefs.getState().remember(font)
+      : applyFont(textTargets, font, `${coalesce ?? 'panel'}:${selectionKey}`);
+
   // Connector-only settings (routing, arrowheads) for the selected lines and
   // arrows, or the next one drawn: remembered for new ones (Excalidraw)
   const linearTargets = useMemo(
@@ -543,6 +551,7 @@ export default function StylePanel({
   };
 
   const hasTextSelected = textTargets.length > 0;
+  const writtenTexts = textTargets.filter((t) => t.text?.trim());
   const hasShapeSelected = targets.some((el) => ICON_SHAPES.has(el.type));
   const hasLinearSelected = targets.some((el) => el.type === 'arrow' || el.type === 'line');
   // Only the controls that apply: fill for shapes, outline width and style
@@ -952,7 +961,7 @@ export default function StylePanel({
               size="sm"
               value={commonText('fontFamily') ?? textTargets[0]?.fontFamily ?? 'hand-drawn'}
               options={FONT_FAMILIES}
-              onChange={(fontFamily: FontFamily) => applyToText({ fontFamily })}
+              onChange={(fontFamily: FontFamily) => setFont({ fontFamily })}
             />
           </Section>
 
@@ -969,9 +978,19 @@ export default function StylePanel({
               })()}
               placeholder="Mixed"
               parse={parseFontSize}
-              onCommit={(size) => applyToText({ fontSize: Number(size) }, 'fontSize')}
+              onCommit={(size) => setFont({ fontSize: Number(size) }, 'fontSize')}
             />
           </Section>
+          )}
+
+          {/* Bold, italic, lists: of words there are, not of the next text's */}
+          {!preview && writtenTexts.length > 0 && (
+            <Section label="Format">
+              <FormatButtons
+                value={commonFormat(writtenTexts)}
+                onPick={(format) => formatTexts(format, writtenTexts)}
+              />
+            </Section>
           )}
 
           {/* Text Alignment */}

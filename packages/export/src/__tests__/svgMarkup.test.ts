@@ -454,3 +454,35 @@ describe('links on shapes', () => {
     expect(badgeTurn).toBe(-shapeTurn);
   });
 });
+
+describe('formatted text', () => {
+  const text = (extra: object) =>
+    el({
+      ...(rect as unknown as Record<string, unknown>),
+      id: 'words',
+      type: 'text',
+      containerId: null,
+      fontSize: 20,
+      fontFamily: 'sans-serif',
+      textAlign: 'center',
+      verticalAlign: 'top',
+      lineHeight: 1.25,
+      ...extra,
+    });
+
+  it('is bold and italic where it is, and escaped', () => {
+    const svg = renderSvgMarkup([
+      text({ text: 'a <b>', runs: [{ text: 'a ' }, { text: '<b>', bold: true, italic: true }] }),
+    ]);
+    expect(svg).toMatch(/<tspan[^>]*font-weight="700"[^>]*>&lt;b&gt;<\/tspan>/);
+    expect(svg).toContain('font-style="italic"');
+    expect(svg).not.toContain('<b>');
+  });
+
+  it('starts the items of a centred list in one column', () => {
+    const svg = renderSvgMarkup([text({ text: '• a\n• longer' })]);
+    const xs = [...svg.matchAll(/<tspan x="([\d.-]+)"/g)].map((m) => m[1]);
+    expect(xs).toHaveLength(2);
+    expect(xs[0]).toBe(xs[1]);
+  });
+});

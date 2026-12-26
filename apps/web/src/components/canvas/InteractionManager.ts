@@ -2920,7 +2920,14 @@ export class InteractionManager {
       );
       const x = handle === 'middle-left' ? sb.x + sb.width - width : sb.x;
       const height = Math.max(
-        wrappedTextHeight(text.text, width, text.fontSize, text.fontFamily, text.lineHeight),
+        wrappedTextHeight(
+          text.text,
+          width,
+          text.fontSize,
+          text.fontFamily,
+          text.lineHeight,
+          text.runs,
+        ),
         text.fontSize * text.lineHeight,
       );
       this.callbacks.updateElementsSilent([

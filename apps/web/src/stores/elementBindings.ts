@@ -115,7 +115,7 @@ export function boundTextBox(
 const ICON_GAP = 4;
 
 /** What of a label decides where it goes in its shape. */
-type LabelLayout = Pick<TextElement, 'text' | 'fontSize' | 'fontFamily' | 'lineHeight'> &
+type LabelLayout = Pick<TextElement, 'text' | 'runs' | 'fontSize' | 'fontFamily' | 'lineHeight'> &
   Partial<Pick<TextElement, 'textAlign' | 'verticalAlign'>>;
 
 /**
@@ -157,13 +157,14 @@ const noteFonts = new Map<string, number>();
  */
 export function noteFontSize(note: MavisElement, label: LabelLayout): number {
   const box = boundTextBox(note);
-  const { text, fontFamily, lineHeight } = label;
-  const key = `${box.width}|${box.height}|${fontFamily}|${lineHeight}|${text}`;
+  const { text, runs, fontFamily, lineHeight } = label;
+  const look = runs ? JSON.stringify(runs) : '';
+  const key = `${box.width}|${box.height}|${fontFamily}|${lineHeight}|${look}|${text}`;
   const known = noteFonts.get(key);
   if (known !== undefined) return known;
   const words = text.split(/\s+/).filter(Boolean);
   const fits = (size: number) =>
-    wrappedTextSize(text, box.width, size, fontFamily, lineHeight).height <= box.height &&
+    wrappedTextSize(text, box.width, size, fontFamily, lineHeight, runs).height <= box.height &&
     words.every(
       (w) => wrappedTextSize(w, Infinity, size, fontFamily, lineHeight).width <= box.width,
     );
@@ -196,6 +197,7 @@ function labelFit(shape: MavisElement, label: LabelLayout) {
     labelSizeIn(shape, label).fontSize ?? label.fontSize,
     label.fontFamily,
     label.lineHeight,
+    label.runs,
   );
   return { box, size, reach: iconReach(shape, box, size.width, label.textAlign) };
 }

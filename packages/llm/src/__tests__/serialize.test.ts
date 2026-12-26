@@ -668,3 +668,40 @@ describe('datastores, queues and icons', () => {
     expect(again).toContain('- [rectangle] "API" (icon: server)');
   });
 });
+
+describe('labels over several lines (lists)', () => {
+  it('are one line each, and read back as components with their connections', () => {
+    const label = (id: string, containerId: string, text: string) =>
+      ({ ...makeBase(), id, type: 'text', containerId, text }) as unknown as TextElement;
+    const box = (id: string, labelId: string) =>
+      ({
+        ...makeBase({ boundElements: [{ id: labelId, type: 'text' }] }),
+        id,
+        type: 'rectangle',
+      }) as unknown as RectangleElement;
+    const scene = {
+      diagrams: [makeDiagram('root', 'Shop')],
+      rootDiagramId: 'root',
+      elements: [
+        box('a', 'ta'),
+        label('ta', 'a', 'Orders "v2"\n• pays\n• ships'),
+        box('b', 'tb'),
+        label('tb', 'b', 'DB'),
+        {
+          ...makeBase(),
+          id: 'c',
+          type: 'arrow',
+          points: [],
+          startBinding: { elementId: 'a', gap: 0 },
+          endBinding: { elementId: 'b', gap: 0 },
+        } as unknown as LinearElement,
+      ],
+    } as unknown as MavisDrawScene;
+
+    const markdown = serializeScene(scene);
+    expect(markdown).toContain(`- "Orders 'v2' • pays • ships" --> "DB"`);
+    const read = deserializeScene(markdown);
+    expect(read.elements.filter((el) => el.type === 'rectangle')).toHaveLength(2);
+    expect(read.elements.filter((el) => el.type === 'arrow')).toHaveLength(1);
+  });
+});

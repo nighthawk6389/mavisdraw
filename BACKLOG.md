@@ -266,7 +266,14 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), bold/italic/lists in text, tables and swimlanes.
+**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), ~~bold/italic/lists in text~~ (done: `Mod+B`, `Mod+I`, `Mod+Shift+8`/`7`, or `- ` at the start of a line; `packages/math/src/richText.ts`), tables and swimlanes.
+
+**Text formatting, still to do**:
+
+- **Pasting from another page or app brings in the words only** (`apps/web/src/editor/richTextField.ts`): `readRuns` could read its bold and italic, and lists need turning into markers (as `packages/compat/src/html.ts` does for draw.io).
+- **A shape's whole label is its component's name**, list and all, on one line in panels, search and the Markdown. Its first line would do when a list follows, but a rename writes the whole label (`packages/llm/src/labels.ts`, `apps/web/src/services/modelSync.ts`).
+- **No strikethrough, code or links on words**, and names of nested systems and frames can't be formatted.
+- **Labels on draw.io connectors aren't imported** (`packages/compat/src/drawio/import.ts` makes a label for a `vertex` only; draw.io also keeps them in `edgeLabel` children).
 
 **Links on shapes, still to do**:
 

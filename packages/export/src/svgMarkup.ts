@@ -19,11 +19,18 @@ import {
   frameInk,
   frameLinkRoom,
   isElbowObstacle,
+  layoutLines,
+  lineOffsets,
+  linesWidth,
+  measureRuns,
+  plainText,
+  sliceRuns,
+  textRuns,
   linkName,
   parseLink,
   pointAlongPolyline,
-  wrapLines,
   routeElbow,
+  type TextFormat,
   smoothCurveSegments,
   type ElbowBox,
 } from '@mavisdraw/math';
@@ -566,8 +573,58 @@ const FONTS: Record<string, string> = {
 const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 /** Rough text width without a font engine (good enough for a label's backdrop). */
-function approxWidth(line: string, size: number, family: string): number {
-  return line.length * size * (family === 'sans-serif' ? 0.55 : 0.6);
+function approxWidth(line: string, size: number, family: string, format?: TextFormat): number {
+  return line.length * size * (family === 'sans-serif' ? 0.55 : 0.6) * (format?.bold ? 1.06 : 1);
+}
+
+/** A text's lines, wrapped to a width, and the runs they're cut from. */
+function laidOut(label: TextElement, size: number, maxWidth: number) {
+  const runs = textRuns({ text: String(label.text ?? ''), runs: label.runs });
+  const lines = layoutLines(
+    plainText(runs),
+    maxWidth,
+    measureRuns(runs, (s, format) => approxWidth(s, size, label.fontFamily, format)),
+  );
+  return { runs, lines };
+}
+
+/**
+ * Laid-out lines in a box `width` wide from `x`, the first one's baseline at
+ * `y`, as tspans. The viewer places each line by its middle or its end, as
+ * it's aligned (the widths here are estimates); a list's from its left.
+ */
+function lineSpans(
+  { runs, lines }: ReturnType<typeof laidOut>,
+  at: { x: number; y: number; width: number; lineHeight: number; align: string; space: number },
+): string {
+  const align = at.align === 'center' || at.align === 'right' ? at.align : 'left';
+  const anchor = { left: 'start', center: 'middle', right: 'end' }[align];
+  const edge = { left: 0, center: at.width / 2, right: at.width }[align];
+  const offsets = lineOffsets(lines, at.width, align);
+  return lines
+    .map((line, i) => {
+      let words = sliceRuns(runs, line.from, line.to);
+      let x = at.x + edge;
+      let own = anchor;
+      if (line.list !== null) {
+        // Leading spaces, a nested item's, aren't kept in SVG: they're in its x
+        const all = plainText(words);
+        const indent = all.length - all.trimStart().length;
+        words = sliceRuns(words, indent);
+        x = at.x + offsets[i] + indent * at.space;
+        own = 'start';
+      }
+      const inner = words
+        .map((r) => {
+          const look =
+            (r.bold ? ' font-weight="700"' : '') + (r.italic ? ' font-style="italic"' : '');
+          return look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
+        })
+        .join('');
+      const placed = own === anchor ? '' : ` text-anchor="${own}"`;
+      return `<tspan x="${num(x)}" y="${num(at.y + i * at.lineHeight)}"${placed}>${inner}</tspan>`;
+    })
+    .join('');
 }
 
 /** Where a connector's label sits: `labelPosition` (the middle when unset) along its route as drawn. */
@@ -613,21 +670,21 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
 function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx): string {
   const size = num(label.fontSize) || 16;
   // Wrapped at the width the editor wraps it at
-  const lines = wrapLines(String(label.text ?? ''), CONNECTOR_LABEL_WIDTH, (l) =>
-    approxWidth(l, size, label.fontFamily),
-  );
-  if (!lines.some((l) => l.trim())) return '';
+  const laid = laidOut(label, size, CONNECTOR_LABEL_WIDTH);
+  if (!String(label.text ?? '').trim()) return '';
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   const [mx, my] = connectorMidpoint(connector, ctx);
-  const width = Math.max(...lines.map((l) => approxWidth(l, size, label.fontFamily)));
-  const height = lines.length * lineHeight;
+  const width = linesWidth(laid.lines);
+  const height = laid.lines.length * lineHeight;
   const family = FONTS[label.fontFamily] ?? SANS;
-  const tspans = lines
-    .map(
-      (line, i) =>
-        `<tspan x="${num(mx)}" y="${num(my - height / 2 + size + i * lineHeight)}">${escapeXml(line)}</tspan>`,
-    )
-    .join('');
+  const tspans = lineSpans(laid, {
+    x: mx - width / 2,
+    y: my - height / 2 + size,
+    width,
+    lineHeight,
+    align: 'center',
+    space: approxWidth(' ', size, label.fontFamily),
+  });
   return (
     `<rect x="${num(mx - width / 2 - 6)}" y="${num(my - height / 2 - 2)}" width="${num(width + 12)}" height="${num(height + 4)}" rx="4" fill="${ctx.pal.background}" />` +
     `<text font-family="${family}" font-size="${size}" fill="${strokeOf(label, ctx)}" text-anchor="middle">${tspans}</text>`
@@ -640,25 +697,20 @@ function text(el: TextElement, ctx: Ctx): string {
   const w = num(el.width);
   // A label in a shape, or free text given a width, wraps within it, as in the editor
   const wraps = !!el.containerId || el.autoResize === false;
-  const lines = wraps
-    ? wrapLines(String(el.text ?? ''), w, (l) => approxWidth(l, size, el.fontFamily))
-    : String(el.text ?? '').split('\n');
+  const laid = laidOut(el, size, wraps ? w : Infinity);
   const h = num(el.height);
-  const [anchor, x] =
-    el.textAlign === 'center'
-      ? ['middle', w / 2]
-      : el.textAlign === 'right'
-        ? ['end', w]
-        : ['start', 0];
-  const total = lines.length * lineHeight;
+  const anchor = el.textAlign === 'center' ? 'middle' : el.textAlign === 'right' ? 'end' : 'start';
+  const total = laid.lines.length * lineHeight;
   const top =
     el.verticalAlign === 'middle' ? (h - total) / 2 : el.verticalAlign === 'bottom' ? h - total : 0;
-  const tspans = lines
-    .map(
-      (line, i) =>
-        `<tspan x="${num(x)}" y="${num(top + size + i * lineHeight)}">${escapeXml(line)}</tspan>`,
-    )
-    .join('');
+  const tspans = lineSpans(laid, {
+    x: 0,
+    y: top + size,
+    width: w,
+    lineHeight,
+    align: el.textAlign,
+    space: approxWidth(' ', size, el.fontFamily),
+  });
   const family = FONTS[el.fontFamily] ?? SANS;
   // Dark ink on a light fill (a sticky note) stays dark on a dark page
   const holder = el.containerId ? ctx.byId.get(el.containerId) : undefined;

@@ -19,6 +19,7 @@ import { loadDiagramElements } from '../../services/diagramSync';
 import { getCanvasController } from '../canvas/canvasController';
 import * as actions from '../../editor/actions';
 import { editSelectionLink } from '../../editor/links';
+import { toggleFormat, toggleListFormat } from '../../editor/textFormat';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
 import { useModalDialog } from '../ui/useModalDialog';
@@ -286,6 +287,21 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         title: 'Put in a frame (selection)',
         run: () => void actions.frameSelection(),
       },
+      ...(
+        [
+          ['bold', 'Bold (selection)', 'Mod+B', () => toggleFormat('bold')],
+          ['italic', 'Italic (selection)', 'Mod+I', () => toggleFormat('italic')],
+          ['bullets', 'Bulleted list (selection)', 'Mod+Shift+8', () => toggleListFormat('bullet')],
+          ['numbers', 'Numbered list (selection)', 'Mod+Shift+7', () => toggleListFormat('number')],
+        ] as const
+      ).map(([id, title, keys, run]) => ({
+        id: `cmd-${id}`,
+        kind: 'command' as const,
+        title,
+        subtitle: 'The text in the selected shapes',
+        hint: shortcut(keys),
+        run: () => void run(),
+      })),
       {
         id: 'cmd-link',
         kind: 'command',

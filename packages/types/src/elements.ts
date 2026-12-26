@@ -195,9 +195,23 @@ export interface LinearElement extends BaseElement {
   labelPosition?: number;
 }
 
+/** A stretch of text in one format. */
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
 export interface TextElement extends BaseElement {
   type: 'text';
+  /** The words alone, list markers ("• ", "1. ") included: what search, names and exports read. */
   text: string;
+  /**
+   * The same words with their bold and italic; absent when there's none.
+   * Read it with `textRuns` (@mavisdraw/math): `text` may have been changed
+   * since by something that knows only the words (a rename, an agent).
+   */
+  runs?: TextRun[];
   fontSize: number;
   fontFamily: FontFamily;
   textAlign: TextAlign;

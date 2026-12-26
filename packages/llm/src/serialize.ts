@@ -10,7 +10,6 @@ import type {
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { getBoundText, getElementLabel } from './labels.js';
-import { isNote } from './model.js';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -62,8 +61,11 @@ export function serializeScene(scene: MavisDrawScene, projectName?: string): str
   return lines.join('\n');
 }
 
-/** Names that can run over lines, or quote things, on one line here. */
+/** Names can run over lines (a list), or quote things: here they're on one line, in quotes. */
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+
+const labelLine = (el: MavisElement, elementMap: Map<string, MavisElement>) =>
+  oneLine(getElementLabel(el, elementMap));
 
 // ── Internals ───────────────────────────────────────────────
 
@@ -82,7 +84,7 @@ function serializeDiagram(
   const headingPrefix = '#'.repeat(Math.min(depth + 2, 6));
 
   if (depth > 0) {
-    lines.push(`${headingPrefix} ${diagram.title}`);
+    lines.push(`${headingPrefix} ${oneLine(diagram.title)}`);
     lines.push('');
   }
 
@@ -110,9 +112,7 @@ function serializeDiagram(
     lines.push('');
 
     for (const el of shapes) {
-      const given = getElementLabel(el, elementMap);
-      // A note can run over several lines, and quote things: one line here
-      const label = isNote(el) ? oneLine(given) : given;
+      const label = labelLine(el, elementMap);
       const connectedTo = getConnections(el.id, connections, elementMap);
       let line = `- [${el.type}] "${label}"`;
       // What it stands for: a topic, a cache, a dead-letter queue…
@@ -128,9 +128,9 @@ function serializeDiagram(
 
     for (const portal of portals) {
       const targetDiagram = diagramMap.get(portal.targetDiagramId);
-      let line = `- [portal] "${portal.label}"`;
+      let line = `- [portal] "${oneLine(portal.label)}"`;
       if (targetDiagram) {
-        line += ` → drills into "${targetDiagram.title}"`;
+        line += ` → drills into "${oneLine(targetDiagram.title)}"`;
       }
       lines.push(line);
 
@@ -144,8 +144,8 @@ function serializeDiagram(
     for (const frame of frames) {
       const names = frameContents(frame, diagramElements)
         .filter((el) => el.type !== 'arrow' && el.type !== 'line' && el.type !== 'freedraw')
-        .map((el) => `"${oneLine(getElementLabel(el, elementMap))}"`);
-      const name = oneLine(getElementLabel(frame, elementMap));
+        .map((el) => `"${labelLine(el, elementMap)}"`);
+      const name = labelLine(frame, elementMap);
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
       pushLink(frame, diagramMap, lines);
     }
@@ -165,11 +165,11 @@ function serializeDiagram(
         const toEl = conn.endBinding ? elementMap.get(conn.endBinding.elementId) : null;
         if (!fromEl || !toEl) continue;
 
-        const fromLabel = getElementLabel(fromEl, elementMap);
-        const toLabel = getElementLabel(toEl, elementMap);
+        const fromLabel = labelLine(fromEl, elementMap);
+        const toLabel = labelLine(toEl, elementMap);
 
         // Check for bound text label on the arrow
-        const arrowLabel = getBoundText(conn, elementMap);
+        const arrowLabel = oneLine(getBoundText(conn, elementMap) ?? '');
         const arrowType = conn.type === 'arrow' ? '-->' : '---';
 
         if (arrowLabel) {
@@ -215,7 +215,7 @@ function getConnections(
   for (const conn of connections) {
     if (conn.startBinding?.elementId === elementId && conn.endBinding) {
       const target = elementMap.get(conn.endBinding.elementId);
-      if (target) targets.push(getElementLabel(target, elementMap));
+      if (target) targets.push(labelLine(target, elementMap));
     }
   }
   return targets;

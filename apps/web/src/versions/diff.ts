@@ -34,6 +34,7 @@ const STYLE = new Set([
   'fontSize',
   'fontFamily',
   'textAlign',
+  'runs',
   'renderMode',
   'startArrowhead',
   'endArrowhead',
@@ -95,6 +96,8 @@ function describe(
   if (after.type === 'text' && changed.has('text')) {
     details.push(`Text ${quote(String(b.text ?? ''))} → ${quote(String(a.text ?? ''))}`);
   }
+  // (Its bold and italic hold the words too: said once is enough)
+  if (changed.has('text')) changed.delete('runs');
   changed.delete('text');
   changed.delete('label');
   changed.delete('name');

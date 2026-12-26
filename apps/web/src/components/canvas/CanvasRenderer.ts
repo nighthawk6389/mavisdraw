@@ -8,6 +8,7 @@ import type {
   RectangleElement,
   LinearElement,
   TextElement,
+  TextRun,
   ImageElement,
   PortalElement,
   Point,
@@ -47,8 +48,17 @@ import {
 
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
-import { wrapLines } from '../../utils/textLayout';
-import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
+import {
+  CONNECTOR_LABEL_WIDTH,
+  formatOf,
+  layoutLines,
+  lineOffsets,
+  linesWidth,
+  measureRuns,
+  sliceRuns,
+  textRuns,
+  type TextLine,
+} from '@mavisdraw/math';
 import { CANVAS_BACKGROUND, dressElement, type CanvasStyle } from '../../editor/canvasStyle';
 
 /** Shapes that sit on the board as cards (the board style's shadow). */
@@ -1672,7 +1682,6 @@ export class CanvasRenderer {
       text,
       fontSize,
       fontFamily,
-      textAlign,
       strokeColor,
       width,
       height,
@@ -1682,14 +1691,13 @@ export class CanvasRenderer {
 
     if (!text) return;
 
-    ctx.font = cssFont(fontSize, fontFamily);
     ctx.fillStyle = strokeColor;
-    ctx.textAlign = textAlign;
     ctx.textBaseline = 'alphabetic';
 
     // Text in a shape, or free text given a width, wraps within it
-    const maxWidth = containerId || element.autoResize === false ? width : undefined;
-    const lines = maxWidth ? this.wrapText(ctx, text, maxWidth) : text.split('\n');
+    const wraps = !!width && (!!containerId || element.autoResize === false);
+    const runs = textRuns(element);
+    const lines = this.textLines(ctx, element, runs, wraps ? width : Infinity);
     const lineHeightPx = fontSize * lineHeight;
 
     // Compute vertical starting position based on verticalAlign
@@ -1707,24 +1715,42 @@ export class CanvasRenderer {
         startY = 0;
     }
 
-    // Horizontal anchor
-    let anchorX: number;
-    switch (textAlign) {
-      case 'center':
-        anchorX = width / 2;
-        break;
-      case 'right':
-        anchorX = width;
-        break;
-      case 'left':
-      default:
-        anchorX = 0;
-    }
-
+    ctx.font = cssFont(fontSize, fontFamily);
     const baseline = baselineInLine(ctx, fontSize, lineHeightPx);
-    for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], anchorX, startY + baseline + i * lineHeightPx);
+    this.drawLines(ctx, element, runs, lines, 0, startY + baseline, width);
+  }
+
+  /** Draw laid-out text in a box `width` wide from `x`, its first baseline at `y`. */
+  private drawLines(
+    ctx: CanvasRenderingContext2D,
+    label: TextElement,
+    runs: TextRun[],
+    lines: TextLine[],
+    x: number,
+    y: number,
+    width: number,
+  ): void {
+    const { text, fontSize, fontFamily, textAlign } = label;
+    const lineHeightPx = fontSize * label.lineHeight;
+    const align = textAlign === 'center' || textAlign === 'right' ? textAlign : 'left';
+    // Words in one format, not in a list: the canvas aligns the line itself
+    if (runs.length <= 1 && lines.every((l) => l.list === null)) {
+      ctx.font = cssFont(fontSize, fontFamily, formatOf(runs[0]));
+      ctx.textAlign = align;
+      const at = align === 'center' ? x + width / 2 : align === 'right' ? x + width : x;
+      lines.forEach((l, i) => ctx.fillText(text.slice(l.from, l.to), at, y + i * lineHeightPx));
+      return;
     }
+    ctx.textAlign = 'left';
+    const offsets = lineOffsets(lines, width, align);
+    lines.forEach((l, i) => {
+      let at = x + offsets[i];
+      for (const part of sliceRuns(runs, l.from, l.to)) {
+        ctx.font = cssFont(fontSize, fontFamily, formatOf(part));
+        ctx.fillText(part.text, at, y + i * lineHeightPx);
+        at += ctx.measureText(part.text).width;
+      }
+    });
   }
 
   /**
@@ -1741,12 +1767,11 @@ export class CanvasRenderer {
     const lineHeightPx = label.fontSize * label.lineHeight;
 
     ctx.save();
-    ctx.font = cssFont(label.fontSize, label.fontFamily);
     // Wrapped at a width, as edited and exported, rather than one long line
-    const lines = wrapLines(label.text, CONNECTOR_LABEL_WIDTH, (s) => ctx.measureText(s).width);
+    const runs = textRuns(label);
+    const lines = this.textLines(ctx, label, runs, CONNECTOR_LABEL_WIDTH);
     ctx.globalAlpha = label.opacity / 100;
-    let width = 0;
-    for (const line of lines) width = Math.max(width, ctx.measureText(line).width);
+    const width = linesWidth(lines);
     const height = lines.length * lineHeightPx;
     const padX = 6;
     const padY = 2;
@@ -1757,12 +1782,13 @@ export class CanvasRenderer {
     ctx.fill();
 
     ctx.fillStyle = label.strokeColor;
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
+    ctx.font = cssFont(label.fontSize, label.fontFamily);
     const baseline = baselineInLine(ctx, label.fontSize, lineHeightPx);
-    lines.forEach((line, i) => {
-      ctx.fillText(line, mid.x, mid.y - height / 2 + baseline + i * lineHeightPx);
-    });
+    // (Centred on its line however its text is aligned)
+    const centred: TextElement = { ...label, textAlign: 'center' };
+    const top = mid.y - height / 2 + baseline;
+    this.drawLines(ctx, centred, runs, lines, mid.x - width / 2, top, width);
     ctx.restore();
   }
 
@@ -1771,33 +1797,33 @@ export class CanvasRenderer {
     return connectorLabelPoint(el, this.elementsMap);
   }
 
-  /**
-   * Word-wrap text to fit within maxWidth.
-   */
-  /** Wrapped label lines by font, width and text: measuring every frame was most of a pan. */
-  private wrapCache = new Map<string, string[]>();
+  /** Laid-out label lines by font, width and words: measuring every frame was most of a pan. */
+  private wrapCache = new Map<string, TextLine[]>();
 
   /** Fonts changed (a web font finished loading): wrapped widths are stale. */
   clearTextLayoutCache(): void {
     this.wrapCache.clear();
   }
 
-  private wrapText(
+  private textLines(
     ctx: CanvasRenderingContext2D,
-    text: string,
+    label: TextElement,
+    runs: TextRun[],
     maxWidth: number,
-  ): string[] {
-    const cacheKey = `${ctx.font}\u0000${maxWidth}\u0000${text}`;
+  ): TextLine[] {
+    const { text, fontSize, fontFamily } = label;
+    const look = runs.map((r) => `${r.text.length}${r.bold ? 'b' : ''}${r.italic ? 'i' : ''}`);
+    const cacheKey = `${fontSize}|${fontFamily}|${maxWidth}|${look.join()}\u0000${text}`;
     const cached = this.wrapCache.get(cacheKey);
     if (cached) return cached;
-    const lines = this.measureWrap(ctx, text, maxWidth);
+    const measure = measureRuns(runs, (s, format) => {
+      ctx.font = cssFont(fontSize, fontFamily, format);
+      return ctx.measureText(s).width;
+    });
+    const lines = layoutLines(text, maxWidth, measure);
     if (this.wrapCache.size >= 10_000) this.wrapCache.clear();
     this.wrapCache.set(cacheKey, lines);
     return lines;
-  }
-
-  private measureWrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-    return wrapLines(text, maxWidth, (line) => ctx.measureText(line).width);
   }
 
   /**

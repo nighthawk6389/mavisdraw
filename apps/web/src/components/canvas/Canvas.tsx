@@ -1,4 +1,12 @@
-import React, { useRef, useEffect, useCallback, useMemo, useState, Suspense } from 'react';
+import React, {
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useState,
+  Suspense,
+} from 'react';
 import { lazyPanel } from '../../utils/lazyPanel';
 import { CanvasRenderer } from './CanvasRenderer';
 import type { RenderState, RemoteSelectionInfo } from './CanvasRenderer';
@@ -26,10 +34,10 @@ const DiffOverlay = lazyPanel(() => import('../version/DiffOverlay'), 'Comparing
 import { useCommentsStore } from '../../stores/commentsStore';
 import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
-import { cssFont, measureText, whenFontsReady } from '../../utils/fonts';
-import { wrappedTextHeight, wrappedTextSize } from '../../utils/textLayout';
+import { cssFont, whenFontsReady } from '../../utils/fonts';
+import { listLines } from '../../utils/textLayout';
 import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
-import { isLinear, sizeToFitLabel } from '../../stores/elementBindings';
+import { isLinear } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import ShapeOffer from './ShapeOffer';
@@ -73,6 +81,9 @@ import type {
 import { useThemeStore } from '../../stores/themeStore';
 import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import CanvasAnnouncer from './CanvasAnnouncer';
+import TextFormatBar from '../toolbar/TextFormatBar';
+import { RichTextField } from '../../editor/richTextField';
+import { fittedText, isBlank, writtenChange } from '../../editor/textFormat';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
 
@@ -106,6 +117,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const interactiveCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const textEditorRef = useRef<HTMLDivElement>(null);
+  /** What's written in it, while text is being edited. */
+  const textFieldRef = useRef<RichTextField | null>(null);
+  const [textField, setTextField] = useState<RichTextField | null>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const interactionRef = useRef<InteractionManager | null>(null);
   const animatingRef = useRef(false);
@@ -500,15 +514,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     streamTimerRef.current = window.setTimeout(() => {
       streamTimerRef.current = null;
       const id = editingIdRef.current;
-      const editor = textEditorRef.current;
-      if (!id || !editor) return;
-      const text = (editor.innerText ?? editor.textContent ?? '')
-        .replace(/\r\n?/g, '\n')
-        .replace(/\n+$/, '');
+      const field = textFieldRef.current;
+      if (!id || !field) return;
+      const value = field.value();
       const store = useElementsStore.getState();
       const el = store.elements.get(id);
-      if (!el || el.isDeleted || el.type !== 'text' || (el as TextElement).text === text) return;
-      store.updateElementSilent(id, { text } as Partial<MavisElement>);
+      if (!el || el.isDeleted || el.type !== 'text') return;
+      const same = el.text === value.text && JSON.stringify(el.runs) === JSON.stringify(value.runs);
+      if (!same) store.updateElementSilent(id, writtenChange(el, value) as Partial<MavisElement>);
     }, 150);
   }, []);
 
@@ -524,13 +537,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       return;
     }
 
-    const editor = textEditorRef.current;
-    if (!editor) return;
+    const field = textFieldRef.current;
+    if (!field) return;
     committedEditRef.current = textEditState;
     interactionRef.current?.resetClickTracking();
 
-    // innerText keeps the lines the editor shows (textContent drops them)
-    const text = (editor.innerText ?? editor.textContent ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    const value = field.value();
+    const blank = isBlank(value.text);
 
     const store = useElementsStore.getState();
     // The whole edit is one undo step: a new label's creation, or the step
@@ -541,50 +554,20 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       streamTimerRef.current = null;
     }
 
-    if (text.trim() === '' && textEditState.isNew) {
+    if (blank && textEditState.isNew) {
       // Nothing typed: the draft never existed
       commit(() => store.discardElements([textEditState.elementId]));
-    } else if (text.trim() === '') {
+    } else if (blank) {
       // Cleared an existing label: delete it
       commit(() => deleteElements([textEditState.elementId]));
     } else {
       commit(() => {
         const el = useElementsStore.getState().getElementById(textEditState.elementId);
         if (!el || el.type !== 'text') return;
-        const updates: Partial<TextElement> = { text };
-        const container = el.containerId
-          ? useElementsStore.getState().elements.get(el.containerId)
-          : undefined;
-        const isConnectorLabel = container?.type === 'arrow' || container?.type === 'line';
-        if (!el.containerId && el.autoResize === false) {
-          // Free text with a width of its own: wraps at it, as tall as it needs
-          updates.height = Math.max(
-            wrappedTextHeight(text, el.width, el.fontSize, el.fontFamily, el.lineHeight),
-            el.fontSize * el.lineHeight,
-          );
-        } else if (!el.containerId || isConnectorLabel) {
-          // Standalone text and connector labels fit their content (a
-          // connector's wrapped at its width)
-          const size = isConnectorLabel
-            ? wrappedTextSize(text, CONNECTOR_LABEL_WIDTH, el.fontSize, el.fontFamily, el.lineHeight)
-            : measureText(text, el.fontSize, el.fontFamily, el.lineHeight);
-          updates.width = Math.max(size.width + 10, 20);
-          updates.height = Math.max(size.height, el.fontSize * el.lineHeight);
-        } else if (container) {
-          // A shape grows (about its centre) to fit its label instead of
-          // letting it spill out (Excalidraw, tldraw): an ellipse or a
-          // diamond both ways
-          const { width, height } = sizeToFitLabel(container, { ...el, text });
-          if (height > container.height + 0.5 || width > container.width + 0.5) {
-            updateElement(container.id, {
-              width,
-              height,
-              x: container.x - (width - container.width) / 2,
-              y: container.y - (height - container.height) / 2,
-            });
-          }
-        }
-        updateElement(textEditState.elementId, updates as Partial<MavisElement>);
+        // (With the room it needs: its box, or its shape, grows to fit)
+        useElementsStore
+          .getState()
+          .updateElementsSilent(fittedText(el, writtenChange(el, value)));
       });
       // A shape's label is its component's name: if that component is drawn
       // elsewhere (or opens into a diagram), it's renamed there too
@@ -597,7 +580,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
     setTextEditState(null);
     rendererRef.current?.invalidateStatic();
-  }, [textEditState, deleteElements, updateElement]);
+  }, [textEditState, deleteElements]);
 
   // ─── Thumbnail generation helper ──────────────────────────
 
@@ -1489,8 +1472,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     if (!textEditState || !editingContainerGone || committedEditRef.current === textEditState) {
       return;
     }
-    const editor = textEditorRef.current;
-    const text = (editor?.innerText ?? editor?.textContent ?? '').replace(/\n+$/, '');
+    const value = textFieldRef.current?.value() ?? { text: '' };
     committedEditRef.current = textEditState;
     if (streamTimerRef.current !== null) {
       clearTimeout(streamTimerRef.current);
@@ -1511,7 +1493,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
                 ...(containerId ? [{ id: containerId, changes: { isDeleted: false } }] : []),
                 {
                   id: labelId,
-                  changes: { isDeleted: false, text } as Partial<MavisElement>,
+                  changes: { isDeleted: false, ...value } as Partial<MavisElement>,
                 },
               ]),
           }
@@ -1521,36 +1503,47 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   }, [textEditState, editingContainerGone]);
 
   useEffect(() => {
-    if (textEditState && textEditorRef.current) {
-      const editor = textEditorRef.current;
-      const el = useElementsStore.getState().getElementById(textEditState.elementId);
-      if (el && el.type === 'text') {
-        const textEl = el as TextElement;
-        editor.textContent = textEl.text;
-      }
+    const editor = textEditorRef.current;
+    if (!textEditState || !editor) return;
+    const { elementId, isNew } = textEditState;
+    const labelNow = () => {
+      const el = useElementsStore.getState().getElementById(elementId);
+      return el?.type === 'text' ? el : null;
+    };
+    const field = new RichTextField(editor, {
+      onChange: streamTextEdit,
+      placeLists: (value) => {
+        const label = labelNow();
+        const zoom = rendererRef.current?.getViewport().getViewport().zoom ?? 1;
+        if (!label) return [];
+        return listLines({ ...label, ...value }, wrapWidthOf(label)).map(
+          (l) => l && { ...l, indent: l.indent * zoom, hang: l.hang * zoom },
+        );
+      },
+    });
+    const label = labelNow();
+    field.setValue(label ?? { text: '' });
+    textFieldRef.current = field;
+    setTextField(field);
 
-      // Focus and select all
-      editor.focus({ preventScroll: true });
-      const typedAhead = typeaheadRef.current?.text ?? '';
-      typeaheadRef.current = null;
-      const selection = window.getSelection();
-      if (selection) {
-        const range = document.createRange();
-        range.selectNodeContents(editor);
-        if (!textEditState.isNew && !replaceOnOpenRef.current) {
-          range.collapse(false); // cursor at end for existing text
-        }
-        replaceOnOpenRef.current = false;
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      // Replay what was typed while the editor was opening (as real input,
-      // so the editor's own handlers run)
-      if (typedAhead && !document.execCommand('insertText', false, typedAhead)) {
-        editor.textContent = (editor.textContent ?? '') + typedAhead;
-      }
-    }
-  }, [textEditState]);
+    editor.focus({ preventScroll: true });
+    const typedAhead = typeaheadRef.current?.text ?? '';
+    typeaheadRef.current = null;
+    // The caret at the end of what's there; or all of it, to be typed over
+    if (isNew || replaceOnOpenRef.current) field.selectAll();
+    else field.toEnd();
+    replaceOnOpenRef.current = false;
+    // What was typed while the editor was opening
+    if (typedAhead) field.insertText(typedAhead);
+    return () => {
+      field.destroy();
+      if (textFieldRef.current === field) textFieldRef.current = null;
+      setTextField(null);
+    };
+  }, [textEditState, streamTextEdit]);
+
+  // List lines are placed by the zoom and the box they're in
+  useLayoutEffect(() => textFieldRef.current?.refresh());
 
   // ─── Pointer Events ──────────────────────────────────────
   // Pointer events cover mouse, pen and touch; pointer capture keeps a drag
@@ -1923,6 +1916,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         finalizeTextEdit();
         return;
       }
+      // Tab in a list: an item inside the one above (Shift: back out)
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (textFieldRef.current?.indent(e.shiftKey ? -1 : 1)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
       // Tab on a sticky note: another beside it, ready to write on (Miro)
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && textEditState) {
         const { elements } = useElementsStore.getState();
@@ -1939,16 +1940,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     },
     [finalizeTextEdit, startTextEditing, textEditState],
   );
-
-  /** Pasting brings in the text only, never another page's formatting. */
-  const handleTextEditorPaste = useCallback((e: React.ClipboardEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-    if (!document.execCommand('insertText', false, text)) {
-      const editor = e.currentTarget;
-      editor.textContent = (editor.textContent ?? '') + text;
-    }
-  }, []);
 
   // ─── Cursor ───────────────────────────────────────────────
 
@@ -2178,20 +2169,31 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             aria-label="Text"
             style={textEditorStyles.editor}
             onKeyDown={handleTextEditorKeyDown}
-            onPaste={handleTextEditorPaste}
-            onInput={(e) => {
-              // Not mid-composition (an input method's candidate isn't the text yet)
-              if (!(e.nativeEvent as InputEvent).isComposing) streamTextEdit();
-            }}
             onBlur={() => finalizeTextEdit('blur')}
           />
         </div>
+      )}
+      {textEditState && textField && editingElement && (
+        <TextFormatBar
+          field={textField}
+          aroundId={(editingElement as TextElement).containerId ?? editingElement.id}
+          canvasRef={containerRef}
+        />
       )}
     </div>
   );
 }
 
 // ─── Utility ──────────────────────────────────────────────────
+
+/** The width a text wraps at (canvas units): none for free text as wide as its words. */
+function wrapWidthOf(text: TextElement): number {
+  const container = text.containerId
+    ? useElementsStore.getState().elements.get(text.containerId)
+    : undefined;
+  if (container && isLinear(container)) return CONNECTOR_LABEL_WIDTH;
+  return container || text.autoResize === false ? text.width : Infinity;
+}
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 

@@ -1,5 +1,6 @@
 import '@fontsource/architects-daughter/latin-400.css';
-import type { FontFamily } from '@mavisdraw/types';
+import type { FontFamily, TextRun } from '@mavisdraw/types';
+import { lineRanges, measureRuns, textRuns, type TextFormat } from '@mavisdraw/math';
 
 /**
  * Single source of truth for the CSS font stacks behind each FontFamily.
@@ -22,8 +23,13 @@ export function fontStack(family: FontFamily | string | undefined): string {
   return FONT_STACKS[(family as FontFamily) ?? 'sans-serif'] ?? FONT_STACKS['sans-serif'];
 }
 
-export function cssFont(fontSize: number, family: FontFamily | string | undefined): string {
-  return `${fontSize}px ${fontStack(family)}`;
+export function cssFont(
+  fontSize: number,
+  family: FontFamily | string | undefined,
+  format?: TextFormat,
+): string {
+  const look = `${format?.italic ? 'italic ' : ''}${format?.bold ? 'bold ' : ''}`;
+  return `${look}${fontSize}px ${fontStack(family)}`;
 }
 
 /**
@@ -51,6 +57,7 @@ export function measureText(
   fontSize: number,
   family: FontFamily | string | undefined,
   lineHeight: number,
+  runs?: TextRun[],
 ): { width: number; height: number } {
   if (!measureCtx && typeof document !== 'undefined') {
     measureCtx = document.createElement('canvas').getContext('2d');
@@ -58,8 +65,12 @@ export function measureText(
   const lines = text.split('\n');
   let width = 0;
   if (measureCtx) {
-    measureCtx.font = cssFont(fontSize, family);
-    for (const line of lines) width = Math.max(width, measureCtx.measureText(line).width);
+    const ctx = measureCtx;
+    const measure = measureRuns(textRuns({ text, runs }), (s, format) => {
+      ctx.font = cssFont(fontSize, family, format);
+      return ctx.measureText(s).width;
+    });
+    for (const { from, to } of lineRanges(text)) width = Math.max(width, measure(from, to));
   } else {
     width = Math.max(...lines.map((l) => l.length)) * fontSize * 0.6;
   }

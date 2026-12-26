@@ -227,7 +227,7 @@ Engineers will judge the product in the first 60 seconds of drawing. Detailed en
 - **Code-split** the 1.14 MB bundle: lazy-load export (`pdf-lib`), compat, AI panel, GitHub, version history. Target < 300 KB gzip initial.
 - **Core interactions people expect on day one:** rotation handle, z-order (bring forward/back), right-click context menu (right-drag currently pans), per-element lock, eraser, Shift-to-keep-aspect, Shift-click deselect, Alt-drag duplicate, arrow-key nudge, **arrow labels** (double-click currently cycles routing), paste at cursor and from the system clipboard (images, Excalidraw JSON, cross-tab), zoom controls + zoom-to-fit/selection, minimap, Cmd+K command palette and find-element-across-all-levels.
 - **Architecture shape libraries:** AWS / GCP / Azure / Kubernetes / generic infra icons, database/queue/service stencils. This is table stakes for the target user.
-- **Text quality:** proper wrapping, auto-grow, rich-ish text (bold/code), font loading.
+- **Text quality:** proper wrapping, auto-grow, rich-ish text (bold, italic and lists done; code to do), font loading.
 - **Images to object storage** (S3/R2) instead of inline data URLs in JSONB.
 - **Dark mode, accessibility pass** (ARIA labels, focus order, keyboard-operable panels), touch/pen/pinch.
 - **Dashboard:** real thumbnails, recents, folders, duplicate project, templates.

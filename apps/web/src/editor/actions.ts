@@ -14,7 +14,18 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
 import { addNoteBeside, isNote } from './notes';
-import { isFrame, withFrameContents, withoutFrameContents } from '@mavisdraw/math';
+import {
+  formatRange,
+  formatted,
+  isFormatted,
+  isFrame,
+  rangeFormat,
+  textRuns,
+  withFrameContents,
+  withoutFrameContents,
+  type TextFormat,
+} from '@mavisdraw/math';
+import { writtenChange } from './textFormat';
 import { deleteFramesWithContents } from './frames';
 
 export { deleteFramesWithContents, frameSelection } from './frames';
@@ -369,6 +380,8 @@ export function flip(axis: FlipAxis): void {
 
 /** The style Ctrl/Cmd+Alt+C copied (this tab). */
 let copiedStyle: StylePrefs | null = null;
+/** Bold and italic, when all of its text is one or the other, or none is. */
+let copiedFormat: TextFormat | null = null;
 
 function labelOf(el: MavisElement): TextElement | undefined {
   const elements = useElementsStore.getState().elements;
@@ -399,6 +412,9 @@ export function copyStyle(): boolean {
     style.fontSize = label.fontSize;
   }
   copiedStyle = style;
+  const words = source.type === 'text' ? source : label;
+  const look = words?.text.trim() ? rangeFormat(textRuns(words)) : null;
+  copiedFormat = look && (look.bold || look.italic || !isFormatted(words!)) ? look : null;
   return true;
 }
 
@@ -416,7 +432,11 @@ export function pasteStyle(): void {
   const add = (el: MavisElement, changes: StylePrefs) => {
     if (done.has(el.id) || el.isLocked || Object.keys(changes).length === 0) return;
     done.add(el.id);
-    updates.push({ id: el.id, changes: changes as Partial<MavisElement> });
+    const written =
+      el.type === 'text' && copiedFormat && el.text.trim()
+        ? writtenChange(el, formatted(formatRange(textRuns(el), copiedFormat)))
+        : {};
+    updates.push({ id: el.id, changes: { ...changes, ...written } as Partial<MavisElement> });
   };
   for (const el of selectedElements()) {
     const isLabel = el.type === 'text' && !!el.containerId;

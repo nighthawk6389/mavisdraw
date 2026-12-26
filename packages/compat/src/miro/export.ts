@@ -1,3 +1,4 @@
+import { labelHtml } from '../html';
 import type {
   MavisElement,
   RectangleElement,
@@ -94,14 +95,14 @@ function convertElement(el: MavisElement, label?: TextElement): MiroItem | null 
   }
 }
 
-const paragraphs = (text: string | undefined) =>
-  text ? `<p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>` : '';
+const paragraphs = (label: TextElement | undefined) =>
+  label?.text ? `<p>${labelHtml(label, { bold: 'strong', italic: 'em' })}</p>` : '';
 
 function convertNote(el: MavisElement, label?: TextElement): MiroStickyNoteItem {
   return {
     type: 'sticky_note',
     data: {
-      content: paragraphs(label?.text),
+      content: paragraphs(label),
       shape: el.width > el.height * 1.25 ? 'rectangle' : 'square',
     },
     style: {
@@ -123,7 +124,7 @@ function convertShape(el: MavisElement, label?: TextElement): MiroShapeItem | nu
     type: 'shape',
     data: {
       shape: miroShape,
-      content: paragraphs(label?.text),
+      content: paragraphs(label),
     },
     style: {
       fillColor: el.backgroundColor === 'transparent' ? '#ffffff' : el.backgroundColor,
@@ -154,7 +155,7 @@ function convertText(el: TextElement): MiroTextItem {
   return {
     type: 'text',
     data: {
-      content: `<p>${escapeHtml(el.text)}</p>`,
+      content: paragraphs(el),
     },
     style: {
       fillColor: 'transparent',
@@ -199,11 +200,4 @@ function convertConnector(el: LinearElement): MiroConnectorItem {
   }
 
   return item;
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }

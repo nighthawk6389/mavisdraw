@@ -23,7 +23,8 @@ import {
 
 const article = (word: string) => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
 
-const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+/** Names compared as the Markdown writes them: on one line, in single quotes. */
+const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/"/g, "'");
 
 /** The connectors on a diagram between two of its components. */
 export function linksOn(scene: MavisDrawScene, diagramId: string): LinkInfo[] {
@@ -187,7 +188,7 @@ export function diffMap(
     for (const e of wantEdges) {
       const k = edgeKey(e.from.label, e.to.label);
       const same = unmatched.get(k) ?? [];
-      const exact = same.findIndex((h) => (h.label ?? '') === (e.label ?? ''));
+      const exact = same.findIndex((h) => key(h.label ?? '') === key(e.label ?? ''));
       if (exact >= 0) {
         same.splice(exact, 1);
         continue;

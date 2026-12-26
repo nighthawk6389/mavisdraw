@@ -12,6 +12,7 @@ import { openImportDialog } from '../components/export/ImportHandler';
 import { getCanvasController } from '../components/canvas/canvasController';
 import * as actions from '../editor/actions';
 import { editSelectionLink } from '../editor/links';
+import { toggleFormat, toggleListFormat } from '../editor/textFormat';
 import { canEdit } from '../stores/permissionStore';
 import { readTypedKey, type TypedWord } from '../editor/typedWord';
 
@@ -363,6 +364,18 @@ export function useKeyboard(
       }
 
       // Mod+K = command palette (jump to anything, run commands)
+      // The selection's text, all of it: bold, italic, a list
+      if (mod && !event.altKey && !event.shiftKey && (key === 'b' || key === 'i')) {
+        event.preventDefault();
+        toggleFormat(key === 'b' ? 'bold' : 'italic');
+        return;
+      }
+      if (mod && event.shiftKey && !event.altKey && (code === 'Digit7' || code === 'Digit8')) {
+        event.preventDefault();
+        toggleListFormat(code === 'Digit7' ? 'number' : 'bullet');
+        return;
+      }
+
       if (mod && key === 'k') {
         event.preventDefault();
         useUIStore.getState().setShowCommandPalette(true);
