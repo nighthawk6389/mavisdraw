@@ -25,10 +25,13 @@ export interface ProposedChangeAdd {
   /** The nested diagram it opens into, if any (an added portal reuses it). */
   detailDiagramId?: string;
   contents?: ProposedContents;
+  /** What it opens, as an element's `link` is kept. */
+  link?: string;
 }
 
 export interface ProposedChangeModify {
   action: 'modify';
+  /** A shape, or (for its link) a connector. */
   elementId: string;
   label?: string;
   /** Draw it as this type from now on ('cylinder'; 'portal' makes it a system to open). */
@@ -36,6 +39,8 @@ export interface ProposedChangeModify {
   /** With 'portal': what's inside it. */
   contents?: ProposedContents;
   properties?: Record<string, unknown>;
+  /** What it opens from now on, as an element's `link` is kept; null for nothing. */
+  link?: string | null;
 }
 
 export interface ProposedChangeDelete {
@@ -54,6 +59,8 @@ export interface ProposedConnection {
   fromLabel: string;
   toLabel: string;
   label?: string;
+  /** What it opens, as an element's `link` is kept. */
+  link?: string;
   /**
    * Set for an end that's a component drawn only on another diagram: the
    * relationship is recorded in the architecture model rather than drawn

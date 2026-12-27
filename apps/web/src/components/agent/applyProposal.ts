@@ -11,6 +11,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { deserializeScene, nameIn, renamedLabel } from '@mavisdraw/llm';
+import { shownLink } from '../../editor/links';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
@@ -188,6 +189,10 @@ async function applyTo(
     return byLabel.get(ref.trim().toLowerCase());
   };
 
+  /** A link that opens something (an address, or a diagram that's here still). */
+  const opens = (link: string | null | undefined): link is string =>
+    !!link && !!shownLink(link, useDiagramStore.getState().diagrams, elements);
+
   // ── New shapes (built in memory, committed at the end) ──────────
   const created: MavisElement[] = [];
   const newByLabel = new Map<string, MavisElement>();
@@ -267,6 +272,7 @@ async function applyTo(
       shape.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
+    if (opens(change.link)) shape.link = change.link;
     created.push(shape);
     newShapes.push(shape);
     newByLabel.set(change.label.trim().toLowerCase(), shape);
@@ -279,8 +285,8 @@ async function applyTo(
     const target = resolveExisting(change.elementId);
     if (!target || madeSystems.has(target.id)) continue;
     // One already, that opens: whatever's in there by now stays
-    const opens = target.type === 'portal' && (target as PortalElement).targetDiagramId;
-    if (opens && useDiagramStore.getState().diagrams.has(opens)) continue;
+    const inside = target.type === 'portal' && (target as PortalElement).targetDiagramId;
+    if (inside && useDiagramStore.getState().diagrams.has(inside)) continue;
     if (target.type !== 'portal' && !PATTERN_SHAPES.has(target.type)) continue;
     const name = labelOf(target, elements) ?? change.label ?? 'System';
     madeSystems.set(target.id, await openInto(target.id, name, change.contents));
@@ -477,6 +483,7 @@ async function applyTo(
       const fromCopy = { ...fromNow, boundElements: [...fromNow.boundElements] };
       const toCopy = { ...toNow, boundElements: [...toNow.boundElements] };
       const arrow = connectElements(diagramId, fromCopy, toCopy);
+      if (opens(conn.link)) arrow.link = conn.link;
       const toAdd: MavisElement[] = [arrow];
       if (conn.label) {
         const label = makeLabel(diagramId, arrow, conn.label, 16);
@@ -501,6 +508,9 @@ async function applyTo(
         for (const [k, v] of Object.entries(change.properties ?? {})) {
           if (MODIFIABLE.has(k)) props[k] = v;
         }
+        // What it opens (nothing, for null); one that can't be opened changes nothing
+        if (change.link === null) props.link = undefined;
+        else if (opens(change.link)) props.link = change.link;
         // Drawn as another shape or pattern (or plain again)
         const asked = change.properties?.stencil;
         const opensInto = madeSystems.get(target.id);

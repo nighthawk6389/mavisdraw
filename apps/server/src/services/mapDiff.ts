@@ -6,12 +6,15 @@ import type {
 } from '@mavisdraw/types';
 import {
   deserializeScene,
+  diagramLink,
   getBoundText,
   labelDetails,
   getElementLabel,
   indexComponents,
   parseLink,
+  readWrittenLink,
   serializeScene,
+  writtenLink,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -20,19 +23,17 @@ import {
   type ProposalRequest,
   type ShapeName,
 } from './proposalInput.js';
+import { findTarget, nameKey as key, shapeCalled } from './proposalLinks.js';
 import { findRenames, type LevelSide } from './mapRenames.js';
 
 /**
  * A map edited as Markdown (what read_architecture gave, changed), turned
  * into the proposals that would make the map say that: per diagram, what
  * to add (as the shape or pattern written, a system with what's inside it),
- * remove, rename, draw differently, connect and disconnect.
+ * remove, rename, draw differently, connect, disconnect and link.
  */
 
 const article = (word: string) => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
-
-/** Names compared as the Markdown writes them: on one line, in single quotes. */
-const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/"/g, "'");
 
 /** The connectors on a diagram between two of its components. */
 export function linksOn(scene: MavisDrawScene, diagramId: string): LinkInfo[] {
@@ -73,7 +74,7 @@ interface Edge {
   from: ComponentInfo;
   to: ComponentInfo;
   label?: string;
-  elementId?: string;
+  elementId: string;
 }
 
 /** The connectors between components of one diagram, by the components they join. */
@@ -100,12 +101,75 @@ function listOf(scene: MavisDrawScene, elementId: string): string {
   return key(labelDetails((el && getBoundText(el, byId)) ?? ''));
 }
 
-/** Where an element's link goes, comparable between a scene and one read from Markdown. */
-function linkOf(scene: MavisDrawScene, elementId: string): string | null {
-  const link = parseLink(scene.elements.find((el) => el.id === elementId)?.link);
-  if (link?.kind !== 'diagram') return link?.url ?? null;
-  const title = scene.diagrams.find((d) => d.id === link.id)?.title;
-  return title === undefined ? null : `"${title}"`;
+/**
+ * What a link written in the Markdown changes about an element's link:
+ * nothing (`same`), a new one (null: none), or one to something that isn't
+ * on the map yet (`missing`, as it's written).
+ */
+type LinkChange = 'same' | { link: string | null } | { missing: string };
+
+function linkChanges(scene: MavisDrawScene, desired: MavisDrawScene, rootId: string) {
+  const sides = [scene, desired].map(({ diagrams, elements }) => ({
+    diagrams: new Map(diagrams.map((d) => [d.id, d])),
+    elements: new Map(elements.map((el) => [el.id, el])),
+  }));
+  const [now, then] = sides;
+  /** A link of the Markdown's, to the same diagram and shape on the map. */
+  const onMap = (value: string): { link: string } | { missing: string } => {
+    const link = parseLink(value);
+    // (To the web, or to a diagram of the map the Markdown doesn't have)
+    if (link?.kind !== 'diagram' || !then.diagrams.has(link.id)) return { link: value };
+    const written = writtenLink(value, then.diagrams, then.elements) ?? '';
+    const shape = then.elements.get(link.shape ?? '');
+    const name = shape && getElementLabel(shape, then.elements);
+    if (link.id === desired.rootDiagramId) {
+      const there = name === undefined ? undefined : shapeCalled(scene, [rootId], name);
+      return name === undefined || there
+        ? { link: diagramLink(rootId, there?.id) }
+        : { missing: written };
+    }
+    const found = findTarget(scene, { title: then.diagrams.get(link.id)!.title, shape: name });
+    return found?.shapeFound ? { link: found.link } : { missing: written };
+  };
+  /** Whether the Markdown still has what a link of the map's goes to, by its name. */
+  const stillWritten = (value: string): boolean => {
+    const link = parseLink(value);
+    if (link?.kind !== 'diagram') return true;
+    const title = now.diagrams.get(link.id)?.title ?? '';
+    const levels = desired.diagrams.filter((d) =>
+      link.id === rootId ? d.id === desired.rootDiagramId : key(d.title) === key(title),
+    );
+    if (levels.length === 0) return false;
+    const shape = now.elements.get(link.shape ?? '');
+    if (!shape || shape.isDeleted) return true;
+    return !!shapeCalled(
+      desired,
+      levels.map((d) => d.id),
+      getElementLabel(shape, now.elements),
+    );
+  };
+
+  return (wantId: string, haveId: string | null): LinkChange => {
+    const want = then.elements.get(wantId)?.link;
+    const have = haveId === null ? undefined : now.elements.get(haveId)?.link;
+    const haveWritten = writtenLink(have, now.diagrams, now.elements);
+    if (!want) return haveWritten === null ? 'same' : { link: null };
+    if (writtenLink(want, then.diagrams, then.elements) === haveWritten) return 'same';
+    const goes = onMap(want);
+    if (!have || haveWritten === null) return goes;
+    if ('link' in goes && goes.link === have) return 'same';
+    const [a, b] = [parseLink(have), 'link' in goes ? parseLink(goes.link) : null];
+    if (a?.kind === 'diagram') {
+      // To the same shape, which the Markdown calls something else, or can't
+      // tell from another of its name: it says the diagram, or nothing here
+      const diagramOnly = b?.kind === 'diagram' && b.id === a.id && !b.shape;
+      if (diagramOnly && a.shape && !readWrittenLink(haveWritten)?.shape) {
+        return 'same';
+      }
+      if ((diagramOnly || !b) && !stillWritten(have)) return 'same';
+    }
+    return goes;
+  };
 }
 
 /** Everything from a diagram down: itself, and what its systems open into. */
@@ -145,7 +209,9 @@ export function diffMap(
   description: string,
   renamed?: Array<{ component: string; to: string }>,
 ): MapDiff {
-  const desired = deserializeScene(markdown);
+  // (Written as part of a map, it can link to the rest of it)
+  const desired = deserializeScene(markdown, (to) => findTarget(scene, to)?.link ?? null);
+  const linkChange = linkChanges(scene, desired, rootId);
   const have = indexComponents(scene);
   // Not components: free text, pictures, and shapes without a name (which
   // are written as "rectangle_1a2b3c"). They're left as they are
@@ -196,7 +262,11 @@ export function diffMap(
     for (const el of desired.elements) {
       const link = inside.has(el.diagramId) ? parseLink(el.link) : null;
       if (link?.kind !== 'diagram' || inside.has(link.id)) continue;
-      const name = want.find((c) => c.elementId === el.id)?.label;
+      const conn = el.type === 'arrow' ? (el as LinearElement) : null;
+      const nameOf = (id?: string) => want.find((c) => c.elementId === id)?.label ?? 'it';
+      const name = conn
+        ? `${nameOf(conn.startBinding?.elementId)} → ${nameOf(conn.endBinding?.elementId)}`
+        : nameOf(el.id);
       notes.push(
         `"${name}" inside "${w.label}": a proposal can't link it to a diagram outside "${w.label}". Set the link in the editor.`,
       );
@@ -255,6 +325,18 @@ export function diffMap(
       rename: [],
       connect: [],
       disconnect: [],
+      relink: [],
+    };
+    /** Something new's link; one that can't be made yet is said. */
+    const newLink = (what: string, change: LinkChange): { link?: string } => {
+      if (change === 'same') return {};
+      if ('missing' in change) {
+        notes.push(
+          `${what} on ${path.join(' › ')}: its link goes to ${change.missing}, which isn't on the map until this is applied. Propose the link after that.`,
+        );
+        return {};
+      }
+      return change.link === null ? {} : { link: change.link };
     };
 
     for (const [h, w] of renames) {
@@ -269,11 +351,10 @@ export function diffMap(
     for (const w of wantHere) {
       const h = was(w);
       const pattern = stencilOf(desired, w.elementId);
-      const link = linkOf(desired, w.elementId);
-      if (link !== (h ? linkOf(scene, h.elementId) : null)) {
-        notes.push(
-          `"${w.label}" on ${path.join(' › ')}: a proposal can't ${link ? `set its link (${link})` : 'remove its link'}. Change it in the editor.`,
-        );
+      const change = linkChange(w.elementId, h?.elementId ?? null);
+      const link = newLink(`"${w.label}"`, change);
+      if (h && (link.link || (change !== 'same' && 'link' in change))) {
+        request.relink!.push({ component: h.elementId, link: link.link ?? null });
       }
       const list = listOf(desired, w.elementId);
       if (w.type !== 'portal' && list !== (h ? listOf(scene, h.elementId) : '')) {
@@ -284,12 +365,17 @@ export function diffMap(
       if (!h) {
         if (w.type === 'portal') {
           const contents = contentsOf(w);
-          request.add!.push({ name: w.label, kind: 'system', ...(contents ? { contents } : {}) });
+          request.add!.push({
+            name: w.label,
+            kind: 'system',
+            ...(contents ? { contents } : {}),
+            ...link,
+          });
         } else {
           const shape = (SHAPE_NAMES as readonly string[]).includes(w.type)
             ? (w.type as ShapeName)
             : 'rectangle';
-          request.add!.push({ name: w.label, shape, ...(pattern ? { pattern } : {}) });
+          request.add!.push({ name: w.label, shape, ...(pattern ? { pattern } : {}), ...link });
         }
         continue;
       }
@@ -341,8 +427,19 @@ export function diffMap(
       const k = edgeKey(from.label, to.label);
       const same = unmatched.get(k) ?? [];
       const exact = same.findIndex((h) => key(h.label ?? '') === key(e.label ?? ''));
+      const called = `"${from.label}" → "${to.label}"`;
       if (exact >= 0) {
-        same.splice(exact, 1);
+        const [h] = same.splice(exact, 1);
+        const change = linkChange(e.elementId, h.elementId);
+        const { link } = newLink(called, change);
+        if (link || (change !== 'same' && 'link' in change)) {
+          request.relink!.push({
+            from: h.from.elementId,
+            to: h.to.elementId,
+            elementId: h.elementId,
+            link: link ?? null,
+          });
+        }
         continue;
       }
       if (same.length > 0) {
@@ -354,6 +451,7 @@ export function diffMap(
         from: from.label,
         to: to.label,
         ...(e.label ? { label: e.label } : {}),
+        ...newLink(called, linkChange(e.elementId, null)),
       });
     }
     for (const rest of unmatched.values()) {
@@ -370,7 +468,8 @@ export function diffMap(
       request.restyle!.length +
       request.rename!.length +
       request.connect!.length +
-      request.disconnect!.length;
+      request.disconnect!.length +
+      request.relink!.length;
     if (size > 0) levels.push({ diagramId: haveId, path, request });
     for (const [w, h] of inside) visit(w, h);
   };

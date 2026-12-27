@@ -269,7 +269,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 **Links on shapes, still to do**:
 
 - **A component's own links** (its panel's "Links") have a badge in the editor, but not in embeds, published pages or exports: those are drawn from the shapes alone (`packages/export/src/svgMarkup.ts`), without the model.
-- **Proposals can't set or remove a link**: `propose_map` says so in its notes instead (`apps/server/src/services/mapDiff.ts`).
+- **Links inside a new system can't leave it**: what a proposal puts in a new system (`contents`) is Markdown of its own, so a link from in there to another diagram of the map is left out, and said (`contentsOf` in `apps/server/src/services/mapDiff.ts`). A link to something the same proposal adds has to be proposed after it's applied.
 
 ### Testing / CI
 

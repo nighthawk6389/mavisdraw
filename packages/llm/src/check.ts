@@ -20,8 +20,13 @@ export interface MarkdownProblem {
  * (connections go to one of them), connections to names nothing defines, or
  * between shapes on different levels (dropped), and portals into levels that
  * aren't written.
+ *
+ * `outside`: whether a link goes to a diagram of the map this is part of.
  */
-export function checkMarkdown(markdown: string): MarkdownProblem[] {
+export function checkMarkdown(
+  markdown: string,
+  outside?: (to: { title: string; shape?: string }) => boolean,
+): MarkdownProblem[] {
   const problems: MarkdownProblem[] = [];
   const patterns = new Set<string>(Object.keys(STENCIL_KIND));
   /** Names and where they're defined, for each level (section). */
@@ -127,6 +132,7 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
   }
   for (const l of links) {
     if (!headings.has(l.title)) {
+      if (outside?.(l)) continue;
       problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
     } else if (l.shape && !titled.get(l.title)!.some((level) => levels[level].has(l.shape!))) {
       problems.push({

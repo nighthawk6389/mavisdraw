@@ -191,14 +191,15 @@ anything it says came out wrong.
 4. Call `propose_map` with the project, a one or two sentence `description` of what changed and why
    (reviewers read it), and the edited Markdown (with `diagram` if you read one part). It works out
    the differences on each diagram and files one proposal per diagram that changes: shapes to add,
-   remove, rename or draw as something else, and connections. A new `[portal]` goes in with
+   remove, rename or draw as something else, connections, and links. A new `[portal]` goes in with
    everything in its `##` section, and a box you made a `[portal]` keeps its connections.
    **List what you renamed in `renamed`** (`[{component: "Payments", to: "Payment Service"}]`), so
    it isn't taken for a removal and an addition; without it MavisDraw works out what it can and
    says which it took for renames.
 5. Tell the person what you proposed and where: proposals wait in MavisDraw (**Proposals** in the
    editor) until someone who can edit the map applies or dismisses them. Pass on its notes: a
-   rename it worked out itself, or something a proposal can't change (free text, a link).
+   rename it worked out itself, or something a proposal can't change (free text), or has to wait for
+   (a link to a shape this adds).
 
 ## 7. Hand it over
 

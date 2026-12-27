@@ -1,5 +1,9 @@
 import type { ProposedChange, ProposedConnection, ProposedContents } from '@mavisdraw/types';
 import { stencilById } from '@mavisdraw/export/library';
+import { ArrowUpRight, Link2 } from 'lucide-react';
+import { shownLink, type ShownLink } from '../../editor/links';
+import { useDiagramStore } from '../../stores/diagramStore';
+import { useElementsStore } from '../../stores/elementsStore';
 
 function changeIcon(change: ProposedChange): string {
   switch (change.action) {
@@ -46,6 +50,9 @@ function changeLabel(change: ProposedChange, names?: Map<string, string>): strin
       if (current && change.label) return `Rename "${current}" to "${change.label}"`;
       const name = change.label ?? current ?? change.elementId;
       const as = drawnAsWords(change);
+      if (!as && !change.properties && change.link !== undefined) {
+        return change.link === null ? `Remove the link of "${name}"` : `Link "${name}"`;
+      }
       return as ? `Draw "${name}" as ${as}` : `Modify "${name}"`;
     }
     case 'delete':
@@ -78,6 +85,24 @@ function Contents({ contents }: { contents: ProposedContents }) {
   );
 }
 
+/** Where a link it sets goes: the address in full (hover), as the badge will. */
+function Goes({ link }: { link: string }) {
+  const diagrams = useDiagramStore((s) => s.diagrams);
+  const elements = useElementsStore((s) => s.elements);
+  const to: ShownLink | null = shownLink(link, diagrams, elements);
+  if (!to) return <p className="mb-1 ml-5 text-ui-subtle">Its link goes nowhere: left out</p>;
+  const Icon = to.diagramId ? ArrowUpRight : Link2;
+  return (
+    <p className="mb-1 ml-5 flex min-w-0 items-center gap-1 text-ui-subtle">
+      <Icon size={12} className="shrink-0" aria-hidden="true" />
+      <span className="sr-only">Opens</span>
+      <span className="truncate" title={to.diagramId ? undefined : to.href}>
+        {to.name}
+      </span>
+    </p>
+  );
+}
+
 /** What a proposal adds, changes, removes and connects. */
 export default function ProposalChangeList({
   changes,
@@ -100,18 +125,22 @@ export default function ProposalChangeList({
             <span>{changeLabel(change, names)}</span>
           </div>
           {change.action !== 'delete' && change.contents && <Contents contents={change.contents} />}
+          {change.action !== 'delete' && change.link && <Goes link={change.link} />}
         </li>
       ))}
       {connections.map((conn, i) => (
-        <li key={`conn-${i}`} className="flex items-center gap-1 text-ui-accent">
-          <span className="w-4 text-center font-mono text-xs">&rarr;</span>
-          <span>
-            &quot;{conn.fromLabel}&quot; &rarr; &quot;{conn.toLabel}&quot;
-            {conn.label && <span className="text-ui-subtle"> ({conn.label})</span>}
-            {(conn.fromComponentId || conn.toComponentId) && (
-              <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>
-            )}
-          </span>
+        <li key={`conn-${i}`}>
+          <div className="flex items-center gap-1 text-ui-accent">
+            <span className="w-4 text-center font-mono text-xs">&rarr;</span>
+            <span>
+              &quot;{conn.fromLabel}&quot; &rarr; &quot;{conn.toLabel}&quot;
+              {conn.label && <span className="text-ui-subtle"> ({conn.label})</span>}
+              {(conn.fromComponentId || conn.toComponentId) && (
+                <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>
+              )}
+            </span>
+          </div>
+          {conn.link && <Goes link={conn.link} />}
         </li>
       ))}
     </ul>

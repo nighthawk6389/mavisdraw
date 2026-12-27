@@ -57,6 +57,23 @@ it('says what becomes of a shape, and what a new system holds', () => {
   ]);
 });
 
+it('says where the links it sets go, and which it removes', () => {
+  const changes: DiagramProposal['changes'] = [
+    { action: 'modify', elementId: 'Orders', link: 'https://acme.com/runbook' },
+    { action: 'modify', elementId: 'Billing', link: null },
+    { action: 'add', elementType: 'queue', label: 'Jobs', link: 'diagram:gone' },
+  ];
+  const connections = [{ fromLabel: 'Web', toLabel: 'Orders', link: 'https://api.acme.com/' }];
+  act(() => root.render(<ProposalCard proposal={{ ...proposal, changes, connections }} />));
+  const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
+  expect(items).toEqual([
+    '~Link "Orders"Opensacme.com/runbook',
+    '~Remove the link of "Billing"',
+    '+Add "Jobs" (queue)Its link goes nowhere: left out',
+    '→"Web" → "Orders"Opensapi.acme.com',
+  ]);
+});
+
 const button = (name: string) =>
   Array.from(container.querySelectorAll('button')).find((b) => b.textContent === name);
 

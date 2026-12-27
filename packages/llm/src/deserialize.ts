@@ -21,10 +21,16 @@ import { isStencilId } from './stencils.js';
  *
  * This is a best-effort parser. LLM-generated text may not match exactly,
  * so we're lenient with formatting while preserving topology.
+ *
+ * `outside`: the link for a diagram (and a shape on it) the Markdown names
+ * but doesn't have, when it's part of a map that's known.
  */
-export function deserializeScene(markdown: string): MavisDrawScene {
+export function deserializeScene(
+  markdown: string,
+  outside?: (to: { title: string; shape?: string }) => string | null,
+): MavisDrawScene {
   const lines = markdown.split('\n');
-  const ctx = new ParseContext();
+  const ctx = new ParseContext(outside);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -209,7 +215,9 @@ class ParseContext {
   private lastPortalId: string | null = null;
   private diagramStack: Array<{ id: string; level: number }> = [];
 
-  constructor() {
+  constructor(
+    private readonly outside?: (to: { title: string; shape?: string }) => string | null,
+  ) {
     this.rootDiagramId = genId();
     this.currentDiagramId = this.rootDiagramId;
   }
@@ -301,7 +309,8 @@ class ParseContext {
       const shape = this.idsByName.get(id)?.get(to.shape!);
       if (shape) return { link: diagramLink(id, shape) };
     }
-    return called.length > 0 ? { link: diagramLink(called[0]) } : {};
+    const link = called.length > 0 ? diagramLink(called[0]) : this.outside?.(to);
+    return link ? { link } : {};
   }
 
   toScene(): MavisDrawScene {

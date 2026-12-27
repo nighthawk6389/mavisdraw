@@ -27,7 +27,20 @@ function isLabel(el: MavisElement, elementMap: Map<string, MavisElement>): boole
   return !!container && !!elementMap.get(container) && !elementMap.get(container)!.isDeleted;
 }
 
-export function serializeScene(scene: MavisDrawScene, projectName?: string): string {
+/** Where links can go: the diagrams and shapes they're named by. */
+interface Linkable {
+  diagrams: Map<string, Diagram>;
+  elements: Map<string, MavisElement>;
+}
+
+/**
+ * `whole`: the map the scene is part of, so that links out of it are written too.
+ */
+export function serializeScene(
+  scene: MavisDrawScene,
+  projectName?: string,
+  whole: Pick<MavisDrawScene, 'diagrams' | 'elements'> = scene,
+): string {
   const { diagrams, elements, rootDiagramId } = scene;
 
   const diagramMap = new Map<string, Diagram>();
@@ -55,8 +68,26 @@ export function serializeScene(scene: MavisDrawScene, projectName?: string): str
   lines.push(`# Architecture: ${title}`);
   lines.push('');
 
+  const linkable: Linkable = {
+    diagrams: new Map(whole.diagrams.map((d) => [d.id, d])),
+    elements: new Map(whole.elements.filter((el) => !el.isDeleted).map((el) => [el.id, el])),
+  };
+  // The top level goes by the name it has here
+  if (rootDiagram) {
+    linkable.diagrams.set(rootDiagramId, { ...rootDiagram, title });
+  }
+
   // Render diagrams recursively starting from root
-  serializeDiagram(rootDiagramId, diagramMap, elementsByDiagram, elementMap, lines, 0, new Set());
+  serializeDiagram(
+    rootDiagramId,
+    diagramMap,
+    elementsByDiagram,
+    elementMap,
+    linkable,
+    lines,
+    0,
+    new Set(),
+  );
 
   return lines.join('\n');
 }
@@ -74,6 +105,7 @@ function serializeDiagram(
   diagramMap: Map<string, Diagram>,
   elementsByDiagram: Map<string, MavisElement[]>,
   elementMap: Map<string, MavisElement>,
+  linkable: Linkable,
   lines: string[],
   depth: number,
   /** Written already: a diagram two systems open into (or one round in a circle) is written once. */
@@ -126,7 +158,7 @@ function serializeDiagram(
         line += ` → connected to ${connectedTo.map((c) => `"${c}"`).join(', ')}`;
       }
       lines.push(line);
-      pushLink(el, diagramMap, elementMap, lines);
+      pushLink(el, linkable, lines);
       // The list under its name
       const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
       const details = text ? labelDetails(text) : '';
@@ -144,7 +176,7 @@ function serializeDiagram(
       if (portal.githubLink) {
         lines.push(`  - github: ${formatGitHubLink(portal.githubLink)}`);
       }
-      pushLink(portal, diagramMap, elementMap, lines);
+      pushLink(portal, linkable, lines);
     }
 
     // Areas drawn round some of them: a team, a network, a phase
@@ -154,7 +186,7 @@ function serializeDiagram(
         .map((el) => `"${labelLine(el, elementMap)}"`);
       const name = labelLine(frame, elementMap);
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
-      pushLink(frame, diagramMap, elementMap, lines);
+      pushLink(frame, linkable, lines);
     }
 
     lines.push('');
@@ -184,7 +216,7 @@ function serializeDiagram(
         } else {
           lines.push(`- "${fromLabel}" ${arrowType} "${toLabel}"`);
         }
-        pushLink(conn, diagramMap, elementMap, lines);
+        pushLink(conn, linkable, lines);
       }
 
       lines.push('');
@@ -199,6 +231,7 @@ function serializeDiagram(
         diagramMap,
         elementsByDiagram,
         elementMap,
+        linkable,
         lines,
         depth + 1,
         written,
@@ -207,13 +240,8 @@ function serializeDiagram(
   }
 }
 
-function pushLink(
-  el: MavisElement,
-  diagramMap: Map<string, Diagram>,
-  elementMap: Map<string, MavisElement>,
-  lines: string[],
-): void {
-  const link = writtenLink(el.link, diagramMap, elementMap);
+function pushLink(el: MavisElement, { diagrams, elements }: Linkable, lines: string[]): void {
+  const link = writtenLink(el.link, diagrams, elements);
   if (link) lines.push(`  - link: ${link}`);
 }
 

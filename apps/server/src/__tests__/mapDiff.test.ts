@@ -333,3 +333,106 @@ describe('a new system', () => {
     ).toMatchObject({ ok: false, error: expect.stringContaining('only a system has contents') });
   });
 });
+
+describe('links', () => {
+  /** A map with links: from a shape to a page, to a shape; from a connector. */
+  const LINKED = MAP.replace('- [rectangle] "Orders"', '$&\n  - link: https://acme.com/orders')
+    .replace('- [rectangle] "Payments"', '$&\n  - link: "Billing" › "Invoices"')
+    .replace('- "Payments" --> "Stripe"', '$&\n  - link: https://stripe.com/docs');
+  const linked = deserializeScene(LINKED);
+  const id = (label: string) => indexComponents(linked).find((c) => c.label === label)!.elementId;
+  const level = (title: string) => linked.diagrams.find((d) => d.title === title)!.id;
+  const links = (markdown: string, rootId = linked.rootDiagramId) => {
+    const { levels, notes } = diffMap(markdown, linked, rootId, 'why');
+    return { relink: levels.flatMap((l) => l.request.relink!), levels, notes };
+  };
+  const nothing = { relink: [], levels: [], notes: [] };
+
+  it('that are as they were, are nothing to propose', () => {
+    expect(links(LINKED)).toEqual(nothing);
+    // Read under the project's name, with a link to the top level
+    const up = structuredClone(linked);
+    up.elements.find((e) => e.id === id('Invoicer'))!.link = `diagram:${up.rootDiagramId}`;
+    const read = serializeScene(up, 'Acme shop');
+    expect(read).toContain('- link: "Acme shop"');
+    expect(diffMap(read, up, up.rootDiagramId, 'x')).toEqual({ levels: [], notes: [] });
+  });
+
+  it('are set, changed and removed, on shapes and connections', () => {
+    const edited = LINKED.replace('https://acme.com/orders', '"Billing" › "Invoicer"')
+      .replace('  - link: "Billing" › "Invoices"\n', '')
+      .replace('  - link: https://stripe.com/docs\n', '')
+      .replace('- "Web" --> "Gateway"', '$&\n  - link: acme.com/api')
+      .replace('- [cylinder] "Invoices"', '$&\n  - link: "Checkout"');
+    const { relink, notes } = links(edited);
+    expect(notes).toEqual([]);
+    const connector = (from: string, to: string) =>
+      linksOn(linked, linked.rootDiagramId).find((l) => l.from === id(from) && l.to === id(to))!;
+    expect(relink).toEqual([
+      { component: id('Orders'), link: `diagram:${level('Billing')}#${id('Invoicer')}` },
+      { component: id('Payments'), link: null },
+      { ...connector('Web', 'Gateway'), link: 'https://acme.com/api' },
+      { ...connector('Payments', 'Stripe'), link: null },
+      { component: id('Invoices'), link: `diagram:${linked.rootDiagramId}` },
+    ]);
+  });
+
+  it('come with what’s added, and stay on a connection given another label', () => {
+    const edited = LINKED.replace(
+      '- [rectangle] "Payments"',
+      '- [queue] "Jobs"\n  - link: "Billing"\n$&',
+    ).replace('- "Payments" --> "Stripe"', '- "Payments" -->[charges] "Stripe"');
+    const { levels, notes } = links(edited);
+    expect(notes).toEqual([]);
+    expect(levels[0].request).toMatchObject({
+      add: [{ name: 'Jobs', shape: 'queue', link: `diagram:${level('Billing')}` }],
+      connect: [
+        { from: 'Payments', to: 'Stripe', label: 'charges', link: 'https://stripe.com/docs' },
+      ],
+      relink: [],
+    });
+  });
+
+  it('to a shape that’s renamed go on to it, whatever the Markdown calls it', () => {
+    const renamed = LINKED.replace('- [cylinder] "Invoices"', '- [cylinder] "Bills"').replace(
+      '- "Invoicer" --> "Invoices"',
+      '- "Invoicer" --> "Bills"',
+    );
+    expect(links(renamed).relink).toEqual([]);
+    expect(links(renamed.replace('› "Invoices"', '› "Bills"')).relink).toEqual([]);
+  });
+
+  it('to something this adds are for later, and that’s said', () => {
+    const edited = LINKED.replace('https://acme.com/orders', '"Billing" › "Refunds"').replace(
+      '- [rectangle] "Invoicer"',
+      '$&\n- [rectangle] "Refunds"',
+    );
+    const { relink, notes } = links(edited);
+    expect(relink).toEqual([]);
+    expect(notes).toEqual([
+      expect.stringContaining(`"Orders" on Checkout: its link goes to "Billing" › "Refunds"`),
+    ]);
+  });
+
+  it('out of the part of the map that was read are kept, changed and made', () => {
+    const part = structuredClone(linked);
+    part.elements.find((e) => e.id === id('Invoicer'))!.link =
+      `diagram:${part.rootDiagramId}#${id('Orders')}`;
+    const read = serializeScene(
+      {
+        rootDiagramId: level('Billing'),
+        diagrams: part.diagrams.filter((d) => d.id === level('Billing')),
+        elements: part.elements.filter((e) => e.diagramId === level('Billing')),
+      },
+      undefined,
+      part,
+    );
+    expect(read).toContain('- link: "Checkout" › "Orders"');
+    const billing = level('Billing');
+    expect(diffMap(read, part, billing, 'x')).toEqual({ levels: [], notes: [] });
+    const { levels } = diffMap(read.replace('› "Orders"', '› "Web"'), part, billing, 'x');
+    expect(levels[0].request.relink).toEqual([
+      { component: id('Invoicer'), link: `diagram:${part.rootDiagramId}#${id('Web')}` },
+    ]);
+  });
+});

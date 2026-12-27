@@ -12,6 +12,7 @@ import {
   resourceLook,
   type ResourceLike,
 } from '@mavisdraw/export/library';
+import type { LinkResolver } from './proposalLinks.js';
 import type {
   ModelComponent,
   PortalElement,
@@ -66,8 +67,21 @@ export interface ProposalRequest {
     pattern?: string;
     /** What's inside a new system, in MavisDraw's Markdown: it's applied with it. */
     contents?: string;
+    /** What it opens (see LinkResolver). */
+    link?: string;
   }>;
-  connect?: Array<{ from: string; to: string; label?: string }>;
+  connect?: Array<{ from: string; to: string; label?: string; link?: string }>;
+  /**
+   * What existing components, or the connections between them, open from now
+   * on (null: nothing). `elementId`: that connector, of several between them.
+   */
+  relink?: Array<{
+    component?: string;
+    from?: string;
+    to?: string;
+    elementId?: string;
+    link: string | null;
+  }>;
   /** Connectors to take off this diagram, by the components they join. */
   disconnect?: Array<{ from: string; to: string }>;
   /**
@@ -158,6 +172,8 @@ export const PROPOSAL_LIMITS = {
   restyle: 30,
   rename: 30,
   remove: 30,
+  relink: 60,
+  link: 2048,
   name: 100,
   description: 1000,
 } as const;
@@ -206,6 +222,8 @@ export function buildProposal(
   components: ComponentInfo[],
   model?: ProjectModel,
   links: LinkInfo[] = [],
+  /** How links are read; without it, none can be proposed. */
+  readLink?: LinkResolver,
 ): { ok: true; proposal: BuiltProposal; notes?: string[] } | { ok: false; error: string } {
   const add = request.add ?? [];
   const connect = request.connect ?? [];
@@ -213,19 +231,21 @@ export function buildProposal(
   const restyle = request.restyle ?? [];
   const rename = request.rename ?? [];
   const remove = request.remove ?? [];
+  const relink = request.relink ?? [];
   if (
     add.length +
       connect.length +
       disconnect.length +
       restyle.length +
       rename.length +
-      remove.length ===
+      remove.length +
+      relink.length ===
     0
   ) {
     return {
       ok: false,
       error:
-        'Nothing to propose: give at least one of add, connect, disconnect, restyle, rename or remove.',
+        'Nothing to propose: give at least one of add, connect, disconnect, restyle, rename, relink or remove.',
     };
   }
 
@@ -268,6 +288,14 @@ export function buildProposal(
 
   const errors: string[] = [];
   const notes: string[] = [];
+  /** A link as it's kept; undefined for none, or one that's wrong (which is said). */
+  const linkOf = (what: string, written: string | undefined): string | undefined => {
+    if (!written?.trim()) return undefined;
+    const read = readLink?.(written) ?? { error: "links can't be proposed here" };
+    if ('link' in read) return read.link;
+    errors.push(`${what}: ${read.error}.`);
+    return undefined;
+  };
   const changes: ProposedChange[] = [];
   /** Normalized name → the name as given in "add". */
   const added = new Map<string, string>();
@@ -335,6 +363,8 @@ export function buildProposal(
         ...(look.icon ? { icon: look.icon } : {}),
       };
     }
+    const link = linkOf(`The link of "${name}"`, a.link);
+    if (link) change.link = link;
     changes.push(change);
   }
 
@@ -429,6 +459,35 @@ export function buildProposal(
     changes.push({ action: 'delete', elementId: link.elementId });
   }
 
+  const linked = new Set<string>();
+  for (const r of relink) {
+    let target: { elementId: string; name: string } | undefined;
+    if (r.component !== undefined) {
+      const c = find(r.component);
+      if (c) target = { elementId: c.elementId, name: `"${c.label}"` };
+      else errors.push(`No component "${r.component}" to link.`);
+    } else {
+      const [from, to] = [find(r.from ?? ''), find(r.to ?? '')];
+      const between = links.filter(
+        (l) =>
+          !taken.has(l.elementId) &&
+          !linked.has(l.elementId) &&
+          l.from === from?.elementId &&
+          l.to === to?.elementId,
+      );
+      const on = r.elementId ? between.find((l) => l.elementId === r.elementId) : between[0];
+      const name = `"${from?.label ?? r.from}" → "${to?.label ?? r.to}"`;
+      if (on) target = { elementId: on.elementId, name };
+      else errors.push(`No connection ${name} on this diagram to link.`);
+    }
+    if (!target) continue;
+    linked.add(target.elementId);
+    const link = r.link === null ? null : linkOf(`The link of ${target.name}`, r.link);
+    if (link !== undefined) {
+      changes.push({ action: 'modify', elementId: target.elementId, link });
+    }
+  }
+
   for (const r of remove) {
     const target = find(r.component);
     if (!target) {
@@ -470,6 +529,8 @@ export function buildProposal(
     const conn: ProposedConnection = { fromLabel: from.label, toLabel: to.label };
     const label = c.label?.trim();
     if (label) conn.label = label;
+    const link = linkOf(`The link of "${from.label}" → "${to.label}"`, c.link);
+    if (link) conn.link = link;
     // Drawn elsewhere: recorded in the model, so both ends need their ids
     if (from.componentId || to.componentId) {
       const here = (end: { label: string; componentId?: string }) => {
@@ -481,6 +542,12 @@ export function buildProposal(
       const toId = here(to);
       if (fromId) conn.fromComponentId = fromId;
       if (toId) conn.toComponentId = toId;
+      if (link) {
+        delete conn.link;
+        notes.push(
+          `"${from.label}" → "${to.label}" is recorded rather than drawn (one end is on another diagram), so it has no place for a link: that was left out.`,
+        );
+      }
     }
     connections.push(conn);
   }

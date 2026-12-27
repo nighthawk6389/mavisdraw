@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type { LinearElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import { nameIn } from '@mavisdraw/llm';
 import { useProposalsStore } from '../../stores/proposalsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -25,6 +25,14 @@ function labelsById(elements: Map<string, MavisElement>): Map<string, string> {
       const name = nameIn(el, (elements.get(b.id) as TextElement | undefined)?.text);
       if (name) names.set(el.id, name);
     }
+  }
+  // Connectors by what they join (a link can be put on one)
+  for (const el of elements.values()) {
+    if (el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) continue;
+    const { startBinding, endBinding } = el as LinearElement;
+    const from = startBinding && names.get(startBinding.elementId);
+    const to = endBinding && names.get(endBinding.elementId);
+    if (from && to) names.set(el.id, `${from} → ${to}`);
   }
   return names;
 }

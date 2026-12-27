@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { buildProjectModel, indexComponents } from '@mavisdraw/llm';
-import { buildProposal } from '../services/proposalInput.js';
+import { buildProposal, type ProposalRequest } from '../services/proposalInput.js';
+import { linksOn } from '../services/mapDiff.js';
+import { linkResolver } from '../services/proposalLinks.js';
 import { shopScene } from './fixtures/scene.js';
 
 const root = indexComponents(shopScene()).filter((c) => c.diagramId === 'root');
@@ -261,5 +263,70 @@ describe('how new components are drawn', () => {
       ['queue', undefined],
       ['rectangle', 'dead-letter'],
     ]);
+  });
+});
+
+describe('links in a proposal', () => {
+  const shop = shopScene();
+  const build = (request: Omit<ProposalRequest, 'description'>) =>
+    buildProposal(
+      { description: 'x', ...request },
+      root,
+      buildProjectModel(shop),
+      linksOn(shop, 'root'),
+      linkResolver(shop),
+    );
+
+  it('go to a page, a diagram or a shape, from shapes and connections', () => {
+    expect(
+      build({
+        add: [{ name: 'Docs', link: 'wiki.acme.com/shop' }],
+        connect: [{ from: 'Docs', to: 'Web App', link: '"API internals"' }],
+        relink: [
+          { component: 'web app', link: '"api internals" › "Orders"' },
+          { from: 'Web App', to: 'API', link: 'https://acme.com/openapi' },
+          { component: 'Orders DB', link: null },
+        ],
+      }),
+    ).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [
+          { action: 'add', label: 'Docs', link: 'https://wiki.acme.com/shop' },
+          { action: 'modify', elementId: 'web', link: 'diagram:api-d#orders' },
+          { action: 'modify', elementId: 'a1', link: 'https://acme.com/openapi' },
+          { action: 'modify', elementId: 'db', link: null },
+        ],
+        connections: [{ fromLabel: 'Docs', toLabel: 'Web App', link: 'diagram:api-d' }],
+      },
+    });
+  });
+
+  it('that go nowhere, or would run script, are refused with what’s wrong', () => {
+    const result = build({
+      relink: [
+        { component: 'Web App', link: 'javascript:alert(1)' },
+        { component: 'API', link: '"Payments"' },
+        { component: 'Orders DB', link: '"API internals" › "Ledger"' },
+        { component: 'Nope', link: null },
+        { from: 'API', to: 'Web App', link: null },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    const said = result.ok ? '' : result.error;
+    expect(said).toContain(`"javascript:alert(1)" isn't a web address`);
+    expect(said).toContain('no diagram is called "Payments" (there are "Shop", "API internals")');
+    expect(said).toContain(`there's no "Ledger" on "API internals"`);
+    expect(said).toContain('No component "Nope" to link.');
+    expect(said).toContain('No connection "API" → "Web App" on this diagram to link.');
+  });
+
+  it('on a connection that’s only recorded are left out, and that’s said', () => {
+    const result = build({ connect: [{ from: 'Web App', to: 'Orders', link: 'acme.com' }] });
+    expect(result).toMatchObject({
+      ok: true,
+      notes: [expect.stringContaining('has no place for a link')],
+    });
+    expect(result.ok && result.proposal.connections[0].link).toBeUndefined();
   });
 });

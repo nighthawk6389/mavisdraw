@@ -639,7 +639,7 @@ describe('propose_map', () => {
     expect(created).toHaveLength(0);
   });
 
-  it('says that a link written on a shape has to be set in the editor', async () => {
+  it('proposes a link written on a shape', async () => {
     const { text } = await call('propose_map', {
       project: 'Shop',
       description: 'Link the runbook',
@@ -648,8 +648,12 @@ describe('propose_map', () => {
         '$1\n  - link: https://acme.com/runbook',
       ),
     });
-    expect(text).toContain(`a proposal can't set its link (https://acme.com/runbook)`);
-    expect(created).toHaveLength(0);
+    expect(text).toContain('- Shop: 1 link to change');
+    expect(text).not.toContain('Notes:');
+    expect(created).toHaveLength(1);
+    expect(created[0].proposal.changes).toEqual([
+      { action: 'modify', elementId: 'db', link: 'https://acme.com/runbook' },
+    ]);
   });
 
   it('proposes what differs, on each diagram that changes', async () => {

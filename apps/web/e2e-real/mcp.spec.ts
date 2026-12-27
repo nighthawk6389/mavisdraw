@@ -458,7 +458,11 @@ test.describe('Coding agents (MCP)', () => {
     const edited =
       read.text
         .replaceAll('"Payments"', '"Payment Service"')
-        .replace('[rectangle] "Orders DB"', '[cylinder] "Orders DB"')
+        .replace(
+          '- [rectangle] "Orders DB"',
+          '- [cylinder] "Orders DB"\n  - link: https://acme.example/orders-db',
+        )
+        .replace('- "Orders" --> "Orders DB"', '$&\n  - link: https://acme.example/schema')
         .replace(/- \[rectangle\] "Orders" .*\n/, '')
         .replace(
           '\n### Connections',
@@ -498,7 +502,7 @@ test.describe('Coding agents (MCP)', () => {
     });
     expect(proposed.isError, proposed.text).toBe(false);
     expect(proposed.text).toContain(
-      'Storefront: 1 to add, 1 to rename, 2 to restyle, 1 connection to add',
+      'Storefront: 1 to add, 1 to rename, 2 to restyle, 2 links to change, 1 connection to add',
     );
     expect(proposed.text).not.toContain('Notes:');
 
@@ -509,6 +513,9 @@ test.describe('Coding agents (MCP)', () => {
     await expect(card).toContainText('Rename "Payments" to "Payment Service"');
     await expect(card).toContainText('Draw "Orders DB" as a datastore');
     await expect(card).toContainText('Draw "Orders" as a nested system');
+    await expect(card).toContainText('Link "Orders DB"');
+    await expect(card).toContainText('acme.example/orders-db');
+    await expect(card).toContainText('Link "Orders → Orders DB"');
     await card.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByTestId('toast')).toContainText('Applied: 1 added');
 
@@ -518,10 +525,13 @@ test.describe('Coding agents (MCP)', () => {
     expect(shapeNamed(after, 'Payment Service').id).toBe(payments);
     expect(shapeNamed(after, 'Orders DB').type).toBe('cylinder');
     expect(byId(orders).type).toBe('portal');
+    await expect(page.getByTestId('link-badge')).toHaveCount(2);
 
     // What's inside is on the server, for the agent to read back
     await expect
-      .poll(async () => (await callTool(agent, 'read_architecture', { project: 'Storefront' })).text)
+      .poll(
+        async () => (await callTool(agent, 'read_architecture', { project: 'Storefront' })).text,
+      )
       .toMatch(/"Labels" --> "UPS"/);
     const again = await callTool(agent, 'propose_map', {
       project: 'Storefront',

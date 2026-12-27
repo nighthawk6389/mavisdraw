@@ -4045,9 +4045,9 @@ function readWrittenLink(written) {
 }
 
 // ../llm/src/deserialize.ts
-function deserializeScene(markdown) {
+function deserializeScene(markdown, outside) {
   const lines = markdown.split("\n");
-  const ctx = new ParseContext();
+  const ctx = new ParseContext(outside);
   for (let i = 0; i < lines.length; i++) {
     const line2 = lines[i];
     const trimmed = line2.trim();
@@ -4139,6 +4139,11 @@ ${under}`;
 }
 var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "triangle", "cylinder", "queue"]);
 var ParseContext = class {
+  constructor(outside) {
+    this.outside = outside;
+    this.rootDiagramId = genId();
+    this.currentDiagramId = this.rootDiagramId;
+  }
   rootTitle = "Untitled";
   /** The nested sections, in order. Several can have the same title (on different levels). */
   diagrams = [];
@@ -4153,10 +4158,6 @@ var ParseContext = class {
   rootDiagramId;
   lastPortalId = null;
   diagramStack = [];
-  constructor() {
-    this.rootDiagramId = genId();
-    this.currentDiagramId = this.rootDiagramId;
-  }
   pushDiagram(title, level) {
     while (this.diagramStack.length > 0) {
       const top = this.diagramStack[this.diagramStack.length - 1];
@@ -4226,7 +4227,8 @@ var ParseContext = class {
       const shape = this.idsByName.get(id)?.get(to.shape);
       if (shape) return { link: diagramLink(id, shape) };
     }
-    return called.length > 0 ? { link: diagramLink(called[0]) } : {};
+    const link = called.length > 0 ? diagramLink(called[0]) : this.outside?.(to);
+    return link ? { link } : {};
   }
   toScene() {
     const now = Date.now();
@@ -4444,7 +4446,7 @@ var ParseContext = class {
 
 // ../llm/src/check.ts
 var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
-function checkMarkdown(markdown) {
+function checkMarkdown(markdown, outside) {
   const problems = [];
   const patterns = new Set(Object.keys(STENCIL_KIND));
   const levels = [/* @__PURE__ */ new Map()];
@@ -4546,6 +4548,7 @@ function checkMarkdown(markdown) {
   }
   for (const l of links) {
     if (!headings.has(l.title)) {
+      if (outside?.(l)) continue;
       problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
     } else if (l.shape && !titled.get(l.title).some((level) => levels[level].has(l.shape))) {
       problems.push({

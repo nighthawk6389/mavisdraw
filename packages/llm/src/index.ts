@@ -1,4 +1,4 @@
-export { serializeScene } from './serialize.js';
+export { readWrittenLink, serializeScene, writtenLink } from './serialize.js';
 export {
   getBoundText,
   getElementLabel,
@@ -38,4 +38,4 @@ export {
 } from './model.js';
 export { STENCIL_KIND, isStencilId } from './stencils.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
-export { parseLink } from '@mavisdraw/math';
+export { diagramLink, linkName, parseLink, webAddress } from '@mavisdraw/math';

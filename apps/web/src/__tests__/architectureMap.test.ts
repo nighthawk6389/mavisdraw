@@ -500,6 +500,48 @@ describe('applying AI proposals', () => {
     expect(store().elements.get(there.id)?.isDeleted).toBe(true);
   });
 
+  it('sets and removes links, on shapes and connectors, in one undo step', async () => {
+    const [api, db] = ['API', 'DB'].map((name, i) => {
+      const el = store().createElement('rectangle', ROOT, i * 400, 0, 140, 70);
+      store().addElement({ ...el, link: 'https://old.dev/' });
+      store().createBoundText(el.id, name);
+      return el;
+    });
+    await applyProposal({
+      proposalId: 'p-l',
+      description: 'Links',
+      status: 'pending',
+      changes: [
+        { action: 'add', elementType: 'cylinder', label: 'Ledger', link: 'https://l.dev/' },
+        { action: 'modify', elementId: api.id, link: null },
+        { action: 'modify', elementId: db.id, link: 'javascript:alert(1)' },
+      ],
+      connections: [
+        { fromLabel: 'API', toLabel: 'DB', link: `diagram:${ROOT}#${db.id}` },
+        { fromLabel: 'DB', toLabel: 'Ledger', link: 'diagram:gone' },
+      ],
+    });
+    const linkOf = (id: string) => store().elements.get(id)?.link;
+    expect(linkOf(api.id)).toBeUndefined();
+    expect(linkOf(db.id)).toBe('https://old.dev/');
+    expect(all().find((e) => e.type === 'cylinder')?.link).toBe('https://l.dev/');
+    const arrows = all().filter((e) => e.type === 'arrow');
+    expect(arrows.map((a) => a.link)).toEqual([`diagram:${ROOT}#${db.id}`, undefined]);
+
+    await applyProposal({
+      proposalId: 'p-l2',
+      description: 'The contract',
+      status: 'pending',
+      changes: [{ action: 'modify', elementId: arrows[1].id, link: 'https://api.dev/' }],
+      connections: [],
+    });
+    expect(linkOf(arrows[1].id)).toBe('https://api.dev/');
+    store().undo();
+    expect(linkOf(arrows[1].id)).toBeUndefined();
+    store().undo();
+    expect(linkOf(api.id)).toBe('https://old.dev/');
+  });
+
   it('uses a shape the diagram already has, not a second one with the same name', async () => {
     const api = store().createElement('rectangle', ROOT, 0, 0, 140, 70);
     store().addElement(api);
