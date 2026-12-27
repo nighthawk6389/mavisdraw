@@ -338,3 +338,46 @@ test('services are drawn with the databases, caches, topics and queues they use'
   expect(raised).toMatchObject({ stencil: 'event-log' });
   expect(arrowLabel(now, portal(now, 'billing'), raised)).toBe('publishes');
 });
+
+test('services deployed with a Helm chart and Terraform are mapped with what they use', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Deployer');
+  await apiCreateProject(context.request, user, 'Platform');
+  await openProject(page, 'Platform');
+  await openCodeDialog(page);
+  await expect(page.getByRole('dialog')).toContainText('Kubernetes, Helm, Terraform');
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('platform'));
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped platform' })).toContainText(
+    '2 components',
+  );
+
+  // The queue is named without the environment it's deployed to
+  const top = await getActiveElements(page);
+  expect(labels(top)).toEqual([
+    'DynamoDB',
+    'order-placed (Kafka topic)',
+    'orders (PostgreSQL database)',
+    'platform-refunds (Amazon SQS queue)',
+    '⧉ invoices',
+    '⧉ orders',
+  ]);
+  const idOf = (label: string) =>
+    top.find((e) => e.type === 'portal' && e.label === label)?.id ??
+    top.find((e) => e.type === 'text' && e.text === label)?.containerId;
+  const end = (e: El, key: 'startBinding' | 'endBinding') =>
+    (e[key] as { elementId?: string } | null)?.elementId;
+  const joined = (from: string, to: string) =>
+    top.some(
+      (e) =>
+        e.type === 'arrow' &&
+        end(e, 'startBinding') === idOf(from) &&
+        end(e, 'endBinding') === idOf(to),
+    );
+  // From the chart's values, and from the Terraform event source mapping
+  expect(joined('orders', 'order-placed (Kafka topic)')).toBe(true);
+  expect(joined('orders', 'orders (PostgreSQL database)')).toBe(true);
+  expect(joined('platform-refunds (Amazon SQS queue)', 'invoices')).toBe(true);
+  expect(joined('invoices', 'DynamoDB')).toBe(true);
+});

@@ -1,0 +1,6 @@
+image:
+  repository: platform/orders
+env:
+  DATABASE_URL: postgres://orders-db:5432/orders
+  ORDER_PLACED_PRODUCER_TOPIC: order-placed
+  KAFKA_BROKERS: kafka:9092
