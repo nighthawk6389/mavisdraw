@@ -380,8 +380,8 @@ export function flip(axis: FlipAxis): void {
 
 /** The style Ctrl/Cmd+Alt+C copied (this tab). */
 let copiedStyle: StylePrefs | null = null;
-/** Bold and italic, when all of its text is one or the other, or none is. */
-let copiedFormat: TextFormat | null = null;
+/** Bold, italic…, when all of its text is, or none of it has a format. Not its links. */
+let copiedFormat: Omit<TextFormat, 'link'> | null = null;
 
 function labelOf(el: MavisElement): TextElement | undefined {
   const elements = useElementsStore.getState().elements;
@@ -413,8 +413,11 @@ export function copyStyle(): boolean {
   }
   copiedStyle = style;
   const words = source.type === 'text' ? source : label;
-  const look = words?.text.trim() ? rangeFormat(textRuns(words)) : null;
-  copiedFormat = look && (look.bold || look.italic || !isFormatted(words!)) ? look : null;
+  copiedFormat = null;
+  if (words?.text.trim()) {
+    const { link: _link, ...look } = rangeFormat(textRuns(words));
+    if (Object.values(look).some(Boolean) || !isFormatted(words)) copiedFormat = look;
+  }
   return true;
 }
 

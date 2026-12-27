@@ -6,11 +6,12 @@ import {
   listKind,
   listMarker,
   rangeFormat,
+  TEXT_MARKS,
   textRuns,
   toggleList,
   type FormattedText,
   type ListKind,
-  type TextFormat,
+  type TextMark,
 } from '@mavisdraw/math';
 import { isLinear, sizeToFitLabel } from '../stores/elementBindings';
 import { useElementsStore } from '../stores/elementsStore';
@@ -108,15 +109,18 @@ function selectedTexts(): TextElement[] {
   return textsOf([...selectedIds].flatMap((id) => elements.get(id) ?? []));
 }
 
-/** What all of these texts are: bold, italic, a kind of list. */
-export function commonFormat(texts: readonly TextElement[]): TextFormat & {
+/** What all of these texts are: bold, italic…, a kind of list. */
+export function commonFormat(texts: readonly TextElement[]): Record<TextMark, boolean> & {
   list: ListKind | null;
 } {
   const looks = texts.map((t) => rangeFormat(textRuns(t)));
   const lists = new Set(texts.map((t) => listKind(t.text)));
+  const all = (mark: TextMark) => looks.length > 0 && looks.every((l) => l[mark]);
   return {
-    bold: looks.length > 0 && looks.every((l) => l.bold),
-    italic: looks.length > 0 && looks.every((l) => l.italic),
+    bold: all('bold'),
+    italic: all('italic'),
+    strike: all('strike'),
+    code: all('code'),
     list: lists.size === 1 ? [...lists][0] : null,
   };
 }
@@ -148,8 +152,8 @@ function refit(changes: { el: TextElement; change: Partial<TextElement> }[], und
   store.updateElementsSilent(changes.flatMap(({ el, change }) => fittedText(el, change)));
 }
 
-/** Bold or italic on, or off when all of it already is. */
-export function toggleFormat(what: keyof TextFormat, texts = selectedTexts()): boolean {
+/** Bold, italic… on, or off when all of it already is. */
+export function toggleFormat(what: TextMark, texts = selectedTexts()): boolean {
   const on = !commonFormat(texts)[what];
   return reformat(texts, (t) => formatted(formatRange(textRuns(t), { [what]: on })));
 }
@@ -165,11 +169,12 @@ export function toggleListFormat(kind: ListKind, texts = selectedTexts()): boole
   });
 }
 
+export const isTextMark = (format: TextMark | ListKind): format is TextMark =>
+  (TEXT_MARKS as readonly string[]).includes(format);
+
 /** A format picked by its button. */
-export function formatTexts(format: 'bold' | 'italic' | ListKind, texts?: TextElement[]): boolean {
-  return format === 'bold' || format === 'italic'
-    ? toggleFormat(format, texts)
-    : toggleListFormat(format, texts);
+export function formatTexts(format: TextMark | ListKind, texts?: TextElement[]): boolean {
+  return isTextMark(format) ? toggleFormat(format, texts) : toggleListFormat(format, texts);
 }
 
 /**

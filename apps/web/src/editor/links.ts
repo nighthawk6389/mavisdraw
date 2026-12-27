@@ -1,10 +1,21 @@
-import type { Diagram, MavisElement } from '@mavisdraw/types';
-import { canLink, diagramLink, LINK_BADGE, linkName, parseLink, webAddress } from '@mavisdraw/math';
+import type { Diagram, LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
+import {
+  canLink,
+  CONNECTOR_LABEL_WIDTH,
+  diagramLink,
+  LINK_BADGE,
+  linkName,
+  parseLink,
+  webAddress,
+} from '@mavisdraw/math';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useUIStore } from '../stores/uiStore';
+import { connectorLabelPoint } from '../components/canvas/HitTesting';
+import { isLinear } from '../stores/elementBindings';
+import { linkedWords, type LinkedWords } from '../utils/textLayout';
 import { parseRoute, projectPath } from '../routing';
 import { isLockedIn } from './styleChanges';
 
@@ -130,3 +141,82 @@ export function linkSpotsKey(
 
 export const readLinkSpots = (key: string): LinkSpot[] =>
   key ? (JSON.parse(key) as LinkSpot[]) : [];
+
+/** Linked words on the canvas: a box about its middle, turned with their text. */
+export interface WordSpot {
+  id: string;
+  link: string;
+  text: string;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  angle: number;
+}
+
+/** Where a text's linked words are in it: worked out once per version of it. */
+const wordsIn = new WeakMap<TextElement, LinkedWords[]>();
+
+/**
+ * The linked words of a diagram and where they're drawn, as text: equal while
+ * none of them moved, however much else on the map does.
+ */
+export function wordSpotsKey(
+  elements: ReadonlyMap<string, MavisElement>,
+  diagramId: string,
+  hiddenLayers: ReadonlySet<string>,
+): string {
+  const spots: WordSpot[] = [];
+  for (const el of elements.values()) {
+    if (el.type !== 'text' || !el.runs || el.isDeleted || el.diagramId !== diagramId) continue;
+    if (hiddenLayers.has(el.layerId) || !el.runs.some?.((r) => r?.link)) continue;
+    const holder = el.containerId ? elements.get(el.containerId) : undefined;
+    const connector = holder && isLinear(holder) ? (holder as LinearElement) : null;
+    let words = wordsIn.get(el);
+    if (!words) {
+      words = linkedWords(el, connector ? CONNECTOR_LABEL_WIDTH : undefined);
+      wordsIn.set(el, words);
+    }
+    const [w, h] = connector ? [0, 0] : [el.width / 2, el.height / 2];
+    const middle = connector
+      ? connectorLabelPoint(connector, elements as Map<string, MavisElement>)
+      : { x: el.x + w, y: el.y + h };
+    const angle = connector ? 0 : el.angle || 0;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    words.forEach((word, i) => {
+      const dx = word.x + word.width / 2 - w;
+      const dy = word.y + word.height / 2 - h;
+      spots.push({
+        id: `${el.id}:${i}`,
+        link: word.link,
+        text: word.text,
+        cx: middle.x + dx * cos - dy * sin,
+        cy: middle.y + dx * sin + dy * cos,
+        width: word.width,
+        height: word.height,
+        angle,
+      });
+    });
+  }
+  return spots.length === 0 ? '' : JSON.stringify(spots);
+}
+
+export const readWordSpots = (key: string): WordSpot[] =>
+  key ? (JSON.parse(key) as WordSpot[]) : [];
+
+/** The linked words at a point of the canvas, with a little room about them. */
+export function wordsAt(
+  spots: readonly WordSpot[],
+  x: number,
+  y: number,
+  room = 0,
+): WordSpot | null {
+  for (const s of spots) {
+    const [cos, sin] = [Math.cos(s.angle), Math.sin(s.angle)];
+    const [dx, dy] = [x - s.cx, y - s.cy];
+    const across = Math.abs(dx * cos + dy * sin);
+    const down = Math.abs(dy * cos - dx * sin);
+    if (across <= s.width / 2 + room && down <= s.height / 2 + room) return s;
+  }
+  return null;
+}

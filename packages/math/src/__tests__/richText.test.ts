@@ -7,6 +7,8 @@ import {
   formatted,
   indentList,
   layoutLines,
+  linkAt,
+  linkInk,
   lineOffsets,
   listKind,
   listMarker,
@@ -18,6 +20,46 @@ import {
 } from '../index';
 
 const plain = (text: string): TextRun[] => textRuns({ text });
+
+describe('links and code in a text', () => {
+  const link = 'https://acme.com/';
+  const runs: TextRun[] = [{ text: 'see ' }, { text: 'docs', link }, { text: ' now' }];
+
+  it('are kept with the words, and taken off again', () => {
+    expect(formatted(formatRange(plain('see docs now'), { link }, 4, 8)).runs).toEqual(runs);
+    expect(formatted(formatRange(runs, { link: null }, 0, 12)).runs).toBeUndefined();
+    expect(formatRange(runs, { code: true }, 6, 8)[2]).toEqual({ text: 'cs', link, code: true });
+  });
+
+  it('a link takes in what is typed within it, not beside it', () => {
+    expect(formatAt(runs, 6).link).toBe(link);
+    expect(formatAt(runs, 8).link).toBeNull();
+    expect(formatAt(runs, 4).link).toBeNull();
+    expect(replaceRange(runs, 8, 8, 's')[2].text).toBe('s now');
+    // …and what's typed over it goes where it went
+    expect(replaceRange(runs, 4, 8, 'guide')[1]).toEqual({ text: 'guide', link });
+  });
+
+  it('is found from anywhere in it, whatever else its words are', () => {
+    const mixed = formatRange(runs, { bold: true }, 6, 12);
+    expect(linkAt(mixed, 5)).toEqual({ from: 4, to: 8, link });
+    expect(linkAt(mixed, 8)).toEqual({ from: 4, to: 8, link });
+    expect(linkAt(mixed, 9)).toBeNull();
+    expect(rangeFormat(mixed, 4, 8)).toMatchObject({ link, bold: false });
+    expect(rangeFormat(mixed).link).toBeNull();
+  });
+
+  it('a list marker is no part of either', () => {
+    const { runs: list } = toggleList([{ text: 'docs', link, strike: true, bold: true }], 'bullet');
+    expect(list[0]).toEqual({ text: '• ', bold: true });
+  });
+
+  it('is blue in dark ink, and the text’s own colour in any other', () => {
+    expect(linkInk('#1e1e1e')).toBe('#1971c2');
+    expect(linkInk('#e03131')).toBe('#e03131');
+    expect(linkInk('#e6e6e6')).toBe('#74c0fc');
+  });
+});
 
 describe('formatted text', () => {
   it('keeps nothing beside the words when nothing is formatted', () => {

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link2, Unlink, Workflow } from 'lucide-react';
 import { diagramLink, linkName, parseLink, webLink } from '@mavisdraw/math';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { linkFromText, openLink, setLink, shownLink } from '../../editor/links';
+import { linkFromText, openLink, shownLink } from '../../editor/links';
 import IconButton from '../ui/IconButton';
 
 interface Choice {
@@ -15,16 +15,17 @@ interface Choice {
 }
 
 /**
- * Where a shape's link goes: paste an address, or find a diagram of this
+ * Where a link (a shape's, or some words') goes: paste an address, or find a diagram of this
  * project by name. Enter takes the highlighted one; Escape leaves it as it was.
  */
 export default function LinkPicker({
-  elementId,
   link,
+  onPick,
   onClose,
 }: {
-  elementId: string;
   link: string | undefined;
+  /** The link to keep, and what it's called; null to take it off. */
+  onPick: (link: string | null, name: string) => void;
   onClose: () => void;
 }) {
   const diagrams = useDiagramStore((s) => s.diagrams);
@@ -36,6 +37,10 @@ export default function LinkPicker({
   const settled = useRef(false);
   const typed = useRef(text);
   const inputRef = useRef<HTMLInputElement>(null);
+  const latestPick = useRef(onPick);
+  useEffect(() => {
+    latestPick.current = onPick;
+  });
 
   const shown = shownLink(link, diagrams);
   const gone = parseLink(link)?.kind === 'diagram' && !shown;
@@ -72,12 +77,12 @@ export default function LinkPicker({
 
   const pick = (choice: Choice) => {
     settled.current = true;
-    setLink(elementId, choice.link);
+    onPick(choice.link, choice.name);
     onClose();
   };
   const remove = () => {
     settled.current = true;
-    setLink(elementId, null);
+    onPick(null, '');
     onClose();
   };
 
@@ -88,7 +93,7 @@ export default function LinkPicker({
       const left = typed.current.trim();
       if (settled.current || left === current || !/^https?:\/\//i.test(left)) return;
       const kept = linkFromText(left, useDiagramStore.getState().diagrams, window.location.origin);
-      if (kept) setLink(elementId, kept);
+      if (kept) latestPick.current(kept, linkName(left));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on leaving, with what it opened with
   }, []);

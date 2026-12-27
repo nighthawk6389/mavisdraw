@@ -36,7 +36,7 @@ import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
 import { cssFont, whenFontsReady } from '../../utils/fonts';
 import { listLines } from '../../utils/textLayout';
-import { CONNECTOR_LABEL_WIDTH } from '@mavisdraw/math';
+import { CONNECTOR_LABEL_WIDTH, linkInk } from '@mavisdraw/math';
 import { isLinear } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
@@ -2009,7 +2009,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
    */
   const getTextEditorStyles = (): {
     frame: React.CSSProperties;
-    editor: React.CSSProperties;
+    editor: React.CSSProperties & { '--link-ink': string };
   } | null => {
     if (!textEditState) return null;
 
@@ -2063,6 +2063,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         minHeight: `${textEl.fontSize * textEl.lineHeight * zoom}px`,
         font: cssFont(textEl.fontSize * zoom, textEl.fontFamily),
         color: textEl.strokeColor,
+        '--link-ink': linkInk(textEl.strokeColor),
         textAlign: textEl.textAlign,
         outline: 'none',
         // An edge that takes no room: the text wraps at exactly the label's width
@@ -2143,7 +2144,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       )}
       <ChangeFlash />
       <CanvasAnnouncer />
-      <LinkLayer />
+      <LinkLayer editingId={textEditState?.elementId ?? null} />
       <CommentLayer />
       <CursorOverlay />
       {/* Editing controls; a presentation shows the map alone */}
@@ -2188,7 +2189,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             aria-label="Text"
             style={textEditorStyles.editor}
             onKeyDown={handleTextEditorKeyDown}
-            onBlur={() => finalizeTextEdit('blur')}
+            onBlur={(e) => {
+              // (To its own toolbar, for a link's address: it's still being written)
+              const to = e.relatedTarget as Element | null;
+              if (!to?.closest('[data-keeps-text-editor]')) finalizeTextEdit('blur');
+            }}
           />
         </div>
       )}
@@ -2197,6 +2202,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           field={textField}
           aroundId={(editingElement as TextElement).containerId ?? editingElement.id}
           canvasRef={containerRef}
+          onLeave={finalizeTextEdit}
         />
       )}
     </div>

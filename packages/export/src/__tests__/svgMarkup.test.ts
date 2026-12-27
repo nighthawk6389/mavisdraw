@@ -479,6 +479,27 @@ describe('formatted text', () => {
     expect(svg).not.toContain('<b>');
   });
 
+  it('crosses words out, sets code apart, and opens links only where links are asked for', () => {
+    const words = text({
+      text: 'old id docs bad',
+      runs: [
+        { text: 'old', strike: true },
+        { text: ' id', code: true },
+        { text: ' docs', link: 'https://acme.com/?a="b"' },
+        { text: ' bad', link: 'javascript:alert(1)' },
+      ],
+    });
+    const file = renderSvgMarkup([words]);
+    expect(file).toMatch(/text-decoration="line-through">old</);
+    expect(file).toMatch(/font-family="[^"]*monospace"> id</);
+    expect(file).toMatch(/fill="#1971c2" text-decoration="underline"> docs</);
+    expect(file).not.toContain('<a ');
+    expect(file).not.toContain('javascript');
+    const viewer = renderSvgMarkup([words], { links: true });
+    expect(viewer).toContain('<a class="link" href="https://acme.com/?a=%22b%22"');
+    expect(viewer.match(/<a /g)).toHaveLength(1);
+  });
+
   it('starts the items of a centred list in one column', () => {
     const svg = renderSvgMarkup([text({ text: '• a\n• longer' })]);
     const xs = [...svg.matchAll(/<tspan x="([\d.-]+)"/g)].map((m) => m[1]);

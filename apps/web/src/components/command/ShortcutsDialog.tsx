@@ -42,6 +42,8 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       [`${k('Mod+G')} · ${k('Mod+Shift+G')}`, 'Group, ungroup'],
       [k('Mod+Shift+L'), 'Lock, unlock'],
       [`${k('Mod+B')} · ${k('Mod+I')}`, 'Bold, italic'],
+      [`${k('Mod+Shift+X')} · ${k('Mod+E')}`, 'Strikethrough, code'],
+      [k('Mod+K'), 'While writing: link the selected words'],
       [
         `${k('Mod+Shift+8')} · ${k('Mod+Shift+7')}`,
         'Bulleted, numbered list (or start a line with - or 1.)',

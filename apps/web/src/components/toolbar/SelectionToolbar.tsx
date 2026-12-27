@@ -29,6 +29,7 @@ import {
 } from '../../editor/styleChanges';
 import { canLink } from '@mavisdraw/math';
 import LinkPicker from '../links/LinkPicker';
+import { setLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
 import { unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
@@ -339,7 +340,7 @@ export default function SelectionToolbar({
           icon={Bold}
           tipSide="top"
           aria-expanded={picking === 'text'}
-          className={look.bold || look.italic || look.list ? 'text-ui-accent' : ''}
+          className={Object.values(look).some(Boolean) ? 'text-ui-accent' : ''}
           onClick={() => togglePalette('text')}
         />
       )}
@@ -391,15 +392,15 @@ export default function SelectionToolbar({
         <div className="ui-popover absolute left-[min(0px,calc(var(--room)-18rem))] w-72 p-2 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5">
           <LinkPicker
             key={linkable.id}
-            elementId={linkable.id}
             link={link}
+            onPick={(next) => setLink(linkable.id, next)}
             onClose={() => useUIStore.getState().setLinkEditorFor(null)}
           />
         </div>
       )}
       {picking === 'text' && written.length > 0 && !locked && (
         <div
-          className="ui-popover absolute left-[min(0px,calc(var(--room)-9.5rem))] p-1 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
+          className="ui-popover absolute left-[min(0px,calc(var(--room)-13.5rem))] p-1 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
           data-testid="text-format-popover"
         >
           <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />

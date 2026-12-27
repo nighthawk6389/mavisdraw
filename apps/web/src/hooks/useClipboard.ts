@@ -7,6 +7,7 @@ import {
   pasteInternal,
   pasteInPlace,
 } from '../editor/actions';
+import { pastedText } from '../editor/pastedText';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -37,7 +38,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
 }
 
-function pasteText(text: string): void {
+function pasteText(text: string, html = ''): void {
   const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
   for (const handler of textPasteHandlers) {
     if (handler(text, at)) return;
@@ -47,10 +48,11 @@ function pasteText(text: string): void {
   const store = useElementsStore.getState();
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const base = store.createElement('text', diagramId, at.x, at.y, 200, 30) as TextElement;
-  const size = measureText(text, base.fontSize, base.fontFamily, base.lineHeight);
+  const read = pastedText(text, html);
+  const size = measureText(read.text, base.fontSize, base.fontFamily, base.lineHeight, read.runs);
   const el: TextElement = {
     ...base,
-    text,
+    ...read,
     x: at.x - size.width / 2,
     y: at.y - size.height / 2,
     width: Math.max(20, size.width + 10),
@@ -129,7 +131,7 @@ export function useClipboard(enabled = true): void {
         return;
       }
       if (text.trim()) {
-        pasteText(text);
+        pasteText(text, data?.getData('text/html'));
         return;
       }
       if (inPlace) pasteInPlace();

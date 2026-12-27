@@ -356,7 +356,7 @@ function linearToMxCell(
 
 /** A label's value: draw.io reads it as HTML (`html=1`), so that's how it's written. */
 const htmlValue = (label: Pick<TextElement, 'text' | 'runs'>) =>
-  escapeXml(labelHtml(label, { bold: 'b', italic: 'i' }));
+  escapeXml(labelHtml(label, { bold: 'b', italic: 'i', strike: 's', code: 'code' }));
 
 function escapeXml(str: string): string {
   return str

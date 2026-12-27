@@ -328,7 +328,9 @@ async function start() {
     for (const link of Array.from(svg.querySelectorAll('a.link[data-diagram]'))) {
       const title = titles.get(link.getAttribute('data-diagram') ?? '');
       if (title === undefined) {
-        link.remove();
+        // (A badge goes; linked words stay, as words)
+        if (link.closest('text')) link.replaceWith(...link.childNodes);
+        else link.remove();
         continue;
       }
       link.setAttribute('tabindex', '0');

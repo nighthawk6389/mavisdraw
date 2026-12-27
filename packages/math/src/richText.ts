@@ -2,7 +2,7 @@ import type { TextElement, TextRun } from '@mavisdraw/types';
 import { listMarker, type ListKind } from './text.js';
 
 /**
- * Bold and italic, and lists. A text's words are its `text`; how they look is
+ * Bold, links and such, and lists. A text's words are its `text`; how they look is
  * its `runs`, the same words cut where the format changes. Positions are
  * characters of the text, as in a string.
  */
@@ -10,25 +10,48 @@ import { listMarker, type ListKind } from './text.js';
 export interface TextFormat {
   bold: boolean;
   italic: boolean;
+  strike: boolean;
+  code: boolean;
+  /** Where the words go when they're clicked (as kept: check it with `parseLink`). */
+  link: string | null;
 }
+
+/** The formats that are on or off. */
+export const TEXT_MARKS = ['bold', 'italic', 'strike', 'code'] as const;
+export type TextMark = (typeof TEXT_MARKS)[number];
 
 export type FormattedText = Pick<TextElement, 'text' | 'runs'>;
 
-const PLAIN: TextFormat = { bold: false, italic: false };
+export const PLAIN_FORMAT: Readonly<TextFormat> = {
+  bold: false,
+  italic: false,
+  strike: false,
+  code: false,
+  link: null,
+};
 
 /** A run's look, spelled out. */
 export const formatOf = (run: TextRun | undefined): TextFormat => ({
   bold: run?.bold === true,
   italic: run?.italic === true,
+  strike: run?.strike === true,
+  code: run?.code === true,
+  link: typeof run?.link === 'string' && run.link ? run.link : null,
 });
 
-const run = (text: string, { bold, italic }: TextFormat): TextRun => ({
+const run = (text: string, { bold, italic, strike, code, link }: TextFormat): TextRun => ({
   text,
   ...(bold ? { bold: true } : {}),
   ...(italic ? { italic: true } : {}),
+  ...(strike ? { strike: true } : {}),
+  ...(code ? { code: true } : {}),
+  ...(link ? { link } : {}),
 });
 
-const sameFormat = (a: TextRun, b: TextRun) => !a.bold === !b.bold && !a.italic === !b.italic;
+export const sameLook = (a: TextFormat, b: TextFormat): boolean =>
+  a.link === b.link && TEXT_MARKS.every((mark) => a[mark] === b[mark]);
+
+const isPlain = (r: TextRun) => sameLook(formatOf(r), PLAIN_FORMAT);
 
 /** Neighbours in the same format made one, and empty ones gone. */
 function merged(runs: readonly TextRun[]): TextRun[] {
@@ -36,7 +59,7 @@ function merged(runs: readonly TextRun[]): TextRun[] {
   for (const r of runs) {
     if (!r.text) continue;
     const last = out[out.length - 1];
-    if (last && sameFormat(last, r)) last.text += r.text;
+    if (last && sameLook(formatOf(last), formatOf(r))) last.text += r.text;
     else out.push(run(r.text, formatOf(r)));
   }
   return out;
@@ -44,10 +67,10 @@ function merged(runs: readonly TextRun[]): TextRun[] {
 
 export const plainText = (runs: readonly TextRun[]): string => runs.map((r) => r.text).join('');
 
-/** Runs as they're kept on an element: nothing when no part of the text is bold or italic. */
+/** Runs as they're kept on an element: nothing when no part of the text has a format. */
 export function storedRuns(runs: readonly TextRun[]): TextRun[] | undefined {
   const out = merged(runs);
-  return out.some((r) => r.bold || r.italic) ? out : undefined;
+  return out.every(isPlain) ? undefined : out;
 }
 
 /** The text and format to keep, from runs. */
@@ -76,9 +99,8 @@ export function textRuns(label: FormattedText): TextRun[] {
   return out;
 }
 
-/** Whether any of a text is bold or italic. */
-export const isFormatted = (label: FormattedText): boolean =>
-  textRuns(label).some((r) => r.bold || r.italic);
+/** Whether any of a text has a format. */
+export const isFormatted = (label: FormattedText): boolean => !textRuns(label).every(isPlain);
 
 /** The same format on other words. */
 function retext(runs: TextRun[], text: string): TextRun[] {
@@ -109,13 +131,19 @@ export function sliceRuns(runs: readonly TextRun[], from: number, to = Infinity)
 
 /**
  * How text typed at a point looks: like the character before it (on a line's
- * first character, like the one after).
+ * first character, like the one after). A link takes in what's typed within
+ * it, not what comes after.
  */
 export function formatAt(runs: readonly TextRun[], at: number): TextFormat {
   const text = plainText(runs);
   const before = at > 0 && text[at - 1] !== '\n';
   const index = before ? at - 1 : text[at] !== '\n' ? at : -1;
-  return index < 0 ? PLAIN : formatOf(sliceRuns(runs, index, index + 1)[0]);
+  if (index < 0) return PLAIN_FORMAT;
+  const look = formatOf(sliceRuns(runs, index, index + 1)[0]);
+  if (!look.link || (before && formatOf(sliceRuns(runs, at, at + 1)[0]).link === look.link)) {
+    return look;
+  }
+  return { ...look, link: null };
 }
 
 /** Part of a text replaced: by words in a format of their own, or like those they replace. */
@@ -135,10 +163,47 @@ export function replaceRange(
 /** What all of a stretch of text is (spaces don't count). */
 export function rangeFormat(runs: readonly TextRun[], from = 0, to = Infinity): TextFormat {
   const parts = sliceRuns(runs, from, to).filter((r) => r.text.trim());
+  if (parts.length === 0) return PLAIN_FORMAT;
+  const looks = parts.map(formatOf);
+  const all = (mark: TextMark) => looks.every((l) => l[mark]);
   return {
-    bold: parts.length > 0 && parts.every((r) => r.bold),
-    italic: parts.length > 0 && parts.every((r) => r.italic),
+    bold: all('bold'),
+    italic: all('italic'),
+    strike: all('strike'),
+    code: all('code'),
+    link: looks.every((l) => l.link === looks[0].link) ? looks[0].link : null,
   };
+}
+
+/** The stretch around a point that opens the same link, or null when none is there. */
+export function linkAt(
+  runs: readonly TextRun[],
+  at: number,
+): { from: number; to: number; link: string } | null {
+  const stretches: { from: number; to: number; link: string }[] = [];
+  let from = 0;
+  for (const r of runs) {
+    const to = from + r.text.length;
+    const { link } = formatOf(r);
+    const last = stretches[stretches.length - 1];
+    if (link && last?.link === link && last.to === from) last.to = to;
+    else if (link) stretches.push({ from, to, link });
+    from = to;
+  }
+  return stretches.find((l) => at >= l.from && at <= l.to) ?? null;
+}
+
+/**
+ * The colour linked words are drawn in: blue where the text is dark ink, as
+ * links are; where it was given a colour, its own (they're underlined too).
+ */
+export function linkInk(color: string): string {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!hex) return color;
+  const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16));
+  const gray = Math.max(r, g, b) - Math.min(r, g, b) < 40;
+  if (!gray) return color;
+  return r < 100 ? '#1971c2' : r > 200 ? '#74c0fc' : color;
 }
 
 export function formatRange(
@@ -192,9 +257,10 @@ function edited(
   let out: TextRun[] = [...runs];
   for (const c of [...changes].reverse()) {
     // A marker looks like the words it's in front of
+    // (their weight and slant: a bullet isn't a link, or crossed out)
     const next = sliceRuns(runs, c.to, c.to + 1)[0];
-    const format = next && next.text !== '\n' ? formatOf(next) : formatAt(runs, c.to);
-    out = replaceRange(out, c.from, c.to, [run(c.text, format)]);
+    const { bold, italic } = next && next.text !== '\n' ? formatOf(next) : formatAt(runs, c.to);
+    out = replaceRange(out, c.from, c.to, [run(c.text, { ...PLAIN_FORMAT, bold, italic })]);
   }
   return {
     runs: out,

@@ -96,7 +96,7 @@ function convertElement(el: MavisElement, label?: TextElement): MiroItem | null 
 }
 
 const paragraphs = (label: TextElement | undefined) =>
-  label?.text ? `<p>${labelHtml(label, { bold: 'strong', italic: 'em' })}</p>` : '';
+  label?.text ? `<p>${labelHtml(label, { bold: 'strong', italic: 'em', strike: 's' })}</p>` : '';
 
 function convertNote(el: MavisElement, label?: TextElement): MiroStickyNoteItem {
   return {

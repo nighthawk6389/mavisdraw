@@ -366,10 +366,15 @@ export function useKeyboard(
       }
 
       // Mod+K = command palette (jump to anything, run commands)
-      // The selection's text, all of it: bold, italic, a list
+      // The selection's text, all of it: bold, italic…, a list
       if (mod && !event.altKey && !event.shiftKey && (key === 'b' || key === 'i')) {
         event.preventDefault();
         toggleFormat(key === 'b' ? 'bold' : 'italic');
+        return;
+      }
+      if (mod && !event.altKey && ((event.shiftKey && key === 'x') || (!event.shiftKey && key === 'e'))) {
+        event.preventDefault();
+        toggleFormat(key === 'x' ? 'strike' : 'code');
         return;
       }
       if (mod && event.shiftKey && !event.altKey && (code === 'Digit7' || code === 'Digit8')) {

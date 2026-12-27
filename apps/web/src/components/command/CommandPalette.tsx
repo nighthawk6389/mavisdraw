@@ -292,6 +292,8 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         [
           ['bold', 'Bold (selection)', 'Mod+B', () => toggleFormat('bold')],
           ['italic', 'Italic (selection)', 'Mod+I', () => toggleFormat('italic')],
+          ['strike', 'Strikethrough (selection)', 'Mod+Shift+X', () => toggleFormat('strike')],
+          ['code', 'Code (selection)', 'Mod+E', () => toggleFormat('code')],
           ['bullets', 'Bulleted list (selection)', 'Mod+Shift+8', () => toggleListFormat('bullet')],
           ['numbers', 'Numbered list (selection)', 'Mod+Shift+7', () => toggleListFormat('number')],
         ] as const

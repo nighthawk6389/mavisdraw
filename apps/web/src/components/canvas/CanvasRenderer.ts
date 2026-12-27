@@ -54,12 +54,18 @@ import {
   layoutLines,
   lineOffsets,
   linesWidth,
+  linkInk,
   measureRuns,
+  parseLink,
   sliceRuns,
   textRuns,
+  type TextFormat,
   type TextLine,
 } from '@mavisdraw/math';
 import { CANVAS_BACKGROUND, dressElement, type CanvasStyle } from '../../editor/canvasStyle';
+
+/** Behind words set as code: seen on paper, on a colour and in the dark. */
+const CODE_TINT = 'rgba(127, 127, 127, 0.18)';
 
 /** Shapes that sit on the board as cards (the board style's shadow). */
 const CARD_TYPES = new Set([
@@ -1734,7 +1740,9 @@ export class CanvasRenderer {
     const lineHeightPx = fontSize * label.lineHeight;
     const align = textAlign === 'center' || textAlign === 'right' ? textAlign : 'left';
     // Words in one format, not in a list: the canvas aligns the line itself
-    if (runs.length <= 1 && lines.every((l) => l.list === null)) {
+    const { strike, code, link } = formatOf(runs[0]);
+    const drawn = strike || code || link;
+    if (runs.length <= 1 && !drawn && lines.every((l) => l.list === null)) {
       ctx.font = cssFont(fontSize, fontFamily, formatOf(runs[0]));
       ctx.textAlign = align;
       const at = align === 'center' ? x + width / 2 : align === 'right' ? x + width : x;
@@ -1746,11 +1754,41 @@ export class CanvasRenderer {
     lines.forEach((l, i) => {
       let at = x + offsets[i];
       for (const part of sliceRuns(runs, l.from, l.to)) {
-        ctx.font = cssFont(fontSize, fontFamily, formatOf(part));
-        ctx.fillText(part.text, at, y + i * lineHeightPx);
-        at += ctx.measureText(part.text).width;
+        const format = formatOf(part);
+        ctx.font = cssFont(fontSize, fontFamily, format);
+        const partWidth = ctx.measureText(part.text).width;
+        this.drawWords(ctx, part.text, format, at, y + i * lineHeightPx, partWidth, fontSize);
+        at += partWidth;
       }
     });
+  }
+
+  /** A stretch of a line in one format, in the current font, from `x` on the baseline `y`. */
+  private drawWords(
+    ctx: CanvasRenderingContext2D,
+    words: string,
+    format: TextFormat,
+    x: number,
+    y: number,
+    width: number,
+    fontSize: number,
+  ): void {
+    const ink = ctx.fillStyle;
+    if (format.code) {
+      ctx.fillStyle = CODE_TINT;
+      ctx.beginPath();
+      const pad = fontSize * 0.1;
+      ctx.roundRect(x - pad, y - fontSize * 0.95, width + pad * 2, fontSize * 1.25, fontSize * 0.2);
+      ctx.fill();
+      ctx.fillStyle = ink;
+    }
+    const linked = !!format.link && !!parseLink(format.link);
+    if (linked) ctx.fillStyle = linkInk(String(ink));
+    ctx.fillText(words, x, y);
+    const thick = Math.max(1, fontSize / 15);
+    if (linked) ctx.fillRect(x, y + fontSize * 0.12, width, thick);
+    if (format.strike) ctx.fillRect(x, y - fontSize * 0.3, width, thick);
+    ctx.fillStyle = ink;
   }
 
   /**
@@ -1812,7 +1850,9 @@ export class CanvasRenderer {
     maxWidth: number,
   ): TextLine[] {
     const { text, fontSize, fontFamily } = label;
-    const look = runs.map((r) => `${r.text.length}${r.bold ? 'b' : ''}${r.italic ? 'i' : ''}`);
+    const look = runs.map(
+      (r) => `${r.text.length}${r.bold ? 'b' : ''}${r.italic ? 'i' : ''}${r.code ? 'c' : ''}`,
+    );
     const cacheKey = `${fontSize}|${fontFamily}|${maxWidth}|${look.join()}\u0000${text}`;
     const cached = this.wrapCache.get(cacheKey);
     if (cached) return cached;

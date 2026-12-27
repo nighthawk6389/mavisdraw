@@ -29,7 +29,7 @@ export function cssFont(
   format?: TextFormat,
 ): string {
   const look = `${format?.italic ? 'italic ' : ''}${format?.bold ? 'bold ' : ''}`;
-  return `${look}${fontSize}px ${fontStack(family)}`;
+  return `${look}${fontSize}px ${fontStack(format?.code ? 'monospace' : family)}`;
 }
 
 /**

@@ -200,6 +200,11 @@ export interface TextRun {
   text: string;
   bold?: boolean;
   italic?: boolean;
+  strike?: boolean;
+  /** A name from code: drawn in the monospace font on a tint. */
+  code?: boolean;
+  /** What the words open, as a shape's `link` is kept. Read it with `parseLink`. */
+  link?: string;
 }
 
 export interface TextElement extends BaseElement {
@@ -207,7 +212,7 @@ export interface TextElement extends BaseElement {
   /** The words alone, list markers ("• ", "1. ") included: what search, names and exports read. */
   text: string;
   /**
-   * The same words with their bold and italic; absent when there's none.
+   * The same words with their format (bold, links…); absent when there's none.
    * Read it with `textRuns` (@mavisdraw/math): `text` may have been changed
    * since by something that knows only the words (a rename, an agent).
    */

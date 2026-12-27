@@ -7,22 +7,31 @@ import {
   formatted,
   indentList,
   lineRanges,
+  linkAt,
   listKind,
   listMarker,
+  parseLink,
   plainText,
+  PLAIN_FORMAT,
   rangeFormat,
   replaceRange,
+  sameLook,
   sliceRuns,
   textRuns,
   toggleList,
+  webAddress,
   type FormattedText,
   type ListKind,
   type TextEdit,
   type TextFormat,
+  type TextMark,
 } from '@mavisdraw/math';
+import { labelHtml } from '@mavisdraw/compat/html';
+import { pastedText } from './pastedText';
+import { fontStack } from '../utils/fonts';
 
 /**
- * The text being written on the canvas, with bold, italic and lists: a
+ * The text being written on the canvas, with formats, links and lists: a
  * contenteditable whose content is runs of text (packages/math richText).
  *
  * Plain typing and deleting are the browser's own, so autocorrect, dictation,
@@ -60,7 +69,14 @@ interface Snapshot {
   to: number;
 }
 
-/** Text copied here keeps its bold and italic when it's pasted here. */
+/** The words a link goes on: what's selected, the link or the word at the caret, or none yet. */
+export interface LinkTarget {
+  from: number;
+  to: number;
+  link: string | null;
+}
+
+/** Text copied here keeps its format when it's pasted here. */
 const CLIPBOARD_TYPE = 'application/x-mavisdraw-text';
 /** Typing goes into one undo step until there's a pause this long. */
 const UNDO_PAUSE_MS = 800;
@@ -80,6 +96,8 @@ export class RichTextField {
   private before: Snapshot | null = null;
   private stops: (() => void)[] = [];
   private readonly watchers = new Set<(format: FieldFormat) => void>();
+  /** Whoever shows the box for a link's address. */
+  private askLink: (() => void) | null = null;
 
   constructor(
     readonly root: HTMLElement,
@@ -97,7 +115,9 @@ export class RichTextField {
     on('keydown', (e) => this.onKeyDown(e));
     on('compositionstart', () => {
       this.composing = true;
-      this.composedFrom = this.selection().from;
+      const { from, to } = this.selection();
+      this.composedFrom = from;
+      if (from === to) this.leaveLink(from);
     });
     on('compositionend', () => {
       this.composing = false;
@@ -118,6 +138,7 @@ export class RichTextField {
   }
 
   destroy(): void {
+    this.showTarget(null);
     for (const stop of this.stops) stop();
     this.stops = [];
   }
@@ -164,8 +185,64 @@ export class RichTextField {
     return { ...look, list: listKind(plainText(this.runs), from, to) };
   }
 
-  /** Bold or italic, for what's selected or what's typed next. */
-  toggle(what: keyof TextFormat): void {
+  /** Ctrl/Cmd+K asks for a link: shown by this. Returns how to stop. */
+  whenLinkAsked(ask: () => void): () => void {
+    this.askLink = ask;
+    return () => {
+      this.askLink = null;
+    };
+  }
+
+  /** What a link given now would go on. */
+  linkTarget(): LinkTarget {
+    const { from, to } = this.selection();
+    if (from !== to) return { from, to, link: rangeFormat(this.runs, from, to).link };
+    const there = linkAt(this.runs, from);
+    if (there) return there;
+    const { from: start, words } = this.lineAt(from);
+    const before = /\S*$/.exec(words.slice(0, from - start))![0].length;
+    const after = /^\S*/.exec(words.slice(from - start))![0].length;
+    return { from: from - before, to: from + after, link: null };
+  }
+
+  /** Give words a link, or take it off (null). `name`: written there when there are none. */
+  setLink(target: LinkTarget, link: string | null, name: string): void {
+    this.root.focus({ preventScroll: true });
+    this.select(target.from, target.to);
+    if (target.from === target.to) {
+      if (link) this.replaceSelection([{ text: name, link }]);
+      return;
+    }
+    const { from, to } = target;
+    this.apply({ runs: formatRange(this.runs, { link }, from, to), moved: (at) => at });
+    this.select(to, to);
+  }
+
+  /** Mark the words a link is being given to, while the keyboard is in its box. */
+  showTarget(target: LinkTarget | null): void {
+    const highlights = typeof CSS === 'undefined' ? undefined : CSS.highlights;
+    if (!highlights) return;
+    if (!target || target.from === target.to) {
+      highlights.delete('mavis-link-target');
+      return;
+    }
+    const range = document.createRange();
+    range.setStart(...this.pointAt(target.from));
+    range.setEnd(...this.pointAt(target.to));
+    highlights.set('mavis-link-target', new Highlight(range));
+  }
+
+  /** At a link's end, what's typed isn't part of it (the browser would go on with it). */
+  private leaveLink(at: number): void {
+    if (this.pending || !formatOf(sliceRuns(this.runs, at - 1, at)[0]).link) return;
+    const look = formatAt(this.runs, at);
+    if (look.link) return;
+    this.pending = look;
+    this.pendingAt = at;
+  }
+
+  /** Bold, italic…, for what's selected or what's typed next. */
+  toggle(what: TextMark): void {
     const { from, to } = this.selection();
     const on = !this.format()[what];
     if (from === to) {
@@ -219,6 +296,9 @@ export class RichTextField {
     };
     if (!e.shiftKey && key === 'b') run(() => this.toggle('bold'));
     else if (!e.shiftKey && key === 'i') run(() => this.toggle('italic'));
+    else if (!e.shiftKey && key === 'e') run(() => this.toggle('code'));
+    else if (e.shiftKey && key === 'x') run(() => this.toggle('strike'));
+    else if (!e.shiftKey && key === 'k') run(() => this.askLink?.());
     else if (e.shiftKey && e.code === 'Digit7') run(() => this.toggleList('number'));
     else if (e.shiftKey && e.code === 'Digit8') run(() => this.toggleList('bullet'));
     else if (key === 'z') run(() => (e.shiftKey ? this.redo() : this.undo()));
@@ -251,8 +331,12 @@ export class RichTextField {
       case 'formatItalic':
         handle(() => this.toggle('italic'));
         return;
+      case 'formatStrikeThrough':
+        handle(() => this.toggle('strike'));
+        return;
       case 'insertText': {
         const typed = e.data ?? '';
+        if (from === to) this.leaveLink(from);
         if (typed === ' ' && from === to && this.startList(from)) {
           e.preventDefault();
           return;
@@ -332,8 +416,8 @@ export class RichTextField {
     const { from: at } = this.selection();
     const before = kept ?? formatAt(runs, from);
     const now = formatAt(this.runs, at);
-    if (before.bold !== now.bold || before.italic !== now.italic) {
-      this.pending = before;
+    if (!sameLook({ ...before, link: null }, now)) {
+      this.pending = { ...before, link: null };
       this.pendingAt = at;
       this.showFormat();
     }
@@ -356,22 +440,38 @@ export class RichTextField {
     e.preventDefault();
     const part = sliceRuns(this.runs, from, to);
     e.clipboardData.setData('text/plain', plainText(part));
+    // For a document or a message: with its look, as far as that goes
+    e.clipboardData.setData(
+      'text/html',
+      labelHtml(formatted(part), { bold: 'b', italic: 'i', strike: 's', code: 'code' }),
+    );
     e.clipboardData.setData(CLIPBOARD_TYPE, JSON.stringify(part));
     return true;
   }
 
-  /** Pasting brings in the words, and their format only when copied from here. */
+  /** Pasting brings in the words and the formats a text here can have; nothing else of a page's look. */
   private onPaste(e: ClipboardEvent): void {
     e.preventDefault();
     const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
-    if (!text) return;
+    const { from, to } = this.selection();
+    // An address pasted on words links them
+    const address = /^https?:\/\/\S+$/i.test(text.trim()) ? webAddress(text) : null;
+    if (address && from !== to && plainText(sliceRuns(this.runs, from, to)).trim()) {
+      this.setLink({ from, to, link: null }, address, text);
+      return;
+    }
     let runs: TextRun[] | undefined;
     try {
       runs = JSON.parse(e.clipboardData?.getData(CLIPBOARD_TYPE) || 'null') ?? undefined;
     } catch {
-      // Not ours after all: the words alone
+      // Not ours after all
     }
-    this.replaceSelection(runs ? textRuns({ text, runs }) : text);
+    if (runs && text) {
+      this.replaceSelection(textRuns({ text, runs }));
+      return;
+    }
+    const read = pastedText(text, e.clipboardData?.getData('text/html') ?? '');
+    if (read.text) this.replaceSelection(read.runs ? textRuns(read) : read.text);
   }
 
   // ── Edits ──────────────────────────────────────────────────
@@ -443,9 +543,19 @@ export class RichTextField {
       const line = document.createElement('div');
       for (const part of sliceRuns(this.runs, from, to)) {
         const span = document.createElement('span');
-        const { bold, italic } = formatOf(part);
+        const { bold, italic, strike, code, link } = formatOf(part);
         if (bold) span.style.fontWeight = '700';
         if (italic) span.style.fontStyle = 'italic';
+        const goes = !!link && !!parseLink(link);
+        const lines = [goes && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
+        if (lines) span.style.textDecorationLine = lines;
+        if (code) {
+          span.dataset.code = '';
+          // (Its box takes no part in the line's height, which stays the text's)
+          span.style.cssText += `font-family: ${fontStack('monospace')}; line-height: 0; background: rgba(127, 127, 127, 0.18); border-radius: 0.2em;`;
+        }
+        if (link) span.dataset.link = link;
+        if (goes) span.style.color = 'var(--link-ink)';
         span.textContent = part.text;
         line.append(span);
       }
@@ -518,8 +628,8 @@ const isText = (node: Node | null): boolean => node?.nodeType === Node.TEXT_NODE
 
 /**
  * What an editable says, whatever the browser (or a drop from another page)
- * made of its content: its words, their bold and italic, and where the
- * selection is in them. Nothing else in it counts.
+ * made of its content: its words, their formats, and where the selection is
+ * in them. Nothing else in it counts.
  */
 export function readRuns(
   root: HTMLElement,
@@ -536,11 +646,12 @@ export function readRuns(
 
   const add = (text: string, format: TextFormat) => {
     if (!text) return;
-    runs.push({ text, ...format });
+    const { link, ...marks } = format;
+    runs.push({ text, ...marks, ...(link ? { link } : {}) });
     length += text.length;
   };
   const beginLine = () => {
-    if (lineBreakDue) add('\n', { bold: false, italic: false });
+    if (lineBreakDue) add('\n', PLAIN_FORMAT);
     lineBreakDue = false;
   };
   const visit = (node: Node, format: TextFormat) => {
@@ -589,17 +700,21 @@ export function readRuns(
       fresh = false;
     }
   };
-  visit(root, { bold: false, italic: false });
+  visit(root, PLAIN_FORMAT);
   return { runs: textRuns({ text: plainText(runs), runs }), from, to };
 }
 
 function formatOfElement(el: HTMLElement, outer: TextFormat): TextFormat {
   const { fontWeight, fontStyle } = el.style;
   const tag = el.nodeName;
+  const lines = `${el.style.textDecorationLine} ${el.style.textDecoration}`;
   return {
     bold: fontWeight
       ? fontWeight === 'bold' || Number(fontWeight) >= 600
       : outer.bold || tag === 'B' || tag === 'STRONG',
     italic: fontStyle ? fontStyle !== 'normal' : outer.italic || tag === 'I' || tag === 'EM',
+    strike: outer.strike || lines.includes('line-through') || tag === 'S' || tag === 'DEL',
+    code: outer.code || el.dataset.code !== undefined || tag === 'CODE',
+    link: el.dataset.link ?? (tag === 'A' ? el.getAttribute('href') : outer.link),
   };
 }

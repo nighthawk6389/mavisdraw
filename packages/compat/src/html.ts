@@ -1,31 +1,48 @@
 import type { TextElement, TextRun } from '@mavisdraw/types';
-import { formatOf, formatted, textRuns, type FormattedText } from '@mavisdraw/math';
+import {
+  formatOf,
+  formatted,
+  PLAIN_FORMAT,
+  textRuns,
+  webLink,
+  type FormattedText,
+  type TextFormat,
+} from '@mavisdraw/math';
 
 /**
- * Labels as the HTML that draw.io and Miro keep them in, and back: words,
- * lines, bold and italic. Nothing else is taken from HTML.
+ * Text as HTML, and back: the labels draw.io and Miro keep, and what's copied
+ * from (or for) a web page or a document. Words, lines, lists and the formats
+ * a text here has; nothing else is taken from HTML.
  */
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** A label's words as HTML, its bold and italic in the tags given. */
+/** A label's words as HTML, their formats in the tags given (none: left out). */
 export function labelHtml(
   label: Pick<TextElement, 'text' | 'runs'>,
-  tags: { bold: string; italic: string },
+  tags: { bold: string; italic: string; strike: string; code?: string },
 ): string {
   let before = '\n';
   return textRuns(label)
     .map((run) => {
-      const { bold, italic } = formatOf(run);
+      const { bold, italic, strike, code, link } = formatOf(run);
+      // (A link to a diagram means nothing in another app)
+      const href = webLink(link);
       // Spaces that HTML would drop (a list inside a list starts with some)
       let html = escapeHtml(run.text).replace(/ /g, (space, at: number, all: string) =>
         /[ \n]/.test(at > 0 ? all[at - 1] : before) ? '&nbsp;' : space,
       );
       before = run.text.slice(-1) || before;
       html = html.replace(/\r?\n/g, '<br>');
-      if (italic) html = `<${tags.italic}>${html}</${tags.italic}>`;
-      return bold ? `<${tags.bold}>${html}</${tags.bold}>` : html;
+      const within = (tag: string | false | undefined) => {
+        if (tag) html = `<${tag}>${html}</${tag}>`;
+      };
+      within(code && tags.code);
+      within(strike && tags.strike);
+      within(italic && tags.italic);
+      within(bold && tags.bold);
+      return href ? `<a href="${escapeHtml(href).replace(/"/g, '&quot;')}">${html}</a>` : html;
     })
     .join('');
 }
@@ -44,48 +61,91 @@ const BLOCKS = new Set([
   'H6',
   'TR',
   'HR',
+  'TABLE',
+  'PRE',
+  'BLOCKQUOTE',
+  'SECTION',
+  'ARTICLE',
+  'HEADER',
+  'FOOTER',
+  'MAIN',
+  'ASIDE',
+  'NAV',
+  'DL',
+  'DT',
+  'DD',
+  'FIGURE',
+  'FIGCAPTION',
 ]);
-const SKIPPED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'HEAD', 'TITLE']);
+const SKIPPED = new Set([
+  'SCRIPT',
+  'STYLE',
+  'TEMPLATE',
+  'HEAD',
+  'TITLE',
+  'NOSCRIPT',
+  'TEXTAREA',
+  'SELECT',
+  'svg',
+]);
 
-interface Look {
-  bold: boolean;
-  italic: boolean;
-}
+/** Where Word says an item's marker is: `mso-list:l0 level2 lfo1` on it, `mso-list:Ignore` on the marker. */
+const WORD_LIST = /mso-list:\s*(Ignore|[^;"]*?level(\d))/i;
 
-/** What a label kept as HTML says, all of it in `base` but where it says otherwise. */
+/** What text in HTML says, all of it in `base` but where it says otherwise. */
 export function readLabelHtml(
   html: string | undefined,
-  base: Look = { bold: false, italic: false },
+  base: Partial<TextFormat> = {},
 ): FormattedText {
+  const outer: TextFormat = { ...PLAIN_FORMAT, ...base };
   if (!html) return { text: '' };
   // Plain words, as in a cell that isn't HTML: its lines are its own
   if (!/<[a-z!/]/i.test(html)) {
     const text = decode(html)
       .replace(/\r\n?/g, '\n')
       .replace(/\u00a0/g, ' ');
-    return formatted([{ text: text.trim() ? text : '', ...base }]);
+    return formatted([asRun(text.trim() ? text : '', outer)]);
   }
   const body = new DOMParser().parseFromString(html, 'text/html').body;
   const runs: TextRun[] = [];
   let empty = true;
   let lineDue = false;
-  const add = (text: string, look: Look) => {
+  /** Right after an item's marker: a block there goes on beside it. */
+  let marked = false;
+  const add = (text: string, look: TextFormat) => {
     if (!text) return;
     if (lineDue && !empty) runs.push({ text: '\n' });
     lineDue = false;
     empty = false;
-    runs.push({ text, ...look });
+    marked = false;
+    runs.push(asRun(text, look));
+  };
+  const addMarker = (kind: string, level: number) => {
+    add('   '.repeat(Math.max(0, level - 1)) + kind, PLAIN_FORMAT);
+    marked = true;
   };
   const atLineStart = () => lineDue || empty || /[ \n]$/.test(runs[runs.length - 1]?.text ?? '\n');
-  const visit = (node: Node, look: Look, level: number) => {
+  const visit = (node: Node, look: TextFormat, level: number, asIs: boolean) => {
     if (node.nodeType === 3) {
-      let text = (node.nodeValue ?? '').replace(/[ \t\r\n]+/g, ' ');
-      if (atLineStart()) text = text.replace(/^ /, '');
+      let text = node.nodeValue ?? '';
+      if (asIs) text = text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ');
+      else {
+        text = text.replace(/[ \t\r\n]+/g, ' ');
+        if (atLineStart()) text = text.replace(/^ /, '');
+      }
       add(text.replace(/\u00a0/g, ' '), look);
       return;
     }
     if (node.nodeType !== 1 || SKIPPED.has(node.nodeName)) return;
     const el = node as HTMLElement;
+    if (el.style.display === 'none') return;
+    // Word's lists are paragraphs with their marker written in them
+    const word = WORD_LIST.exec(el.getAttribute('style') ?? '');
+    if (word?.[1] === 'Ignore') {
+      const number = /^\s*(\d+)[.)]/.exec(el.textContent ?? '');
+      addMarker(number ? `${number[1]}. ` : '• ', level);
+      return;
+    }
     if (el.nodeName === 'BR') {
       // One that ends its block adds no line; alone in it, it's the block's own
       const last = !el.nextSibling && el.parentNode !== body;
@@ -98,17 +158,26 @@ export function readLabelHtml(
     }
     const own = lookOf(el, look);
     const block = BLOCKS.has(el.nodeName);
-    if (block && !empty && runs[runs.length - 1]?.text !== '\n') lineDue = true;
+    if (block && !empty && !marked && !runs[runs.length - 1]?.text.endsWith('\n')) lineDue = true;
+    // A row's cells, side by side
+    if (/^T[DH]$/.test(el.nodeName) && el.previousElementSibling && !atLineStart()) add('  ', look);
     const list = el.nodeName === 'UL' || el.nodeName === 'OL';
     if (el.nodeName === 'LI') {
       const items = Array.from(el.parentNode?.children ?? []).filter((c) => c.nodeName === 'LI');
-      const marker = el.parentNode?.nodeName === 'OL' ? `${items.indexOf(el) + 1}. ` : '• ';
-      add('   '.repeat(Math.max(0, level - 1)) + marker, { bold: false, italic: false });
+      const first = Number(el.parentElement?.getAttribute('start')) || 1;
+      const ordered = el.parentNode?.nodeName === 'OL';
+      addMarker(ordered ? `${items.indexOf(el) + first}. ` : '• ', level);
     }
-    for (const child of Array.from(el.childNodes)) visit(child, own, list ? level + 1 : level);
-    if (block && !empty) lineDue = true;
+    const inside = word ? Number(word[2]) : list ? level + 1 : level;
+    const { whiteSpace } = el.style;
+    const kept = whiteSpace ? whiteSpace.startsWith('pre') : asIs || el.nodeName === 'PRE';
+    for (const child of Array.from(el.childNodes)) visit(child, own, inside, kept);
+    if (block && !empty) {
+      lineDue = true;
+      marked = false;
+    }
   };
-  for (const child of Array.from(body.childNodes)) visit(child, base, 0);
+  for (const child of Array.from(body.childNodes)) visit(child, outer, 0, false);
   const read = formatted(runs);
   // (Spaces and lines at the end are how it was written, not what it says)
   const end = read.text.trimEnd().length;
@@ -123,8 +192,15 @@ export function readLabelHtml(
   );
 }
 
-function lookOf(el: HTMLElement, outer: Look): Look {
+const asRun = (text: string, { link, ...marks }: TextFormat): TextRun => ({
+  text,
+  ...marks,
+  ...(link ? { link } : {}),
+});
+
+function lookOf(el: HTMLElement, outer: TextFormat): TextFormat {
   const { fontWeight, fontStyle } = el.style;
+  const decoration = `${el.style.textDecoration} ${el.style.textDecorationLine}`;
   return {
     bold: fontWeight
       ? /^bold/.test(fontWeight) || Number(fontWeight) >= 600
@@ -132,6 +208,10 @@ function lookOf(el: HTMLElement, outer: Look): Look {
     italic: fontStyle
       ? /^(italic|oblique)/.test(fontStyle)
       : outer.italic || /^(I|EM)$/.test(el.nodeName),
+    strike:
+      outer.strike || decoration.includes('line-through') || /^(S|STRIKE|DEL)$/.test(el.nodeName),
+    code: outer.code || /^(CODE|KBD|SAMP|TT)$/.test(el.nodeName),
+    link: el.nodeName === 'A' ? webLink(el.getAttribute('href')) : outer.link,
   };
 }
 

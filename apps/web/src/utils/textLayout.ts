@@ -1,11 +1,13 @@
 import type { FontFamily, TextElement, TextRun } from '@mavisdraw/types';
 import {
+  formatOf,
   layoutLines,
   lineOffsets,
   lineRanges,
   linesWidth,
   listMarker,
   measureRuns,
+  sliceRuns,
   textRuns,
   type TextFormat,
   type TextLine,
@@ -67,6 +69,63 @@ export function wrappedTextSize(
 ): { width: number; height: number } {
   const lines = wrappedLines(text, maxWidth, fontSize, family, runs);
   return { width: linesWidth(lines), height: lines.length * fontSize * lineHeight };
+}
+
+/** Linked words as drawn on one line, in canvas units from the top left of the text's box. */
+export interface LinkedWords {
+  link: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where a text's linked words are drawn: in its box, or, given `maxWidth`
+ * (a connector's label), centred about a point.
+ */
+export function linkedWords(el: TextElement, maxWidth?: number): LinkedWords[] {
+  const { text, fontSize, fontFamily, containerId } = el;
+  const runs = textRuns(el);
+  const wraps = !!el.width && (!!containerId || el.autoResize === false);
+  const lines = wrappedLines(
+    text,
+    maxWidth ?? (wraps ? el.width : Infinity),
+    fontSize,
+    fontFamily,
+    runs,
+  );
+  const height = fontSize * el.lineHeight;
+  const total = lines.length * height;
+  const width = maxWidth === undefined ? el.width : linesWidth(lines);
+  const offsets = lineOffsets(lines, width, maxWidth === undefined ? el.textAlign : 'center');
+  const left = maxWidth === undefined ? 0 : -width / 2;
+  const middle = (el.height - total) / 2;
+  const top =
+    maxWidth !== undefined
+      ? -total / 2
+      : ({ top: 0, middle, bottom: middle * 2 }[el.verticalAlign] ?? 0);
+  const measure = measurer(fontSize, fontFamily);
+  const found: LinkedWords[] = [];
+  for (const [i, line] of lines.entries()) {
+    let x = left + offsets[i];
+    for (const part of sliceRuns(runs, line.from, line.to)) {
+      const format = formatOf(part);
+      const w = measure(part.text, format);
+      const y = top + i * height;
+      const last = found[found.length - 1];
+      if (last && last.link === format.link && last.y === y && last.x + last.width === x) {
+        // The same link, going on in another format
+        last.width += w;
+        last.text += part.text;
+      } else if (format.link) {
+        found.push({ link: format.link, text: part.text, x, y, width: w, height });
+      }
+      x += w;
+    }
+  }
+  return found;
 }
 
 /** Where a list item's line goes, for the in-place editor (canvas units). */

@@ -3,7 +3,7 @@ import type { TextElement } from '@mavisdraw/types';
 import { labelHtml, readLabelHtml } from '../html';
 import { importFromDrawio } from '../drawio';
 
-const DRAWIO = { bold: 'b', italic: 'i' };
+const DRAWIO = { bold: 'b', italic: 'i', strike: 's', code: 'code' };
 
 describe('labels as HTML', () => {
   it('writes bold, italic, lines and what HTML would take for tags', () => {
@@ -34,6 +34,18 @@ describe('labels as HTML', () => {
         ],
       },
     ],
+    [
+      {
+        text: 'old order_id docs',
+        runs: [
+          { text: 'old', strike: true },
+          { text: ' ' },
+          { text: 'order_id', code: true },
+          { text: ' ' },
+          { text: 'docs', bold: true, link: 'https://acme.com/a?b=1&c="2"'.replace(/"/g, '%22') },
+        ],
+      },
+    ],
   ])('reads back what it wrote: %j', (label) => {
     expect(readLabelHtml(labelHtml(label, DRAWIO))).toEqual({ runs: undefined, ...label });
   });
@@ -50,6 +62,69 @@ describe('labels as HTML', () => {
       { text: 'a', bold: true },
       { text: ' b' },
     ]);
+  });
+
+  it('writes links to web pages only, and leaves out what the app has no tag for', () => {
+    const label = {
+      text: 'id page level bad',
+      runs: [
+        { text: 'id', code: true },
+        { text: ' page', link: 'https://acme.com/' },
+        { text: ' level', link: 'diagram:abc' },
+        { text: ' bad', link: 'javascript:alert(1)' },
+      ],
+    };
+    expect(labelHtml(label, { bold: 'strong', italic: 'em', strike: 's' })).toBe(
+      'id<a href="https://acme.com/"> page</a> level bad',
+    );
+    expect(readLabelHtml('<a href="javascript:alert(1)">x</a> <a href="/y">y</a>').runs).toBe(
+      undefined,
+    );
+  });
+
+  describe('what other apps put on the clipboard', () => {
+    it('a web page: headings, paragraphs in list items, a numbered list from 3', () => {
+      const read = readLabelHtml(
+        '<meta charset="utf-8"><h2>Plan</h2>\n<ul>\n<li>\n<p>pay <del>later</del></p>\n<ul><li><p>card</p></li></ul></li></ul>\n<ol start="3"><li>ship <code>v2</code></li></ol>',
+      );
+      expect(read.text).toBe('Plan\n• pay later\n   • card\n3. ship v2');
+      expect(read.runs).toEqual([
+        { text: 'Plan', bold: true },
+        { text: '\n• pay ' },
+        { text: 'later', strike: true },
+        { text: '\n   • card\n3. ship ' },
+        { text: 'v2', code: true },
+      ]);
+    });
+
+    it('Google Docs: everything in a <b> that isn’t bold', () => {
+      const read = readLabelHtml(
+        '<b style="font-weight:normal;" id="docs-internal-guid-1"><p><span style="font-weight:700">Hi</span><span style="font-weight:400;text-decoration:line-through"> there</span></p></b>',
+      );
+      expect(read.runs).toEqual([
+        { text: 'Hi', bold: true },
+        { text: ' there', strike: true },
+      ]);
+    });
+
+    it('Word: paragraphs with their markers written in them', () => {
+      const item = (level: number, marker: string, words: string) =>
+        `<p class=MsoListParagraph style='mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='mso-list:Ignore'>${marker}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp; </span></span><![endif]>${words}</p>`;
+      expect(
+        readLabelHtml(item(1, '·', 'pay') + item(2, 'o', 'card') + item(1, '2.', 'ship')).text,
+      ).toBe('• pay\n   • card\n2. ship');
+    });
+
+    it('a table’s cells side by side, and code as it is written', () => {
+      expect(
+        readLabelHtml('<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>')
+          .text,
+      ).toBe('a  b\nc  d');
+      expect(
+        readLabelHtml('<div style="white-space: pre"><div>if (x) {</div><div>  go()</div></div>')
+          .text,
+      ).toBe('if (x) {\n  go()');
+    });
   });
 
   it('takes no scripts or styles for words', () => {

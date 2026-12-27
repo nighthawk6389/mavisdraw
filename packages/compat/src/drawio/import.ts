@@ -633,11 +633,12 @@ function convertCell(
 /** What a nested system or a frame is called: on one line. */
 const cellName = (cell: DrawioCell) => readLabelHtml(cell.value).text.replace(/\s+/g, ' ').trim();
 
-/** What a cell says; its style can make all of it bold (1) or italic (2). */
+/** What a cell says; its style can make all of it bold (1), italic (2) or crossed out (8). */
 function cellLabel(cell: DrawioCell) {
   const fontStyle = parseInt(parseDrawioStyle(cell.style).get('fontStyle') || '0', 10);
   return readLabelHtml(cell.value, {
     bold: (fontStyle & 1) !== 0,
     italic: (fontStyle & 2) !== 0,
+    strike: (fontStyle & 8) !== 0,
   });
 }

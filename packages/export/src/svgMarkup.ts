@@ -16,6 +16,7 @@ import {
   compareFrames,
   elbowLabelPoint,
   elbowLane,
+  formatOf,
   frameInk,
   frameLinkRoom,
   isElbowObstacle,
@@ -26,10 +27,12 @@ import {
   plainText,
   sliceRuns,
   textRuns,
+  linkInk,
   linkName,
   parseLink,
   pointAlongPolyline,
   routeElbow,
+  type ElementLink,
   type TextFormat,
   smoothCurveSegments,
   type ElbowBox,
@@ -436,9 +439,12 @@ function icon(el: MavisElement, ctx: Ctx): string {
 
 /** Where the shape's link goes, as attributes of its `<a>`; null when it has none to show here. */
 function linkTarget(el: MavisElement, ctx: Ctx): string | null {
-  if (!ctx.links || !el.link || !canLink(el)) return null;
-  const link = parseLink(el.link);
-  if (!link) return null;
+  const link = el.link && canLink(el) ? parseLink(el.link) : null;
+  return link && linkAttributes(link, ctx);
+}
+
+function linkAttributes(link: ElementLink, ctx: Ctx): string | null {
+  if (!ctx.links) return null;
   if (link.kind === 'diagram') {
     return ctx.portalHooks ? `data-diagram="${escapeXml(link.id)}"` : null;
   }
@@ -574,7 +580,8 @@ const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 /** Rough text width without a font engine (good enough for a label's backdrop). */
 function approxWidth(line: string, size: number, family: string, format?: TextFormat): number {
-  return line.length * size * (family === 'sans-serif' ? 0.55 : 0.6) * (format?.bold ? 1.06 : 1);
+  const narrow = family === 'sans-serif' && !format?.code;
+  return line.length * size * (narrow ? 0.55 : 0.6) * (format?.bold ? 1.06 : 1);
 }
 
 /** A text's lines, wrapped to a width, and the runs they're cut from. */
@@ -596,6 +603,8 @@ function laidOut(label: TextElement, size: number, maxWidth: number) {
 function lineSpans(
   { runs, lines }: ReturnType<typeof laidOut>,
   at: { x: number; y: number; width: number; lineHeight: number; align: string; space: number },
+  ink: string,
+  ctx: Ctx,
 ): string {
   const align = at.align === 'center' || at.align === 'right' ? at.align : 'left';
   const anchor = { left: 'start', center: 'middle', right: 'end' }[align];
@@ -616,9 +625,18 @@ function lineSpans(
       }
       const inner = words
         .map((r) => {
+          const { bold, italic, strike, code, link } = formatOf(r);
+          const goes = link ? parseLink(link) : null;
+          const drawn = [goes && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
           const look =
-            (r.bold ? ' font-weight="700"' : '') + (r.italic ? ' font-style="italic"' : '');
-          return look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
+            (bold ? ' font-weight="700"' : '') +
+            (italic ? ' font-style="italic"' : '') +
+            (code ? ` font-family="${FONTS.monospace}"` : '') +
+            (goes ? ` fill="${linkInk(ink)}"` : '') +
+            (drawn ? ` text-decoration="${drawn}"` : '');
+          const words = look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
+          const target = goes && linkAttributes(goes, ctx);
+          return target ? `<a class="link" ${target}>${words}</a>` : words;
         })
         .join('');
       const placed = own === anchor ? '' : ` text-anchor="${own}"`;
@@ -677,17 +695,19 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
   const width = linesWidth(laid.lines);
   const height = laid.lines.length * lineHeight;
   const family = FONTS[label.fontFamily] ?? SANS;
-  const tspans = lineSpans(laid, {
+  const ink = strokeOf(label, ctx);
+  const place = {
     x: mx - width / 2,
     y: my - height / 2 + size,
     width,
     lineHeight,
     align: 'center',
     space: approxWidth(' ', size, label.fontFamily),
-  });
+  };
+  const tspans = lineSpans(laid, place, ink, ctx);
   return (
     `<rect x="${num(mx - width / 2 - 6)}" y="${num(my - height / 2 - 2)}" width="${num(width + 12)}" height="${num(height + 4)}" rx="4" fill="${ctx.pal.background}" />` +
-    `<text font-family="${family}" font-size="${size}" fill="${strokeOf(label, ctx)}" text-anchor="middle">${tspans}</text>`
+    `<text font-family="${family}" font-size="${size}" fill="${ink}" text-anchor="middle">${tspans}</text>`
   );
 }
 
@@ -703,20 +723,21 @@ function text(el: TextElement, ctx: Ctx): string {
   const total = laid.lines.length * lineHeight;
   const top =
     el.verticalAlign === 'middle' ? (h - total) / 2 : el.verticalAlign === 'bottom' ? h - total : 0;
-  const tspans = lineSpans(laid, {
-    x: 0,
-    y: top + size,
-    width: w,
-    lineHeight,
-    align: el.textAlign,
-    space: approxWidth(' ', size, el.fontFamily),
-  });
   const family = FONTS[el.fontFamily] ?? SANS;
   // Dark ink on a light fill (a sticky note) stays dark on a dark page
   const holder = el.containerId ? ctx.byId.get(el.containerId) : undefined;
   const paper = holder ? luminance(fillOf(holder) ?? '') : null;
   const ink =
     paper !== null && paper > 0.5 ? safeColor(el.strokeColor, '#1e1e1e') : strokeOf(el, ctx);
+  const place = {
+    x: 0,
+    y: top + size,
+    width: w,
+    lineHeight,
+    align: el.textAlign,
+    space: approxWidth(' ', size, el.fontFamily),
+  };
+  const tspans = lineSpans(laid, place, ink, ctx);
   return `<text font-family="${family}" font-size="${size}" fill="${ink}" text-anchor="${anchor}">${tspans}</text>`;
 }
 
