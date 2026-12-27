@@ -141,7 +141,7 @@ Left as it was: a server-origin write landing during a room's final store could 
 
 ### Roadmap Phase 1 items not done yet
 
-- ~~Rotation handle~~ — done (handle above the selection, Shift for 15°, rotated frames/resize/bindings/anchors).
+- ~~Rotation handle~~ — done (handle at the selection's corner, Shift for 15°, rotated frames/resize/bindings/anchors).
 - ~~**Eraser, minimap, dark mode**~~ — done. Eraser tool (X: drag across what to remove, Alt to spare, labels and groups go with their shape); overview map (M, bottom right: click or drag to move the view, remembered per browser); dark mode (Shift+Alt+D, ⌘K or the toolbar: follows the system until chosen; the canvas is inverted by a CSS filter, so a dark-mode export still has the light colours). Dark styles come from `apps/web/scripts/make-dark-theme.mjs`: a Tailwind colour class it doesn't list stays light.
 - ~~**Architecture shape/icon libraries**~~: done. An icon on any shape (63 Lucide icons, `@mavisdraw/export/library`), and a library of generic blocks and AWS/GCP/Azure/Kubernetes services (`CATALOG`) in the toolbar. Repo maps and proposals pick shape and icon from the catalog by name. Still missing: vendor-styled icons (no logos for trademark reasons), dragging from the library onto the canvas, and user-defined library items.
 - ~~**Accessibility pass**~~ — done for the editor: dialogs trap focus, close on Escape and give focus back (`ui/useModalDialog.ts`); the toolbar is one Tab stop with arrow keys; the style, layer and diagram panels are labelled; the canvas is focusable, Tab/Shift+Tab move between shapes, and a live region announces the selection and the tool. Still missing: screen-reader access to a shape's connections (which shapes an arrow joins) and an automated axe check in CI.
@@ -157,7 +157,7 @@ Ranked by user impact; the parity pass itself (smart guides with equal spacing, 
 - ~~**A click on a connection dot did nothing**~~ — fixed: it selects the shape (only a drag draws a connector), and the dots answer at the same screen distance at any zoom (it was 10 canvas units: 40px at 400%, 2.5px at 25%).
 - ~~**Static layer redraws every frame of a drag**~~: fixed. While only a few shapes change between frames, the shapes below and above them in stacking order are kept as two bitmaps and only the span between is drawn (`canvas/staticLayerPlan.ts`): 0.3ms instead of 4ms a frame dragging among 2,000 shapes, pixel-identical to a full redraw (`e2e/performance.spec.ts`). Any change of view, size, mode or stacking draws everything.
 - ~~**StylePanel subscribes to the whole elements Map**~~: fixed. It follows the selection minus its geometry (`selectionStyleKey`), so it no longer re-renders while shapes move.
-- ~~**Text resizing doesn't scale the font**~~ — done: free text scales its font from any handle (never stretched or mirrored), alone or in a multi-selection. Rewrapping from a side handle, as Excalidraw does, isn't there yet: text has no fixed wrap width.
+- ~~**Text resizing doesn't scale the font**~~ — done: free text scales its font from any handle (never stretched or mirrored), alone or in a multi-selection. A side handle rewraps it, and so does a box drawn with the text tool (`autoResize: false`).
 - ~~**No lasso selection** and **no Ctrl/Cmd+click deep-select**~~ — done: Alt+drag on empty canvas draws a lasso (what it goes around entirely is selected; Escape restores the selection); Ctrl/Cmd+click picks one shape inside a group.
 - ~~**Multi-selections containing rotated shapes** resize them as if unrotated~~ — fixed: such a selection scales uniformly, so turned shapes keep their proportions. Still open: a multi-selection's frame is axis-aligned again after a rotation (Excalidraw keeps the turned frame until deselect). (Teammates' selection borders now turn with the shape, their name upright above it.)
 - ~~**Snapping is always on at any speed**~~ — tried and dropped. Skipping snapping while the pointer moved fast made a drop that ended on a quick move (or on a burst of queued events from a busy page) land a few pixels off the line. At that speed a shape crosses a snap zone in under a frame, so there was little stickiness to remove.
@@ -261,7 +261,12 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), ~~bold/italic/lists in text~~ (done: `Mod+B`, `Mod+I`, `Mod+Shift+8`/`7`, or `- ` at the start of a line; `packages/math/src/richText.ts`), tables and swimlanes.
+**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), ~~bold/italic/lists in text~~ (done: `Mod+B`, `Mod+I`, `Mod+Shift+8`/`7`, or `- ` at the start of a line; `packages/math/src/richText.ts`), tables and swimlanes (not done: both need shapes made of cells that resize, reorder and hold other shapes; grouped boxes would only look like one).
+
+**Second pass (2026-12-27)**, on feel: arrows stay where they're dropped, and on the spot of a shape they're dropped on; a toolbar by the selection with the common changes; general shapes and arrowheads; text boxes, underline, colours, marker pens and two more fonts; notes stay paper in the dark. Left over:
+
+- **A marker pen in SVG exports and README images** has a soft, uneven edge: it's a wide outline of the letters, because nothing there can measure words (`lineSpans` in `packages/export/src/svgMarkup.ts`). The canvas and PNG draw a straight band.
+- **Mermaid's newer shape syntax** (`A@{ shape: cyl }`) isn't read on import; the older brackets are (`packages/compat/src/mermaid`).
 
 **Text formatting, still to do**:
 

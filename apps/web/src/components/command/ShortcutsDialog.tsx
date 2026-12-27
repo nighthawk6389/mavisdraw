@@ -19,7 +19,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['S', 'The shape last picked from the shapes menu (hexagon, cloud, star…)'],
       ['A · L', 'Arrow, line'],
       ['P · X', 'Draw, erase'],
-      ['T', 'Text (or double-click the canvas)'],
+      ['T', 'Text: click, or drag a box to wrap in (or double-click the canvas)'],
       ['N', 'Sticky note (Tab while writing: another beside it)'],
       ['F', 'Frame: a named area whose contents move with it'],
       ['O', 'Portal: a nested diagram'],

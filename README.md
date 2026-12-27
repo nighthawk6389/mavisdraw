@@ -215,7 +215,8 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
 | `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
 | `Tab` while writing on a sticky note | Another note beside it |
-| `Mod+B` `Mod+I` | Bold, italic: while writing, or the selection's text |
+| `Mod+B` `Mod+I` `Mod+U` | Bold, italic, underline: while writing, or the selection's text (colours and marker pens are in the bar above it) |
+| `T`, then click or drag | Text as wide as its words, or a box they wrap in |
 | `Mod+Shift+8` `Mod+Shift+7` | Bulleted, numbered list (or start a line with `- ` or `1. `; `Tab` nests an item) |
 | `Mod+Alt+K` | Link the shape to a web page or another diagram; the badge at its corner opens it |
 | `Ctrl/Cmd+↑`, or `Alt+↑` with nothing selected | Zoom back out to the parent diagram |
