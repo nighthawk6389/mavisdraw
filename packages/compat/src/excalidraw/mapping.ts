@@ -40,11 +40,25 @@ export function mapArrowheadToMavis(arrowhead: string | null | undefined): Arrow
     case 'arrow':
       return 'arrow';
     case 'dot':
+    case 'circle':
       return 'dot';
+    case 'circle_outline':
+      return 'circle';
     case 'bar':
+    case 'crowfoot_one':
       return 'bar';
     case 'triangle':
       return 'triangle';
+    case 'triangle_outline':
+      return 'triangle-outline';
+    case 'diamond':
+      return 'diamond';
+    case 'diamond_outline':
+      return 'diamond-outline';
+    case 'crowfoot_many':
+      return 'many';
+    case 'crowfoot_one_or_many':
+      return 'one-or-many';
     default:
       return 'arrow';
   }
@@ -53,7 +67,25 @@ export function mapArrowheadToMavis(arrowhead: string | null | undefined): Arrow
 /** Map MavisDraw Arrowhead to Excalidraw arrowhead string. */
 export function mapArrowheadToExcalidraw(arrowhead: Arrowhead): string | null {
   if (arrowhead === 'none') return null;
-  return arrowhead; // Direct 1:1 mapping
+  switch (arrowhead) {
+    case 'circle':
+      return 'circle_outline';
+    case 'triangle-outline':
+      return 'triangle_outline';
+    case 'diamond-outline':
+      return 'diamond_outline';
+    // Its crow's feet don't tell "zero or" apart, or "one" from "exactly one"
+    case 'one':
+    case 'zero-or-one':
+      return 'crowfoot_one';
+    case 'many':
+    case 'zero-or-many':
+      return 'crowfoot_many';
+    case 'one-or-many':
+      return 'crowfoot_one_or_many';
+    default:
+      return arrowhead;
+  }
 }
 
 /** Map Excalidraw fillStyle to MavisDraw (drop 'zigzag' → 'hachure'). */

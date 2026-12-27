@@ -1,6 +1,7 @@
 import { labelHtml } from '../html';
 import { compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
 import type {
+  Arrowhead,
   MavisElement,
   Diagram,
   FrameElement,
@@ -304,6 +305,8 @@ function textToMxCell(el: TextElement, parent: string): string {
   );
 }
 
+const OUTLINED = new Set<Arrowhead>(['triangle-outline', 'diamond-outline', 'circle']);
+
 function linearToMxCell(
   el: LinearElement,
   boundTextMap: Map<string, TextElement>,
@@ -327,6 +330,9 @@ function linearToMxCell(
   if (el.type === 'arrow') {
     styles.set('endArrow', mapArrowheadToDrawio(el.endArrowhead));
     styles.set('startArrow', mapArrowheadToDrawio(el.startArrowhead));
+    // Outlined heads are the filled ones, unfilled
+    if (OUTLINED.has(el.endArrowhead)) styles.set('endFill', '0');
+    if (OUTLINED.has(el.startArrowhead)) styles.set('startFill', '0');
   } else {
     styles.set('endArrow', 'none');
     styles.set('startArrow', 'none');

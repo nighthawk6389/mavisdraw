@@ -96,26 +96,32 @@ export function mapRoutingToMiro(
   }
 }
 
+type StrokeCap = MiroConnectorItem['style']['endStrokeCap'];
+
+const CAPS: Record<Arrowhead, StrokeCap> = {
+  none: 'none',
+  arrow: 'arrow',
+  triangle: 'filled_triangle',
+  'triangle-outline': 'triangle',
+  dot: 'filled_oval',
+  circle: 'oval',
+  diamond: 'filled_diamond',
+  'diamond-outline': 'diamond',
+  bar: 'erd_one',
+  one: 'erd_only_one',
+  many: 'erd_many',
+  'one-or-many': 'erd_one_or_many',
+  'zero-or-one': 'erd_zero_or_one',
+  'zero-or-many': 'erd_zero_or_many',
+};
+
 /**
  * Map MavisDraw arrowhead to Miro stroke cap.
  */
 export function mapArrowheadToMiro(
   arrowhead: Arrowhead,
 ): MiroConnectorItem['style']['endStrokeCap'] {
-  switch (arrowhead) {
-    case 'none':
-      return 'none';
-    case 'arrow':
-      return 'arrow';
-    case 'triangle':
-      return 'filled_arrow';
-    case 'dot':
-      return 'filled_circle';
-    case 'bar':
-      return 'none'; // No Miro equivalent
-    default:
-      return 'arrow';
-  }
+  return CAPS[arrowhead] ?? 'arrow';
 }
 
 /**

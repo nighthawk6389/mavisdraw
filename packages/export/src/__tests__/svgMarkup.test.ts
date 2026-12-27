@@ -80,8 +80,26 @@ describe('renderSvgMarkup', () => {
     expect(svg).toContain('<rect width="120" height="60" rx="8"');
     expect(svg).toContain('Orders &lt;API&gt; &amp; &quot;co&quot;');
     expect(svg).toContain('>Payments</text>');
-    expect(svg).toContain('<polygon points="80,0'); // arrowhead at the tip
+    // The arrowhead: two strokes to the tip, as on the canvas (not a closed triangle)
+    expect(svg).toMatch(/<path d="M 7[\d.]+ 5 L 80 0 L 7[\d.]+ -5" fill="none"/);
     expect(svg).toContain(`font-family="'Architects Daughter', 'Segoe Print'`);
+  });
+
+  it('a head on a curve points the way the curve arrives, and an outlined one hides the line', () => {
+    const curved = {
+      ...arrow,
+      routingMode: 'curved',
+      startArrowhead: 'circle',
+    } as MavisElement;
+    const svg = renderSvgMarkup([curved]);
+    // The same curve as the canvas draws
+    expect(svg).toMatch(/<path d="M 0 0 C [^"]* 80 0" fill="none"/);
+    // Its end is turned with the curve: the two strokes aren't level
+    const head = /<path d="M ([\d.-]+) ([\d.-]+) L 80 0 L ([\d.-]+) ([\d.-]+)" fill="none"/.exec(
+      svg,
+    )!;
+    expect(Math.abs(Number(head[2]) + Number(head[4]))).toBeGreaterThan(2);
+    expect(svg).toMatch(/<path d="M 0 0 A [^"]*Z" fill="#ffffff"/);
   });
 
   it('a curved connector with bends is a smooth curve through them, as on the canvas', () => {

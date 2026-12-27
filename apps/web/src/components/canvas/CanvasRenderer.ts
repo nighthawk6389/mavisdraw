@@ -51,7 +51,12 @@ import {
 } from '@mavisdraw/export/library';
 
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
-import { getCubicControlPoints, smoothCurveSegments } from '@mavisdraw/math';
+import {
+  arrowheadParts,
+  getCubicControlPoints,
+  routeEnds,
+  smoothCurveSegments,
+} from '@mavisdraw/math';
 import {
   CONNECTOR_LABEL_WIDTH,
   formatOf,
@@ -1365,7 +1370,7 @@ export class CanvasRenderer {
 
     // Draw arrowheads for arrow elements
     if (type === 'arrow') {
-      this.renderArrowheads(ctx, element, renderMode);
+      this.renderArrowheads(ctx, element);
     }
   }
 
@@ -1554,138 +1559,28 @@ export class CanvasRenderer {
     }
   }
 
-  private renderArrowheads(
-    ctx: CanvasRenderingContext2D,
-    element: LinearElement,
-    _renderMode: RenderMode,
-  ): void {
-    const { points, strokeColor, strokeWidth, startArrowhead, endArrowhead, routingMode } = element;
-    if (!points || points.length < 2) return;
-
-    const arrowLength = Math.max(10, strokeWidth * 4);
-    const arrowAngle = Math.PI / 6; // 30 degrees
-
-    ctx.fillStyle = strokeColor;
+  private renderArrowheads(ctx: CanvasRenderingContext2D, element: LinearElement): void {
+    const { points, strokeColor, strokeWidth, routingMode } = element;
+    const route = routingMode === 'elbow' ? this.getElbowPointsForElement(element) : points;
+    const ends = routeEnds(route, routingMode === 'curved');
+    if (!ends) return;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = strokeWidth;
     ctx.setLineDash([]);
-
-    // For elbow routing, use the last segment direction
-    if (routingMode === 'elbow') {
-      const elbowPoints = this.getElbowPointsForElement(element);
-
-      if (endArrowhead !== 'none') {
-        const last = elbowPoints[elbowPoints.length - 1];
-        const prev = elbowPoints[elbowPoints.length - 2];
-        const angle = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
-        this.drawArrowhead(ctx, last[0], last[1], angle, arrowLength, arrowAngle, endArrowhead);
-      }
-
-      if (startArrowhead !== 'none') {
-        const first = elbowPoints[0];
-        const next = elbowPoints[1];
-        const angle = Math.atan2(first[1] - next[1], first[0] - next[0]);
-        this.drawArrowhead(ctx, first[0], first[1], angle, arrowLength, arrowAngle, startArrowhead);
-      }
-      return;
-    }
-
-    // For curved routing, compute tangent at endpoint
-    if (routingMode === 'curved') {
-      const pts: Point[] = points.map(([px, py]) => ({ x: px, y: py }));
-
-      if (pts.length === 2) {
-        const [, cp1, cp2] = getCubicControlPoints(pts[0], pts[1], 0.5);
-        if (endArrowhead !== 'none') {
-          const angle = Math.atan2(pts[1].y - cp2.y, pts[1].x - cp2.x);
-          this.drawArrowhead(ctx, pts[1].x, pts[1].y, angle, arrowLength, arrowAngle, endArrowhead);
+    for (const [kind, { tip, angle }] of [
+      [element.endArrowhead, ends.end],
+      [element.startArrowhead, ends.start],
+    ] as const) {
+      for (const { d, fill } of arrowheadParts(kind, tip, angle, strokeWidth)) {
+        const path = new Path2D(d);
+        if (fill) {
+          // The page's colour: the line stops at an open head
+          ctx.fillStyle =
+            fill === 'ink' ? strokeColor : CANVAS_BACKGROUND[this.canvasStyle].background;
+          ctx.fill(path);
         }
-        if (startArrowhead !== 'none') {
-          const angle = Math.atan2(pts[0].y - cp1.y, pts[0].x - cp1.x);
-          this.drawArrowhead(ctx, pts[0].x, pts[0].y, angle, arrowLength, arrowAngle, startArrowhead);
-        }
-      } else {
-        const segments = smoothCurveSegments(pts);
-        if (endArrowhead !== 'none' && segments.length > 0) {
-          const lastSeg = segments[segments.length - 1];
-          const angle = Math.atan2(lastSeg.end.y - lastSeg.cp2.y, lastSeg.end.x - lastSeg.cp2.x);
-          this.drawArrowhead(ctx, lastSeg.end.x, lastSeg.end.y, angle, arrowLength, arrowAngle, endArrowhead);
-        }
-        if (startArrowhead !== 'none' && segments.length > 0) {
-          const firstSeg = segments[0];
-          const angle = Math.atan2(pts[0].y - firstSeg.cp1.y, pts[0].x - firstSeg.cp1.x);
-          this.drawArrowhead(ctx, pts[0].x, pts[0].y, angle, arrowLength, arrowAngle, startArrowhead);
-        }
+        ctx.stroke(path);
       }
-      return;
-    }
-
-    // End arrowhead (straight)
-    if (endArrowhead !== 'none') {
-      const last = points[points.length - 1];
-      const prev = points[points.length - 2];
-      const angle = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
-      this.drawArrowhead(ctx, last[0], last[1], angle, arrowLength, arrowAngle, endArrowhead);
-    }
-
-    // Start arrowhead
-    if (startArrowhead !== 'none') {
-      const first = points[0];
-      const next = points[1];
-      const angle = Math.atan2(first[1] - next[1], first[0] - next[0]);
-      this.drawArrowhead(ctx, first[0], first[1], angle, arrowLength, arrowAngle, startArrowhead);
-    }
-  }
-
-  private drawArrowhead(
-    ctx: CanvasRenderingContext2D,
-    tipX: number,
-    tipY: number,
-    angle: number,
-    length: number,
-    spread: number,
-    type: string,
-  ): void {
-    const x1 = tipX - length * Math.cos(angle - spread);
-    const y1 = tipY - length * Math.sin(angle - spread);
-    const x2 = tipX - length * Math.cos(angle + spread);
-    const y2 = tipY - length * Math.sin(angle + spread);
-
-    switch (type) {
-      case 'arrow':
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        break;
-      case 'triangle':
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(x2, y2);
-        ctx.closePath();
-        ctx.fill();
-        break;
-      case 'dot': {
-        const radius = length / 2;
-        ctx.beginPath();
-        ctx.arc(
-          tipX - (radius * Math.cos(angle)),
-          tipY - (radius * Math.sin(angle)),
-          radius,
-          0,
-          Math.PI * 2,
-        );
-        ctx.fill();
-        break;
-      }
-      case 'bar':
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        break;
     }
   }
 

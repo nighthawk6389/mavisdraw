@@ -96,18 +96,33 @@ export function inferRoutingMode(style: Map<string, string>): RoutingMode {
 /**
  * Map draw.io arrowhead style to MavisDraw Arrowhead.
  */
-export function mapArrowhead(arrowStyle: string | undefined): Arrowhead {
+export function mapArrowhead(arrowStyle: string | undefined, filled = true): Arrowhead {
   if (!arrowStyle || arrowStyle === 'none') return 'none';
   switch (arrowStyle) {
     case 'block':
     case 'blockThin':
-      return 'triangle';
+      return filled ? 'triangle' : 'triangle-outline';
+    case 'diamond':
+    case 'diamondThin':
+      return filled ? 'diamond' : 'diamond-outline';
+    case 'ERone':
+      return 'bar';
+    case 'ERmandOne':
+      return 'one';
+    case 'ERmany':
+      return 'many';
+    case 'ERoneToMany':
+      return 'one-or-many';
+    case 'ERzeroToOne':
+      return 'zero-or-one';
+    case 'ERzeroToMany':
+      return 'zero-or-many';
     case 'classic':
     case 'classicThin':
       return 'arrow';
     case 'oval':
     case 'circle':
-      return 'dot';
+      return filled ? 'dot' : 'circle';
     case 'dash':
       return 'bar';
     case 'open':
@@ -129,10 +144,26 @@ export function mapArrowheadToDrawio(arrowhead: Arrowhead): string {
       return 'classic';
     case 'triangle':
       return 'block';
+    case 'triangle-outline':
+      return 'block';
     case 'dot':
+    case 'circle':
       return 'oval';
+    case 'diamond':
+    case 'diamond-outline':
+      return 'diamond';
     case 'bar':
-      return 'dash';
+      return 'ERone';
+    case 'one':
+      return 'ERmandOne';
+    case 'many':
+      return 'ERmany';
+    case 'one-or-many':
+      return 'ERoneToMany';
+    case 'zero-or-one':
+      return 'ERzeroToOne';
+    case 'zero-or-many':
+      return 'ERzeroToMany';
     default:
       return 'classic';
   }

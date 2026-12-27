@@ -9,3 +9,4 @@ export * from './text.js';
 export * from './richText.js';
 export * from './frames.js';
 export * from './links.js';
+export { arrowheadParts, routeEnds, type HeadPart } from './arrowheads.js';

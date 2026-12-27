@@ -70,24 +70,31 @@ export interface MiroTextItem {
   geometry: MiroGeometry;
 }
 
+/** The line ends of Miro's REST API that we use. */
+export type MiroStrokeCap =
+  | 'none'
+  | 'arrow'
+  | 'triangle'
+  | 'filled_triangle'
+  | 'oval'
+  | 'filled_oval'
+  | 'diamond'
+  | 'filled_diamond'
+  | 'erd_one'
+  | 'erd_only_one'
+  | 'erd_many'
+  | 'erd_one_or_many'
+  | 'erd_zero_or_one'
+  | 'erd_zero_or_many';
+
 export interface MiroConnectorItem {
   type: 'connector';
   data: {
     shape: 'straight' | 'curved' | 'elbowed';
   };
   style: {
-    startStrokeCap:
-      | 'none'
-      | 'arrow'
-      | 'filled_arrow'
-      | 'filled_circle'
-      | 'filled_diamond';
-    endStrokeCap:
-      | 'none'
-      | 'arrow'
-      | 'filled_arrow'
-      | 'filled_circle'
-      | 'filled_diamond';
+    startStrokeCap: MiroStrokeCap;
+    endStrokeCap: MiroStrokeCap;
     strokeColor: string;
     strokeWidth: string;
     strokeStyle: 'normal' | 'dashed' | 'dotted';

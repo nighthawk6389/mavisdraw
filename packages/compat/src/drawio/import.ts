@@ -689,8 +689,11 @@ function convertCell(
           ? { elementId: idMap.get(cell.target) || cell.target, gap: 5, ...pinOf(style, 'entry') }
           : null,
         routingMode: inferRoutingMode(style),
-        startArrowhead: mapArrowhead(style.get('startArrow')),
-        endArrowhead: mapArrowhead(style.get('endArrow') || 'classic'),
+        startArrowhead: mapArrowhead(style.get('startArrow'), style.get('startFill') !== '0'),
+        endArrowhead: mapArrowhead(
+          style.get('endArrow') || 'classic',
+          style.get('endFill') !== '0',
+        ),
       } as LinearElement;
     }
 

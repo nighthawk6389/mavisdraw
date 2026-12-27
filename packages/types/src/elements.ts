@@ -16,7 +16,22 @@ export type ElementType =
 export type FillStyle = 'solid' | 'hachure' | 'cross-hatch' | 'none';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
 export type RenderMode = 'sketchy' | 'clean';
-export type Arrowhead = 'none' | 'arrow' | 'dot' | 'bar' | 'triangle';
+export type Arrowhead =
+  | 'none'
+  | 'arrow'
+  | 'triangle'
+  | 'triangle-outline'
+  | 'dot'
+  | 'circle'
+  | 'diamond'
+  | 'diamond-outline'
+  | 'bar'
+  // How many of the shape at this end (crow's foot, for data models)
+  | 'one'
+  | 'many'
+  | 'one-or-many'
+  | 'zero-or-one'
+  | 'zero-or-many';
 export type RoutingMode = 'straight' | 'curved' | 'elbow';
 export type FontFamily = 'hand-drawn' | 'sans-serif' | 'monospace';
 export type TextAlign = 'left' | 'center' | 'right';
