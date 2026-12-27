@@ -74,7 +74,7 @@ describe('labels as HTML', () => {
         { text: ' bad', link: 'javascript:alert(1)' },
       ],
     };
-    expect(labelHtml(label, { bold: 'strong', italic: 'em', strike: 's' })).toBe(
+    expect(labelHtml(label, { bold: 'strong', italic: 'em', underline: 'u', strike: 's' })).toBe(
       'id<a href="https://acme.com/"> page</a> level bad',
     );
     expect(readLabelHtml('<a href="javascript:alert(1)">x</a> <a href="/y">y</a>').runs).toBe(
