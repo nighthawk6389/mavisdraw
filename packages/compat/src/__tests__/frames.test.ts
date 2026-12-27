@@ -129,7 +129,8 @@ describe('frames in other tools', () => {
       expect.objectContaining({ x: 230, y: 150 }),
     ]);
     const edge = back.find((e) => e.type === 'arrow') as LinearElement;
-    expect(edge.points[1]).toEqual([250, 160]);
+    const [x, y] = edge.points[1];
+    expect([edge.x + x, edge.y + y]).toEqual([250, 160]);
   });
 
   it('keeps a draw.io container connectors run to as a box', () => {

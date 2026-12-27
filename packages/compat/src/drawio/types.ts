@@ -22,6 +22,11 @@ export interface DrawioGeometry {
   height: number;
   relative?: boolean;
   points?: { x: number; y: number }[];
+  /** Where an edge's end is when no shape holds it. */
+  sourcePoint?: { x: number; y: number };
+  targetPoint?: { x: number; y: number };
+  /** How far a label is moved from its place on its edge, in pixels. */
+  offset?: { x: number; y: number };
 }
 
 export interface DrawioDiagram {

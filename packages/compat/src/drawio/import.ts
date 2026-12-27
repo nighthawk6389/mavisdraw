@@ -11,7 +11,7 @@ import type {
   RenderMode,
   PortalElement,
 } from '@mavisdraw/types';
-import { canLink, diagramLink, webLink } from '@mavisdraw/math';
+import { canLink, diagramLink, pointAlongPolyline, webLink } from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
@@ -122,6 +122,19 @@ function parseMxCell(cellNode: Element): DrawioCell {
       }
     }
 
+    // The loose ends of an edge, a label's offset: points of the geometry itself
+    const named = (as: string) => {
+      const pt = Array.from(geoNode.children).find(
+        (c) => c.tagName === 'mxPoint' && c.getAttribute('as') === as,
+      );
+      return pt
+        ? {
+            x: parseFloat(pt.getAttribute('x') || '0'),
+            y: parseFloat(pt.getAttribute('y') || '0'),
+          }
+        : undefined;
+    };
+
     geometry = {
       x: parseFloat(geoNode.getAttribute('x') || '0'),
       y: parseFloat(geoNode.getAttribute('y') || '0'),
@@ -129,6 +142,9 @@ function parseMxCell(cellNode: Element): DrawioCell {
       height: parseFloat(geoNode.getAttribute('height') || '60'),
       relative: geoNode.getAttribute('relative') === '1',
       points: points.length > 0 ? points : undefined,
+      sourcePoint: named('sourcePoint'),
+      targetPoint: named('targetPoint'),
+      offset: named('offset'),
     };
   }
 
@@ -182,11 +198,18 @@ function convertDrawioFile(file: DrawioFile): {
     }
 
     placeOnPage(dioDiag.cells);
+    const { labels, extra } = edgeLabels(dioDiag.cells);
+    const byId = new Map(dioDiag.cells.map((c) => [c.id, c]));
+    const asLabel = new Set(
+      [...labels.values(), ...extra].map((l) => l.cell.id),
+    );
     const joined = new Set(dioDiag.cells.flatMap((c) => (c.edge ? [c.source, c.target] : [])));
 
     // Convert cells to elements
     for (const cell of dioDiag.cells) {
       if (cell.id === '0' || cell.id === '1') continue;
+      // (A label of an edge is made with its edge)
+      if (!cell.edge && asLabel.has(cell.id)) continue;
       const newId = idMap.get(cell.id)!;
 
       // A shape that opens another page: a nested diagram (MavisDraw writes
@@ -195,7 +218,7 @@ function convertDrawioFile(file: DrawioFile): {
       const page = linked !== undefined ? pages.get(linked) : undefined;
       const target = cell.linkOnly ? undefined : page;
       if (target && target.id !== diagramId) {
-        const shape = convertCell(cell, newId, diagramId, idMap);
+        const shape = convertCell(cell, newId, diagramId, idMap, byId);
         if (!shape) continue;
         const { roundness: _roundness, ...rest } = shape as RectangleElement;
         const portal: PortalElement = {
@@ -219,7 +242,7 @@ function convertDrawioFile(file: DrawioFile): {
       // A group is drawn as nothing itself
       if (!cell.value && parseDrawioStyle(cell.style).get('_shape') === 'group') continue;
 
-      const element = convertCell(cell, newId, diagramId, idMap);
+      const element = convertCell(cell, newId, diagramId, idMap, byId);
       if (element) {
         const link = page ? diagramLink(page.id) : webLink(cell.link);
         if (link && canLink(element)) element.link = link;
@@ -234,6 +257,19 @@ function convertDrawioFile(file: DrawioFile): {
           continue;
         }
         allElements.push(element);
+
+        const label = cell.edge ? labels.get(cell.id) : undefined;
+        if (label) {
+          const connector = element as LinearElement;
+          if (label.at !== undefined) connector.labelPosition = label.at;
+          const [x, y] = pointAlongPolyline(connector.points, label.at ?? 0.5);
+          const text = edgeLabelText(label.cell, diagramId, generateId(), {
+            x: connector.x + x,
+            y: connector.y + y,
+          });
+          allElements.push({ ...text, containerId: newId });
+          connector.boundElements.push({ id: text.id, type: 'text' });
+        }
 
         // If vertex has text value, create a bound text element
         if (cell.vertex && cell.value && element.type !== 'text') {
@@ -279,9 +315,165 @@ function convertDrawioFile(file: DrawioFile): {
         }
       }
     }
+
+    // A connector has one label here: an edge's others stand beside it
+    for (const { cell, at } of extra) {
+      allElements.push(edgeLabelText(cell, diagramId, generateId(), at));
+    }
   }
 
   return { diagrams: allDiagrams, elements: allElements };
+}
+
+type XY = { x: number; y: number };
+
+/**
+ * The words on a page's edges. draw.io keeps them on the edge itself, or (once
+ * more are added, or one is moved) in label cells whose parent is the edge,
+ * placed along it: -1 its start, 1 its end, and a distance off the line.
+ * Each edge gets one label, its own or the one nearest its middle; `extra`
+ * are the rest ("1" and "0..*" at the ends), with where they are on the page.
+ */
+function edgeLabels(cells: DrawioCell[]): {
+  labels: Map<string, { cell: DrawioCell; at?: number }>;
+  extra: { cell: DrawioCell; at: XY }[];
+} {
+  const byId = new Map(cells.map((c) => [c.id, c]));
+  const onEdge = new Map<string, DrawioCell[]>();
+  for (const cell of cells) {
+    const edge = byId.get(cell.parent);
+    if (!cell.vertex || !edge?.edge || !cell.geometry?.relative) continue;
+    const kind = parseDrawioStyle(cell.style).get('_shape');
+    if ((kind === 'edgeLabel' || kind === 'text') && says(cell)) {
+      onEdge.set(edge.id, [...(onEdge.get(edge.id) ?? []), cell]);
+    } else {
+      // Something else set on an edge (an icon): where it is on the page
+      const geo = cell.geometry;
+      const at = pointOnEdge(edge, geo, byId);
+      cell.geometry = {
+        ...geo,
+        x: at.x - geo.width / 2,
+        y: at.y - geo.height / 2,
+        relative: false,
+      };
+    }
+  }
+
+  const labels = new Map<string, { cell: DrawioCell; at?: number }>();
+  const extra: { cell: DrawioCell; at: XY }[] = [];
+  const along = (cell: DrawioCell) => Math.min(1, Math.max(-1, cell.geometry?.x || 0));
+  for (const edge of cells) {
+    if (!edge.edge) continue;
+    const all = [...(says(edge) ? [edge] : []), ...(onEdge.get(edge.id) ?? [])];
+    if (all.length === 0) continue;
+    const main = says(edge)
+      ? edge
+      : all.reduce((best, c) => (Math.abs(along(c)) < Math.abs(along(best)) ? c : best));
+    // Near enough the middle: there, wherever the route puts that
+    const near = Math.abs(along(main)) < 0.1;
+    labels.set(edge.id, {
+      cell: main,
+      ...(near ? {} : { at: Math.min(0.9, Math.max(0.1, (along(main) + 1) / 2)) }),
+    });
+    for (const cell of all) {
+      if (cell !== main) extra.push({ cell, at: pointOnEdge(edge, cell.geometry!, byId) });
+    }
+  }
+  return { labels, extra };
+}
+
+const says = (cell: DrawioCell) => readLabelHtml(cell.value).text.trim() !== '';
+
+/** Where an edge runs on the page: from side to side of its shapes, by its bends. */
+function edgePath(edge: DrawioCell, byId: Map<string, DrawioCell>): XY[] {
+  const geo = edge.geometry;
+  const bends = geo?.points ?? [];
+  const boxOf = (id: string | undefined) => {
+    const cell = byId.get(id ?? '');
+    return cell?.vertex && cell.geometry && !cell.geometry.relative ? cell.geometry : undefined;
+  };
+  const middle = (g: DrawioGeometry) => ({ x: g.x + g.width / 2, y: g.y + g.height / 2 });
+  const from = boxOf(edge.source);
+  const to = boxOf(edge.target);
+  const start = from ? middle(from) : (geo?.sourcePoint ?? bends[0] ?? { x: 0, y: 0 });
+  const end = to
+    ? middle(to)
+    : (geo?.targetPoint ?? bends[bends.length - 1] ?? { x: start.x + 100, y: start.y });
+  const side = (box: DrawioGeometry | undefined, at: XY, next: XY): XY => {
+    if (!box) return at;
+    const dx = next.x - at.x;
+    const dy = next.y - at.y;
+    const t = Math.min(
+      dx === 0 ? Infinity : box.width / 2 / Math.abs(dx),
+      dy === 0 ? Infinity : box.height / 2 / Math.abs(dy),
+    );
+    return t < 1 ? { x: at.x + dx * t, y: at.y + dy * t } : at;
+  };
+  return [
+    side(from, start, bends[0] ?? end),
+    ...bends,
+    side(to, end, bends[bends.length - 1] ?? start),
+  ];
+}
+
+/** Where something placed along an edge (-1 to 1, and off it) is on the page. */
+function pointOnEdge(edge: DrawioCell, geo: DrawioGeometry, byId: Map<string, DrawioCell>): XY {
+  const path = edgePath(edge, byId).map((p): [number, number] => [p.x, p.y]);
+  const t = (Math.min(1, Math.max(-1, geo.x || 0)) + 1) / 2;
+  const [x, y] = pointAlongPolyline(path, t);
+  // (Its y is a distance from the line, to one side of the way it runs)
+  const [bx, by] = pointAlongPolyline(path, Math.max(0, t - 0.01));
+  const [ax, ay] = pointAlongPolyline(path, Math.min(1, t + 0.01));
+  const length = Math.hypot(ax - bx, ay - by) || 1;
+  const off = geo.y || 0;
+  return {
+    x: x + ((ay - by) / length) * off + (geo.offset?.x ?? 0),
+    y: y - ((ax - bx) / length) * off + (geo.offset?.y ?? 0),
+  };
+}
+
+/** The words of an edge's label as text, its middle at `at`. */
+function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY): TextElement {
+  const style = parseDrawioStyle(cell.style);
+  const label = cellLabel(cell);
+  const fontSize = parseInt(style.get('fontSize') || '14', 10) || 14;
+  const lines = label.text.split('\n');
+  const width = Math.max(20, ...lines.map((l) => l.length * fontSize * 0.6));
+  const height = lines.length * fontSize * 1.25;
+  const color = style.get('fontColor');
+  return {
+    id,
+    type: 'text',
+    diagramId,
+    x: at.x - width / 2,
+    y: at.y - height / 2,
+    width,
+    height,
+    angle: 0,
+    opacity: 100,
+    strokeColor: /^#[0-9a-f]{6}$/i.test(color ?? '') ? color! : '#000000',
+    backgroundColor: 'transparent',
+    fillStyle: 'none',
+    strokeWidth: 1,
+    strokeStyle: 'solid',
+    roughness: 0,
+    seed: Math.floor(Math.random() * 2147483647),
+    renderMode: 'clean',
+    layerId: 'default',
+    groupIds: [],
+    isLocked: false,
+    isDeleted: false,
+    boundElements: [],
+    version: 1,
+    updatedAt: Date.now(),
+    ...label,
+    fontSize,
+    fontFamily: 'sans-serif',
+    textAlign: 'center',
+    verticalAlign: 'middle',
+    containerId: null,
+    lineHeight: 1.25,
+  };
 }
 
 /** A swimlane, or anything set to hold others (not a list, as a class's fields are). */
@@ -317,7 +509,10 @@ function placeOnPage(cells: DrawioCell[]): void {
       geo.x += by.x;
       geo.y += by.y;
     }
-    geo.points = geo.points?.map((p) => ({ x: p.x + by.x, y: p.y + by.y }));
+    const moved = (p: XY) => ({ x: p.x + by.x, y: p.y + by.y });
+    geo.points = geo.points?.map(moved);
+    geo.sourcePoint = geo.sourcePoint && moved(geo.sourcePoint);
+    geo.targetPoint = geo.targetPoint && moved(geo.targetPoint);
   });
 }
 
@@ -326,6 +521,7 @@ function convertCell(
   newId: string,
   diagramId: string,
   idMap: Map<string, string>,
+  cells: Map<string, DrawioCell>,
 ): MavisElement | null {
   const style = parseDrawioStyle(cell.style);
   const geo = cell.geometry;
@@ -405,21 +601,15 @@ function convertCell(
       } as TextElement;
 
     case 'arrow': {
-      // Build points from geometry
-      const points: [number, number][] = [[0, 0]];
-      if (geo?.points) {
-        for (const pt of geo.points) {
-          points.push([pt.x - (geo.x || 0), pt.y - (geo.y || 0)]);
-        }
-      }
-      // Add endpoint
-      const endX = (geo?.width || 100);
-      const endY = (geo?.height || 0);
-      points.push([endX, endY]);
+      const path = edgePath(cell, cells);
+      const [start] = path;
+      const points = path.map((p): [number, number] => [p.x - start.x, p.y - start.y]);
 
       return {
         ...base,
         type: 'arrow',
+        x: start.x,
+        y: start.y,
         width: 0,
         height: 0,
         points,

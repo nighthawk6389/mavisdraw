@@ -272,7 +272,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 - **Pasting from another page or app brings in the words only** (`apps/web/src/editor/richTextField.ts`): `readRuns` could read its bold and italic, and lists need turning into markers (as `packages/compat/src/html.ts` does for draw.io).
 - **No strikethrough, code or links on words**, and names of nested systems and frames can't be formatted.
-- **Labels on draw.io connectors aren't imported** (`packages/compat/src/drawio/import.ts` makes a label for a `vertex` only; draw.io also keeps them in `edgeLabel` children).
+- **draw.io files with compressed pages don't import** (`packages/compat/src/drawio/import.ts`): a page saved compressed (File > Properties, and the default in older versions) holds its model deflated and base64-coded, and the import says there are no shapes. `DecompressionStream` could read it, but the importer isn't async.
 
 **Links on shapes, still to do**:
 

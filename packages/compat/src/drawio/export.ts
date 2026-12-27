@@ -324,21 +324,32 @@ function linearToMxCell(
   const boundText = boundTextMap.get(el.id);
   const value = boundText ? htmlValue(boundText) : '';
 
-  let waypoints = '';
-  if (el.points.length > 2) {
-    const midPoints = el.points.slice(1, -1);
-    if (midPoints.length > 0) {
-      const pointsXml = midPoints
-        .map(([x, y]) => `              <mxPoint x="${el.x + x}" y="${el.y + y}" />`)
-        .join('\n');
-      waypoints = `\n            <Array as="points">\n${pointsXml}\n            </Array>\n          `;
+  // An end no shape holds is a point of its own; then the bends
+  const at = ([x, y]: [number, number]) => `x="${el.x + x}" y="${el.y + y}"`;
+  const inside: string[] = [];
+  if (el.points.length > 1) {
+    if (!sourceId) inside.push(`<mxPoint ${at(el.points[0])} as="sourcePoint" />`);
+    if (!targetId) {
+      inside.push(`<mxPoint ${at(el.points[el.points.length - 1])} as="targetPoint" />`);
     }
   }
+  const bends = el.points.slice(1, -1);
+  if (bends.length > 0) {
+    const pointsXml = bends.map((p) => `              <mxPoint ${at(p)} />`).join('\n');
+    inside.push(`<Array as="points">\n${pointsXml}\n            </Array>`);
+  }
+  const geometry =
+    inside.length > 0 ? `\n            ${inside.join('\n            ')}\n          ` : '';
+  // Where its label is along it: -1 the start, 1 the end
+  const slid =
+    boundText && el.labelPosition !== undefined
+      ? ` x="${Math.round((el.labelPosition * 2 - 1) * 1000) / 1000}"`
+      : '';
 
   return (
     `        <mxCell id="${el.id}" value="${value}" ` +
     `style="${buildDrawioStyle(styles)}" edge="1" parent="1"${sourceAttr}${targetAttr}>\n` +
-    `          <mxGeometry relative="1" as="geometry">${waypoints}</mxGeometry>\n` +
+    `          <mxGeometry${slid} relative="1" as="geometry">${geometry}</mxGeometry>\n` +
     `        </mxCell>`
   );
 }

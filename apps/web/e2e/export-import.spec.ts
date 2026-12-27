@@ -389,3 +389,48 @@ test.describe('Keyboard Shortcuts', () => {
     await expect(page.locator('h2:has-text("Export")')).toBeVisible();
   });
 });
+
+test('the words on a draw.io file’s arrows come in on the arrows', async ({ page }) => {
+  await mockAuthAndOpenEditor(page);
+  const box = (id: string, name: string, x: number, y: number) =>
+    `<mxCell id="${id}" value="${name}" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="${x}" y="${y}" width="120" height="60" as="geometry"/></mxCell>`;
+  const edge = (id: string, from: string, to: string, value = '') =>
+    `<mxCell id="${id}" value="${value}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="${from}" target="${to}"><mxGeometry relative="1" as="geometry"/></mxCell>`;
+  const xml =
+    '<mxfile><diagram id="p" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+    box('web', 'Web', 40, 160) +
+    box('api', 'API', 340, 160) +
+    box('db', 'Orders DB', 660, 60) +
+    box('bus', 'Events', 660, 280) +
+    edge('e1', 'web', 'api', 'REST') +
+    edge('e2', 'api', 'db') +
+    // As draw.io writes a label once it has been moved or formatted
+    '<mxCell id="l2" value="&lt;b&gt;reads&lt;/b&gt;" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" vertex="1" connectable="0" parent="e2"><mxGeometry x="0.02" y="-1" relative="1" as="geometry"><mxPoint as="offset"/></mxGeometry></mxCell>' +
+    edge('e3', 'api', 'bus', 'publishes') +
+    '</root></mxGraphModel></diagram></mxfile>';
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, xml);
+  await expect(page.getByTestId('toast').filter({ hasText: 'Imported 4 shapes' })).toBeVisible();
+
+  const onArrows = await page.evaluate(() => {
+    const els = (
+      window as unknown as {
+        __MAVISDRAW__: {
+          getActiveElements: () => {
+            id: string;
+            type: string;
+            text?: string;
+            containerId?: string;
+            startBinding?: { elementId: string };
+          }[];
+        };
+      }
+    ).__MAVISDRAW__.getActiveElements();
+    const arrows = new Set(els.filter((e) => e.type === 'arrow').map((e) => e.id));
+    return els.filter((e) => arrows.has(e.containerId ?? '')).map((e) => e.text);
+  });
+  expect(onArrows.sort()).toEqual(['REST', 'publishes', 'reads']);
+});
