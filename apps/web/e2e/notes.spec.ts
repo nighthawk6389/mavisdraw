@@ -113,3 +113,41 @@ test('a note keeps its colour to notes', async ({ page }) => {
     'transparent',
   );
 });
+
+test('a note is paper in the dark theme too: its colour, with dark ink on it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.keyboard.press('n');
+  await clickCanvas(page, 400, 300);
+  await page.keyboard.type('Ask');
+  // The words as they're written…
+  const ink = await page
+    .getByRole('textbox', { name: 'Text', exact: true })
+    .evaluate((el) => getComputedStyle(el).color);
+  expect(
+    ink
+      .match(/\d+/g)!
+      .slice(0, 3)
+      .every((v) => Number(v) > 200),
+  ).toBe(true); // (inverted for display)
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // …and the paper, as it shows on the screen
+  const [note] = await notes(page);
+  const box = (await page.locator('canvas').last().boundingBox())!;
+  const shot = await page.screenshot({
+    clip: { x: box.x + note.x + 8, y: box.y + note.y + 8, width: 4, height: 4 },
+  });
+  const [r, g, b] = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    return Array.from(ctx.getImageData(1, 1, 1, 1).data);
+  }, shot.toString('base64'));
+  expect(r).toBeGreaterThan(190);
+  expect(g).toBeGreaterThan(170);
+  expect(b).toBeLessThan(g);
+});

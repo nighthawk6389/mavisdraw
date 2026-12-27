@@ -49,6 +49,7 @@ import {
   stencilById,
   type StencilPaths,
 } from '@mavisdraw/export/library';
+import { keepInDark } from '../../editor/darkCanvas';
 
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import {
@@ -208,6 +209,8 @@ export class CanvasRenderer {
   private canvasStyle: CanvasStyle = 'paper';
   /** Each element as the style draws it, made once per element object. */
   private dressed = new WeakMap<MavisElement, MavisElement>();
+  /** …and those that look the same in the dark theme, as they're drawn for that. */
+  private keptInDark = new WeakMap<MavisElement, MavisElement>();
   /** The rough.js canvas that draws into each context (bitmaps have their own). */
   private roughByCtx = new Map<CanvasRenderingContext2D, RoughCanvas>();
   private needsInteractiveRedraw = true;
@@ -343,13 +346,28 @@ export class CanvasRenderer {
 
   /** An element as this person's style draws it (the same object on paper). */
   private dress<T extends MavisElement>(element: T, style: CanvasStyle): T {
-    if (style === 'paper') return element;
-    let dressed = this.dressed.get(element);
+    let dressed = style === 'paper' ? element : this.dressed.get(element);
     if (!dressed) {
       dressed = dressElement(element, style);
       this.dressed.set(element, dressed);
     }
-    return dressed as T;
+    return (this.darkMode && this.onNote(element) ? this.keep(dressed) : dressed) as T;
+  }
+
+  /** A sticky note, or the words on one: paper in the dark theme too. */
+  private onNote(element: MavisElement): boolean {
+    if (element.type !== 'text') return isStickyNote(element as RectangleElement);
+    const on = element.containerId && this.elementsMap.get(element.containerId);
+    return !!on && isStickyNote(on as RectangleElement);
+  }
+
+  private keep(element: MavisElement): MavisElement {
+    let kept = this.keptInDark.get(element);
+    if (!kept) {
+      kept = keepInDark(element);
+      this.keptInDark.set(element, kept);
+    }
+    return kept;
   }
 
   invalidateStatic(full = false): void {
@@ -981,7 +999,10 @@ export class CanvasRenderer {
     // a sketch's many strokes would each cast one)
     const card = renderMode === 'clean' && castsShadow(element, style);
     if (card) {
-      ctx.shadowColor = withAlpha(CARD_SHADOW.color, CARD_SHADOW.opacity);
+      // (Drawn white, it's a shadow in the dark theme: not a glow)
+      ctx.shadowColor = this.darkMode
+        ? withAlpha('#ffffff', 0.3)
+        : withAlpha(CARD_SHADOW.color, CARD_SHADOW.opacity);
       ctx.shadowBlur = CARD_SHADOW.blur;
       ctx.shadowOffsetY = CARD_SHADOW.down;
     }
