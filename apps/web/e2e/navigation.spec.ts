@@ -269,6 +269,16 @@ test('a nested diagram opens while the view is still zooming out of the one just
 
   // And what's kept for the level left in passing is where it was heading
   await goUp();
-  await expect.poll(async () => (await view()).zoom, { timeout: 10_000 }).toBe(resting.zoom);
-  expect(await view()).toEqual(resting);
+  // (There to stay: it's looked at while the move is only beginning, too)
+  let still = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await view();
+        still = JSON.stringify(now) === JSON.stringify(resting) ? still + 1 : 0;
+        return still;
+      },
+      { timeout: 10_000, intervals: [100] },
+    )
+    .toBeGreaterThan(3);
 });
