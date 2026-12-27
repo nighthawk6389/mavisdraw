@@ -324,6 +324,16 @@ function linearToMxCell(
     styles.set('startArrow', 'none');
   }
 
+  // The spots its ends are pinned to
+  for (const [end, binding] of [
+    ['exit', el.startBinding],
+    ['entry', el.endBinding],
+  ] as const) {
+    if (!binding?.anchor) continue;
+    styles.set(`${end}X`, String(Math.round(binding.anchor[0] * 10000) / 10000));
+    styles.set(`${end}Y`, String(Math.round(binding.anchor[1] * 10000) / 10000));
+  }
+
   const sourceId = el.startBinding?.elementId || '';
   const targetId = el.endBinding?.elementId || '';
   const sourceAttr = sourceId ? ` source="${sourceId}"` : '';

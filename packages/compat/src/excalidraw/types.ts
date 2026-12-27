@@ -1,5 +1,13 @@
 /** Excalidraw element types based on their public JSON format. */
 
+export interface ExcalidrawBinding {
+  elementId: string;
+  focus: number;
+  gap: number;
+  /** Where on the shape's box an elbow arrow's end is (0–1 each way). */
+  fixedPoint?: [number, number] | null;
+}
+
 export interface ExcalidrawElement {
   id: string;
   type:
@@ -42,8 +50,8 @@ export interface ExcalidrawElement {
 
   // Linear element fields
   points?: [number, number][];
-  startBinding?: { elementId: string; focus: number; gap: number } | null;
-  endBinding?: { elementId: string; focus: number; gap: number } | null;
+  startBinding?: ExcalidrawBinding | null;
+  endBinding?: ExcalidrawBinding | null;
   startArrowhead?: string | null;
   endArrowhead?: string | null;
   lastCommittedPoint?: [number, number] | null;

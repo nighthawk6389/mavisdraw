@@ -1,5 +1,6 @@
 import * as dagreNs from '@dagrejs/dagre';
 import type {
+  ConnectorBinding,
   LinearElement,
   MavisDrawScene,
   MavisElement,
@@ -248,9 +249,10 @@ function layoutLevel(
       ? anchorPoint(from, startAnchor, END_GAP)
       : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
-    // Pinned where they're spread, so the editor keeps them apart
-    if (startAnchor) a.startBinding = { ...a.startBinding!, anchor: startAnchor };
-    if (endAnchor) a.endBinding = { ...a.endBinding!, anchor: endAnchor };
+    // Pinned where they're spread, so the editor keeps them apart; a spot
+    // picked for where the shapes were goes
+    a.startBinding = bindingAt(from.id, startAnchor);
+    a.endBinding = bindingAt(to.id, endAnchor);
     const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
@@ -266,8 +268,6 @@ function layoutLevel(
     a.width = Math.max(...xs) - Math.min(...xs);
     a.height = Math.max(...ys) - Math.min(...ys);
     a.elbowManualRoute = false;
-    a.startBinding = { ...a.startBinding!, gap: END_GAP };
-    a.endBinding = { ...a.endBinding!, gap: END_GAP };
 
     const label = labelOf(a.id);
     if (label) {
@@ -278,6 +278,12 @@ function layoutLevel(
     }
   });
 }
+
+const bindingAt = (elementId: string, anchor?: [number, number] | null): ConnectorBinding => ({
+  elementId,
+  gap: END_GAP,
+  ...(anchor ? { anchor } : {}),
+});
 
 /** How many pairs of a level's connectors cross. */
 function crossingsOf(arrows: LinearElement[]): number {

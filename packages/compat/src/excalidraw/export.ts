@@ -1,11 +1,12 @@
 import type {
+  ConnectorBinding,
   MavisElement,
   RectangleElement,
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
 import { frameOfEach, webLink } from '@mavisdraw/math';
-import type { ExcalidrawFile, ExcalidrawElement } from './types';
+import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
   mavisRoundnessToExcalidraw,
@@ -132,12 +133,8 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
         ...base,
         type: el.type,
         points: linear.points,
-        startBinding: linear.startBinding
-          ? { elementId: linear.startBinding.elementId, focus: 0, gap: linear.startBinding.gap }
-          : null,
-        endBinding: linear.endBinding
-          ? { elementId: linear.endBinding.elementId, focus: 0, gap: linear.endBinding.gap }
-          : null,
+        startBinding: excalidrawBinding(linear.startBinding),
+        endBinding: excalidrawBinding(linear.endBinding),
         startArrowhead: mapArrowheadToExcalidraw(linear.startArrowhead),
         endArrowhead: mapArrowheadToExcalidraw(linear.endArrowhead),
         lastCommittedPoint: linear.points.length > 0
@@ -189,4 +186,11 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
     default:
       return null;
   }
+}
+
+/** An end's shape as Excalidraw has it, with the spot it's pinned to, if any. */
+function excalidrawBinding(binding: ConnectorBinding | null): ExcalidrawBinding | null {
+  if (!binding) return null;
+  const { elementId, gap, anchor } = binding;
+  return { elementId, focus: 0, gap, ...(anchor ? { fixedPoint: anchor } : {}) };
 }

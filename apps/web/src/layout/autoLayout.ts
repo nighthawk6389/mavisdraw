@@ -386,7 +386,7 @@ export async function tidyUpDiagram(
   arrows.forEach((a, i) => {
     const { startAnchor, endAnchor } = ends[i];
     const binding = (b: NonNullable<LinearElement['startBinding']>, anchor?: [number, number]) => {
-      const { anchor: _old, ...rest } = b;
+      const { anchor: _old, fixed: _stay, ...rest } = b;
       void _old;
       return anchor ? { ...rest, anchor } : rest;
     };

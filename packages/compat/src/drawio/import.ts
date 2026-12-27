@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   MavisElement,
   Diagram,
   RectangleElement,
@@ -439,10 +440,20 @@ function edgePath(edge: DrawioCell, byId: Map<string, DrawioCell>): XY[] {
   const middle = (g: DrawioGeometry) => ({ x: g.x + g.width / 2, y: g.y + g.height / 2 });
   const from = boxOf(edge.source);
   const to = boxOf(edge.target);
-  const start = from ? middle(from) : (geo?.sourcePoint ?? bends[0] ?? { x: 0, y: 0 });
-  const end = to
-    ? middle(to)
-    : (geo?.targetPoint ?? bends[bends.length - 1] ?? { x: start.x + 100, y: start.y });
+  const style = parseDrawioStyle(edge.style);
+  const pinned = (g: DrawioGeometry, end: 'exit' | 'entry') => {
+    const { anchor } = pinOf(style, end);
+    return anchor && { x: g.x + g.width * anchor[0], y: g.y + g.height * anchor[1] };
+  };
+  const startPin = from && pinned(from, 'exit');
+  const endPin = to && pinned(to, 'entry');
+  const start =
+    startPin ?? (from ? middle(from) : (geo?.sourcePoint ?? bends[0] ?? { x: 0, y: 0 }));
+  const end =
+    endPin ??
+    (to
+      ? middle(to)
+      : (geo?.targetPoint ?? bends[bends.length - 1] ?? { x: start.x + 100, y: start.y }));
   const side = (box: DrawioGeometry | undefined, at: XY, next: XY): XY => {
     if (!box) return at;
     const dx = next.x - at.x;
@@ -454,9 +465,9 @@ function edgePath(edge: DrawioCell, byId: Map<string, DrawioCell>): XY[] {
     return t < 1 ? { x: at.x + dx * t, y: at.y + dy * t } : at;
   };
   return [
-    side(from, start, bends[0] ?? end),
+    startPin ?? side(from, start, bends[0] ?? end),
     ...bends,
-    side(to, end, bends[bends.length - 1] ?? start),
+    endPin ?? side(to, end, bends[bends.length - 1] ?? start),
   ];
 }
 
@@ -660,10 +671,10 @@ function convertCell(
         height: 0,
         points,
         startBinding: cell.source
-          ? { elementId: idMap.get(cell.source) || cell.source, gap: 5 }
+          ? { elementId: idMap.get(cell.source) || cell.source, gap: 5, ...pinOf(style, 'exit') }
           : null,
         endBinding: cell.target
-          ? { elementId: idMap.get(cell.target) || cell.target, gap: 5 }
+          ? { elementId: idMap.get(cell.target) || cell.target, gap: 5, ...pinOf(style, 'entry') }
           : null,
         routingMode: inferRoutingMode(style),
         startArrowhead: mapArrowhead(style.get('startArrow')),
@@ -675,6 +686,21 @@ function convertCell(
       return null;
   }
 }
+
+/**
+ * The spot on a shape an edge's end is pinned to (draw.io's exitX/exitY and
+ * entryX/entryY, 0–1 across its box), which it keeps whichever way the edge
+ * goes. The middle of the shape is no spot: the end follows the facing side.
+ */
+function pinOf(style: Map<string, string>, end: 'exit' | 'entry'): Partial<ConnectorBinding> {
+  const [x, y] = [`${end}X`, `${end}Y`].map((key) => parseFloat(style.get(key) ?? ''));
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1) || (x === 0.5 && y === 0.5)) return {};
+  return { gap: 0, anchor: [x, y], ...(isDot(x, y) ? { fixed: true } : {}) };
+}
+
+/** The middle of a side: a connection dot, which an end may leave unless it's fixed there. */
+const isDot = (x: number, y: number) =>
+  (x === 0.5 && (y === 0 || y === 1)) || (y === 0.5 && (x === 0 || x === 1));
 
 /** What a nested system or a frame is called: on one line. */
 const cellName = (cell: DrawioCell) => readLabelHtml(cell.value).text.replace(/\s+/g, ' ').trim();

@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   MavisElement,
   Diagram,
   RectangleElement,
@@ -12,7 +13,7 @@ import type {
   RenderMode,
 } from '@mavisdraw/types';
 import { FRAME_STROKE, webLink } from '@mavisdraw/math';
-import type { ExcalidrawFile, ExcalidrawElement } from './types';
+import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_MAP,
   excalidrawRoundnessToMavis,
@@ -135,8 +136,8 @@ function convertElement(
         ...base,
         type: excEl.type,
         points: excEl.points || [[0, 0]],
-        startBinding: remapBinding(excEl.startBinding, idMap),
-        endBinding: remapBinding(excEl.endBinding, idMap),
+        startBinding: remapBinding(excEl.startBinding, idMap, excEl.elbowed),
+        endBinding: remapBinding(excEl.endBinding, idMap, excEl.elbowed),
         routingMode: inferRoutingMode(excEl),
         startArrowhead: mapArrowheadToMavis(excEl.startArrowhead),
         endArrowhead: mapArrowheadToMavis(excEl.endArrowhead),
@@ -198,13 +199,24 @@ function remapBoundElements(
 }
 
 function remapBinding(
-  binding: { elementId: string; focus: number; gap: number } | null | undefined,
+  binding: ExcalidrawBinding | null | undefined,
   idMap: Map<string, string>,
-): { elementId: string; gap: number } | null {
+  elbowed?: boolean,
+): ConnectorBinding | null {
   if (!binding) return null;
   const newId = idMap.get(binding.elementId);
   if (!newId) return null;
-  return { elementId: newId, gap: binding.gap };
+  // An elbow arrow keeps the spot it was put on. (Others carry a point too,
+  // but only as what they aim at.) Its own points say how far off it stands.
+  const [x, y] = binding.fixedPoint ?? [NaN, NaN];
+  const inside = (v: number) => Math.min(1, Math.max(0, v));
+  return {
+    elementId: newId,
+    gap: binding.gap,
+    ...(elbowed && Number.isFinite(x) && Number.isFinite(y)
+      ? { anchor: [inside(x), inside(y)] as [number, number] }
+      : {}),
+  };
 }
 
 function inferRoutingMode(excEl: ExcalidrawElement): RoutingMode {

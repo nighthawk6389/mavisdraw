@@ -3533,11 +3533,20 @@ var require_dagre = __commonJS({
 import { readFileSync, writeFileSync } from "node:fs";
 
 // ../math/dist/elbow.js
+var EDGE_SLACK = 1e-6;
 function getConnectionSide(px, py, x, y, width, height) {
-  const distTop = Math.abs(py - y);
-  const distBottom = Math.abs(py - (y + height));
-  const distLeft = Math.abs(px - x);
-  const distRight = Math.abs(px - (x + width));
+  const outX = px < x - EDGE_SLACK ? "left" : px > x + width + EDGE_SLACK ? "right" : null;
+  const outY = py < y - EDGE_SLACK ? "top" : py > y + height + EDGE_SLACK ? "bottom" : null;
+  if (outX && !outY)
+    return outX;
+  if (outY && !outX)
+    return outY;
+  const w = Math.max(width, EDGE_SLACK);
+  const h = Math.max(height, EDGE_SLACK);
+  const distTop = Math.abs(py - y) / h;
+  const distBottom = Math.abs(py - (y + height)) / h;
+  const distLeft = Math.abs(px - x) / w;
+  const distRight = Math.abs(px - (x + width)) / w;
   const min = Math.min(distTop, distBottom, distLeft, distRight);
   if (min === distTop)
     return "top";
@@ -5728,8 +5737,8 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     const { fromSide, toSide, startAnchor, endAnchor } = ends[i];
     const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
-    if (startAnchor) a.startBinding = { ...a.startBinding, anchor: startAnchor };
-    if (endAnchor) a.endBinding = { ...a.endBinding, anchor: endAnchor };
+    a.startBinding = bindingAt(from.id, startAnchor);
+    a.endBinding = bindingAt(to.id, endAnchor);
     const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
@@ -5744,8 +5753,6 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     a.width = Math.max(...xs) - Math.min(...xs);
     a.height = Math.max(...ys) - Math.min(...ys);
     a.elbowManualRoute = false;
-    a.startBinding = { ...a.startBinding, gap: END_GAP };
-    a.endBinding = { ...a.endBinding, gap: END_GAP };
     const label = labelOf(a.id);
     if (label) {
       const mid = midpointOf(path);
@@ -5755,6 +5762,11 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     }
   });
 }
+var bindingAt = (elementId, anchor) => ({
+  elementId,
+  gap: END_GAP,
+  ...anchor ? { anchor } : {}
+});
 function crossingsOf(arrows) {
   const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
   let crossings = 0;
