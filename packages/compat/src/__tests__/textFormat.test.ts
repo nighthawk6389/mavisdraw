@@ -3,7 +3,7 @@ import type { TextElement } from '@mavisdraw/types';
 import { labelHtml, readLabelHtml } from '../html';
 import { importFromDrawio } from '../drawio';
 
-const DRAWIO = { bold: 'b', italic: 'i', strike: 's', code: 'code' };
+const DRAWIO = { bold: 'b', italic: 'i', underline: 'u', strike: 's', code: 'code' };
 
 describe('labels as HTML', () => {
   it('writes bold, italic, lines and what HTML would take for tags', () => {
@@ -159,5 +159,47 @@ describe('labels as HTML', () => {
       text: 'Orders',
       runs: [{ text: 'Orders', bold: true, italic: true }],
     });
+  });
+});
+
+describe('underline, colours and marker pens', () => {
+  const runs = [
+    { text: 'pay', underline: true, color: '#e03131' },
+    { text: ' and ' },
+    { text: 'ship', highlight: '#ffec99' },
+  ];
+
+  it('go out as HTML and come back', () => {
+    const html = labelHtml({ text: 'pay and ship', runs }, DRAWIO);
+    expect(html).toBe(
+      '<span style="color: #e03131"><u>pay</u></span> and ' +
+        '<span style="background-color: #ffec99">ship</span>',
+    );
+    expect(readLabelHtml(html, {}, { colours: true })).toEqual({ text: 'pay and ship', runs });
+  });
+
+  it('are read as draw.io writes them', () => {
+    const html =
+      '<font color="#FF0000">a</font><font style="color: rgb(0, 128, 0);">b</font>' +
+      '<span style="background-color: rgba(0, 0, 0, 0);">c</span>';
+    expect(readLabelHtml(html, {}, { colours: true }).runs).toEqual([
+      { text: 'a', color: '#ff0000' },
+      { text: 'b', color: '#008000' },
+      { text: 'c' },
+    ]);
+  });
+
+  it('a web page’s colours stay there; what’s marked or underlined in it is meant', () => {
+    const html =
+      '<p style="color: #333">see <mark>this</mark>, <u>that</u> and ' +
+      '<a href="https://acme.com" style="text-decoration: underline">docs</a></p>';
+    expect(readLabelHtml(html).runs).toEqual([
+      { text: 'see ' },
+      { text: 'this', highlight: '#ffec99' },
+      { text: ', ' },
+      { text: 'that', underline: true },
+      { text: ' and ' },
+      { text: 'docs', link: 'https://acme.com/' },
+    ]);
   });
 });

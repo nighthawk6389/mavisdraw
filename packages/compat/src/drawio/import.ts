@@ -1,4 +1,5 @@
 import type {
+  FontFamily,
   ConnectorBinding,
   MavisElement,
   Diagram,
@@ -330,6 +331,7 @@ function convertDrawioFile(file: DrawioFile): {
             angle: element.angle,
             opacity: 100,
             strokeColor: '#000000',
+            ...labelLook(parseDrawioStyle(cell.style)),
             backgroundColor: 'transparent',
             fillStyle: 'none',
             strokeWidth: 1,
@@ -345,11 +347,7 @@ function convertDrawioFile(file: DrawioFile): {
             version: 1,
             updatedAt: Date.now(),
             ...cellLabel(cell),
-            fontSize: 14,
-            fontFamily: 'sans-serif',
-            textAlign: 'center',
-            // A container's title is along its top, clear of what's in it
-            verticalAlign: isContainer(cell) ? 'top' : 'middle',
+            ...labelPlace(cell),
             containerId: newId,
             lineHeight: 1.25,
           };
@@ -495,7 +493,6 @@ function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY):
   const lines = label.text.split('\n');
   const width = Math.max(20, ...lines.map((l) => l.length * fontSize * 0.6));
   const height = lines.length * fontSize * 1.25;
-  const color = style.get('fontColor');
   return {
     id,
     type: 'text',
@@ -506,7 +503,8 @@ function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY):
     height,
     angle: 0,
     opacity: 100,
-    strokeColor: /^#[0-9a-f]{6}$/i.test(color ?? '') ? color! : '#000000',
+    strokeColor: '#000000',
+    ...labelLook(style),
     backgroundColor: 'transparent',
     fillStyle: 'none',
     strokeWidth: 1,
@@ -522,8 +520,6 @@ function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY):
     version: 1,
     updatedAt: Date.now(),
     ...label,
-    fontSize,
-    fontFamily: 'sans-serif',
     textAlign: 'center',
     verticalAlign: 'middle',
     containerId: null,
@@ -661,8 +657,8 @@ function convertCell(
         ...base,
         type: 'text',
         ...cellLabel(cell),
-        fontSize: parseInt(style.get('fontSize') || '14', 10),
-        fontFamily: 'sans-serif',
+        ...labelLook(style),
+        ...(style.get('whiteSpace') === 'wrap' ? { autoResize: false } : {}),
         textAlign: (style.get('align') as 'left' | 'center' | 'right') || 'center',
         verticalAlign: (style.get('verticalAlign') as 'top' | 'middle' | 'bottom') || 'middle',
         containerId: null,
@@ -720,12 +716,52 @@ const isDot = (x: number, y: number) =>
 /** What a nested system or a frame is called: on one line. */
 const cellName = (cell: DrawioCell) => readLabelHtml(cell.value).text.replace(/\s+/g, ' ').trim();
 
-/** What a cell says; its style can make all of it bold (1), italic (2) or crossed out (8). */
+/** The font nearest one draw.io names. */
+function fontOf(name: string | undefined): FontFamily {
+  if (!name) return 'sans-serif';
+  if (/mono|courier|consolas|menlo|\bcode\b/i.test(name)) return 'monospace';
+  if (/architects|comic|hand|marker|script|cursive|caveat/i.test(name)) return 'hand-drawn';
+  if (/nunito|rounded|quicksand|varela/i.test(name)) return 'rounded';
+  if (/sans/i.test(name)) return 'sans-serif';
+  if (/serif|georgia|times|garamond|lora|palatino|cambria/i.test(name)) return 'serif';
+  return 'sans-serif';
+}
+
+/** How a cell's words look: their size, font and colour (the usual one when it doesn't say). */
+function labelLook(
+  style: Map<string, string>,
+): Pick<TextElement, 'fontSize' | 'fontFamily'> & { strokeColor?: string } {
+  const color = style.get('fontColor') ?? '';
+  return {
+    fontSize: parseFloat(style.get('fontSize') ?? '') || 14,
+    fontFamily: fontOf(style.get('fontFamily')),
+    ...(/^#[0-9a-f]{6}$/i.test(color) ? { strokeColor: color } : {}),
+  };
+}
+
+/** Where in its shape a label is written. */
+function labelPlace(cell: DrawioCell): Pick<TextElement, 'textAlign' | 'verticalAlign'> {
+  const style = parseDrawioStyle(cell.style);
+  const across = style.get('align');
+  const down = style.get('verticalAlign');
+  return {
+    textAlign: across === 'left' || across === 'right' ? across : 'center',
+    // A container's title is along its top, clear of what's in it
+    verticalAlign: down === 'top' || down === 'bottom' ? down : isContainer(cell) ? 'top' : 'middle',
+  };
+}
+
+/** What a cell says; its style can make all of it bold (1), italic (2), underlined (4) or crossed out (8). */
 function cellLabel(cell: DrawioCell) {
   const fontStyle = parseInt(parseDrawioStyle(cell.style).get('fontStyle') || '0', 10);
-  return readLabelHtml(cell.value, {
-    bold: (fontStyle & 1) !== 0,
-    italic: (fontStyle & 2) !== 0,
-    strike: (fontStyle & 8) !== 0,
-  });
+  return readLabelHtml(
+    cell.value,
+    {
+      bold: (fontStyle & 1) !== 0,
+      italic: (fontStyle & 2) !== 0,
+      underline: (fontStyle & 4) !== 0,
+      strike: (fontStyle & 8) !== 0,
+    },
+    { colours: true },
+  );
 }

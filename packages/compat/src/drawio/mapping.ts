@@ -204,8 +204,11 @@ export function mapOpacity(style: Map<string, string>): number {
  * Check if the style indicates dashed stroke.
  */
 export function mapStrokeStyle(style: Map<string, string>): 'solid' | 'dashed' | 'dotted' {
-  if (style.get('dashed') === '1') return 'dashed';
   if (style.get('dotted') === '1') return 'dotted';
+  // (Its dotted lines are dashed ones with dashes as short as they're wide)
+  if (style.get('dashed') === '1') {
+    return parseFloat(style.get('dashPattern') ?? '') <= 1 ? 'dotted' : 'dashed';
+  }
   return 'solid';
 }
 

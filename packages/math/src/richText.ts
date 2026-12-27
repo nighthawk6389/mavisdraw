@@ -10,14 +10,19 @@ import { listMarker, type ListKind } from './text.js';
 export interface TextFormat {
   bold: boolean;
   italic: boolean;
+  underline: boolean;
   strike: boolean;
   code: boolean;
+  /** Words in a colour of their own (hex); null: the text's. */
+  color: string | null;
+  /** The colour behind them (hex), as from a marker pen. */
+  highlight: string | null;
   /** Where the words go when they're clicked (as kept: check it with `parseLink`). */
   link: string | null;
 }
 
 /** The formats that are on or off. */
-export const TEXT_MARKS = ['bold', 'italic', 'strike', 'code'] as const;
+export const TEXT_MARKS = ['bold', 'italic', 'underline', 'strike', 'code'] as const;
 export type TextMark = (typeof TEXT_MARKS)[number];
 
 export type FormattedText = Pick<TextElement, 'text' | 'runs'>;
@@ -25,31 +30,46 @@ export type FormattedText = Pick<TextElement, 'text' | 'runs'>;
 export const PLAIN_FORMAT: Readonly<TextFormat> = {
   bold: false,
   italic: false,
+  underline: false,
   strike: false,
   code: false,
+  color: null,
+  highlight: null,
   link: null,
 };
+
+/** A hex colour, or nothing: what's kept goes into styles and files as it is. */
+const hex = (value: unknown): string | null =>
+  typeof value === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)
+    ? value.toLowerCase()
+    : null;
 
 /** A run's look, spelled out. */
 export const formatOf = (run: TextRun | undefined): TextFormat => ({
   bold: run?.bold === true,
   italic: run?.italic === true,
+  underline: run?.underline === true,
   strike: run?.strike === true,
   code: run?.code === true,
+  color: hex(run?.color),
+  highlight: hex(run?.highlight),
   link: typeof run?.link === 'string' && run.link ? run.link : null,
 });
 
-const run = (text: string, { bold, italic, strike, code, link }: TextFormat): TextRun => ({
-  text,
-  ...(bold ? { bold: true } : {}),
-  ...(italic ? { italic: true } : {}),
-  ...(strike ? { strike: true } : {}),
-  ...(code ? { code: true } : {}),
-  ...(link ? { link } : {}),
-});
+const run = (text: string, format: TextFormat): TextRun => {
+  const out: TextRun = { text };
+  for (const mark of TEXT_MARKS) if (format[mark]) out[mark] = true;
+  if (format.color) out.color = format.color;
+  if (format.highlight) out.highlight = format.highlight;
+  if (format.link) out.link = format.link;
+  return out;
+};
 
 export const sameLook = (a: TextFormat, b: TextFormat): boolean =>
-  a.link === b.link && TEXT_MARKS.every((mark) => a[mark] === b[mark]);
+  a.link === b.link &&
+  a.color === b.color &&
+  a.highlight === b.highlight &&
+  TEXT_MARKS.every((mark) => a[mark] === b[mark]);
 
 const isPlain = (r: TextRun) => sameLook(formatOf(r), PLAIN_FORMAT);
 
@@ -160,18 +180,23 @@ export function replaceRange(
   return merged([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to)]);
 }
 
-/** What all of a stretch of text is (spaces don't count). */
+/** What all of a stretch of text is (spaces don't count); null for a colour or a link they don't share. */
 export function rangeFormat(runs: readonly TextRun[], from = 0, to = Infinity): TextFormat {
   const parts = sliceRuns(runs, from, to).filter((r) => r.text.trim());
   if (parts.length === 0) return PLAIN_FORMAT;
   const looks = parts.map(formatOf);
   const all = (mark: TextMark) => looks.every((l) => l[mark]);
+  const shared = (what: 'link' | 'color' | 'highlight') =>
+    looks.every((l) => l[what] === looks[0][what]) ? looks[0][what] : null;
   return {
     bold: all('bold'),
     italic: all('italic'),
+    underline: all('underline'),
     strike: all('strike'),
     code: all('code'),
-    link: looks.every((l) => l.link === looks[0].link) ? looks[0].link : null,
+    color: shared('color'),
+    highlight: shared('highlight'),
+    link: shared('link'),
   };
 }
 
@@ -198,9 +223,9 @@ export function linkAt(
  * links are; where it was given a colour, its own (they're underlined too).
  */
 export function linkInk(color: string): string {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (!hex) return color;
-  const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16));
+  const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!rgb) return color;
+  const [r, g, b] = rgb.slice(1).map((c) => parseInt(c, 16));
   const gray = Math.max(r, g, b) - Math.min(r, g, b) < 40;
   if (!gray) return color;
   return r < 100 ? '#1971c2' : r > 200 ? '#74c0fc' : color;
@@ -257,10 +282,11 @@ function edited(
   let out: TextRun[] = [...runs];
   for (const c of [...changes].reverse()) {
     // A marker looks like the words it's in front of
-    // (their weight and slant: a bullet isn't a link, or crossed out)
+    // (their weight, slant and colour: a bullet isn't a link, or crossed out)
     const next = sliceRuns(runs, c.to, c.to + 1)[0];
-    const { bold, italic } = next && next.text !== '\n' ? formatOf(next) : formatAt(runs, c.to);
-    out = replaceRange(out, c.from, c.to, [run(c.text, { ...PLAIN_FORMAT, bold, italic })]);
+    const look = next && next.text !== '\n' ? formatOf(next) : formatAt(runs, c.to);
+    const { bold, italic, color } = look;
+    out = replaceRange(out, c.from, c.to, [run(c.text, { ...PLAIN_FORMAT, bold, italic, color })]);
   }
   return {
     runs: out,

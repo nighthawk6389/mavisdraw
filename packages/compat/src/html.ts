@@ -21,12 +21,12 @@ const escapeHtml = (text: string) =>
 /** A label's words as HTML, their formats in the tags given (none: left out). */
 export function labelHtml(
   label: Pick<TextElement, 'text' | 'runs'>,
-  tags: { bold: string; italic: string; strike: string; code?: string },
+  tags: { bold: string; italic: string; underline: string; strike: string; code?: string },
 ): string {
   let before = '\n';
   return textRuns(label)
     .map((run) => {
-      const { bold, italic, strike, code, link } = formatOf(run);
+      const { bold, italic, underline, strike, code, color, highlight, link } = formatOf(run);
       // (A link to a diagram means nothing in another app)
       const href = webLink(link);
       // Spaces that HTML would drop (a list inside a list starts with some)
@@ -40,8 +40,14 @@ export function labelHtml(
       };
       within(code && tags.code);
       within(strike && tags.strike);
+      within(underline && tags.underline);
       within(italic && tags.italic);
       within(bold && tags.bold);
+      // (Checked to be hex colours)
+      const look = [color && `color: ${color}`, highlight && `background-color: ${highlight}`];
+      if (color || highlight) {
+        html = `<span style="${look.filter(Boolean).join('; ')}">${html}</span>`;
+      }
       return href ? `<a href="${escapeHtml(href).replace(/"/g, '&quot;')}">${html}</a>` : html;
     })
     .join('');
@@ -92,10 +98,15 @@ const SKIPPED = new Set([
 /** Where Word says an item's marker is: `mso-list:l0 level2 lfo1` on it, `mso-list:Ignore` on the marker. */
 const WORD_LIST = /mso-list:\s*(Ignore|[^;"]*?level(\d))/i;
 
-/** What text in HTML says, all of it in `base` but where it says otherwise. */
+/**
+ * What text in HTML says, all of it in `base` but where it says otherwise.
+ * `colours`: words' own colours count too (a drawing's do; a web page's are
+ * mostly that page's look, not what was meant).
+ */
 export function readLabelHtml(
   html: string | undefined,
   base: Partial<TextFormat> = {},
+  { colours = false } = {},
 ): FormattedText {
   const outer: TextFormat = { ...PLAIN_FORMAT, ...base };
   if (!html) return { text: '' };
@@ -156,7 +167,7 @@ export function readLabelHtml(
       if (!last) runs.push({ text: '\n' });
       return;
     }
-    const own = lookOf(el, look);
+    const own = lookOf(el, look, colours);
     const block = BLOCKS.has(el.nodeName);
     if (block && !empty && !marked && !runs[runs.length - 1]?.text.endsWith('\n')) lineDue = true;
     // A row's cells, side by side
@@ -192,14 +203,36 @@ export function readLabelHtml(
   );
 }
 
-const asRun = (text: string, { link, ...marks }: TextFormat): TextRun => ({
+const asRun = (text: string, { color, highlight, link, ...marks }: TextFormat): TextRun => ({
   text,
   ...marks,
+  ...(color ? { color } : {}),
+  ...(highlight ? { highlight } : {}),
   ...(link ? { link } : {}),
 });
 
-function lookOf(el: HTMLElement, outer: TextFormat): TextFormat {
+/** A marker pen's yellow, for a page's <mark>. */
+const MARKED = '#ffec99';
+
+/** The first colour in a CSS value (or a <font color>), as hex; none for see-through ones. */
+function hexColour(value: string | null | undefined): string | null {
+  const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(value ?? '')?.[1];
+  if (hex) return `#${hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex}`.toLowerCase();
+  const rgb = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?/i.exec(value ?? '');
+  if (!rgb || Number(rgb[4] ?? 1) === 0) return null;
+  const part = (n: string) => Math.min(255, Number(n)).toString(16).padStart(2, '0');
+  return `#${part(rgb[1])}${part(rgb[2])}${part(rgb[3])}`;
+}
+
+function lookOf(el: HTMLElement, outer: TextFormat, colours: boolean): TextFormat {
   const { fontWeight, fontStyle } = el.style;
+  // (A linked word's own look: not the underline its page gave it)
+  const linked = el.nodeName === 'A' || !!el.closest('a');
+  const color = colours
+    ? (hexColour(el.style.color) ??
+      (el.nodeName === 'FONT' ? hexColour(el.getAttribute('color')) : null))
+    : null;
+  const behind = colours ? hexColour(el.style.backgroundColor) : null;
   const decoration = `${el.style.textDecoration} ${el.style.textDecorationLine}`;
   return {
     bold: fontWeight
@@ -208,9 +241,14 @@ function lookOf(el: HTMLElement, outer: TextFormat): TextFormat {
     italic: fontStyle
       ? /^(italic|oblique)/.test(fontStyle)
       : outer.italic || /^(I|EM)$/.test(el.nodeName),
+    underline:
+      outer.underline ||
+      (!linked && (decoration.includes('underline') || /^(U|INS)$/.test(el.nodeName))),
     strike:
       outer.strike || decoration.includes('line-through') || /^(S|STRIKE|DEL)$/.test(el.nodeName),
     code: outer.code || /^(CODE|KBD|SAMP|TT)$/.test(el.nodeName),
+    color: color ?? outer.color,
+    highlight: behind ?? (el.nodeName === 'MARK' ? MARKED : outer.highlight),
     link: el.nodeName === 'A' ? webLink(el.getAttribute('href')) : outer.link,
   };
 }

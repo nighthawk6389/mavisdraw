@@ -175,7 +175,7 @@ function frameToMxCell(el: FrameElement, parent: string): string {
     ['verticalAlign', 'bottom'],
     ['align', 'left'],
   ]);
-  if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
+  dashes(styles, el);
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
   return (
     `        <mxCell id="${el.id}" value="${htmlValue({ text: el.name })}" ` +
@@ -239,13 +239,19 @@ function shapeToMxCell(
   styles.set('fillColor', filled ? el.backgroundColor : 'none');
   styles.set('strokeColor', el.strokeWidth > 0 ? el.strokeColor : 'none');
   styles.set('strokeWidth', String(Math.max(1, el.strokeWidth)));
-  if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
+  dashes(styles, el);
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
   turned(styles, el);
 
   // Merge bound text into value
   const boundText = boundTextMap.get(el.id);
   const value = boundText ? htmlValue(boundText) : '';
+  labelLook(styles, boundText);
+  if (boundText) {
+    // (Some patterns put their label in a place of its own)
+    if (!styles.has('align')) styles.set('align', boundText.textAlign);
+    if (!styles.has('verticalAlign')) styles.set('verticalAlign', boundText.verticalAlign);
+  }
 
   return (
     `        <mxCell id="${el.id}" value="${value}" ` +
@@ -291,10 +297,13 @@ function textToMxCell(el: TextElement, parent: string): string {
   const styles = new Map<string, string>();
   styles.set('_shape', 'text');
   styles.set('html', '1');
-  styles.set('fontSize', String(el.fontSize));
+  labelLook(styles, el);
   styles.set('align', el.textAlign);
   styles.set('verticalAlign', el.verticalAlign);
-  styles.set('strokeColor', el.strokeColor);
+  // (A colour here is a border's)
+  styles.set('strokeColor', 'none');
+  // Given a width, it wraps at it
+  if (el.autoResize === false) styles.set('whiteSpace', 'wrap');
   turned(styles, el);
 
   return (
@@ -324,7 +333,7 @@ function linearToMxCell(
   styles.set('html', '1');
   styles.set('strokeColor', el.strokeColor);
   styles.set('strokeWidth', String(el.strokeWidth));
-  if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
+  dashes(styles, el);
 
   // Arrowheads
   if (el.type === 'arrow') {
@@ -356,6 +365,7 @@ function linearToMxCell(
   // Merge bound text
   const boundText = boundTextMap.get(el.id);
   const value = boundText ? htmlValue(boundText) : '';
+  labelLook(styles, boundText);
 
   // An end no shape holds is a point of its own; then the bends
   const at = ([x, y]: [number, number]) => `x="${el.x + x}" y="${el.y + y}"`;
@@ -389,7 +399,30 @@ function linearToMxCell(
 
 /** A label's value: draw.io reads it as HTML (`html=1`), so that's how it's written. */
 const htmlValue = (label: Pick<TextElement, 'text' | 'runs'>) =>
-  escapeXml(labelHtml(label, { bold: 'b', italic: 'i', strike: 's', code: 'code' }));
+  escapeXml(labelHtml(label, { bold: 'b', italic: 'i', underline: 'u', strike: 's', code: 'code' }));
+
+function dashes(styles: Map<string, string>, el: MavisElement): void {
+  if (el.strokeStyle === 'solid') return;
+  styles.set('dashed', '1');
+  if (el.strokeStyle === 'dotted') styles.set('dashPattern', '1 3');
+}
+
+/** The fonts draw.io shows ours in (its default is Helvetica, as our plain one). */
+const DRAWIO_FONTS: Partial<Record<string, string>> = {
+  'hand-drawn': 'Architects Daughter',
+  serif: 'Georgia',
+  rounded: 'Nunito',
+  monospace: 'Courier New',
+};
+
+/** How a label's words look: draw.io keeps that in the style of what they're on. */
+function labelLook(styles: Map<string, string>, label: TextElement | undefined): void {
+  if (!label) return;
+  styles.set('fontSize', String(label.fontSize));
+  styles.set('fontColor', label.strokeColor);
+  const font = DRAWIO_FONTS[label.fontFamily];
+  if (font) styles.set('fontFamily', font);
+}
 
 function escapeXml(str: string): string {
   return str

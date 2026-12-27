@@ -89,14 +89,14 @@ function convertElement(el: MavisElement, label?: TextElement): MiroItem | null 
       return convertText(el as TextElement);
     case 'line':
     case 'arrow':
-      return convertConnector(el as LinearElement);
+      return convertConnector(el as LinearElement, label);
     default:
       return null;
   }
 }
 
 const paragraphs = (label: TextElement | undefined) =>
-  label?.text ? `<p>${labelHtml(label, { bold: 'strong', italic: 'em', strike: 's' })}</p>` : '';
+  label?.text ? `<p>${labelHtml(label, { bold: 'strong', italic: 'em', underline: 'u', strike: 's' })}</p>` : '';
 
 function convertNote(el: MavisElement, label?: TextElement): MiroStickyNoteItem {
   return {
@@ -134,11 +134,11 @@ function convertShape(el: MavisElement, label?: TextElement): MiroShapeItem | nu
       borderWidth: String(el.strokeWidth),
       borderOpacity: '1.0',
       borderStyle: mapStrokeStyleToMiro(el.strokeStyle),
-      fontFamily: 'arial',
-      fontSize: '14',
-      textAlign: 'center',
-      textAlignVertical: 'middle',
-      color: el.strokeColor,
+      fontFamily: mapFontToMiro(label?.fontFamily ?? 'sans-serif'),
+      fontSize: String(Math.round(label?.fontSize ?? 14)),
+      textAlign: label?.textAlign ?? 'center',
+      textAlignVertical: label?.verticalAlign ?? 'middle',
+      color: label?.strokeColor ?? el.strokeColor,
     },
     position: {
       x: el.x + el.width / 2,
@@ -178,7 +178,7 @@ function convertText(el: TextElement): MiroTextItem {
   };
 }
 
-function convertConnector(el: LinearElement): MiroConnectorItem {
+function convertConnector(el: LinearElement, label?: TextElement): MiroConnectorItem {
   const item: MiroConnectorItem = {
     type: 'connector',
     data: {
@@ -193,6 +193,13 @@ function convertConnector(el: LinearElement): MiroConnectorItem {
     },
   };
 
+  if (label?.text) {
+    const along = `${Math.round((el.labelPosition ?? 0.5) * 100)}%`;
+    // (No longer than Miro takes)
+    const written = paragraphs(label);
+    const content = written.length <= 200 ? written : label.text.slice(0, 200);
+    item.captions = [{ content, position: along }];
+  }
   if (el.startBinding) {
     item.startItem = { id: el.startBinding.elementId };
   }

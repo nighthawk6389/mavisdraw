@@ -584,13 +584,15 @@ function arrowheads(el: LinearElement, route: [number, number][], ctx: Ctx): str
 /** Same stacks as the editor (apps/web/src/utils/fonts.ts). */
 const FONTS: Record<string, string> = {
   'hand-drawn': "'Architects Daughter', 'Segoe Print', 'Comic Sans MS', cursive",
+  serif: "Lora, Georgia, 'Times New Roman', serif",
+  rounded: "Nunito, 'Arial Rounded MT Bold', Verdana, sans-serif",
   monospace: "'Cascadia Code', 'Fira Code', Menlo, Consolas, monospace",
 };
 const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
 /** Rough text width without a font engine (good enough for a label's backdrop). */
 function approxWidth(line: string, size: number, family: string, format?: TextFormat): number {
-  const narrow = family === 'sans-serif' && !format?.code;
+  const narrow = !['hand-drawn', 'monospace'].includes(family) && !format?.code;
   return line.length * size * (narrow ? 0.55 : 0.6) * (format?.bold ? 1.06 : 1);
 }
 
@@ -612,7 +614,17 @@ function laidOut(label: TextElement, size: number, maxWidth: number) {
  */
 function lineSpans(
   { runs, lines }: ReturnType<typeof laidOut>,
-  at: { x: number; y: number; width: number; lineHeight: number; align: string; space: number },
+  at: {
+    x: number;
+    y: number;
+    width: number;
+    size: number;
+    lineHeight: number;
+    align: string;
+    space: number;
+    /** The text's colour as kept, not turned light for a dark page. */
+    stored: string;
+  },
   ink: string,
   ctx: Ctx,
 ): string {
@@ -635,14 +647,23 @@ function lineSpans(
       }
       const inner = words
         .map((r) => {
-          const { bold, italic, strike, code, link } = formatOf(r);
+          const { bold, italic, underline, strike, code, color, highlight, link } = formatOf(r);
           const goes = link ? parseLink(link) : null;
-          const drawn = [goes && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
+          const drawn = [(goes || underline) && 'underline', strike && 'line-through']
+            .filter(Boolean)
+            .join(' ');
+          // On a marker's colour, which stays light on a dark page, so do dark words
+          const own = highlight ? (color ?? at.stored) : color ? ctx.pal.ink(color) : ink;
+          const fill = goes ? linkInk(own) : own;
           const look =
             (bold ? ' font-weight="700"' : '') +
             (italic ? ' font-style="italic"' : '') +
             (code ? ` font-family="${FONTS.monospace}"` : '') +
-            (goes ? ` fill="${linkInk(ink)}"` : '') +
+            (fill !== ink ? ` fill="${fill}"` : '') +
+            // SVG has no background for words: a wide edge under them, joined up
+            (highlight
+              ? ` stroke="${highlight}" stroke-width="${num(at.size * 0.4)}" stroke-linejoin="round" paint-order="stroke"`
+              : '') +
             (drawn ? ` text-decoration="${drawn}"` : '');
           const words = look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
           const target = goes && linkAttributes(goes, ctx);
@@ -714,8 +735,10 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
     x: mx - width / 2,
     y: my - height / 2 + size,
     width,
+    size,
     lineHeight,
     align: 'center',
+    stored: safeColor(label.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, label.fontFamily),
   };
   const tspans = lineSpans(laid, place, ink, ctx);
@@ -747,8 +770,10 @@ function text(el: TextElement, ctx: Ctx): string {
     x: 0,
     y: top + size,
     width: w,
+    size,
     lineHeight,
     align: el.textAlign,
+    stored: safeColor(el.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, el.fontFamily),
   };
   const tspans = lineSpans(laid, place, ink, ctx);

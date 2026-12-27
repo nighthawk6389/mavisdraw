@@ -154,6 +154,8 @@ function convertElement(
         verticalAlign: (excEl.verticalAlign as 'top' | 'middle' | 'bottom') || 'top',
         containerId: excEl.containerId ? (idMap.get(excEl.containerId) ?? null) : null,
         lineHeight: excEl.lineHeight || 1.25,
+        // Given a width of its own, it wraps at it
+        ...(excEl.autoResize === false && !excEl.containerId ? { autoResize: false } : {}),
       } as TextElement;
 
     case 'image':

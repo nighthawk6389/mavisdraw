@@ -611,3 +611,37 @@ describe('the board look', () => {
     expect(board(many)).not.toContain('filter');
   });
 });
+
+describe('colours, underline and marker pens in a text', () => {
+  const words = el({
+    ...label,
+    id: 'looks',
+    containerId: null,
+    text: 'pay and ship',
+    fontFamily: 'serif',
+    fontSize: 20,
+    strokeColor: '#1e1e1e',
+    runs: [
+      { text: 'pay', color: '#e03131', underline: true },
+      { text: ' and ' },
+      { text: 'ship', highlight: '#ffec99' },
+    ],
+  });
+
+  it('are drawn on their words', () => {
+    const svg = renderSvgMarkup([words]);
+    expect(svg).toMatch(/<tspan fill="#e03131" text-decoration="underline">pay<\/tspan>/);
+    expect(svg).toMatch(/<tspan stroke="#ffec99" [^>]*paint-order="stroke">ship<\/tspan>/);
+    expect(svg).toContain('Lora, Georgia');
+  });
+
+  it('stay readable on a dark page: dark words on a light marker', () => {
+    const svg = renderSvgMarkup([words], { theme: 'dark' });
+    expect(svg).toMatch(/<tspan fill="#1e1e1e" stroke="#ffec99"[^>]*>ship<\/tspan>/);
+  });
+
+  it('can’t bring anything but a colour into the picture', () => {
+    const bad = el({ ...words, runs: [{ text: 'pay and ship', color: '"/><script>' }] });
+    expect(renderSvgMarkup([bad])).not.toContain('script');
+  });
+});

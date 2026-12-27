@@ -5,12 +5,21 @@ export const FONT_FAMILY_MAP: Record<number, FontFamily> = {
   1: 'hand-drawn',
   2: 'sans-serif',
   3: 'monospace',
+  // Its newer ones: Excalifont, Nunito, Lilita One, Comic Shanns, Liberation Sans
+  5: 'hand-drawn',
+  6: 'rounded',
+  7: 'rounded',
+  8: 'monospace',
+  9: 'sans-serif',
 };
 
 /** MavisDraw FontFamily (string) → Excalidraw fontFamily (number) */
 export const FONT_FAMILY_REVERSE: Record<FontFamily, number> = {
   'hand-drawn': 1,
   'sans-serif': 2,
+  // (It has no serif)
+  serif: 2,
+  rounded: 6,
   monospace: 3,
 };
 

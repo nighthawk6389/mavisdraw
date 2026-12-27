@@ -1,4 +1,5 @@
-import type { MavisElement, RectangleElement } from '@mavisdraw/types';
+import { formatOf } from '@mavisdraw/math';
+import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isStickyNote, PATTERN_TONES } from './stencils.js';
 
 /**
@@ -132,6 +133,18 @@ export function dressElement<T extends MavisElement>(
   if (el.type === 'text') {
     const color = stroke === INK ? BOARD_INK.text : BOARD_STROKES[stroke];
     if (color) changes.strokeColor = color;
+    // Words with a colour of their own, as the rest is
+    const { runs } = el as TextElement;
+    if (Array.isArray(runs) && runs.some((r) => r?.color || r?.highlight)) {
+      (changes as Partial<TextElement>).runs = runs.map((r) => {
+        const { color: ink, highlight } = formatOf(r);
+        return {
+          ...r,
+          ...(ink ? { color: styleColor(ink, 'stroke', style) } : {}),
+          ...(highlight ? { highlight: styleColor(highlight, 'fill', style) } : {}),
+        };
+      });
+    }
   } else if (LINES.has(el.type)) {
     const plain = theme === 'dark' ? DARK_CONNECTOR : BOARD_INK.connector;
     const color = stroke === INK ? plain : BOARD_STROKES[stroke];

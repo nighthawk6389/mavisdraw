@@ -33,7 +33,7 @@ export type Arrowhead =
   | 'zero-or-one'
   | 'zero-or-many';
 export type RoutingMode = 'straight' | 'curved' | 'elbow';
-export type FontFamily = 'hand-drawn' | 'sans-serif' | 'monospace';
+export type FontFamily = 'hand-drawn' | 'sans-serif' | 'serif' | 'rounded' | 'monospace';
 export type TextAlign = 'left' | 'center' | 'right';
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
 export type PortalStyle = 'card' | 'badge' | 'expanded';
@@ -247,6 +247,11 @@ export interface TextRun {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
+  underline?: boolean;
+  /** Its own colour (hex), over the text's. Read with `formatOf`, which checks it. */
+  color?: string;
+  /** The colour behind the words (hex), as from a marker pen. */
+  highlight?: string;
   /** A name from code: drawn in the monospace font on a tint. */
   code?: boolean;
   /** What the words open, as a shape's `link` is kept. Read it with `parseLink`. */

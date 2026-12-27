@@ -141,14 +141,18 @@ export function mapStrokeStyleToMiro(
 }
 
 /**
- * Map MavisDraw font family to Miro font family string.
+ * Map MavisDraw font family to the nearest of the fonts Miro's API names.
  */
 export function mapFontToMiro(fontFamily: string): string {
   switch (fontFamily) {
     case 'hand-drawn':
-      return 'cursive';
+      return 'caveat';
+    case 'serif':
+      return 'pt_serif';
+    case 'rounded':
+      return 'open_sans';
     case 'monospace':
-      return 'monospace';
+      return 'roboto_mono';
     default:
       return 'arial';
   }

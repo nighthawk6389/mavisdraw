@@ -161,7 +161,7 @@ describe('exportToMiro', () => {
     const item = result.items[0] as MiroTextItem;
     expect(item.type).toBe('text');
     expect(item.data.content).toContain('Hello World');
-    expect(item.style.fontFamily).toBe('monospace');
+    expect(item.style.fontFamily).toBe('roboto_mono');
     expect(item.position.x).toBe(150); // 50 + 100
     expect(item.position.y).toBe(120); // 100 + 20
   });

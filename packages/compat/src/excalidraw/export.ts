@@ -158,7 +158,7 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
         verticalAlign: text.verticalAlign,
         containerId: text.containerId,
         lineHeight: text.lineHeight,
-        autoResize: true,
+        autoResize: text.autoResize !== false,
         roundness: null,
       } as ExcalidrawElement;
     }

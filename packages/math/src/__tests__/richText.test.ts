@@ -61,6 +61,33 @@ describe('links and code in a text', () => {
   });
 });
 
+describe('colours in a text', () => {
+  it('are kept on their words, and one says so only when all of it has it', () => {
+    let runs = formatRange(plain('pay and ship'), { color: '#E03131' }, 0, 3);
+    runs = formatRange(runs, { highlight: '#ffec99' }, 0, 7);
+    expect(runs).toEqual([
+      { text: 'pay', color: '#e03131', highlight: '#ffec99' },
+      { text: ' and', highlight: '#ffec99' },
+      { text: ' ship' },
+    ]);
+    expect(rangeFormat(runs, 0, 7)).toMatchObject({ color: null, highlight: '#ffec99' });
+    expect(rangeFormat(runs, 0, 3).color).toBe('#e03131');
+    expect(formatRange(runs, { color: null, highlight: null })).toEqual(plain('pay and ship'));
+  });
+
+  it('are only ever colours: a file can’t put anything else in a style', () => {
+    const color = 'red;background:url(//x)' as string;
+    expect(textRuns({ text: 'a', runs: [{ text: 'a', color, highlight: '"><script>' }] })).toEqual(
+      plain('a'),
+    );
+  });
+
+  it('a list’s marker is in the colour of its words, not on their marker pen', () => {
+    const words = [{ text: 'one', color: '#e03131', highlight: '#ffec99', underline: true }];
+    expect(toggleList(words, 'bullet').runs[0]).toEqual({ text: '• ', color: '#e03131' });
+  });
+});
+
 describe('formatted text', () => {
   it('keeps nothing beside the words when nothing is formatted', () => {
     expect(formatted([{ text: 'Orders ' }, { text: 'API', bold: false }])).toEqual({

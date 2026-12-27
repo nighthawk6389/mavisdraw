@@ -101,6 +101,8 @@ export interface MiroConnectorItem {
   };
   startItem?: { id: string };
   endItem?: { id: string };
+  /** What's written on it, and how far along ("50%"). */
+  captions?: { content: string; position: string }[];
 }
 
 export interface MiroStickyNoteItem {

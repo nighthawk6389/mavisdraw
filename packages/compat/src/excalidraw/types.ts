@@ -61,7 +61,7 @@ export interface ExcalidrawElement {
   text?: string;
   originalText?: string;
   fontSize?: number;
-  fontFamily?: number; // 1=hand-drawn, 2=sans-serif, 3=monospace
+  fontFamily?: number; // See FONT_FAMILY_MAP
   textAlign?: string;
   verticalAlign?: string;
   containerId?: string | null;
