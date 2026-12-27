@@ -1202,6 +1202,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
     const mgr = new InteractionManager(
       {
+        onCursorChange: () => {
+          const canvas = interactiveCanvasRef.current;
+          if (canvas) canvas.style.cursor = mgr.getCursor();
+        },
         getElements: () => computeElementList(true),
         getActiveTool: () => useToolStore.getState().activeTool,
         getSelectedIds: () => useSelectionStore.getState().selectedIds,
@@ -1649,10 +1653,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const canvas = interactiveCanvasRef.current;
     const mgr = interactionRef.current;
     if (!canvas || !mgr) return;
-    canvas.style.cursor =
-      useToolStore.getState().activeTool === 'select' && mgr.getMode() === 'idle'
-        ? mgr.getHoverCursor()
-        : '';
+    canvas.style.cursor = mgr.getCursor();
   }, []);
   // Another tool picked from the keyboard: its cursor at once, not at the next move
   useEffect(applyCursor, [activeTool, applyCursor]);
@@ -1713,9 +1714,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         metaKey: e.metaKey,
         pointerType: e.pointerType,
       });
+      // A hand closes as it takes hold (a right press may only want the menu)
+      if (e.button !== 2) applyCursor();
       startEdgeScroll();
     },
-    [getCanvasOffset, textEditState, finalizeTextEdit, startEdgeScroll],
+    [getCanvasOffset, textEditState, finalizeTextEdit, startEdgeScroll, applyCursor],
   );
 
   const handlePointerMove = useCallback(
@@ -1981,8 +1984,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // ─── Cursor ───────────────────────────────────────────────
 
   const getCursorClass = (): string => {
-    const mode = interactionRef.current?.getMode();
-    if (mode === 'panning') return 'cursor-grabbing';
     if (activeTool === 'hand') return 'cursor-grab';
     if (activeTool === 'select') return 'cursor-default';
     if (activeTool === 'text') return 'cursor-text';

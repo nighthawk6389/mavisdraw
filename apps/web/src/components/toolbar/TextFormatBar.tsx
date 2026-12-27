@@ -19,7 +19,7 @@ import { shortcut } from '../../utils/platform';
 import { getVisualBounds } from '../canvas/HitTesting';
 import LinkPicker from '../links/LinkPicker';
 import IconButton from '../ui/IconButton';
-import { placeToolbar } from './placeToolbar';
+import { placeBar } from './placeToolbar';
 
 type Format = TextMark | ListKind;
 
@@ -80,6 +80,7 @@ export default function TextFormatBar({
   const [format, setFormat] = useState<FieldFormat>(NONE);
   /** The words being given a link, while its box is open. */
   const [linking, setLinking] = useState<LinkTarget | null>(null);
+  const linkOpen = linking !== null;
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => field.whenLinkAsked(() => setLinking(field.linkTarget())), [field]);
@@ -135,18 +136,12 @@ export default function TextFormatBar({
         right = Math.max(right, (b.x + b.width) * zoom + scrollX);
         bottom = Math.max(bottom, (b.y + b.height) * zoom + scrollY);
       }
-      const at = placeToolbar(
+      placeBar(
+        bar,
+        canvas,
         { x: left, y: top, width: right - left, height: bottom - top },
-        { width: bar.offsetWidth, height: bar.offsetHeight },
-        { width: canvas.clientWidth, height: canvas.clientHeight },
         inShape ? 'handles' : 'near',
       );
-      bar.style.visibility = at ? 'visible' : 'hidden';
-      if (!at) return;
-      bar.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
-      // Room for the link's box: from the bar to the canvas's edge, and away from the text
-      bar.dataset.side = at.side;
-      bar.style.setProperty('--room', `${canvas.clientWidth - 8 - Math.round(at.x)}px`);
     };
     const schedule = () => {
       if (frame === null) frame = requestAnimationFrame(place);
@@ -166,7 +161,8 @@ export default function TextFormatBar({
       observer.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [field, aroundId, canvasRef]);
+    // (Its link box is placed as it opens)
+  }, [field, aroundId, canvasRef, linkOpen]);
 
   const done = () => {
     field.root.focus({ preventScroll: true });
@@ -180,7 +176,7 @@ export default function TextFormatBar({
       aria-label="Text"
       data-testid="text-format-bar"
       data-keeps-text-editor
-      className="ui-island group absolute left-0 top-0 z-[101] flex items-center gap-0.5 p-1 will-change-transform"
+      className="ui-island absolute left-0 top-0 z-[101] flex items-center gap-0.5 p-1 will-change-transform"
       style={{ visibility: 'hidden' }}
       onMouseDown={(e) => {
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
@@ -206,7 +202,7 @@ export default function TextFormatBar({
         onClick={() => (linking ? done() : setLinking(field.linkTarget()))}
       />
       {linking && (
-        <div className="ui-popover absolute left-[min(0px,calc(var(--room)-18rem))] w-72 p-2 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5">
+        <div data-popover className="ui-popover absolute w-72 overflow-y-auto p-2">
           <LinkPicker
             link={linking.link ?? undefined}
             on={null}

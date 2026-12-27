@@ -563,11 +563,16 @@ export function useKeyboard(
       }
     };
 
+    // Let go in another window: no keyup here to say so
+    const handleBlur = () => interactionManagerRef.current?.setSpacePressed(false);
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
     };
   }, [interactionManagerRef]);
 }

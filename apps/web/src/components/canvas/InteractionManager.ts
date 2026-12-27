@@ -115,6 +115,8 @@ export interface ElementUpdate {
 }
 
 export interface InteractionCallbacks {
+  /** The cursor changed with nothing moving (Space held to pan, or let go). */
+  onCursorChange?: () => void;
   getElements: () => MavisElement[];
   getActiveTool: () => Tool;
   getSelectedIds: () => Set<string>;
@@ -447,7 +449,7 @@ export class InteractionManager {
   private contextMenuRequested = false;
   private static readonly CLICK_SLOP_PX = 4;
 
-  /** CSS cursor suggested for the current hover position. */
+  /** CSS cursor for what's under the pointer (with the select tool). */
   private hoverCursor = 'default';
 
   constructor(callbacks: InteractionCallbacks, diagramId: string) {
@@ -473,7 +475,9 @@ export class InteractionManager {
   }
 
   setSpacePressed(pressed: boolean): void {
+    if (this.isSpacePressed === pressed) return;
     this.isSpacePressed = pressed;
+    this.callbacks.onCursorChange?.();
   }
 
   /**
@@ -1931,8 +1935,24 @@ export class InteractionManager {
     return getGroupElementIds(element, this.callbacks.getElements(), this.enteredGroupIds);
   }
 
-  getHoverCursor(): string {
-    return this.hoverCursor;
+  /**
+   * The pointer to show now, or '' for the tool's own. What it was as the
+   * press began stays through a move or a resize, wherever the drag goes.
+   */
+  getCursor(): string {
+    switch (this.mode) {
+      case 'panning':
+      case 'rotating':
+        return 'grabbing';
+      case 'idle':
+        if (this.isSpacePressed) return 'grab';
+        break;
+      case 'selecting':
+      case 'lasso':
+      case 'creating-from-anchor':
+        return '';
+    }
+    return this.callbacks.getActiveTool() === 'select' ? this.hoverCursor : '';
   }
 
   onWheel(screenX: number, screenY: number, intent: WheelIntent): void {

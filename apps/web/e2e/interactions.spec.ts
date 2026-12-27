@@ -422,6 +422,44 @@ test.describe('Rotating', () => {
     await mockAuthAndOpenEditor(page);
   });
 
+  test('the pointer says what a press does, and keeps saying it through the drag', async ({
+    page,
+  }) => {
+    const rect = await drawRect(page, 200, 200, 400, 300);
+    const box = await canvasBox(page);
+    const top = page.locator('canvas').last();
+    const cursor = (is: string) => expect(top).toHaveCSS('cursor', is);
+
+    // Resizing: the arrows stay, even where the drag leaves the handle
+    await page.mouse.move(box.x + rect.x + rect.width + 4, box.y + rect.y + rect.height + 4);
+    await cursor('nwse-resize');
+    await page.mouse.down();
+    await page.mouse.move(box.x + 500, box.y + 420, { steps: 5 });
+    await cursor('nwse-resize');
+    await page.mouse.up();
+
+    // Space: a hand at once, closed while it holds the canvas
+    await page.mouse.move(box.x + 700, box.y + 500);
+    await cursor('default');
+    await page.keyboard.down('Space');
+    await cursor('grab');
+    await page.mouse.down();
+    await cursor('grabbing');
+    await page.mouse.up();
+    await cursor('grab');
+    await page.keyboard.up('Space');
+    await cursor('default');
+
+    // (Nothing selected: letters pick tools, not label a shape)
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('r');
+    await cursor('crosshair');
+    await page.keyboard.press('t');
+    await cursor('text');
+    await page.keyboard.press('h');
+    await cursor('grab');
+  });
+
   // The rotation handle is 16px out from the bottom-left corner of the
   // selection outline (itself 4px out)
   test('the handle off the selection’s corner turns the shape; one undo step', async ({ page }) => {

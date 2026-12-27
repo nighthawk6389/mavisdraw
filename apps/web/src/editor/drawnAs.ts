@@ -2,6 +2,9 @@ import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/typ
 import { isGeneralShape, stencilById } from '@mavisdraw/export/library';
 import { labelledShapeMinHeight } from '../stores/elementBindings';
 import { recolourFor } from './patternStyle';
+import { applyStyle } from './styleChanges';
+import { useElementsStore } from '../stores/elementsStore';
+import type { ShapeChoice } from './shapeChoice';
 
 /**
  * Shapes that can be drawn as another (a box, an ellipse, a diamond, a
@@ -63,4 +66,17 @@ export function drawnAs(
     height = Math.max(height, labelledShapeMinHeight(as, width, label));
   }
   return { ...changes, ...grownTo(el, width, height) } as Partial<MavisElement>;
+}
+
+/** Draw shapes as another. Each switch is an undo step of its own. */
+export function drawAs(shapes: MavisElement[], choice: ShapeChoice): void {
+  const { elements } = useElementsStore.getState();
+  const ids = shapes.map((el) => el.id).sort();
+  applyStyle(
+    shapes,
+    (el) => drawnAs(el, choice, labelOfShape(el, elements)),
+    // Not remembered for the next shape drawn
+    {},
+    `pattern:${choice.type}:${choice.stencil ?? ''}:${ids.join(',')}`,
+  );
 }

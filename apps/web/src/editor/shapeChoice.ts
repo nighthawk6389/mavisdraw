@@ -75,6 +75,13 @@ export const shapeOf = (el: MavisElement) => ({
   stencil: el.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null,
 });
 
+/** What these are all drawn as, or null when they differ (or there are none). */
+export function commonShape(shapes: MavisElement[]) {
+  if (shapes.length === 0) return null;
+  const first = shapeOf(shapes[0]);
+  return shapes.every((el) => sameShape(first, shapeOf(el))) ? first : null;
+}
+
 /** What a choice is called. */
 export function shapeName({ type, stencil }: { type: string; stencil: string | null }): string {
   if (stencil) return stencilById(stencil)?.name ?? 'Shape';

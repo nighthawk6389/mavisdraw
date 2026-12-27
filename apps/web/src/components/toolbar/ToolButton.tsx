@@ -60,7 +60,7 @@ export default function ToolButton({
     <button
       type="button"
       // Shorter on short screens, so every tool fits without scrolling
-      className={`relative flex h-[clamp(26px,4.1vh,36px)] w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent active:scale-95 ${
+      className={`relative flex h-[clamp(24px,3.8vh,36px)] w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent active:scale-95 ${
         isActive
           ? 'bg-ui-accent-soft text-ui-accent'
           : 'text-ui-muted hover:bg-ui-hover hover:text-ui-fg'

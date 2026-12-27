@@ -262,7 +262,10 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           <Canvas interactionManagerRef={interactionManagerRef} />
           {/* The tools, floating over the canvas's left side */}
           {!inPresentation && (
-            <div className="pointer-events-none absolute bottom-3 left-3 top-3 z-40 flex items-start">
+            <div
+              data-over-canvas
+              className="pointer-events-none absolute bottom-3 left-3 top-3 z-40 flex items-start"
+            >
               <Toolbar />
             </div>
           )}
@@ -289,6 +292,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           {!inPresentation && (
             <div
               data-testid="inspector"
+              data-over-canvas
               className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2 max-sm:left-[60px] max-sm:top-auto max-sm:max-h-[42%]"
               style={{ bottom: showMinimap ? 200 : 56 }}
             >

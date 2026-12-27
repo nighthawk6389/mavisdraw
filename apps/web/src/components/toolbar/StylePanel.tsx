@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { useElementsStore, type AlignmentType, type DistributeDirection } from '../../stores/elementsStore';
+import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
@@ -17,22 +17,28 @@ import ColorPicker from './ColorPicker';
 import CommitField from './CommitField';
 import IconPicker from './IconPicker';
 import PatternPicker from './PatternPicker';
-import type { ShapeChoice } from '../../editor/shapeChoice';
-import { drawnAs, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { commonShape } from '../../editor/shapeChoice';
 import { isNote } from '../../editor/notes';
 import { applyFont, commonFormat, formatTexts } from '../../editor/textFormat';
 import { FormatButtons } from './TextFormatBar';
+import {
+  ArrangeButtons,
+  Arrowheads,
+  FONT_FAMILIES,
+  ROUTING_MODES,
+  StrokeStyles,
+  StrokeWidths,
+  TextAligns,
+  VerticalAligns,
+} from './styleControls';
 import type {
   MavisElement,
   FillStyle,
-  StrokeStyle,
   FontFamily,
-  TextAlign,
   TextElement,
   LinearElement,
   RoutingMode,
-  Arrowhead,
-  VerticalAlign,
   ElementType,
   RectangleElement,
 } from '@mavisdraw/types';
@@ -44,23 +50,6 @@ import { useNarrow } from '../../hooks/useNarrow';
 
 /** A rounded box's corner radius (Excalidraw's "round" edges). */
 const ROUND_CORNERS = 12;
-
-/** What the selection is drawn as, if it's all the same. */
-function patternOf(targets: MavisElement[]): { type: string; stencil: string | null } | null {
-  const first = targets[0];
-  if (!first) return null;
-  const key = (el: MavisElement) => ({
-    type: el.type,
-    stencil: el.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null,
-  });
-  const a = key(first);
-  return targets.every((el) => {
-    const b = key(el);
-    return b.type === a.type && b.stencil === a.stencil;
-  })
-    ? a
-    : null;
-}
 
 /** What each drawing tool makes: with one active and nothing selected, the panel sets its style. */
 const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
@@ -83,89 +72,6 @@ const FILL_STYLES: { value: FillStyle; label: string }[] = [
   { value: 'solid', label: 'Solid' },
   { value: 'hachure', label: 'Hachure' },
   { value: 'cross-hatch', label: 'Cross' },
-];
-
-const STROKE_STYLES: { value: StrokeStyle; label: string }[] = [
-  { value: 'solid', label: '\u2500\u2500\u2500' },
-  { value: 'dashed', label: '- - -' },
-  { value: 'dotted', label: '...' },
-];
-
-const STROKE_WIDTHS: { value: number; label: string }[] = [
-  { value: 1, label: 'Thin' },
-  { value: 2, label: 'Normal' },
-  { value: 4, label: 'Bold' },
-  { value: 6, label: 'Extra bold' },
-];
-
-const FONT_FAMILIES: { value: FontFamily; label: string }[] = [
-  { value: 'hand-drawn', label: 'Hand-drawn' },
-  { value: 'sans-serif', label: 'Sans-serif' },
-  { value: 'monospace', label: 'Monospace' },
-];
-
-const TEXT_ALIGNS: { value: TextAlign; label: string }[] = [
-  { value: 'left', label: 'Align text left' },
-  { value: 'center', label: 'Centre text' },
-  { value: 'right', label: 'Align text right' },
-];
-
-const VERTICAL_ALIGNS: { value: VerticalAlign; label: string }[] = [
-  { value: 'top', label: 'Text at the top' },
-  { value: 'middle', label: 'Text in the middle' },
-  { value: 'bottom', label: 'Text at the bottom' },
-];
-
-/** Small drawings for buttons that a word or a glyph says badly (16×16, stroked). */
-const ICON_PATHS: Record<string, string> = {
-  // Text, horizontally: lines of text against one side, or centred
-  'text-left': 'M2 4h12M2 8h8M2 12h10',
-  'text-center': 'M2 4h12M4 8h8M3 12h10',
-  'text-right': 'M2 4h12M6 8h8M4 12h10',
-  // Text, vertically: where in the shape it sits
-  'text-top': 'M2 2h12v12H2zM5 5h6',
-  'text-middle': 'M2 2h12v12H2zM5 8h6',
-  'text-bottom': 'M2 2h12v12H2zM5 11h6',
-  // Lining shapes up: an edge, and two shapes against it
-  left: 'M2 1v14M4 4h9M4 11h5',
-  'center-horizontal': 'M8 1v14M3 4h10M5 11h6',
-  right: 'M14 1v14M3 4h9M7 11h5',
-  top: 'M1 2h14M4 4v9M11 4v5',
-  'center-vertical': 'M1 8h14M4 3v10M11 5v6',
-  bottom: 'M1 14h14M4 3v9M11 7v5',
-};
-
-function Icon({ name }: { name: string }) {
-  return (
-    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
-      <path
-        d={ICON_PATHS[name]}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={name.startsWith('text-') ? 1.5 : 2}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-const ROUTING_MODES: { value: RoutingMode | 'auto'; label: string; title: string }[] = [
-  { value: 'straight', label: 'Straight', title: 'A straight line' },
-  { value: 'curved', label: 'Curved', title: 'A curve (through its bends, if bent)' },
-  { value: 'elbow', label: 'Elbow', title: 'Square corners, around shapes in the way' },
-  {
-    value: 'auto',
-    label: 'Auto',
-    title: 'Straight when the way is clear, around shapes when it isn’t',
-  },
-];
-
-const ARROWHEAD_OPTIONS: { value: Arrowhead; label: string; icon: string }[] = [
-  { value: 'none', label: 'None', icon: '—' },
-  { value: 'arrow', label: 'Arrow', icon: '→' },
-  { value: 'triangle', label: 'Triangle', icon: '▶' },
-  { value: 'dot', label: 'Dot', icon: '●' },
-  { value: 'bar', label: 'Bar', icon: '|' },
 ];
 
 /**
@@ -249,8 +155,6 @@ export default function StylePanel({
   // Not the whole elements map: a drag changes it every frame, and the panel
   // shows nothing of where shapes are, only how they look
   const styleKey = useElementsStore((s) => selectionStyleKey(s.elements, selectedIds));
-  const alignElements = useElementsStore((s) => s.alignElements);
-  const distributeElements = useElementsStore((s) => s.distributeElements);
   const activeTool = useToolStore((s) => s.activeTool);
   const renderMode = useUIStore((s) => s.renderMode);
   const prefs = useStylePrefs((s) => s.prefs);
@@ -362,22 +266,6 @@ export default function StylePanel({
             : { fillStyle: fill },
         { fillStyle: fill },
       ),
-    [applyEach, targets],
-  );
-
-  // Drawn as another shape
-  const setPattern = useCallback(
-    (choice: ShapeChoice) => {
-      const elements = useElementsStore.getState().elements;
-      applyEach(
-        targets,
-        (el) => drawnAs(el, choice, labelOfShape(el, elements)),
-        // Not remembered for the next shape drawn
-        {},
-        // Each switch is an undo step of its own
-        `pattern:${choice.type}:${choice.stencil ?? ''}`,
-      );
-    },
     [applyEach, targets],
   );
 
@@ -612,41 +500,14 @@ export default function StylePanel({
       {/* Line up / space out: first when several things are selected */}
       {selectedElements.length >= 2 && (
         <Section label="Arrange">
-          <div className="grid grid-cols-3 gap-1">
-            {actions.ALIGN_SHORTCUTS.map((a) => (
-              <AlignButton
-                key={a.alignment}
-                label={`${a.label} (${a.keys})`}
-                icon={<Icon name={a.alignment} />}
-                onClick={() => alignElements(Array.from(selectedIds), a.alignment)}
-              />
-            ))}
-          </div>
-          {selectedElements.length >= 3 && (
-            <div className="flex gap-1 mt-1">
-              <button
-                className="ui-btn ui-btn-secondary ui-btn-sm flex-1"
-                title="Equal gaps across (Shift+Alt+H)"
-                onClick={() => distributeElements(Array.from(selectedIds), 'horizontal')}
-              >
-                Space across
-              </button>
-              <button
-                className="ui-btn ui-btn-secondary ui-btn-sm flex-1"
-                title="Equal gaps down (Shift+Alt+V)"
-                onClick={() => distributeElements(Array.from(selectedIds), 'vertical')}
-              >
-                Space down
-              </button>
-            </div>
-          )}
+          <ArrangeButtons count={selectedElements.length} />
         </Section>
       )}
 
       {/* What it is: a box, a database, a queue, a topic, a cache… */}
       {canPattern && (
         <Section label="Drawn as">
-          <PatternPicker value={patternOf(targets)} onChange={setPattern} />
+          <PatternPicker value={commonShape(targets)} onChange={(choice) => drawAs(targets, choice)} />
         </Section>
       )}
 
@@ -741,55 +602,18 @@ export default function StylePanel({
         <>
       {/* Stroke Width */}
       <Section label="Stroke width">
-        <div className="flex flex-wrap gap-1">
-          {STROKE_WIDTHS.map((sw) => (
-            <button
-              key={sw.value}
-              className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                strokeWidth === sw.value
-                  ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                  : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-              }`}
-              onClick={() => applyToAll({ strokeWidth: sw.value })}
-              aria-pressed={strokeWidth === sw.value}
-              aria-label={sw.label}
-              title={sw.label}
-            >
-              {/* The line itself, at that width */}
-              <svg viewBox="0 0 24 12" width={24} height={12} aria-hidden="true">
-                <line
-                  x1="2"
-                  y1="6"
-                  x2="22"
-                  y2="6"
-                  stroke="currentColor"
-                  strokeWidth={Math.min(sw.value, 6)}
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          ))}
-        </div>
+        <StrokeWidths
+          value={strokeWidth}
+          onPick={(width) => applyToAll({ strokeWidth: width })}
+        />
       </Section>
 
       {/* Stroke Style */}
       <Section label="Stroke style">
-        <div className="flex flex-wrap gap-1">
-          {STROKE_STYLES.map((ss) => (
-            <button
-              key={ss.value}
-              className={`h-7 rounded-md border px-2.5 font-mono text-xs transition-colors ${
-                strokeStyle === ss.value
-                  ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                  : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-              }`}
-              onClick={() => applyToAll({ strokeStyle: ss.value })}
-              aria-pressed={strokeStyle === ss.value}
-            >
-              {ss.label}
-            </button>
-          ))}
-        </div>
+        <StrokeStyles
+          value={strokeStyle}
+          onPick={(style) => applyToAll({ strokeStyle: style })}
+        />
       </Section>
         </>
       )}
@@ -862,24 +686,11 @@ export default function StylePanel({
             ] as const
           ).map(([title, key, current]) => (
             <Section key={key} label={title}>
-              <div className="flex gap-1">
-                {ARROWHEAD_OPTIONS.map((ah) => (
-                  <button
-                    key={ah.value}
-                    className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors ${
-                      current === ah.value
-                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-                    }`}
-                    onClick={() => applyToLinear({ [key]: ah.value })}
-                    title={ah.label}
-                    aria-label={`${title}: ${ah.label}`}
-                    aria-pressed={current === ah.value}
-                  >
-                    <span aria-hidden="true">{ah.icon}</span>
-                  </button>
-                ))}
-              </div>
+              <Arrowheads
+                end={key === 'startArrowhead' ? 'start' : 'end'}
+                value={current}
+                onPick={(head) => applyToLinear({ [key]: head })}
+              />
             </Section>
           ))}
         </>
@@ -953,50 +764,15 @@ export default function StylePanel({
           {/* Text Alignment */}
           <Section label="Alignment">
             <div className="text-xs text-ui-subtle mb-0.5">Horizontal</div>
-            <div className="flex gap-1 mb-2">
-              {TEXT_ALIGNS.map((ta) => {
-                // Selected text, or the labels inside selected shapes
-                const currentAlign = commonText('textAlign');
-                return (
-                  <button
-                    key={ta.value}
-                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                      currentAlign === ta.value
-                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-                    }`}
-                    onClick={() => applyToText({ textAlign: ta.value })}
-                    aria-label={ta.label}
-                    title={ta.label}
-                    aria-pressed={currentAlign === ta.value}
-                  >
-                    <Icon name={`text-${ta.value}`} />
-                  </button>
-                );
-              })}
-            </div>
-            <div className="text-xs text-ui-subtle mb-0.5">Vertical</div>
-            <div className="flex gap-1">
-              {VERTICAL_ALIGNS.map((va) => {
-                const currentVertical = commonText('verticalAlign');
-                return (
-                  <button
-                    key={va.value}
-                    className={`h-7 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                      currentVertical === va.value
-                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent'
-                        : 'border-ui-border text-ui-muted hover:bg-ui-hover'
-                    }`}
-                    onClick={() => applyToText({ verticalAlign: va.value })}
-                    aria-label={va.label}
-                    title={va.label}
-                    aria-pressed={currentVertical === va.value}
-                  >
-                    <Icon name={`text-${va.value}`} />
-                  </button>
-                );
-              })}
-            </div>
+            <TextAligns
+              value={commonText('textAlign')}
+              onPick={(textAlign) => applyToText({ textAlign })}
+            />
+            <div className="mb-0.5 mt-1 text-xs text-ui-subtle">Vertical</div>
+            <VerticalAligns
+              value={commonText('verticalAlign')}
+              onPick={(verticalAlign) => applyToText({ verticalAlign })}
+            />
           </Section>
         </>
       )}
@@ -1022,26 +798,5 @@ function Section({
       <span className="text-[11px] font-medium text-ui-subtle">{label}</span>
       {children}
     </div>
-  );
-}
-
-function AlignButton({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      className="ui-btn ui-btn-secondary ui-btn-sm flex items-center justify-center"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-    >
-      {icon}
-    </button>
   );
 }

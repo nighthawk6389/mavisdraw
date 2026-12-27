@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   Bold,
   ChevronDown,
@@ -8,7 +16,13 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import type { LinearElement, MavisElement, RoutingMode, TextElement } from '@mavisdraw/types';
+import type {
+  FontFamily,
+  LinearElement,
+  MavisElement,
+  RoutingMode,
+  TextElement,
+} from '@mavisdraw/types';
 import { LINK_BADGE } from '@mavisdraw/math';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
@@ -36,24 +50,39 @@ import IconButton from '../ui/IconButton';
 import Select from '../ui/Select';
 import ColorPicker from './ColorPicker';
 import { selectionStyleKey } from './StylePanel';
-import { placeToolbar } from './placeToolbar';
+import { placeBar } from './placeToolbar';
 import { FormatButtons } from './TextFormatBar';
+import CommitField from './CommitField';
+import ShapeChooser, { ShapeGlyph } from './ShapeChooser';
+import {
+  ArrangeButtons,
+  ArrowheadIcon,
+  Arrowheads,
+  FONT_FAMILIES,
+  ROUTING_MODES,
+  StrokeStyles,
+  StrokeWidths,
+  StyleIcon,
+  TextAligns,
+  VerticalAligns,
+} from './styleControls';
+import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { commonShape } from '../../editor/shapeChoice';
+import { parseFontSize } from '../../utils/styleInput';
 
 const isConnector = (el: MavisElement): el is LinearElement =>
   el.type === 'arrow' || el.type === 'line';
 
-const ROUTES: { value: RoutingMode | 'auto'; label: string }[] = [
-  { value: 'straight', label: 'Straight' },
-  { value: 'curved', label: 'Curved' },
-  { value: 'elbow', label: 'Elbow' },
-  { value: 'auto', label: 'Auto' },
-];
+/** What can be open from the toolbar. */
+type Opens = 'arrange' | 'shape' | 'fill' | 'stroke' | 'heads' | 'size' | 'text';
 
 const SIZES = [
-  { value: '14', label: 'Small' },
-  { value: '20', label: 'Medium' },
-  { value: '28', label: 'Large' },
-  { value: '36', label: 'Extra large' },
+  { value: 14, label: 'Small' },
+  { value: 20, label: 'Medium' },
+  { value: 28, label: 'Large' },
+  { value: 36, label: 'Extra large' },
+  { value: 48, label: 'Huge' },
+  { value: 72, label: 'Title' },
 ];
 
 /** Pressing a button here leaves the keyboard with the canvas (Delete, arrows). */
@@ -85,7 +114,8 @@ function withBadges(
 
 /**
  * The few changes people make most, right by what's selected (Miro,
- * FigJam): colours, a connector's route, text size, delete. The rest is one
+ * FigJam): what it's drawn as, colours, lines, a connector's route and heads,
+ * text, lining several up, delete. The rest is one
  * click away, in the style panel and the menu. It keeps clear of the
  * selection and its handles, and is gone while something is being dragged.
  */
@@ -103,7 +133,7 @@ export default function SelectionToolbar({
   const styleKey = useElementsStore((s) => selectionStyleKey(s.elements, selectedIds));
   const panelOpen = useUIStore((s) => s.showStylePanel);
   const canvasStyle = useCanvasStyleStore((s) => s.style);
-  const [picking, setPicking] = useState<'fill' | 'stroke' | 'text' | null>(null);
+  const [picking, setPicking] = useState<Opens | null>(null);
   const [pressing, setPressing] = useState(false);
   const linkEditorFor = useUIStore((s) => s.linkEditorFor);
   const link = useElementsStore((s) =>
@@ -174,20 +204,16 @@ export default function SelectionToolbar({
         width: bounds.width * zoom,
         height: bounds.height * zoom,
       };
-      const at =
-        box &&
-        placeToolbar(
-          withBadges(box, live.filter(isConnector), elements),
-          { width: bar.offsetWidth, height: bar.offsetHeight },
-          { width: canvas.clientWidth, height: canvas.clientHeight },
-          live.every(isConnector) ? 'near' : 'handles',
-        );
-      bar.style.visibility = at ? 'visible' : 'hidden';
-      if (!at) return;
-      bar.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
-      bar.dataset.side = at.side;
-      // What opens from it may be wider than it is: how far that can reach
-      bar.style.setProperty('--room', `${canvas.clientWidth - 8 - Math.round(at.x)}px`);
+      if (!box) {
+        bar.style.visibility = 'hidden';
+        return;
+      }
+      placeBar(
+        bar,
+        canvas,
+        withBadges(box, live.filter(isConnector), elements),
+        live.every(isConnector) ? 'near' : 'handles',
+      );
     };
     const schedule = () => {
       if (frame === null) frame = requestAnimationFrame(place);
@@ -201,13 +227,18 @@ export default function SelectionToolbar({
     ];
     const observer = new ResizeObserver(schedule);
     if (canvasRef.current) observer.observe(canvasRef.current);
-    if (ref.current) observer.observe(ref.current);
+    if (ref.current) {
+      observer.observe(ref.current);
+      // What's open from it is placed as it opens, and as it changes size
+      const popover = ref.current.querySelector('[data-popover]');
+      if (popover) observer.observe(popover);
+    }
     return () => {
       stops.forEach((stop) => stop());
       observer.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [shown, selectedIds, canvasRef]);
+  }, [shown, selectedIds, canvasRef, picking, linking]);
 
   // Escape, or a press elsewhere, puts the palette (or the link box) away
   useEffect(() => {
@@ -217,11 +248,20 @@ export default function SelectionToolbar({
       if (linking) useUIStore.getState().setLinkEditorFor(null);
     };
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close();
+      const bar = ref.current;
+      // (A dropdown's list is drawn over everything, not in the bar it belongs to)
+      const list = (e.target as Element).closest?.('[role="listbox"]')?.id;
+      if (list && bar?.querySelector(`[aria-controls="${CSS.escape(list)}"]`)) return;
+      if (!bar?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
       // (In its text, Escape is the link box's: it leaves the link as it was)
-      if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      if (e.key !== 'Escape') return;
+      if (linking && (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      // Nor while a dropdown is open in it: that closes first
+      if (ref.current?.querySelector('[data-popover] [role="combobox"][aria-expanded="true"]')) {
+        return;
+      }
       e.stopPropagation();
       close();
     };
@@ -257,11 +297,18 @@ export default function SelectionToolbar({
   const stroke = common(inked, (el) => el.strokeColor);
   const route = common(connectors, (el) => (el.autoRoute ? 'auto' : el.routingMode));
   const size = common(texts, (t) => t.fontSize);
+  const shapeable = selected.every((el) => PATTERN_SHAPES.has(el.type) && !isNote(el));
+  // Lines with a width and a style: outlines and connectors, not words
+  const lined = inked.filter((el) => el.type !== 'text');
+  const heads = connectors.filter((el) => el.type === 'arrow');
+  const startHead = common(heads, (el) => el.startArrowhead);
+  const endHead = common(heads, (el) => el.endArrowhead);
+  const labels = texts.filter((t) => t.containerId);
   // (A note's words too: their size is its own, not how they're written)
   const written = textsOf(selected);
   const look = commonFormat(written);
 
-  const togglePalette = (which: 'fill' | 'stroke' | 'text') => {
+  const togglePalette = (which: Opens) => {
     useUIStore.getState().setLinkEditorFor(null);
     setPicking((p) => (p === which ? null : which));
   };
@@ -287,13 +334,43 @@ export default function SelectionToolbar({
       undoKey(`route-${choice}`),
     );
 
+  const setHeads = (change: Partial<LinearElement>) =>
+    applyStyle(
+      heads,
+      () => change as Partial<MavisElement>,
+      change as Record<string, unknown>,
+      undoKey(`heads-${Object.keys(change).join()}`),
+    );
+  const swapHeads = () =>
+    applyStyle(
+      heads,
+      (el) => {
+        const { startArrowhead, endArrowhead } = el as LinearElement;
+        return {
+          startArrowhead: endArrowhead,
+          endArrowhead: startArrowhead,
+        } as Partial<MavisElement>;
+      },
+      {},
+      // Each swap is an undo step of its own
+      undoKey(`swap-heads-${startHead}-${endHead}`),
+    );
+  const setSize = (fontSize: number) => applyFont(texts, { fontSize }, undoKey('fontSize'));
+  const setText = (change: Partial<TextElement>, remembered: Record<string, unknown>) =>
+    applyStyle(
+      written,
+      () => change as Partial<MavisElement>,
+      remembered,
+      undoKey(`text-${Object.keys(change).join()}`),
+    );
+
   return (
     <div
       ref={ref}
       role="toolbar"
       aria-label="Selection"
       data-testid="selection-toolbar"
-      className="ui-island group absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform"
+      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-1rem)] max-sm:flex-wrap"
       style={{ visibility: 'hidden' }}
       onMouseDown={keepFocus}
     >
@@ -308,6 +385,29 @@ export default function SelectionToolbar({
         </button>
       ) : (
         <>
+          {selected.length > 1 && (
+            <MenuButton
+              label="Arrange"
+              open={picking === 'arrange'}
+              onClick={() => togglePalette('arrange')}
+            >
+              <StyleIcon name="left" />
+            </MenuButton>
+          )}
+          {shapeable && (
+            <MenuButton
+              label="Change shape"
+              open={picking === 'shape'}
+              onClick={() => togglePalette('shape')}
+            >
+              <ShapeGlyph
+                choice={commonShape(selected)}
+                width={24}
+                height={18}
+                color="currentColor"
+              />
+            </MenuButton>
+          )}
           {fillable.length > 0 && (
             <SwatchButton
               label={fillName}
@@ -331,6 +431,20 @@ export default function SelectionToolbar({
               onClick={() => togglePalette('stroke')}
             />
           )}
+          {heads.length > 0 && heads.length === selected.length && (
+            <MenuButton
+              label="Arrowheads"
+              open={picking === 'heads'}
+              onClick={() => togglePalette('heads')}
+            >
+              <span className="flex items-center">
+                <ArrowheadIcon kind={startHead ?? 'none'} end="start" width={20} />
+                <span className="-ml-0.5">
+                  <ArrowheadIcon kind={endHead ?? 'none'} end="end" width={20} />
+                </span>
+              </span>
+            </MenuButton>
+          )}
           {connectors.length > 0 && connectors.length === selected.length && (
             <Select
               label="Route"
@@ -338,22 +452,20 @@ export default function SelectionToolbar({
               className="w-24 border-transparent shadow-none"
               value={route ?? ('' as RoutingMode)}
               placeholder="Mixed"
-              options={ROUTES}
+              options={ROUTING_MODES}
               onChange={setRoute}
             />
           )}
           {texts.length > 0 && (
-            <Select
+            <MenuButton
               label="Text size"
-              size="sm"
-              className="w-24 border-transparent shadow-none max-sm:hidden"
-              value={size === null ? '' : String(Math.round(size))}
-              placeholder={size === null ? 'Mixed' : `${Math.round(size)} px`}
-              options={SIZES}
-              onChange={(value) =>
-                applyFont(texts, { fontSize: Number(value) }, undoKey('fontSize'))
-              }
-            />
+              open={picking === 'size'}
+              onClick={() => togglePalette('size')}
+            >
+              <span className="min-w-5 text-center text-[13px] font-medium tabular-nums">
+                {size === null ? '–' : Math.round(size)}
+              </span>
+            </MenuButton>
           )}
         </>
       )}
@@ -412,7 +524,7 @@ export default function SelectionToolbar({
       />
 
       {linking && linkable && !locked && (
-        <div className="ui-popover absolute left-[min(0px,calc(var(--room)-18rem))] w-72 p-2 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5">
+        <Popover className="w-72 p-2">
           <LinkPicker
             key={linkable.id}
             link={link}
@@ -420,51 +532,244 @@ export default function SelectionToolbar({
             onPick={(next) => setLink(linkable.id, next)}
             onClose={() => useUIStore.getState().setLinkEditorFor(null)}
           />
-        </div>
+        </Popover>
+      )}
+      {picking === 'arrange' && (
+        <Popover className="w-40 p-2" testId="selection-arrange">
+          <ArrangeButtons count={selected.length} />
+        </Popover>
+      )}
+      {picking === 'shape' && (
+        <Popover className="w-64 p-2" testId="selection-shape">
+          <ShapeChooser
+            value={commonShape(selected)}
+            onChoose={(choice) => {
+              drawAs(selected, choice);
+              setPicking(null);
+            }}
+          />
+        </Popover>
+      )}
+      {picking === 'heads' && (
+        <Popover className="w-52 p-2.5" testId="selection-heads">
+          <Field label="Start">
+            <Arrowheads
+              end="start"
+              value={startHead}
+              onPick={(head) => setHeads({ startArrowhead: head })}
+            />
+          </Field>
+          <Field label="End">
+            <Arrowheads
+              end="end"
+              value={endHead}
+              onPick={(head) => setHeads({ endArrowhead: head })}
+            />
+          </Field>
+          <button
+            type="button"
+            className="ui-btn ui-btn-ghost ui-btn-sm mt-1.5 w-full justify-center"
+            onClick={swapHeads}
+          >
+            Swap ends
+          </button>
+        </Popover>
+      )}
+      {picking === 'size' && (
+        <Popover className="w-36 p-1.5" testId="selection-size">
+          <CommitField
+            inputMode="numeric"
+            className="ui-input mb-1 h-7 rounded-md px-2 text-xs"
+            aria-label="Text size in pixels"
+            value={size === null ? '' : String(Math.round(size))}
+            placeholder="Mixed"
+            parse={parseFontSize}
+            onCommit={(value) => setSize(Number(value))}
+          />
+          {SIZES.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              aria-pressed={size === s.value}
+              onClick={() => {
+                setSize(s.value);
+                setPicking(null);
+              }}
+              className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-xs ${
+                size === s.value
+                  ? 'bg-ui-accent-soft text-ui-accent'
+                  : 'text-ui-fg hover:bg-ui-hover'
+              }`}
+            >
+              {s.label}
+              <span className="tabular-nums text-ui-subtle">{s.value}</span>
+            </button>
+          ))}
+        </Popover>
       )}
       {picking === 'text' && written.length > 0 && !locked && (
-        <div
-          className="ui-popover absolute left-[min(0px,calc(var(--room)-13.5rem))] p-1 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
-          data-testid="text-format-popover"
-        >
+        <Popover className="w-56 p-2" testId="text-format-popover">
           <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
-        </div>
-      )}
-      {(picking === 'fill' || picking === 'stroke') && (
-        <div
-          className="ui-popover absolute left-[min(0px,calc(var(--room)-14rem))] w-56 p-2.5 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5"
-          data-testid="selection-palette"
-        >
-          {picking === 'fill' ? (
-            <ColorPicker
-              label={fillName}
-              colors={BACKGROUND_COLORS}
-              role="fill"
-              value={common(fillable, (el) => el.backgroundColor)}
-              onChange={(color) => {
-                const { changesFor, remembered } = fillChange(color);
-                applyStyle(fillable, changesFor, remembered, undoKey('backgroundColor'));
-              }}
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <TextAligns
+              value={common(written, (t) => t.textAlign)}
+              onPick={(textAlign) => setText({ textAlign }, { textAlign })}
             />
-          ) : (
-            <ColorPicker
-              label={strokeName}
-              colors={STROKE_COLORS}
-              role="stroke"
-              value={stroke}
-              onChange={(color) =>
-                applyStyle(
-                  inked,
-                  () => ({ strokeColor: color }),
-                  { strokeColor: color },
-                  undoKey('strokeColor'),
-                )
+            {labels.length > 0 && labels.length === texts.length && connectors.length === 0 && (
+              <VerticalAligns
+                value={common(written, (t) => t.verticalAlign)}
+                onPick={(verticalAlign) => setText({ verticalAlign }, { verticalAlign })}
+              />
+            )}
+          </div>
+          {/* Text on its own is coloured from the toolbar itself */}
+          {!onlyText && (
+            <Field label="Text colour">
+              <ColorPicker
+                label="Text colour"
+                colors={STROKE_COLORS}
+                role="stroke"
+                value={common(written, (t) => t.strokeColor)}
+                // Not the next shape's outline: only these words change
+                onChange={(color) => setText({ strokeColor: color }, {})}
+              />
+            </Field>
+          )}
+          <Field label="Font">
+            <Select
+              label="Font"
+              size="sm"
+              value={common(written, (t) => t.fontFamily) ?? ('' as FontFamily)}
+              placeholder="Mixed"
+              options={FONT_FAMILIES}
+              onChange={(fontFamily: FontFamily) =>
+                applyFont(written, { fontFamily }, undoKey('fontFamily'))
               }
             />
+          </Field>
+        </Popover>
+      )}
+      {picking === 'fill' && (
+        <Popover className="w-56 p-2.5" testId="selection-palette">
+          <ColorPicker
+            label={fillName}
+            colors={BACKGROUND_COLORS}
+            role="fill"
+            value={common(fillable, (el) => el.backgroundColor)}
+            onChange={(color) => {
+              const { changesFor, remembered } = fillChange(color);
+              applyStyle(fillable, changesFor, remembered, undoKey('backgroundColor'));
+            }}
+          />
+        </Popover>
+      )}
+      {picking === 'stroke' && (
+        <Popover className="w-56 p-2.5" testId="selection-palette">
+          <ColorPicker
+            label={strokeName}
+            colors={STROKE_COLORS}
+            role="stroke"
+            value={stroke}
+            onChange={(color) =>
+              applyStyle(
+                inked,
+                () => ({ strokeColor: color }),
+                { strokeColor: color },
+                undoKey('strokeColor'),
+              )
+            }
+          />
+          {lined.length > 0 && (
+            <>
+              <Field label="Width">
+                <StrokeWidths
+                  value={common(lined, (el) => el.strokeWidth)}
+                  onPick={(strokeWidth) =>
+                    applyStyle(
+                      lined,
+                      () => ({ strokeWidth }),
+                      { strokeWidth },
+                      undoKey('strokeWidth'),
+                    )
+                  }
+                />
+              </Field>
+              <Field label="Style">
+                <StrokeStyles
+                  value={common(lined, (el) => el.strokeStyle)}
+                  onPick={(strokeStyle) =>
+                    applyStyle(
+                      lined,
+                      () => ({ strokeStyle }),
+                      { strokeStyle },
+                      undoKey('strokeStyle'),
+                    )
+                  }
+                />
+              </Field>
+            </>
           )}
-        </div>
+        </Popover>
       )}
     </div>
+  );
+}
+
+/** What opens from the toolbar: placed by it, once it's there to measure. */
+function Popover({
+  className,
+  testId,
+  children,
+}: {
+  className: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-popover
+      data-testid={testId}
+      className={`ui-popover absolute overflow-y-auto ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="mt-2 flex flex-col gap-1 first:mt-0">
+      <span className="text-[11px] font-medium text-ui-subtle">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** A toolbar button that opens something, showing what's chosen now. */
+function MenuButton({
+  label,
+  open,
+  onClick,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={open}
+      data-tip={open ? undefined : label}
+      data-tip-side="top"
+      onClick={onClick}
+      className="ui-icon-btn w-auto gap-0.5 px-1.5"
+    >
+      {children}
+      <ChevronDown size={12} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -488,15 +793,7 @@ function SwatchButton({
 }) {
   const background = color === null ? MIXED : color === 'transparent' ? CHECKER : color;
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-expanded={open}
-      data-tip={open ? undefined : label}
-      data-tip-side="top"
-      onClick={onClick}
-      className="ui-icon-btn w-auto gap-0.5 px-1.5"
-    >
+    <MenuButton label={label} open={open} onClick={onClick}>
       <span
         aria-hidden="true"
         className="mavis-color flex size-[18px] items-center justify-center rounded-full ring-1 ring-inset ring-black/15"
@@ -504,7 +801,6 @@ function SwatchButton({
       >
         {ring && <span className="size-2 rounded-full bg-ui-surface" />}
       </span>
-      <ChevronDown size={12} aria-hidden="true" />
-    </button>
+    </MenuButton>
   );
 }
