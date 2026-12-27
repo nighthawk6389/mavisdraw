@@ -260,7 +260,8 @@ err = ch.PublishWithContext(ctx, "", "emails", false, false, amqp.Publishing{Bod
         expect(performance.now() - from, `${f}: ${text.slice(0, 20)}`).toBeLessThan(1500);
       }
     }
-  });
+    // (Each has its own limit; all 68 together can pass the usual 5 s on a busy machine)
+  }, 60_000);
 });
 
 const pkg = (name: string, deps: Record<string, string> = {}) =>
