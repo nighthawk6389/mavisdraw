@@ -28,6 +28,16 @@ export interface Workload {
   names?: string[];
   /** The Helm chart it's from (its folder). */
   chart?: string;
+  /** Where its code is in the repository, when that's written down. */
+  source?: string;
+  /** Resources it's given (Terraform): a technology's rule id, a topic's or database's name. */
+  uses?: Array<{
+    technology: string;
+    name?: string;
+    how?: 'publishes' | 'consumes';
+    /** The setting or resource that says so. */
+    setting: string;
+  }>;
 }
 
 const MAX_ENTRIES = 500;

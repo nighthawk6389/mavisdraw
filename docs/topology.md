@@ -26,6 +26,7 @@ topics and queues ([more on that](#topics-and-queues-named-in-code), and how to 
 | `docker-compose*.yml`                                                                                                      | which services run, their images (`postgres:16`, `bitnami/kafka`), `depends_on`, and their environment                                                                    |
 | Kubernetes manifests (YAML under `k8s/`, `kubernetes/`, `deploy/`, `manifests/`, `kustomize/`, `overlays/`, `base/`)       | Deployments, StatefulSets, Jobs and CronJobs, their `env` and `envFrom` ConfigMaps, and the Services that name them                                                       |
 | Helm charts (`Chart.yaml`, `values.yaml`, `templates/`)                                                                    | the same, once rendered ([how](#helm-charts)), and the databases and brokers a chart brings along (`postgresql`, `kafka`…)                                                |
+| Terraform (`*.tf`)                                                                                                         | functions and containers, and the queues, topics, databases and caches they're given ([how](#terraform)); never `.tfvars` or state                                        |
 | `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`                                               | settings a service expects; **never `.env` itself**, where secrets live                                                                                                   |
 | Spring `application*.yml` / `application*.properties`                                                                      | `spring.datasource.url`, `spring.kafka.bootstrap-servers`… (with `${VAR:default}` defaults)                                                                               |
 | `.mavisdraw/topology.yml`                                                                                                  | your own rules (below)                                                                                                                                                    |
@@ -108,6 +109,38 @@ result is read like any Kubernetes manifest.
 Rendering runs no code: it's a small reader of Go templates with Helm's usual functions, with a
 limit on how much it does. Secrets in values are looked at only for the host and database in a
 connection string, like any setting.
+
+## Terraform
+
+MavisDraw reads what the configuration declares and which resource gets which, without running it:
+
+```hcl
+resource "aws_lambda_function" "orders" {
+  environment {
+    variables = { PLACED_PUBLISH_TOPIC_ARN = aws_sns_topic.placed.arn } # publishes to the topic
+  }
+}
+resource "aws_lambda_event_source_mapping" "billing" {
+  event_source_arn = aws_sqs_queue.orders.arn # billing consumes the queue
+  function_name    = aws_lambda_function.billing.arn
+}
+```
+
+- **What runs**: Lambda, ECS task definitions and App Runner; Cloud Run and Cloud Functions; Azure
+  web, function and container apps; Kubernetes deployments, stateful sets and cron jobs.
+- **What it uses**: SQS, SNS, Kinesis, MSK and Kafka topics, RabbitMQ, Pub/Sub, Service Bus; RDS,
+  Aurora, Cloud SQL, Azure databases, DynamoDB, DocumentDB, OpenSearch, S3; ElastiCache and other
+  managed Redis. A queue or database nothing here is given isn't drawn on its own.
+- **Triggers**: event source mappings, SNS subscriptions (also by way of a queue), Pub/Sub push
+  subscriptions and function triggers are consumption.
+- **Modules** in the repository are followed, with their variables, outputs, `count` and `for_each`.
+  Common registry modules (`terraform-aws-modules/sqs/aws`…) are known by what they make; a
+  company's own from elsewhere by the image and settings they're given.
+- **Names** leave out where something is deployed: `"shop-${var.environment}-orders"` is
+  `shop-orders`. When there's a folder for production and others beside it for rehearsals
+  (`envs/prod`, `envs/dev`), production is the one read.
+- **Which service it is** goes by where its code is packed from (`archive_file`), or the name of the
+  function, container or image.
 
 ## Built in
 
@@ -290,8 +323,9 @@ They're hints, not rules: they can point it somewhere, but they can't change wha
 - Without an investigation: topics and queues published to through an in-house wrapper
   (`AcmeProducer.send(…)`) or named as the program runs, and calls through a service mesh or
   gateway with no host in the settings.
-- Terraform. Values kept outside a Helm chart's folder (one shared chart with a values file per
-  service, Argo CD, Helmfile).
+- Values kept outside a Helm chart's folder (one shared chart with a values file per service, Argo
+  CD, Helmfile). In Terraform: what only `.tfvars` or state say, files a template is filled in from
+  (`templatefile`), and permissions (an IAM policy that lets a function send to a queue).
 - Investigations need a map linked to GitHub (a folder's code stays on your computer), and
   GitHub code search only covers default branches.
 - A map of several repositories is the list you picked: a repository added to the organization

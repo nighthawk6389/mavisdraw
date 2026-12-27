@@ -9,7 +9,7 @@ commits are pushed) with:
 - **how it changes the architecture** — new or removed packages and apps, new dependencies and
   calls between them, a service that starts reading a database, caching in Redis, publishing to or
   consuming a topic or queue, or calling an outside service (from build files, `docker-compose`,
-  Kubernetes manifests, Helm charts, example `.env` files and Spring config at the PR's base and head; see
+  Kubernetes manifests, Helm charts, Terraform, example `.env` files and Spring config at the PR's base and head; see
   [topology.md](topology.md)) — and whether the map shows that yet;
 - a link to **review the proposed map update**: it waits in the editor's **Proposals** panel for
   someone with edit access to apply (one undoable step) or dismiss. A new push replaces it.

@@ -3,7 +3,7 @@
  *
  * Works from a file list plus the contents of manifests and configuration
  * (build files in every common ecosystem, docker-compose, Kubernetes
- * manifests, Helm charts, example .env files, Spring configuration, and the
+ * manifests, Helm charts, Terraform, example .env files, Spring configuration, and the
  * repo's own topology rules), so it can run on a GitHub tree or a local
  * folder. Source code is read only in services that use a message broker, and
  * only for the names of their topics and queues (`sources.ts`). It finds the
@@ -40,6 +40,7 @@ import {
   type SourceFacts,
 } from './sources.js';
 import { helmWorkloads, isChartFile, isHelmFile } from './helm.js';
+import { isTerraformFile, terraformWorkloads } from './terraform.js';
 import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
 import {
   composeWorkloads,
@@ -197,6 +198,7 @@ export function isManifest(path: string): boolean {
     DOTENV_EXAMPLE.test(base) ||
     isKubernetes(path) ||
     isHelmFile(path) ||
+    isTerraformFile(path) ||
     isSpringConfig(path) ||
     isRulesFile(path)
   );
@@ -212,7 +214,7 @@ export function manifestsInOrder(paths: string[]): string[] {
     .filter(isManifest)
     .map((path) => ({
       path,
-      late: isHelmFile(path) && !isChartFile(path) ? 1 : 0,
+      late: (isHelmFile(path) && !isChartFile(path)) || isTerraformFile(path) ? 1 : 0,
       depth: path.split('/').length,
     }))
     .sort((a, b) => a.late - b.late || a.depth - b.depth)
@@ -714,7 +716,24 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       (image) => technologyForImage(rules, image) !== null,
     ),
   );
+  const terraform = terraformWorkloads(
+    files.filter((f) => isTerraformFile(f) && !inTests(f)),
+    (f) => readManifest(snapshot, f),
+  );
+  workloads.push(...terraform.workloads);
+  for (const id of terraform.technologies) {
+    const t = rules.technologies.find((r) => r.id === id);
+    if (t) technology(t);
+  }
   const componentOf = (w: Workload): RepoComponent | undefined => {
+    // The deepest folder its code is in
+    const { source } = w;
+    const home =
+      source &&
+      components
+        .filter((c) => c.path === source || source.startsWith(`${c.path}/`))
+        .sort((a, b) => b.path.length - a.path.length)[0];
+    if (home) return home;
     if (w.build) {
       const ctx = w.build;
       return (
@@ -756,9 +775,12 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     let comp = componentOf(w);
     const unexplained = !comp && !!w.image && !w.build && privateImage(w.image);
     // A Kubernetes workload with no source here (an infra repository): a service of its own
+    const ownId = `${w.file}#${w.name}`;
+    // (one module can be applied more than once)
+    comp ??= components.find((c) => c.id === ownId);
     if (!comp && !w.build && w.deployed) {
       comp = {
-        id: `${w.file}#${w.name}`,
+        id: ownId,
         name: w.names?.[0] ?? w.name,
         path: w.file,
         kind: 'app',
@@ -864,6 +886,19 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
 
   for (const [w, comp] of workloadOwner) {
     applyAll(comp, w.env, w.file);
+    for (const use of w.uses ?? []) {
+      const t = rules.technologies.find((r) => r.id === use.technology);
+      if (!t) continue;
+      const evidence = `${w.file}: ${use.setting}`;
+      if (!use.name || !isChannelName(use.name)) {
+        link(comp.id, technology(t), use.how ?? DEFAULT_HOW[t.kind], evidence);
+      } else if (t.kind === 'datastore') {
+        link(comp.id, channel(t, use.name, 'database'), DEFAULT_HOW[t.kind], evidence);
+      } else {
+        const detail = TOPIC_BROKERS.has(t.id) ? 'topic' : 'queue';
+        link(comp.id, channel(t, use.name, detail), use.how ?? directionOf(use.setting), evidence);
+      }
+    }
     // compose depends_on: a database or broker it needs, or another service
     for (const d of w.dependsOn) {
       const tech = hostToTech.get(d.toLowerCase());

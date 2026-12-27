@@ -1279,9 +1279,9 @@ ${indent}`) + "'";
         return quotedString(value, ctx);
       }
       const indent = ctx.indent || (ctx.forceBlockIndent || containsDocumentMarker(value) ? "  " : "");
-      const literal = blockQuote === "literal" ? true : blockQuote === "folded" || type === Scalar.Scalar.BLOCK_FOLDED ? false : type === Scalar.Scalar.BLOCK_LITERAL ? true : !lineLengthOverLimit(value, lineWidth, indent.length);
+      const literal2 = blockQuote === "literal" ? true : blockQuote === "folded" || type === Scalar.Scalar.BLOCK_FOLDED ? false : type === Scalar.Scalar.BLOCK_LITERAL ? true : !lineLengthOverLimit(value, lineWidth, indent.length);
       if (!value)
-        return literal ? "|\n" : ">\n";
+        return literal2 ? "|\n" : ">\n";
       let chomp;
       let endStart;
       for (endStart = value.length; endStart > 0; --endStart) {
@@ -1330,7 +1330,7 @@ ${indent}`) + "'";
         if (onComment)
           onComment();
       }
-      if (!literal) {
+      if (!literal2) {
         const foldedValue = value.replace(/\n+/g, "\n$&").replace(/(?:^|\n)([\t ].*)(?:([\n\t ]*)\n(?![\n\t ]))?/g, "$1$2").replace(/\n+/g, `$&${indent}`);
         let literalFallback = false;
         const foldOptions = getFoldOptions(ctx, true);
@@ -6440,7 +6440,7 @@ var require_parser = __commonJS({
         }
       }
     }
-    var Parser = class {
+    var Parser2 = class {
       /**
        * @param onNewLine - If defined, called separately with the start position of
        *   each new line (in `parse()`, including the start of input).
@@ -7213,7 +7213,7 @@ var require_parser = __commonJS({
         }
       }
     };
-    exports.Parser = Parser;
+    exports.Parser = Parser2;
   }
 });
 
@@ -8431,9 +8431,9 @@ var DEFAULT = /^\s*!?\s*(?:\?\?|\|\||\?:|or\b)\s*["'`]([^"'`\n]{1,200})["'`]/;
 var LIST = /^(?:(?:List|Set|Arrays|Collections|ImmutableList|ImmutableSet)\.(?:of|asList|singletonList|singleton)|listOf|setOf|arrayOf|mutableListOf)\s*(?=\()|^(?:&|new\s+(?:string\s*)?\[\s*\d*\s*\]\s*|new\s+List<string>\s*(?:\(\s*\))?\s*|\[\]string|vec!)?\s*(?=[[{])/;
 function expressions(raw, lang, depth = 0) {
   const text2 = raw.trim().slice(0, MAX_ARGUMENTS);
-  const literal = /^(?:[bru]|@)?(["'`])/i.exec(text2);
-  if (literal) {
-    const start = literal[0].length - 1;
+  const literal2 = /^(?:[bru]|@)?(["'`])/i.exec(text2);
+  if (literal2) {
+    const start = literal2[0].length - 1;
     const end = endOfString(text2, start);
     const after = text2.slice(end).trim();
     if (after && !/^(\.(to_string|to_owned|into|as_str)\(\)|as const\b|as string\b)/.test(after))
@@ -8443,7 +8443,7 @@ function expressions(raw, lang, depth = 0) {
     if (property) {
       return [{ setting: property[1], ...property[2] ? { or: property[2] } : {} }];
     }
-    if (literal[1] === "`" && value.includes("${")) return [];
+    if (literal2[1] === "`" && value.includes("${")) return [];
     return [{ is: value }];
   }
   const list2 = LIST.exec(text2);
@@ -9816,6 +9816,1311 @@ function fromValues(values, name, file) {
   return { ...workload(name, repository || null, file), env: settings.slice(0, 500) };
 }
 
+// src/repo/hcl.ts
+var HclError = class extends Error {
+};
+var MAX_DEPTH = 60;
+var OPERATORS = [
+  ["||"],
+  ["&&"],
+  ["==", "!="],
+  ["<=", ">=", "<", ">"],
+  ["+", "-"],
+  ["*", "/", "%"]
+];
+var isIdent = (c) => c !== void 0 && /[\w-]/.test(c);
+var literal = (value) => ({ is: "value", value });
+function parseHcl(source) {
+  return new Parser(source).file();
+}
+var Parser = class {
+  constructor(s) {
+    this.s = s;
+  }
+  i = 0;
+  depth = 0;
+  /** Inside brackets, where a new line doesn't end an expression. */
+  open = 0;
+  file() {
+    const body = this.body(true);
+    if (this.i < this.s.length) throw new HclError("Unexpected }");
+    return body;
+  }
+  space(lines) {
+    for (; ; ) {
+      const c = this.s[this.i];
+      if (c === " " || c === "	" || c === "\r" || lines && c === "\n") this.i++;
+      else if (c === "#" || c === "/" && this.s[this.i + 1] === "/") {
+        const end = this.s.indexOf("\n", this.i);
+        this.i = end < 0 ? this.s.length : end;
+      } else if (c === "/" && this.s[this.i + 1] === "*") {
+        const end = this.s.indexOf("*/", this.i + 2);
+        this.i = end < 0 ? this.s.length : end + 2;
+      } else return;
+    }
+  }
+  gap() {
+    this.space(this.open > 0);
+  }
+  take(text2) {
+    if (!this.s.startsWith(text2, this.i)) return false;
+    this.i += text2.length;
+    return true;
+  }
+  need(text2) {
+    if (!this.take(text2)) throw new HclError(`Expected ${text2}`);
+  }
+  ident() {
+    const from = this.i;
+    while (isIdent(this.s[this.i])) this.i++;
+    return this.s.slice(from, this.i);
+  }
+  deeper(read) {
+    if (++this.depth > MAX_DEPTH) throw new HclError("Nested too deeply");
+    const out = read();
+    this.depth--;
+    return out;
+  }
+  /** What's between brackets: new lines count as spaces there. */
+  bracketed(read) {
+    this.open++;
+    const out = this.deeper(read);
+    this.open--;
+    return out;
+  }
+  body(top) {
+    const body = { attributes: /* @__PURE__ */ new Map(), blocks: [] };
+    const open = this.open;
+    this.open = 0;
+    for (; ; ) {
+      this.space(true);
+      if (this.i >= this.s.length) {
+        if (!top) throw new HclError("A block is never closed");
+        break;
+      }
+      if (this.s[this.i] === "}") break;
+      if (this.take(",")) continue;
+      const name = this.s[this.i] === '"' ? this.label() : this.ident();
+      if (!name) throw new HclError(`Unexpected ${this.s[this.i]}`);
+      this.space(false);
+      if (this.s[this.i] === "=" && this.s[this.i + 1] !== "=") {
+        this.i++;
+        this.space(false);
+        body.attributes.set(name, this.expr());
+        continue;
+      }
+      const labels = [];
+      while (this.s[this.i] !== "{") {
+        const label = this.s[this.i] === '"' ? this.label() : this.ident();
+        if (!label) throw new HclError("Expected a block");
+        labels.push(label);
+        this.space(false);
+      }
+      this.i++;
+      body.blocks.push({ type: name, labels, body: this.deeper(() => this.body(false)) });
+      this.need("}");
+    }
+    this.open = open;
+    return body;
+  }
+  label() {
+    const t = this.quoted();
+    return t.is === "value" ? String(t.value) : "";
+  }
+  expr() {
+    return this.deeper(() => {
+      const test = this.binary(0);
+      this.gap();
+      if (!this.take("?")) return test;
+      this.space(true);
+      const then = this.expr();
+      this.space(true);
+      this.need(":");
+      this.space(true);
+      return { is: "if", test, then, otherwise: this.expr() };
+    });
+  }
+  binary(level) {
+    if (level === OPERATORS.length) return this.unary();
+    let left = this.binary(level + 1);
+    for (; ; ) {
+      this.gap();
+      const op = OPERATORS[level].find((o) => this.s.startsWith(o, this.i));
+      if (!op || op === "/" && /[/*]/.test(this.s[this.i + 1] ?? "")) return left;
+      this.i += op.length;
+      this.space(true);
+      left = { is: "op", op, left, right: this.binary(level + 1) };
+    }
+  }
+  unary() {
+    this.gap();
+    if (this.s[this.i] === "!" && this.s[this.i + 1] !== "=") {
+      this.i++;
+      return this.deeper(() => ({ is: "not", of: this.unary() }));
+    }
+    if (this.take("-")) {
+      return this.deeper(() => ({
+        is: "op",
+        op: "-",
+        left: literal(0),
+        right: this.unary()
+      }));
+    }
+    let e = this.primary();
+    for (; ; ) {
+      if (this.s[this.i] === "." && this.s[this.i + 1] !== ".") {
+        this.i++;
+        if (this.take("*")) e = { is: "splat", from: e };
+        else {
+          const key = this.ident();
+          if (!key) throw new HclError("Expected a name");
+          e = { is: "get", from: e, key: literal(key) };
+        }
+      } else if (this.s[this.i] === "[") {
+        this.i++;
+        const from = e;
+        e = this.bracketed(() => {
+          this.gap();
+          if (this.take("*")) return { is: "splat", from };
+          return { is: "get", from, key: this.expr() };
+        });
+        this.space(true);
+        this.need("]");
+      } else return e;
+    }
+  }
+  primary() {
+    const c = this.s[this.i];
+    if (c === '"') return this.quoted();
+    if (c === "<" && this.s[this.i + 1] === "<") return this.heredoc();
+    if (c === "(") {
+      this.i++;
+      const e = this.bracketed(() => {
+        this.gap();
+        return this.expr();
+      });
+      this.space(true);
+      this.need(")");
+      return e;
+    }
+    if (c === "[") {
+      this.i++;
+      return this.bracketed(() => this.items());
+    }
+    if (c === "{") {
+      this.i++;
+      return this.bracketed(() => this.entries());
+    }
+    if (/\d/.test(c ?? "")) {
+      const m = /^\d+(\.\d+)?([eE][+-]?\d+)?/.exec(this.s.slice(this.i, this.i + 40));
+      this.i += m[0].length;
+      return literal(Number(m[0]));
+    }
+    const name = this.ident();
+    if (!name) throw new HclError(`Unexpected ${c ?? "end"}`);
+    if (name === "true" || name === "false") return literal(name === "true");
+    if (name === "null") return literal(null);
+    if (this.s[this.i] !== "(") return { is: "ref", root: name };
+    this.i++;
+    const args = this.bracketed(() => {
+      const list2 = this.items(")");
+      return list2.is === "list" ? list2.items : [];
+    });
+    return { is: "call", name, args };
+  }
+  /** `for a, b in` at the start of a bracket. */
+  loop() {
+    if (!/^for\s/.test(this.s.slice(this.i, this.i + 4))) return null;
+    this.i += 4;
+    const names = [];
+    do {
+      this.gap();
+      names.push(this.ident());
+      this.gap();
+    } while (this.take(","));
+    this.need("in");
+    this.gap();
+    const over = this.expr();
+    this.gap();
+    this.need(":");
+    this.gap();
+    return { names, over };
+  }
+  when() {
+    this.gap();
+    if (!/^if\b/.test(this.s.slice(this.i, this.i + 3))) return null;
+    this.i += 2;
+    this.gap();
+    return this.expr();
+  }
+  items(close = "]") {
+    const items = [];
+    this.gap();
+    const loop = close === "]" ? this.loop() : null;
+    if (loop) {
+      const value = this.expr();
+      const when = this.when();
+      this.gap();
+      this.need("]");
+      return { is: "for", ...loop, key: null, value, when };
+    }
+    while (!this.take(close)) {
+      items.push(this.expr());
+      this.gap();
+      this.take("...");
+      this.gap();
+      if (!this.take(",") && this.s[this.i] !== close) throw new HclError(`Expected ${close}`);
+      this.gap();
+    }
+    return { is: "list", items };
+  }
+  entries() {
+    const entries = [];
+    this.gap();
+    const loop = this.loop();
+    if (loop) {
+      const key = this.expr();
+      this.gap();
+      this.need("=>");
+      this.gap();
+      const value = this.expr();
+      this.gap();
+      this.take("...");
+      const when = this.when();
+      this.gap();
+      this.need("}");
+      return { is: "for", ...loop, key, value, when };
+    }
+    while (!this.take("}")) {
+      let key = this.unary();
+      if (key.is === "ref") key = literal(key.root);
+      this.gap();
+      if (!this.take("=") && !this.take(":")) throw new HclError("Expected =");
+      this.gap();
+      this.open--;
+      const open = this.open;
+      this.open = 0;
+      const value = this.expr();
+      this.open = open + 1;
+      this.gap();
+      this.take(",");
+      this.gap();
+      entries.push([key, value]);
+    }
+    return { is: "object", entries };
+  }
+  quoted() {
+    this.need('"');
+    const e = this.template(() => this.s[this.i] === '"', true);
+    this.need('"');
+    return e;
+  }
+  heredoc() {
+    const m = /^<<-?([A-Za-z_]\w{0,60})[ \t\r]*\n/.exec(this.s.slice(this.i, this.i + 100));
+    if (!m) throw new HclError("Expected a heredoc");
+    this.i += m[0].length;
+    let end = this.i;
+    for (; ; ) {
+      const line = this.s.indexOf("\n", end);
+      const text2 = this.s.slice(end, line < 0 ? void 0 : line);
+      if (text2.trim() === m[1]) break;
+      if (line < 0) throw new HclError("A heredoc never ends");
+      end = line + 1;
+    }
+    const e = this.template(() => this.i >= end, false);
+    this.i = end;
+    this.space(false);
+    this.need(m[1]);
+    return e;
+  }
+  template(done, escapes) {
+    const parts = [];
+    let text2 = "";
+    let from = this.i;
+    const flush = () => {
+      text2 += this.s.slice(from, this.i);
+      if (text2) parts.push(literal(text2));
+      text2 = "";
+    };
+    while (!done()) {
+      const c = this.s[this.i];
+      if (c === void 0 || escapes && c === "\n") throw new HclError("A string never ends");
+      if (escapes && c === "\\") {
+        text2 += this.s.slice(from, this.i);
+        const next = this.s[this.i + 1];
+        text2 += next === "n" ? "\n" : next === "t" ? "	" : next ?? "";
+        this.i += 2;
+        from = this.i;
+      } else if ((c === "$" || c === "%") && this.s[this.i + 1] === "{") {
+        if (this.s[this.i - 1] === c && this.i > from) {
+          this.i += 2;
+          continue;
+        }
+        flush();
+        this.i += 2;
+        this.take("~");
+        if (c === "%") {
+          while (this.s[this.i] !== "}" && this.s[this.i] !== void 0) this.i++;
+        } else {
+          parts.push(
+            this.bracketed(() => {
+              this.gap();
+              return this.expr();
+            })
+          );
+          this.space(true);
+          this.take("~");
+        }
+        this.need("}");
+        from = this.i;
+      } else this.i++;
+    }
+    flush();
+    if (parts.length === 0) return literal("");
+    return parts.length === 1 && parts[0].is === "value" ? parts[0] : { is: "template", parts };
+  }
+};
+
+// src/repo/terraform.ts
+var isTerraformFile = (path) => /\.tf$/.test(path) && !/(^|\/)\.terraform\//.test(path);
+var BUDGET2 = 1e6;
+var MAX_INSTANCES = 50;
+var MAX_MODULE_DEPTH = 6;
+var MAX_MODULES = 1e3;
+var MAX_THINGS = 5e3;
+var MAX_TEXT2 = 4e3;
+var MAX_LIST = 500;
+var OutOfBudget = class extends Error {
+};
+var UNKNOWN = /* @__PURE__ */ Symbol("unknown");
+var Thing = class {
+  constructor(type, label, body, scope, file) {
+    this.type = type;
+    this.label = label;
+    this.body = body;
+    this.scope = scope;
+    this.file = file;
+  }
+  name = null;
+};
+var Ref = class {
+  constructor(thing, attribute) {
+    this.thing = thing;
+    this.attribute = attribute;
+  }
+};
+var Text = class {
+  constructor(parts) {
+    this.parts = parts;
+  }
+};
+var Namespace = class {
+  constructor(find) {
+    this.find = find;
+  }
+};
+var Instances = class {
+  constructor(all) {
+    this.all = all;
+  }
+};
+var Lazy = class {
+  constructor(expr, scope) {
+    this.expr = expr;
+    this.scope = scope;
+  }
+  value;
+  state = "waiting";
+};
+var PLACE = /^(env|environment|environment_name|env_name|app_env|stage|stage_name|tier|workspace|region|aws_region|location|account|account_id|aws_account_id|project|project_id|project_name|gcp_project|namespace|prefix|suffix|name_prefix|name_suffix|resource_prefix|resource_suffix|unique_suffix|org|organization|company|hex|result|b64_url)$/;
+var HOLE = "\uFFFC";
+function lastName(e) {
+  return e.is === "get" && e.key.is === "value" && typeof e.key.value === "string" ? e.key.value : null;
+}
+var isPlace = (e) => PLACE.test(lastName(e) ?? "");
+var dirOf2 = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+function resolvePath2(dir, to) {
+  const parts = dir === "." ? [] : dir.split("/");
+  for (const p of to.split("/")) {
+    if (p === "..") parts.pop();
+    else if (p && p !== ".") parts.push(p);
+  }
+  return parts.join("/") || ".";
+}
+var PRODUCTION2 = /^(prod|production|live)$/;
+var REHEARSAL = /^(dev|development|stag|stage|staging|test|testing|qa|uat|sandbox|preview|preprod)$/;
+var REGISTRY = [
+  [/\/sqs\/aws/, "aws_sqs_queue"],
+  [/\/sns\/aws/, "aws_sns_topic"],
+  [/\/lambda\/aws/, "aws_lambda_function"],
+  [/\/rds-aurora\/aws/, "aws_rds_cluster"],
+  [/\/rds\/aws/, "aws_db_instance"],
+  [/\/elasticache\/aws/, "aws_elasticache_cluster"],
+  [/\/msk[\w-]*\/aws/, "aws_msk_cluster"],
+  [/\/dynamodb-table\/aws/, "aws_dynamodb_table"],
+  [/\/s3-bucket\/aws/, "aws_s3_bucket"],
+  [/\/pubsub\/google/, "google_pubsub_topic"],
+  [/\/memorystore\/google/, "google_redis_instance"],
+  [/\/sql-db\/google\/\/modules\/mysql/, "google_sql_mysql"],
+  [/\/sql-db\/google/, "google_sql_postgresql"]
+];
+function terraformWorkloads(files, read) {
+  const found = { workloads: [], technologies: [] };
+  const blocksIn = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const text2 = read(f);
+    if (!text2) continue;
+    try {
+      const { blocks: blocks2 } = parseHcl(text2);
+      const dir = dirOf2(f);
+      const known = blocksIn.get(dir) ?? [];
+      blocksIn.set(dir, known);
+      for (const block of blocks2) known.push({ block, file: f });
+    } catch (err) {
+      if (!(err instanceof HclError)) throw err;
+    }
+  }
+  if (blocksIn.size === 0) return found;
+  const used = /* @__PURE__ */ new Set();
+  for (const [dir, blocks2] of blocksIn) {
+    for (const { block } of blocks2) {
+      const source = block.type === "module" ? block.body.attributes.get("source") : void 0;
+      if (source?.is === "value" && /^\.\.?\//.test(String(source.value)))
+        used.add(resolvePath2(dir, String(source.value)));
+    }
+  }
+  const roots = Array.from(blocksIn.keys()).filter((d) => !used.has(d));
+  const nameOfDir = (d) => d.split("/").pop().toLowerCase();
+  const applied = roots.filter(
+    (d) => !REHEARSAL.test(nameOfDir(d)) || !roots.some((o) => dirOf2(o) === dirOf2(d) && PRODUCTION2.test(nameOfDir(o)))
+  );
+  const reader = new Reader(blocksIn);
+  for (const dir of applied) {
+    try {
+      reader.load(dir, /* @__PURE__ */ new Map(), 0);
+    } catch (err) {
+      if (!(err instanceof OutOfBudget)) throw err;
+    }
+  }
+  try {
+    describe(reader, found);
+  } catch (err) {
+    if (!(err instanceof OutOfBudget)) throw err;
+  }
+  return found;
+}
+var Reader = class {
+  constructor(blocksIn) {
+    this.blocksIn = blocksIn;
+  }
+  things = [];
+  left = BUDGET2;
+  loaded = 0;
+  /** The modules being read, one inside the other. */
+  inside = [];
+  add(thing) {
+    if (this.things.push(thing) > MAX_THINGS) throw new OutOfBudget();
+  }
+  load(dir, given, depth) {
+    if (++this.loaded > MAX_MODULES) throw new OutOfBudget();
+    this.inside.push(dir);
+    const module = this.read(dir, given, depth);
+    this.inside.pop();
+    return module;
+  }
+  read(dir, given, depth) {
+    const module = {
+      dir,
+      depth,
+      variables: new Map(given),
+      locals: /* @__PURE__ */ new Map(),
+      things: /* @__PURE__ */ new Map(),
+      modules: /* @__PURE__ */ new Map(),
+      outputs: /* @__PURE__ */ new Map()
+    };
+    const scope = { module, names: /* @__PURE__ */ new Map() };
+    const blocks2 = this.blocksIn.get(dir) ?? [];
+    for (const { block } of blocks2) {
+      const { attributes } = block.body;
+      const [label] = block.labels;
+      if (block.type === "variable" && label && !module.variables.has(label)) {
+        const value = attributes.get("default");
+        if (value) module.variables.set(label, new Lazy(value, scope));
+      } else if (block.type === "locals") {
+        for (const [name, expr] of attributes) module.locals.set(name, new Lazy(expr, scope));
+      } else if (block.type === "output" && label) {
+        const value = attributes.get("value");
+        if (value) module.outputs.set(label, value);
+      }
+    }
+    const things = [];
+    for (const { block, file } of blocks2) {
+      const [type, label] = block.labels;
+      if ((block.type === "resource" || block.type === "data") && type && label) {
+        const key = `${block.type === "data" ? "data." : ""}${type}.${label}`;
+        const declared = { all: /* @__PURE__ */ new Map(), single: true };
+        module.things.set(key, declared);
+        const add = (name, inner) => {
+          const thing = new Thing(
+            block.type === "data" && type !== "archive_file" ? `data.${type}` : type,
+            label,
+            block.body,
+            inner,
+            file
+          );
+          declared.all.set(name, thing);
+          this.add(thing);
+        };
+        if (!block.body.attributes.has("for_each") && !block.body.attributes.has("count"))
+          add("", scope);
+        else
+          things.push(() => {
+            declared.single = this.instances(block.body, scope, add);
+          });
+      }
+    }
+    for (const { block, file } of blocks2) {
+      const [label] = block.labels;
+      if (block.type !== "module" || !label) continue;
+      const declared = { all: /* @__PURE__ */ new Map(), single: true };
+      module.modules.set(label, declared);
+      things.push(() => {
+        const from = block.body.attributes.get("source");
+        const source = from?.is === "value" ? String(from.value) : "";
+        const local = /^\.\.?\//.test(source) ? resolvePath2(dir, source) : null;
+        declared.single = this.instances(block.body, scope, (name, inner) => {
+          if (local !== null && this.inside.includes(local)) return;
+          if (local !== null && this.blocksIn.has(local) && depth < MAX_MODULE_DEPTH) {
+            const args = /* @__PURE__ */ new Map();
+            for (const [k, v] of block.body.attributes) args.set(k, new Lazy(v, inner));
+            declared.all.set(name, this.load(local, args, depth + 1));
+            return;
+          }
+          const type = REGISTRY.find(([r]) => r.test(source))?.[1] ?? "module";
+          const thing = new Thing(type, label, block.body, inner, file);
+          declared.all.set(name, thing);
+          this.add(thing);
+        });
+      });
+    }
+    for (const run of things) run();
+    return module;
+  }
+  /** Runs `make` for each instance; true when it's a single one (no count or for_each). */
+  instances(body, scope, make) {
+    const { attributes } = body;
+    const each = attributes.get("for_each");
+    const count = attributes.get("count");
+    const one = (name, names) => make(name, { module: scope.module, names: new Map([...scope.names, ...names]) });
+    if (each) {
+      const over = this.eval(each, scope);
+      const items = isDict(over) ? Object.entries(over) : Array.isArray(over) ? over.map((v) => [textOf(v), v]) : null;
+      if (!items)
+        one("", [
+          [
+            "each",
+            dict([
+              ["key", UNKNOWN],
+              ["value", UNKNOWN]
+            ])
+          ]
+        ]);
+      for (const [key, value] of (items ?? []).slice(0, MAX_INSTANCES))
+        one(key, [
+          [
+            "each",
+            dict([
+              ["key", key || UNKNOWN],
+              ["value", value]
+            ])
+          ]
+        ]);
+      return false;
+    }
+    if (count) {
+      const n = this.eval(count, scope);
+      const times = typeof n === "number" ? Math.min(n, MAX_INSTANCES) : 1;
+      for (let i = 0; i < times; i++) one(String(i), [["count", dict([["index", i]])]]);
+      return false;
+    }
+    one("", []);
+    return true;
+  }
+  spend(cost = 1) {
+    this.left -= cost;
+    if (this.left < 0) throw new OutOfBudget();
+  }
+  eval(e, scope) {
+    this.spend();
+    switch (e.is) {
+      case "value":
+        return e.value;
+      case "template":
+        return this.template(e.parts, scope);
+      case "ref":
+        return this.namespace(e.root, scope);
+      case "get": {
+        const from = this.eval(e.from, scope);
+        const key = this.eval(e.key, scope);
+        if (isDict(from) && e.key.is !== "value" && isPlace(e.key)) {
+          const prod = Object.keys(from).find((k) => PRODUCTION2.test(k)) ?? Object.keys(from)[0];
+          return prod === void 0 ? UNKNOWN : from[prod];
+        }
+        return this.get(from, key);
+      }
+      case "splat": {
+        const from = this.eval(e.from, scope);
+        if (from instanceof Instances) return Array.from(from.all.values());
+        return Array.isArray(from) ? from : from === null || from === UNKNOWN ? from : [from];
+      }
+      case "call":
+        return this.call(e.name, e.args, scope);
+      case "list":
+        return e.items.slice(0, MAX_LIST).map((x) => this.eval(x, scope));
+      case "object": {
+        const out = dict();
+        for (const [k, v] of e.entries) {
+          const key = this.eval(k, scope);
+          if (typeof key === "string" || typeof key === "number") out[key] = this.eval(v, scope);
+        }
+        return out;
+      }
+      case "for": {
+        const over = this.eval(e.over, scope);
+        const items = Array.isArray(over) ? over.map((v, i) => [e.key ? i : i, v]) : isDict(over) ? Object.entries(over) : over instanceof Instances ? Array.from(over.all) : [];
+        const list2 = [];
+        const map2 = dict();
+        for (const [key, value] of items.slice(0, MAX_LIST)) {
+          const names = new Map(scope.names);
+          if (e.names.length > 1) names.set(e.names[0], key);
+          names.set(e.names[e.names.length - 1], value);
+          const inner = { module: scope.module, names };
+          if (e.when && this.eval(e.when, inner) === false) continue;
+          const v = this.eval(e.value, inner);
+          if (!e.key) list2.push(v);
+          else {
+            const k = this.eval(e.key, inner);
+            if (typeof k === "string" || typeof k === "number") map2[k] = v;
+          }
+        }
+        return e.key ? map2 : list2;
+      }
+      case "if": {
+        const test = this.eval(e.test, scope);
+        return this.eval(test === false ? e.otherwise : e.then, scope);
+      }
+      case "not": {
+        const v = this.eval(e.of, scope);
+        return typeof v === "boolean" ? !v : UNKNOWN;
+      }
+      case "op": {
+        if (isPlace(e.left) || isPlace(e.right)) return UNKNOWN;
+        const [a, b] = [this.eval(e.left, scope), this.eval(e.right, scope)];
+        if (e.op === "&&")
+          return a === false || b === false ? false : a === true && b === true ? true : UNKNOWN;
+        if (e.op === "||")
+          return a === true || b === true ? true : a === false && b === false ? false : UNKNOWN;
+        const plain = (v) => v === null || ["string", "number", "boolean"].includes(typeof v);
+        if (!plain(a) || !plain(b)) return UNKNOWN;
+        if (e.op === "==") return a === b;
+        if (e.op === "!=") return a !== b;
+        if (typeof a !== "number" || typeof b !== "number") return UNKNOWN;
+        switch (e.op) {
+          case "<":
+            return a < b;
+          case ">":
+            return a > b;
+          case "<=":
+            return a <= b;
+          case ">=":
+            return a >= b;
+          case "+":
+            return a + b;
+          case "-":
+            return a - b;
+          case "*":
+            return a * b;
+          case "/":
+            return b ? a / b : UNKNOWN;
+          default:
+            return b ? a % b : UNKNOWN;
+        }
+      }
+    }
+  }
+  template(exprs, scope) {
+    const parts = [];
+    for (const e of exprs) {
+      if (e.is !== "value" && isPlace(e)) {
+        parts.push(HOLE);
+        continue;
+      }
+      const v = this.eval(e, scope);
+      if (v instanceof Ref) parts.push(v.thing.type.startsWith("random_") ? HOLE : v);
+      else if (v instanceof Text) parts.push(...v.parts);
+      else if (typeof v === "string") parts.push(v || HOLE);
+      else if (typeof v === "number" || typeof v === "boolean") parts.push(String(v));
+      else parts.push(HOLE);
+    }
+    this.spend(parts.length);
+    if (parts.length > MAX_LIST) return UNKNOWN;
+    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
+    const text2 = filled2(parts.join("").slice(0, MAX_TEXT2));
+    return text2 || UNKNOWN;
+  }
+  force(lazy) {
+    if (!lazy || lazy.state === "busy") return UNKNOWN;
+    if (lazy.state === "waiting") {
+      lazy.state = "busy";
+      lazy.value = this.eval(lazy.expr, lazy.scope);
+      lazy.state = "done";
+    }
+    return lazy.value;
+  }
+  namespace(root, scope) {
+    if (scope.names.has(root)) return scope.names.get(root);
+    const { module } = scope;
+    switch (root) {
+      case "var":
+        return new Namespace((n) => this.force(module.variables.get(n)));
+      case "local":
+        return new Namespace((n) => this.force(module.locals.get(n)));
+      case "path":
+        return new Namespace((n) => n === "module" ? module.dir : UNKNOWN);
+      case "data":
+        return new Namespace(
+          (type) => new Namespace((n) => valueOf(module.things.get(`data.${type}.${n}`)))
+        );
+      case "module":
+        return new Namespace((n) => valueOf(module.modules.get(n)));
+      default:
+        return new Namespace((n) => valueOf(module.things.get(`${root}.${n}`)));
+    }
+  }
+  get(from, key) {
+    if (from instanceof Ref) {
+      const more = typeof key === "string" && from.attribute === null ? key : from.attribute;
+      return new Ref(from.thing, more);
+    }
+    if (typeof key !== "string" && typeof key !== "number") return UNKNOWN;
+    const name = String(key);
+    if (from instanceof Namespace) return from.find(name);
+    if (from instanceof Instances) return from.all.get(name) ?? UNKNOWN;
+    if (from instanceof ModuleValue) {
+      const output = from.module.outputs.get(name);
+      return output ? this.eval(output, { module: from.module, names: /* @__PURE__ */ new Map() }) : UNKNOWN;
+    }
+    if (Array.isArray(from)) return from[Number(key)] ?? UNKNOWN;
+    if (isDict(from)) return Object.hasOwn(from, name) ? from[name] : UNKNOWN;
+    return UNKNOWN;
+  }
+  call(name, args, scope) {
+    if (name === "contains" && args.some(isPlace)) return UNKNOWN;
+    const v = args.slice(0, MAX_LIST).map((a) => this.eval(a, scope));
+    this.spend(v.reduce((n, x) => n + (Array.isArray(x) ? x.length / 4 : 1), 0));
+    const lists = () => v.flatMap((x) => Array.isArray(x) ? x : []).slice(0, MAX_LIST);
+    const text2 = (f) => typeof v[0] === "string" ? f(v[0]) : v[0] ?? UNKNOWN;
+    switch (name) {
+      // What a value is written as doesn't matter here: it's read as itself
+      case "jsonencode":
+      case "jsondecode":
+      case "yamlencode":
+      case "toset":
+      case "tolist":
+      case "tomap":
+      case "tostring":
+      case "tonumber":
+      case "sensitive":
+      case "nonsensitive":
+      case "one":
+        return name === "one" && Array.isArray(v[0]) ? v[0][0] : v[0] ?? UNKNOWN;
+      case "merge":
+        return dict(v.flatMap((x) => isDict(x) ? Object.entries(x) : []).slice(0, MAX_LIST));
+      case "concat":
+        return lists();
+      case "flatten":
+        return lists().flatMap((x) => Array.isArray(x) ? x : [x]).slice(0, MAX_LIST);
+      case "distinct":
+      case "compact":
+      case "sort":
+        return Array.from(new Set(lists())).filter((x) => x !== "" && x !== null);
+      case "keys":
+        return isDict(v[0]) ? Object.keys(v[0]) : UNKNOWN;
+      case "values":
+        return v[0] instanceof Instances ? Array.from(v[0].all.values()) : isDict(v[0]) ? Object.values(v[0]) : UNKNOWN;
+      case "lookup": {
+        const at2 = this.get(v[0], v[1]);
+        return at2 === UNKNOWN ? v[2] ?? UNKNOWN : at2;
+      }
+      case "element":
+        return Array.isArray(v[0]) && v[0].length > 0 && typeof v[1] === "number" ? v[0][v[1] % v[0].length] : UNKNOWN;
+      case "length":
+        return Array.isArray(v[0]) ? v[0].length : isDict(v[0]) ? Object.keys(v[0]).length : UNKNOWN;
+      case "try":
+        return v.find((x) => x !== UNKNOWN) ?? UNKNOWN;
+      case "coalesce":
+        return v.find((x) => x !== UNKNOWN && x !== null && x !== "") ?? UNKNOWN;
+      case "contains":
+        return Array.isArray(v[0]) && v[1] !== UNKNOWN ? v[0].includes(v[1]) : UNKNOWN;
+      case "lower":
+        return text2((s) => s.toLowerCase());
+      case "upper":
+        return text2((s) => s.toUpperCase());
+      case "trimspace":
+        return text2((s) => s.trim());
+      case "replace":
+        return text2(
+          (s) => typeof v[1] === "string" && typeof v[2] === "string" && v[1] && !v[1].startsWith("/") ? s.split(v[1]).join(v[2]).slice(0, MAX_TEXT2) : s
+        );
+      case "substr":
+      case "trimsuffix":
+      case "trimprefix":
+        return v[0] ?? UNKNOWN;
+      case "split":
+        return typeof v[0] === "string" && typeof v[1] === "string" && v[0] ? v[1].split(v[0]).slice(0, MAX_LIST) : UNKNOWN;
+      case "join": {
+        if (!Array.isArray(v[1]) || typeof v[0] !== "string") return UNKNOWN;
+        const sep = v[0];
+        const list2 = args[1].is === "list" ? args[1].items : null;
+        return this.joined(
+          v[1].flatMap((x, i) => {
+            const part = list2 && isPlace(list2[i]) ? UNKNOWN : x;
+            return i ? [sep, part] : [part];
+          })
+        );
+      }
+      case "format": {
+        if (typeof v[0] !== "string") return UNKNOWN;
+        let n = 0;
+        const parts = [];
+        for (const piece of v[0].split(/(%[sdvq])/).slice(0, MAX_LIST)) {
+          if (!/^%[sdvq]$/.test(piece)) parts.push(piece);
+          else {
+            n++;
+            parts.push(args[n] && !isPlace(args[n]) ? v[n] : UNKNOWN);
+          }
+        }
+        return this.joined(parts);
+      }
+      default:
+        return UNKNOWN;
+    }
+  }
+  joined(values) {
+    const parts = values.flatMap((v) => {
+      if (v instanceof Ref) return [v];
+      if (v instanceof Text) return v.parts;
+      return typeof v === "string" || typeof v === "number" ? [String(v)] : [HOLE];
+    });
+    this.spend(parts.length);
+    if (parts.length > MAX_LIST) return UNKNOWN;
+    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
+    return filled2(parts.join("").slice(0, MAX_TEXT2)) || UNKNOWN;
+  }
+  // ── Looking inside a resource
+  attribute(thing, name) {
+    const e = thing.body.attributes.get(name);
+    return e ? this.eval(e, thing.scope) : UNKNOWN;
+  }
+  /** Its blocks of a type, those a `dynamic` block makes included. */
+  blocks(at2, type) {
+    const out = [];
+    for (const b of at2.body.blocks) {
+      if (b.type === type) out.push({ body: b.body, scope: at2.scope });
+      if (b.type !== "dynamic" || b.labels[0] !== type) continue;
+      const content = b.body.blocks.find((c) => c.type === "content");
+      const over = b.body.attributes.get("for_each");
+      if (!content || !over) continue;
+      const items = this.eval(over, at2.scope);
+      const iterator = b.body.attributes.get("iterator");
+      const name = iterator?.is === "ref" ? iterator.root : type;
+      const entries = isDict(items) ? Object.entries(items) : Array.isArray(items) ? items.map((v) => [v, v]) : [];
+      for (const [key, value] of entries.slice(0, MAX_LIST)) {
+        this.spend();
+        const names = new Map(at2.scope.names);
+        names.set(
+          name,
+          dict([
+            ["key", key],
+            ["value", value]
+          ])
+        );
+        out.push({ body: content.body, scope: { module: at2.scope.module, names } });
+      }
+    }
+    return out;
+  }
+  within(at2, ...path) {
+    let here = [at2];
+    for (const type of path) here = here.flatMap((x) => this.blocks(x, type)).slice(0, MAX_LIST);
+    return here;
+  }
+  value(at2, name) {
+    const e = at2.body.attributes.get(name);
+    return e ? this.eval(e, at2.scope) : UNKNOWN;
+  }
+};
+var ModuleValue = class {
+  constructor(module) {
+    this.module = module;
+  }
+};
+function valueOf(d) {
+  if (!d) return UNKNOWN;
+  const wrap = (x) => x instanceof Thing ? new Ref(x, null) : new ModuleValue(x);
+  if (d.single) {
+    const [only] = d.all.values();
+    return only ? wrap(only) : UNKNOWN;
+  }
+  return new Instances(new Map(Array.from(d.all, ([k, x]) => [k, wrap(x)])));
+}
+function filled2(text2) {
+  if (!text2.includes(HOLE)) return text2;
+  if (text2.includes("://")) return text2.split(HOLE).join("localhost");
+  return text2.split(HOLE).map((p, i, all) => {
+    const from = i > 0 ? p.replace(/^[-_.]+/, "") : p;
+    return i < all.length - 1 ? from.replace(/[-_.]+$/, "") : from;
+  }).filter(Boolean).join("-");
+}
+var textOf = (v) => typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+var CHANNELS = {
+  aws_sqs_queue: ["sqs", "name"],
+  aws_sns_topic: ["sns", "name"],
+  aws_kinesis_stream: ["kinesis", "name"],
+  google_pubsub_topic: ["pubsub", "name"],
+  azurerm_servicebus_queue: ["servicebus", "name"],
+  azurerm_servicebus_topic: ["servicebus", "name"],
+  kafka_topic: ["kafka", "name"],
+  confluent_kafka_topic: ["kafka", "topic_name"],
+  aiven_kafka_topic: ["kafka", "topic_name"],
+  rabbitmq_queue: ["rabbitmq", "name"],
+  rabbitmq_exchange: ["rabbitmq", "name"]
+};
+var TECHNOLOGIES = {
+  aws_dynamodb_table: "dynamodb",
+  aws_s3_bucket: "s3",
+  aws_msk_cluster: "kafka",
+  aws_msk_serverless_cluster: "kafka",
+  aws_docdb_cluster: "mongodb",
+  mongodbatlas_cluster: "mongodb",
+  mongodbatlas_advanced_cluster: "mongodb",
+  aws_opensearch_domain: "elasticsearch",
+  aws_elasticsearch_domain: "elasticsearch",
+  aws_keyspaces_table: "cassandra",
+  google_redis_instance: "redis",
+  azurerm_redis_cache: "redis",
+  azurerm_servicebus_namespace: "servicebus",
+  google_sql_mysql: "mysql",
+  google_sql_postgresql: "postgres",
+  azurerm_postgresql_flexible_server: "postgres",
+  azurerm_postgresql_server: "postgres",
+  azurerm_mysql_flexible_server: "mysql"
+};
+var DATABASES = {
+  google_sql_database: "instance",
+  azurerm_postgresql_flexible_server_database: "server_id",
+  azurerm_postgresql_database: "server_name",
+  azurerm_mysql_flexible_database: "server_name"
+};
+var WORKLOADS = /* @__PURE__ */ new Set([
+  "module",
+  "aws_lambda_function",
+  "aws_ecs_task_definition",
+  "aws_apprunner_service",
+  "google_cloud_run_service",
+  "google_cloud_run_v2_service",
+  "google_cloud_run_v2_job",
+  "google_cloudfunctions_function",
+  "google_cloudfunctions2_function",
+  "azurerm_linux_function_app",
+  "azurerm_windows_function_app",
+  "azurerm_linux_web_app",
+  "azurerm_windows_web_app",
+  "azurerm_container_app",
+  "kubernetes_deployment",
+  "kubernetes_deployment_v1",
+  "kubernetes_stateful_set",
+  "kubernetes_stateful_set_v1",
+  "kubernetes_cron_job",
+  "kubernetes_cron_job_v1"
+]);
+var SIDECAR = /(fluent|datadog|envoy|xray|otel|collector|log[-_]?router|newrelic|proxy|agent)/i;
+var ENV_ARGUMENTS = /^(env|envs|env_vars|environment|environments?_variables|environment_vars|app_settings|variables|container_env(ironment)?|secrets?)$/;
+function describe(r, found) {
+  const technologies = /* @__PURE__ */ new Set();
+  const nameOf = (thing) => {
+    if (thing.name !== null) return thing.name;
+    thing.name = thing.label.replace(/_/g, "-");
+    const at2 = { body: thing.body, scope: thing.scope };
+    const [metadata] = r.blocks(at2, "metadata");
+    const given = [
+      ...CHANNELS[thing.type.replace(/^data\./, "")]?.slice(1) ?? [],
+      "function_name",
+      "family",
+      "topic",
+      "service_name",
+      "name"
+    ].map((a) => r.value(at2, a)).concat(metadata ? [r.value(metadata, "name")] : []).map((v) => written(v)).find((s) => s && !s.includes("://") && s !== "this" && s !== "main");
+    if (given) thing.name = given;
+    return thing.name;
+  };
+  const hostOf = (thing) => nameOf(thing).toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
+  function written(v, as = nameIn2) {
+    if (v instanceof Ref) return as(v);
+    if (v instanceof Text)
+      return filled2(v.parts.map((p) => typeof p === "string" ? p : as(p) || HOLE).join("")).slice(
+        0,
+        MAX_TEXT2
+      );
+    return textOf(v);
+  }
+  function nameIn2(ref) {
+    return ref.attribute === null || /^(name|id|function_name|family|bucket|topic_name|repository_url|image_uri)$/.test(
+      ref.attribute
+    ) ? nameOf(ref.thing) : "";
+  }
+  const refsIn = (v) => v instanceof Ref ? [v.thing] : v instanceof Text ? v.parts.flatMap((p) => p instanceof Ref ? [p.thing] : []) : [];
+  const databasesOn = /* @__PURE__ */ new Map();
+  for (const t of r.things) {
+    const server = DATABASES[t.type];
+    if (!server) continue;
+    for (const on of refsIn(r.attribute(t, server)))
+      databasesOn.set(on, [...databasesOn.get(on) ?? [], nameOf(t)]);
+  }
+  const stores = /* @__PURE__ */ new Map();
+  const storeOf = (thing) => {
+    const known = stores.get(thing);
+    if (known !== void 0) return known;
+    stores.set(thing, null);
+    const store = readStore(thing);
+    stores.set(thing, store);
+    if (store) technologies.add(store.technology);
+    return store;
+  };
+  const readStore = (thing) => {
+    const type = thing.type.replace(/^data\./, "");
+    const channel = CHANNELS[type];
+    if (channel) return { technology: channel[0], name: nameOf(thing) };
+    if (Object.hasOwn(DATABASES, type)) {
+      const [server] = refsIn(r.attribute(thing, DATABASES[type]));
+      const on = server && storeOf(server);
+      return on ? { technology: on.technology, name: nameOf(thing) } : null;
+    }
+    const engine = (...names) => names.map((n) => written(r.attribute(thing, n)).toLowerCase()).find(Boolean) ?? "";
+    const sql = (e) => /postgres/.test(e) ? "postgres" : /mysql|mariadb/.test(e) ? "mysql" : null;
+    const only = databasesOn.get(thing);
+    switch (type) {
+      case "aws_db_instance":
+      case "aws_rds_cluster": {
+        const technology = sql(engine("engine"));
+        const name = written(
+          r.attribute(thing, type === "aws_db_instance" ? "db_name" : "database_name")
+        );
+        return technology ? { technology, ...name ? { name } : {} } : null;
+      }
+      case "google_sql_database_instance": {
+        const technology = sql(engine("database_version"));
+        return technology ? { technology, ...only?.length === 1 ? { name: only[0] } : {} } : null;
+      }
+      case "aws_elasticache_cluster":
+      case "aws_elasticache_replication_group":
+      case "aws_elasticache_serverless_cache":
+        return { technology: engine("engine") === "memcached" ? "memcached" : "redis" };
+      case "aws_mq_broker":
+        return engine("engine_type") === "rabbitmq" ? { technology: "rabbitmq" } : null;
+      case "google_pubsub_subscription": {
+        const [topic] = refsIn(r.attribute(thing, "topic"));
+        return topic ? storeOf(topic) : null;
+      }
+      default:
+        return Object.hasOwn(TECHNOLOGIES, type) ? {
+          technology: TECHNOLOGIES[type],
+          ...only?.length === 1 ? { name: only[0] } : {}
+        } : null;
+    }
+  };
+  const runs = /* @__PURE__ */ new Map();
+  const make = (thing, image, settings, also) => {
+    const name = nameOf(thing);
+    const label = thing.label.replace(/_/g, "-");
+    const workload2 = {
+      name: hostOf(thing),
+      aliases: [],
+      image: written(image) || null,
+      build: null,
+      env: [],
+      dependsOn: [],
+      file: thing.file,
+      deployed: true,
+      names: Array.from(
+        new Set(
+          [name, label, ...also].filter((n) => n && !/^(this|main|default|app|service|function|lambda)$/.test(n)).flatMap((n) => [
+            n,
+            n.replace(/_/g, "-"),
+            n.replace(/[-_](lambda|function|fn|service|svc|task|app)$/, "")
+          ])
+        )
+      ),
+      uses: []
+    };
+    for (const [setting, v] of settings.slice(0, MAX_LIST)) {
+      let isStore = false;
+      for (const t of refsIn(v)) {
+        const store = storeOf(t);
+        if (!store) continue;
+        isStore = true;
+        workload2.uses.push({ ...store, setting });
+      }
+      const value = written(
+        v,
+        (ref) => WORKLOADS.has(ref.thing.type) ? v instanceof Ref ? `http://${hostOf(ref.thing)}` : hostOf(ref.thing) : "localhost"
+      );
+      if (!(isStore && v instanceof Ref)) workload2.env.push({ name: setting, value });
+    }
+    const at2 = { body: thing.body, scope: thing.scope };
+    for (const a of ["source_path", "source_dir", "filename"]) {
+      let from = r.value(at2, a);
+      const [archive] = refsIn(from);
+      if (archive?.type === "archive_file")
+        from = [r.attribute(archive, "source_dir"), r.attribute(archive, "source_file")].find(
+          (v) => v !== UNKNOWN
+        );
+      const path = written(from);
+      if (path.includes("/")) {
+        const inRepo = path.startsWith(`${thing.scope.module.dir}/`) ? resolvePath2(".", path) : resolvePath2(thing.scope.module.dir, path);
+        workload2.source ??= inRepo;
+      }
+    }
+    runs.set(thing, workload2);
+  };
+  const pairs = (v) => {
+    if (isDict(v)) return Object.entries(v);
+    if (!Array.isArray(v)) return [];
+    return v.filter(isDict).flatMap((e) => {
+      const name = textOf(e.name);
+      return name ? [[name, e.value ?? e.valueFrom ?? ""]] : [];
+    });
+  };
+  const parsed = (v) => {
+    if (typeof v !== "string" && !(v instanceof Text)) return v;
+    const refs = [];
+    const text2 = typeof v === "string" ? v : v.parts.map((p) => typeof p === "string" ? p : `${HOLE}${refs.push(p) - 1}${HOLE}`).join("");
+    const revive = (_k, x) => {
+      if (typeof x !== "string") return isDict(x) ? dict(Object.entries(x)) : x;
+      if (!x.includes(HOLE)) return x;
+      const parts = x.split(HOLE).map((p, i) => i % 2 ? refs[Number(p)] ?? "" : p).filter((p) => p !== "");
+      return parts.length === 1 && parts[0] instanceof Ref ? parts[0] : new Text(parts);
+    };
+    try {
+      return JSON.parse(text2, revive);
+    } catch {
+      return UNKNOWN;
+    }
+  };
+  for (const thing of r.things) {
+    storeOf(thing);
+    if (!WORKLOADS.has(thing.type)) continue;
+    const at2 = { body: thing.body, scope: thing.scope };
+    const { type } = thing;
+    if (type === "module") {
+      const settings = [];
+      let image = UNKNOWN;
+      for (const [name, e] of thing.body.attributes) {
+        if (ENV_ARGUMENTS.test(name)) settings.push(...pairs(r.eval(e, thing.scope)));
+        else if (/^(container_)?image(_uri|_url|_name)?$/.test(name))
+          image = r.eval(e, thing.scope);
+      }
+      if (settings.length > 0 || written(image)) make(thing, image, settings, []);
+    } else if (type === "aws_ecs_task_definition") {
+      const containers = parsed(r.value(at2, "container_definitions"));
+      const all = (Array.isArray(containers) ? containers : isDict(containers) ? Object.values(containers) : []).filter(isDict);
+      const main2 = all.filter((c) => !SIDECAR.test(textOf(c.name)));
+      const settings = (main2.length ? main2 : all).flatMap((c) => [
+        ...pairs(c.environment),
+        ...pairs(c.secrets)
+      ]);
+      make(thing, main2[0]?.image, settings, main2.length === 1 ? [written(main2[0].name)] : []);
+    } else if (type.startsWith("azurerm_") && type !== "azurerm_container_app") {
+      make(thing, UNKNOWN, pairs(r.value(at2, "app_settings")), []);
+    } else if (type === "aws_lambda_function" || type.startsWith("google_cloudfunctions")) {
+      const settings = [
+        ...pairs(r.value(at2, "environment_variables")),
+        ...[at2, ...r.within(at2, "service_config")].flatMap((b) => [
+          ...b === at2 ? [] : pairs(r.value(b, "environment_variables")),
+          ...r.blocks(b, "environment").flatMap((e) => pairs(r.value(e, "variables")))
+        ])
+      ];
+      make(thing, r.value(at2, "image_uri"), settings, []);
+    } else {
+      const paths = [
+        ["template", "containers"],
+        ["template", "template", "containers"],
+        ["template", "spec", "containers"],
+        ["template", "container"],
+        ["spec", "template", "spec", "container"],
+        ["spec", "job_template", "spec", "template", "spec", "container"],
+        ["source_configuration", "image_repository"]
+      ];
+      const containers = paths.flatMap((p) => r.within(at2, ...p));
+      const settings = containers.flatMap((c) => [
+        ...r.blocks(c, "env").map((e) => [textOf(r.value(e, "name")), r.value(e, "value")]),
+        ...r.blocks(c, "image_configuration").flatMap((e) => pairs(r.value(e, "runtime_environment_variables")))
+      ]);
+      const image = containers.flatMap((c) => [r.value(c, "image"), r.value(c, "image_identifier")]).find((v) => v !== UNKNOWN);
+      make(
+        thing,
+        image,
+        settings.filter(([n]) => n),
+        []
+      );
+    }
+  }
+  const consumes = (thing, from, setting, name) => {
+    const store = storeOf(from);
+    const workload2 = thing && runs.get(thing);
+    if (!store || !workload2) return;
+    workload2.uses.push({ ...store, ...name ? { name } : {}, how: "consumes", setting });
+  };
+  const readers = /* @__PURE__ */ new Map();
+  for (const t of r.things) {
+    const setting = `${t.type}.${t.label}`;
+    if (t.type === "aws_lambda_event_source_mapping") {
+      const [by] = refsIn(r.attribute(t, "function_name"));
+      const topics = r.attribute(t, "topics");
+      for (const from of refsIn(r.attribute(t, "event_source_arn"))) {
+        if (by) readers.set(from, [...readers.get(from) ?? [], by]);
+        const names = Array.isArray(topics) ? topics.map(textOf).filter(Boolean) : [];
+        if (names.length > 0) for (const n of names.slice(0, 20)) consumes(by, from, setting, n);
+        else if (storeOf(from)?.technology !== "dynamodb") consumes(by, from, setting);
+      }
+    } else if (t.type === "google_pubsub_subscription") {
+      for (const push of r.blocks({ body: t.body, scope: t.scope }, "push_config"))
+        for (const by of refsIn(r.value(push, "push_endpoint")))
+          for (const topic of refsIn(r.attribute(t, "topic"))) consumes(by, topic, setting);
+    } else if (t.type.startsWith("google_cloudfunctions")) {
+      const at2 = { body: t.body, scope: t.scope };
+      for (const event of r.blocks(at2, "event_trigger"))
+        for (const topic of [
+          ...refsIn(r.value(event, "pubsub_topic")),
+          ...refsIn(r.value(event, "resource"))
+        ])
+          consumes(t, topic, setting);
+    }
+  }
+  for (const t of r.things) {
+    if (t.type !== "aws_sns_topic_subscription") continue;
+    const setting = `${t.type}.${t.label}`;
+    for (const topic of refsIn(r.attribute(t, "topic_arn"))) {
+      for (const to of refsIn(r.attribute(t, "endpoint"))) {
+        if (runs.has(to)) consumes(to, topic, setting);
+        else for (const by of readers.get(to) ?? []) consumes(by, topic, setting);
+      }
+    }
+  }
+  found.workloads.push(...runs.values());
+  found.technologies.push(...technologies);
+}
+
 // src/repo/describe.ts
 var import_yaml5 = __toESM(require_dist(), 1);
 var MAX_OPERATIONS = 40;
@@ -10007,15 +11312,15 @@ var isKubernetes = (path) => KUBERNETES_DIR.test(path) && /\.ya?ml$/.test(path) 
 var isSpringConfig = (path) => SPRING_CONFIG.test(path);
 function isManifest(path) {
   const base = path.split("/").pop() ?? "";
-  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isHelmFile(path) || isSpringConfig(path) || isRulesFile(path);
+  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isHelmFile(path) || isTerraformFile(path) || isSpringConfig(path) || isRulesFile(path);
 }
 var IGNORED_DIR = /(^|\/)(node_modules|\.git|dist|build|out|coverage|vendor|target|\.next|\.turbo|__pycache__|\.venv)(\/|$)/;
 var TEST_DIR = /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|fixtures|examples?|docs?)(\/|$)/;
 function isRelevantPath(path) {
   return !IGNORED_DIR.test(path);
 }
-var dirOf2 = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
-var inTests = (path) => path.includes("/") && TEST_DIR.test(`${dirOf2(path)}/`);
+var dirOf3 = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+var inTests = (path) => path.includes("/") && TEST_DIR.test(`${dirOf3(path)}/`);
 var baseName = (path) => path === "." ? "" : path.split("/").pop();
 function parseJson(text2) {
   if (!text2) return null;
@@ -10155,7 +11460,7 @@ function analyzeRepoWithLeads(snapshot) {
   };
   for (const f of files) {
     const base = f.split("/").pop();
-    const dir = dirOf2(f);
+    const dir = dirOf3(f);
     if (inTests(f)) continue;
     if (dir.split("/").length > 4) continue;
     if (base === "package.json") {
@@ -10330,17 +11635,17 @@ function analyzeRepoWithLeads(snapshot) {
   }
   const workloads = [];
   const manifestsIn = /* @__PURE__ */ new Map();
-  const chartDirs = files.filter(isChartFile).map(dirOf2);
+  const chartDirs = files.filter(isChartFile).map(dirOf3);
   const inChart = (f) => chartDirs.some((d) => d === "." || f.startsWith(`${d}/`));
   for (const f of files) {
     if (inTests(f)) continue;
     if (isCompose(f)) {
       for (const w of composeWorkloads(readManifest(snapshot, f) ?? "", f)) {
-        workloads.push({ ...w, build: w.build ? normalizePath(dirOf2(f), w.build) : null });
+        workloads.push({ ...w, build: w.build ? normalizePath(dirOf3(f), w.build) : null });
       }
     } else if (isKubernetes(f) && !inChart(f)) {
       const text2 = readManifest(snapshot, f) ?? "";
-      manifestsIn.set(dirOf2(f), [...manifestsIn.get(dirOf2(f)) ?? [], { text: text2, file: f }]);
+      manifestsIn.set(dirOf3(f), [...manifestsIn.get(dirOf3(f)) ?? [], { text: text2, file: f }]);
     }
   }
   for (const manifests of manifestsIn.values()) workloads.push(...manifestWorkloads(manifests));
@@ -10351,7 +11656,19 @@ function analyzeRepoWithLeads(snapshot) {
       (image) => technologyForImage(rules, image) !== null
     )
   );
+  const terraform = terraformWorkloads(
+    files.filter((f) => isTerraformFile(f) && !inTests(f)),
+    (f) => readManifest(snapshot, f)
+  );
+  workloads.push(...terraform.workloads);
+  for (const id of terraform.technologies) {
+    const t = rules.technologies.find((r) => r.id === id);
+    if (t) technology(t);
+  }
   const componentOf = (w) => {
+    const { source } = w;
+    const home = source && components.filter((c) => c.path === source || source.startsWith(`${c.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
+    if (home) return home;
     if (w.build) {
       const ctx = w.build;
       return components.find((c) => c.path === ctx) ?? components.find(
@@ -10379,9 +11696,11 @@ function analyzeRepoWithLeads(snapshot) {
     }
     let comp = componentOf(w);
     const unexplained = !comp && !!w.image && !w.build && privateImage(w.image);
+    const ownId = `${w.file}#${w.name}`;
+    comp ??= components.find((c) => c.id === ownId);
     if (!comp && !w.build && w.deployed) {
       comp = {
-        id: `${w.file}#${w.name}`,
+        id: ownId,
         name: w.names?.[0] ?? w.name,
         path: w.file,
         kind: "app",
@@ -10469,6 +11788,19 @@ function analyzeRepoWithLeads(snapshot) {
   };
   for (const [w, comp] of workloadOwner) {
     applyAll(comp, w.env, w.file);
+    for (const use of w.uses ?? []) {
+      const t = rules.technologies.find((r) => r.id === use.technology);
+      if (!t) continue;
+      const evidence = `${w.file}: ${use.setting}`;
+      if (!use.name || !isChannelName(use.name)) {
+        link(comp.id, technology(t), use.how ?? DEFAULT_HOW[t.kind], evidence);
+      } else if (t.kind === "datastore") {
+        link(comp.id, channel(t, use.name, "database"), DEFAULT_HOW[t.kind], evidence);
+      } else {
+        const detail = TOPIC_BROKERS.has(t.id) ? "topic" : "queue";
+        link(comp.id, channel(t, use.name, detail), use.how ?? directionOf(use.setting), evidence);
+      }
+    }
     for (const d of w.dependsOn) {
       const tech = hostToTech.get(d.toLowerCase());
       if (tech)
