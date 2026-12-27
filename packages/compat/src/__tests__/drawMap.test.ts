@@ -233,7 +233,7 @@ describe('checking a map’s Markdown', () => {
       expect.stringMatching(/^5: "Bus": unknown pattern "kafka".*topic/),
       '6: "Cache": a pattern only applies to [rectangle]',
       '7: "Odd": unknown type [hexagon] (drawn as a box)',
-      expect.stringMatching(/^9: "Twice" is defined twice \(also line 8\)/),
+      expect.stringMatching(/^9: "Twice" is defined twice on this level \(also line 8\)/),
       '10: drills into "Billing", but no "## Billing" section follows',
       '14: connection to "Nowhere", which isn\'t defined (dropped)',
     ]);

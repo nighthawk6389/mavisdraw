@@ -15,18 +15,20 @@ export interface MarkdownProblem {
 
 /**
  * What in a map's Markdown won't come out as meant: unknown types and
- * patterns (they'd be drawn as plain boxes), names used twice (connections
- * go to one of them), connections to names nothing defines (dropped), and
- * portals into levels that aren't written.
+ * patterns (they'd be drawn as plain boxes), names used twice on a level
+ * (connections go to one of them), connections to names nothing defines, or
+ * between shapes on different levels (dropped), and portals into levels that
+ * aren't written.
  */
 export function checkMarkdown(markdown: string): MarkdownProblem[] {
   const problems: MarkdownProblem[] = [];
   const patterns = new Set<string>(Object.keys(STENCIL_KIND));
-  const defined = new Map<string, number>();
+  /** Names and where they're defined, for each level (section). */
+  const levels: Array<Map<string, number>> = [new Map()];
   const headings = new Set<string>();
   const drills: Array<{ title: string; line: number }> = [];
   const links: Array<{ title: string; line: number }> = [];
-  const connections: Array<{ from: string; to: string; line: number }> = [];
+  const connections: Array<{ from: string; to: string; line: number; level: number }> = [];
   let section: 'elements' | 'connections' | null = null;
   markdown.split('\n').forEach((raw, i) => {
     const line = i + 1;
@@ -38,6 +40,8 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
       else if (/^connections$/i.test(title)) section = 'connections';
       else {
         section = null;
+        // (The map's own title starts no level: the top one's there)
+        if (!/^Architecture:/i.test(title)) levels.push(new Map());
         headings.add(title.replace(/^Architecture:\s*/i, ''));
       }
       return;
@@ -72,10 +76,11 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
       if (pattern && type !== 'rectangle') {
         problems.push({ line, message: `"${name}": a pattern only applies to [rectangle]` });
       }
+      const defined = levels[levels.length - 1];
       if (defined.has(name)) {
         problems.push({
           line,
-          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`,
+          message: `"${name}" is defined twice on this level (also line ${defined.get(name)}): connections can only reach one of them; name them apart`,
         });
       } else {
         defined.set(name, line);
@@ -84,17 +89,27 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
       if (drill) drills.push({ title: drill, line });
     } else if (section === 'connections') {
       const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line });
+      if (c) connections.push({ from: c[1], to: c[2], line, level: levels.length - 1 });
     }
   });
   for (const c of connections) {
-    for (const name of [c.from, c.to]) {
-      if (!defined.has(name)) {
-        problems.push({
-          line: c.line,
-          message: `connection to "${name}", which isn't defined (dropped)`,
-        });
-      }
+    const names = [c.from, c.to];
+    if (names.every((n) => levels[c.level].has(n))) continue;
+    // Written under another level than the one they're both on: drawn there
+    if (levels.some((level) => names.every((n) => level.has(n)))) continue;
+    const undefinedNames = names.filter((n) => !levels.some((level) => level.has(n)));
+    for (const name of undefinedNames) {
+      problems.push({
+        line: c.line,
+        message: `connection to "${name}", which isn't defined (dropped)`,
+      });
+    }
+    if (undefinedNames.length === 0) {
+      const away = names.find((n) => !levels[c.level].has(n))!;
+      problems.push({
+        line: c.line,
+        message: `connection to "${away}", which is on another level (dropped): connect the system it's in, or add "${away}" to this level's Elements too`,
+      });
     }
   }
   for (const d of drills) {

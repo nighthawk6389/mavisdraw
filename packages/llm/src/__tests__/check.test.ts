@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { PortalElement } from '@mavisdraw/types';
-import { checkMarkdown, deserializeScene } from '../index';
+import type { LinearElement, PortalElement, TextElement } from '@mavisdraw/types';
+import { checkMarkdown, deserializeScene, serializeScene } from '../index';
 
 /** A map written in MavisDraw's Markdown, checked before it's built or uploaded. */
 
@@ -44,5 +44,93 @@ describe('deserializeScene', () => {
     const nested = scene.diagrams.find((d) => d.title === 'Orders')!;
     expect(portal.targetDiagramId).toBe(nested.id);
     expect(nested.parentPortalId).toBe(portal.id);
+  });
+
+  // Stripe and API are on both levels; two systems each have a "Workers" inside
+  const TWICE = `# Architecture: Shop
+
+### Elements
+
+- [rectangle] "API"
+- [rectangle] "Stripe"
+- [portal] "Orders" → drills into "Orders"
+- [portal] "Billing" → drills into "Billing"
+
+### Connections
+
+- "API" -->[charges] "Stripe"
+
+## Orders
+
+### Elements
+
+- [rectangle] "API"
+- [rectangle] "Stripe"
+- [portal] "Workers" → drills into "Workers"
+
+### Connections
+
+- "API" --> "Stripe"
+
+### Workers
+
+#### Elements
+
+- [rectangle] "Packer"
+
+## Billing
+
+### Elements
+
+- [portal] "Workers" → drills into "Workers"
+
+### Workers
+
+#### Elements
+
+- [rectangle] "Invoicer"
+`;
+
+  it('joins the shapes on a connection’s own level when a name is on several', () => {
+    const scene = deserializeScene(TWICE);
+    const on = new Map(scene.elements.map((el) => [el.id, el.diagramId]));
+    const arrows = scene.elements.filter((el): el is LinearElement => el.type === 'arrow');
+    expect(arrows).toHaveLength(2);
+    expect(new Set(arrows.map((a) => a.diagramId)).size).toBe(2);
+    for (const a of arrows) {
+      expect(on.get(a.startBinding!.elementId)).toBe(a.diagramId);
+      expect(on.get(a.endBinding!.elementId)).toBe(a.diagramId);
+    }
+    expect(checkMarkdown(TWICE)).toEqual([]);
+  });
+
+  it('keeps levels of the same title apart, each in its own system', () => {
+    const scene = deserializeScene(TWICE);
+    const inside = scene.diagrams
+      .filter((d) => d.title === 'Workers')
+      .map((d) => ({
+        system: scene.diagrams.find((p) => p.id === d.parentDiagramId)!.title,
+        opensFrom: scene.elements.find((el) => el.id === d.parentPortalId)!.diagramId,
+        parent: d.parentDiagramId,
+        shapes: scene.elements
+          .filter((el) => el.diagramId === d.id && el.type === 'text')
+          .map((el) => (el as TextElement).text),
+      }));
+    expect(inside.map((d) => [d.system, d.shapes])).toEqual([
+      ['Orders', ['Packer']],
+      ['Billing', ['Invoicer']],
+    ]);
+    for (const d of inside) expect(d.opensFrom).toBe(d.parent);
+    // And back to the same text
+    expect(serializeScene(scene).match(/#+ Workers/g)).toHaveLength(2);
+  });
+
+  it('drops a connection between levels, and the check says so', () => {
+    const across = TWICE.replace('- "API" --> "Stripe"', '- "API" --> "Invoicer"');
+    const scene = deserializeScene(across);
+    expect(scene.elements.filter((el) => el.type === 'arrow')).toHaveLength(1);
+    expect(checkMarkdown(across).map((p) => p.message)).toEqual([
+      expect.stringContaining('connection to "Invoicer", which is on another level (dropped)'),
+    ]);
   });
 });

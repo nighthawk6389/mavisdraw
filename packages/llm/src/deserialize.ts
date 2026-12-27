@@ -162,7 +162,7 @@ function labelText({ label, details }: ParsedShape): string {
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
-const KEPT_SHAPES = new Set(['ellipse', 'diamond', 'cylinder', 'queue']);
+const KEPT_SHAPES = new Set(['ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
 
 interface ParsedPortal {
   id: string;
@@ -180,10 +180,17 @@ interface ParsedConnection {
   diagramId: string;
 }
 
+interface ParsedDiagram {
+  id: string;
+  title: string;
+  parentId: string | null;
+  level: number;
+}
+
 class ParseContext {
   rootTitle = 'Untitled';
-  diagrams: Map<string, { id: string; title: string; parentId: string | null; level: number }> =
-    new Map();
+  /** The nested sections, in order. Several can have the same title (on different levels). */
+  diagrams: ParsedDiagram[] = [];
   shapes: ParsedShape[] = [];
   portals: ParsedPortal[] = [];
   connections: ParsedConnection[] = [];
@@ -218,7 +225,7 @@ class ParseContext {
         : this.rootDiagramId;
 
     const id = genId();
-    this.diagrams.set(title, { id, title, parentId, level });
+    this.diagrams.push({ id, title, parentId, level });
     this.diagramStack.push({ id, level });
     this.currentDiagramId = id;
   }
@@ -282,7 +289,9 @@ class ParseContext {
       const url = webAddress(written);
       return url ? { link: url } : {};
     }
-    const id = this.diagrams.get(title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
+    const id =
+      this.diagrams.find((d) => d.title === title)?.id ??
+      (title === this.rootTitle ? this.rootDiagramId : null);
     return id ? { link: diagramLink(id) } : {};
   }
 
@@ -308,8 +317,14 @@ class ParseContext {
       updatedAt: now,
     };
 
-    // Build label -> element id map for resolving connections
-    const labelToId = new Map<string, string>();
+    // Who's called what, level by level: the same name on two levels is two
+    // shapes, and a connection joins the ones on its own level
+    const labelToId = new Map<string, Map<string, string>>();
+    const called = (diagramId: string, label: string, id: string) => {
+      const here = labelToId.get(diagramId) ?? new Map<string, string>();
+      here.set(label, id);
+      labelToId.set(diagramId, here);
+    };
 
     const elements: MavisElement[] = [];
     const allDiagrams: Diagram[] = [];
@@ -332,7 +347,7 @@ class ParseContext {
     });
 
     // Nested diagrams
-    for (const [, d] of this.diagrams) {
+    for (const d of this.diagrams) {
       allDiagrams.push({
         id: d.id,
         projectId: 'project_1',
@@ -366,7 +381,7 @@ class ParseContext {
         row++;
       }
 
-      labelToId.set(s.label, s.id);
+      called(s.diagramId, s.label, s.id);
 
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
@@ -410,7 +425,20 @@ class ParseContext {
       el.boundElements = [{ id: textId, type: 'text' }];
     }
 
-    // Create portals
+    // Create portals. Each opens the section of its own level's that's called
+    // that (two of the same title: one each), else any that is
+    const opened = new Set<string>();
+    const sectionFor = (portal: ParsedPortal): string => {
+      const titled = this.diagrams.filter((d) => d.title === portal.targetDiagramTitle);
+      const under = titled.filter((d) => d.parentId === portal.diagramId);
+      const section =
+        under.find((d) => !opened.has(d.id)) ??
+        under[0] ??
+        titled.find((d) => !opened.has(d.id)) ??
+        titled[0];
+      if (section) opened.add(section.id);
+      return section?.id ?? '';
+    };
     for (const p of this.portals) {
       const x = 100 + col * GRID_X;
       const y = 100 + row * GRID_Y;
@@ -420,11 +448,7 @@ class ParseContext {
         row++;
       }
 
-      labelToId.set(p.label, p.id);
-
-      const targetDiagram = p.targetDiagramTitle
-        ? this.diagrams.get(p.targetDiagramTitle)
-        : null;
+      called(p.diagramId, p.label, p.id);
 
       const portal: PortalElement = {
         ...baseProps,
@@ -435,7 +459,7 @@ class ParseContext {
         y,
         width: 180,
         height: 80,
-        targetDiagramId: targetDiagram?.id ?? '',
+        targetDiagramId: sectionFor(p),
         label: p.label,
         thumbnailDataUrl: null,
         portalStyle: 'card',
@@ -447,16 +471,22 @@ class ParseContext {
 
     // Create connections (arrows)
     for (const c of this.connections) {
-      const fromId = labelToId.get(c.fromLabel);
-      const toId = labelToId.get(c.toLabel);
-      if (!fromId || !toId) continue;
+      // Written under another level than the one they're both on: there
+      const joins = (names: Map<string, string> | undefined) =>
+        !!names?.has(c.fromLabel) && names.has(c.toLabel);
+      const diagramId = joins(labelToId.get(c.diagramId))
+        ? c.diagramId
+        : [...labelToId].find(([, names]) => joins(names))?.[0];
+      if (diagramId === undefined) continue;
+      const fromId = labelToId.get(diagramId)!.get(c.fromLabel)!;
+      const toId = labelToId.get(diagramId)!.get(c.toLabel)!;
 
       const arrowId = genId();
       const arrow: LinearElement = {
         ...baseProps,
         id: arrowId,
         type: 'arrow',
-        diagramId: c.diagramId,
+        diagramId,
         x: 0,
         y: 0,
         width: 0,
@@ -480,7 +510,7 @@ class ParseContext {
           ...baseProps,
           id: textId,
           type: 'text',
-          diagramId: c.diagramId,
+          diagramId,
           x: 0,
           y: 0,
           width: 100,

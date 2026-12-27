@@ -4129,10 +4129,11 @@ function labelText({ label, details }) {
   return plain(labelName(under)) === plain(label) ? under : `${label}
 ${under}`;
 }
-var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "cylinder", "queue"]);
+var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "triangle", "cylinder", "queue"]);
 var ParseContext = class {
   rootTitle = "Untitled";
-  diagrams = /* @__PURE__ */ new Map();
+  /** The nested sections, in order. Several can have the same title (on different levels). */
+  diagrams = [];
   shapes = [];
   portals = [];
   connections = [];
@@ -4157,7 +4158,7 @@ var ParseContext = class {
     }
     const parentId = this.diagramStack.length > 0 ? this.diagramStack[this.diagramStack.length - 1].id : this.rootDiagramId;
     const id = genId();
-    this.diagrams.set(title, { id, title, parentId, level });
+    this.diagrams.push({ id, title, parentId, level });
     this.diagramStack.push({ id, level });
     this.currentDiagramId = id;
   }
@@ -4210,7 +4211,7 @@ var ParseContext = class {
       const url = webAddress(written);
       return url ? { link: url } : {};
     }
-    const id = this.diagrams.get(title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
+    const id = this.diagrams.find((d) => d.title === title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
     return id ? { link: diagramLink(id) } : {};
   }
   toScene() {
@@ -4235,6 +4236,11 @@ var ParseContext = class {
       updatedAt: now
     };
     const labelToId = /* @__PURE__ */ new Map();
+    const called = (diagramId, label, id) => {
+      const here = labelToId.get(diagramId) ?? /* @__PURE__ */ new Map();
+      here.set(label, id);
+      labelToId.set(diagramId, here);
+    };
     const elements = [];
     const allDiagrams = [];
     allDiagrams.push({
@@ -4252,7 +4258,7 @@ var ParseContext = class {
       createdAt: now,
       updatedAt: now
     });
-    for (const [, d] of this.diagrams) {
+    for (const d of this.diagrams) {
       allDiagrams.push({
         id: d.id,
         projectId: "project_1",
@@ -4281,7 +4287,7 @@ var ParseContext = class {
         col = 0;
         row++;
       }
-      labelToId.set(s.label, s.id);
+      called(s.diagramId, s.label, s.id);
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
         ...baseProps,
@@ -4319,6 +4325,14 @@ var ParseContext = class {
       elements.push(text);
       el.boundElements = [{ id: textId, type: "text" }];
     }
+    const opened = /* @__PURE__ */ new Set();
+    const sectionFor = (portal) => {
+      const titled = this.diagrams.filter((d) => d.title === portal.targetDiagramTitle);
+      const under = titled.filter((d) => d.parentId === portal.diagramId);
+      const section = under.find((d) => !opened.has(d.id)) ?? under[0] ?? titled.find((d) => !opened.has(d.id)) ?? titled[0];
+      if (section) opened.add(section.id);
+      return section?.id ?? "";
+    };
     for (const p of this.portals) {
       const x = 100 + col * GRID_X;
       const y = 100 + row * GRID_Y;
@@ -4327,8 +4341,7 @@ var ParseContext = class {
         col = 0;
         row++;
       }
-      labelToId.set(p.label, p.id);
-      const targetDiagram = p.targetDiagramTitle ? this.diagrams.get(p.targetDiagramTitle) : null;
+      called(p.diagramId, p.label, p.id);
       const portal = {
         ...baseProps,
         id: p.id,
@@ -4338,7 +4351,7 @@ var ParseContext = class {
         y,
         width: 180,
         height: 80,
-        targetDiagramId: targetDiagram?.id ?? "",
+        targetDiagramId: sectionFor(p),
         label: p.label,
         thumbnailDataUrl: null,
         portalStyle: "card",
@@ -4348,15 +4361,17 @@ var ParseContext = class {
       elements.push(portal);
     }
     for (const c of this.connections) {
-      const fromId = labelToId.get(c.fromLabel);
-      const toId = labelToId.get(c.toLabel);
-      if (!fromId || !toId) continue;
+      const joins = (names) => !!names?.has(c.fromLabel) && names.has(c.toLabel);
+      const diagramId = joins(labelToId.get(c.diagramId)) ? c.diagramId : [...labelToId].find(([, names]) => joins(names))?.[0];
+      if (diagramId === void 0) continue;
+      const fromId = labelToId.get(diagramId).get(c.fromLabel);
+      const toId = labelToId.get(diagramId).get(c.toLabel);
       const arrowId = genId();
       const arrow2 = {
         ...baseProps,
         id: arrowId,
         type: "arrow",
-        diagramId: c.diagramId,
+        diagramId,
         x: 0,
         y: 0,
         width: 0,
@@ -4378,7 +4393,7 @@ var ParseContext = class {
           ...baseProps,
           id: textId,
           type: "text",
-          diagramId: c.diagramId,
+          diagramId,
           x: 0,
           y: 0,
           width: 100,
@@ -4419,7 +4434,7 @@ var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "t
 function checkMarkdown(markdown) {
   const problems = [];
   const patterns = new Set(Object.keys(STENCIL_KIND));
-  const defined = /* @__PURE__ */ new Map();
+  const levels = [/* @__PURE__ */ new Map()];
   const headings = /* @__PURE__ */ new Set();
   const drills = [];
   const links = [];
@@ -4435,6 +4450,7 @@ function checkMarkdown(markdown) {
       else if (/^connections$/i.test(title)) section = "connections";
       else {
         section = null;
+        if (!/^Architecture:/i.test(title)) levels.push(/* @__PURE__ */ new Map());
         headings.add(title.replace(/^Architecture:\s*/i, ""));
       }
       return;
@@ -4469,10 +4485,11 @@ function checkMarkdown(markdown) {
       if (pattern && type !== "rectangle") {
         problems.push({ line: line2, message: `"${name}": a pattern only applies to [rectangle]` });
       }
+      const defined = levels[levels.length - 1];
       if (defined.has(name)) {
         problems.push({
           line: line2,
-          message: `"${name}" is defined twice (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
+          message: `"${name}" is defined twice on this level (also line ${defined.get(name)}): connections can only reach one of them; name them apart`
         });
       } else {
         defined.set(name, line2);
@@ -4481,17 +4498,26 @@ function checkMarkdown(markdown) {
       if (drill) drills.push({ title: drill, line: line2 });
     } else if (section === "connections") {
       const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line: line2 });
+      if (c) connections.push({ from: c[1], to: c[2], line: line2, level: levels.length - 1 });
     }
   });
   for (const c of connections) {
-    for (const name of [c.from, c.to]) {
-      if (!defined.has(name)) {
-        problems.push({
-          line: c.line,
-          message: `connection to "${name}", which isn't defined (dropped)`
-        });
-      }
+    const names = [c.from, c.to];
+    if (names.every((n) => levels[c.level].has(n))) continue;
+    if (levels.some((level) => names.every((n) => level.has(n)))) continue;
+    const undefinedNames = names.filter((n) => !levels.some((level) => level.has(n)));
+    for (const name of undefinedNames) {
+      problems.push({
+        line: c.line,
+        message: `connection to "${name}", which isn't defined (dropped)`
+      });
+    }
+    if (undefinedNames.length === 0) {
+      const away = names.find((n) => !levels[c.level].has(n));
+      problems.push({
+        line: c.line,
+        message: `connection to "${away}", which is on another level (dropped): connect the system it's in, or add "${away}" to this level's Elements too`
+      });
     }
   }
   for (const d of drills) {

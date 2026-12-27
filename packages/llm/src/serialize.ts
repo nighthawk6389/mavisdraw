@@ -56,7 +56,7 @@ export function serializeScene(scene: MavisDrawScene, projectName?: string): str
   lines.push('');
 
   // Render diagrams recursively starting from root
-  serializeDiagram(rootDiagramId, diagramMap, elementsByDiagram, elementMap, lines, 0);
+  serializeDiagram(rootDiagramId, diagramMap, elementsByDiagram, elementMap, lines, 0, new Set());
 
   return lines.join('\n');
 }
@@ -76,9 +76,12 @@ function serializeDiagram(
   elementMap: Map<string, MavisElement>,
   lines: string[],
   depth: number,
+  /** Written already: a diagram two systems open into (or one round in a circle) is written once. */
+  written: Set<string>,
 ): void {
   const diagram = diagramMap.get(diagramId);
-  if (!diagram) return;
+  if (!diagram || written.has(diagramId)) return;
+  written.add(diagramId);
 
   const diagramElements = elementsByDiagram.get(diagramId) ?? [];
   const headingPrefix = '#'.repeat(Math.min(depth + 2, 6));
@@ -197,6 +200,7 @@ function serializeDiagram(
         elementMap,
         lines,
         depth + 1,
+        written,
       );
     }
   }
