@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
+import { deflateRawSync } from 'zlib';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 import { choose } from './helpers/select';
 import { fromMore } from './helpers/topBar';
@@ -160,6 +161,32 @@ test.describe('Import', () => {
     await expect(input).toBeAttached();
     expect(await input.getAttribute('type')).toBe('file');
     expect(await input.getAttribute('accept')).toContain('.mavisdraw');
+  });
+
+  test('imports a draw.io file saved compressed', async ({ page }) => {
+    const model =
+      '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+      '<mxCell id="a" value="Ledger" style="rounded=1;" vertex="1" parent="1">' +
+      '<mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel>';
+    const packed = deflateRawSync(encodeURIComponent(model)).toString('base64');
+    await page.locator('#import-file-input').setInputFiles({
+      name: 'old.drawio',
+      mimeType: 'application/xml',
+      buffer: Buffer.from(
+        `<mxfile compressed="true"><diagram name="Page-1">${packed}</diagram></mxfile>`,
+      ),
+    });
+    await expect(page.getByTestId('toast')).toContainText('Imported 1 shape');
+    const words = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getActiveElements: () => Array<{ type: string; text?: string }> };
+        }
+      ).__MAVISDRAW__
+        .getActiveElements()
+        .flatMap((el) => (el.type === 'text' ? [el.text] : [])),
+    );
+    expect(words).toEqual(['Ledger']);
   });
 
   test('imports .mavisdraw file via file input', async ({ page }) => {

@@ -153,7 +153,7 @@ export async function importScene(
         break;
       }
       case 'drawio': {
-        const result = compat.importFromDrawio(content as string);
+        const result = compat.importFromDrawio(await compat.inflateDrawio(content as string));
         ({ diagrams, elements } = result);
         break;
       }

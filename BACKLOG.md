@@ -268,7 +268,6 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 **Text formatting, still to do**:
 
 - **Names of nested systems and frames can't be formatted**: they're names, kept as plain text; only free text and the labels in shapes and on connectors have bold, links and such.
-- **draw.io files with compressed pages don't import** (`packages/compat/src/drawio/import.ts`): a page saved compressed (File > Properties, and the default in older versions) holds its model deflated and base64-coded, and the import says there are no shapes. `DecompressionStream` could read it, but the importer isn't async.
 
 **Links on shapes, still to do**:
 

@@ -34,6 +34,7 @@ function generateId(): string {
 /**
  * Parse draw.io XML and convert to MavisDraw elements.
  * Uses browser DOMParser (no external XML library needed).
+ * A file that may be compressed goes through `inflateDrawio` first.
  * Multi-page: each <diagram> element → separate MavisDraw Diagram.
  */
 export function importFromDrawio(xmlString: string): {
