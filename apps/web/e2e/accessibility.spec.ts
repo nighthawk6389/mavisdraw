@@ -95,9 +95,14 @@ test.describe('Accessibility', () => {
     await expect(style).toBeVisible();
     await expect(style.getByRole('slider', { name: 'Opacity' })).toBeVisible();
     await expect(style.getByRole('textbox', { name: 'Stroke colour (hex)' })).toBeVisible();
-    await expect(style.getByRole('button', { name: 'Solid' })).toHaveAttribute(
+    // The fill and the line, told apart
+    await expect(style.getByRole('button', { name: 'Solid', exact: true })).toHaveAttribute(
       'aria-pressed',
       'false',
+    );
+    await expect(style.getByRole('button', { name: 'Solid line', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     );
     await page.keyboard.press('Alt+1');
     await expect(page.getByRole('complementary', { name: 'Diagrams' })).toBeVisible();

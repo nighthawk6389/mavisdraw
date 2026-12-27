@@ -120,10 +120,11 @@ export function StrokeWidths({
   );
 }
 
+// ("Line": a fill can be solid too, in the same panel)
 const STROKE_STYLES: { value: StrokeStyle; label: string; dash?: string }[] = [
-  { value: 'solid', label: 'Solid' },
-  { value: 'dashed', label: 'Dashed', dash: '6 4' },
-  { value: 'dotted', label: 'Dotted', dash: '0.1 4.5' },
+  { value: 'solid', label: 'Solid line' },
+  { value: 'dashed', label: 'Dashed line', dash: '6 4' },
+  { value: 'dotted', label: 'Dotted line', dash: '0.1 4.5' },
 ];
 
 export function StrokeStyles({

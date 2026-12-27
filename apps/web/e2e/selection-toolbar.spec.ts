@@ -108,7 +108,7 @@ test.describe('The toolbar by the selection', () => {
     await toolbar(page).getByRole('button', { name: 'Line colour', exact: true }).click();
     const palette = page.getByTestId('selection-palette');
     await palette.getByRole('button', { name: 'Extra bold' }).click();
-    await palette.getByRole('button', { name: 'Dashed' }).click();
+    await palette.getByRole('button', { name: 'Dashed line' }).click();
     expect((await elements(page))[0]).toMatchObject({ strokeWidth: 6, strokeStyle: 'dashed' });
     await page.keyboard.press('Control+z');
     expect((await elements(page))[0]).toMatchObject({ strokeWidth: 6, strokeStyle: 'solid' });

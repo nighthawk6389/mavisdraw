@@ -44,10 +44,9 @@ test.describe('Toolbar', () => {
 
   test('displays all tool buttons', async ({ page }) => {
     const toolbar = page.getByTestId('toolbar');
-    const buttons = toolbar.locator('button');
-    const count = await buttons.count();
-    // 16 tools, the shape library, the diagram tree and the View menu
-    expect(count).toBe(19);
+    // 16 tools, the shapes menu, the shape library, the diagram tree and the View menu
+    await expect(toolbar.locator('button')).toHaveCount(20);
+    await expect(toolbar.getByRole('button', { name: 'More shapes' })).toBeVisible();
   });
 
   test('clicking a tool button activates it', async ({ page }) => {
