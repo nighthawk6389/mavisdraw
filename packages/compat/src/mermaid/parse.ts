@@ -5,7 +5,7 @@
  * labelled/dotted/thick/bidirectional links, chains (`a --> b --> c`),
  * `&` fan-out, nested `subgraph … end` blocks, and comments. Styling
  * statements (`classDef`, `style`, `linkStyle`, `class`) are accepted and
- * ignored; `click` keeps the address a node opens.
+ * ignored; `click` keeps the address a node opens, and `a:::name` its class.
  */
 
 import { webLink } from '@mavisdraw/math';
@@ -30,6 +30,8 @@ export interface MermaidNode {
   shape: MermaidShape;
   /** Innermost subgraph the node belongs to, or null for the top level. */
   subgraph: string | null;
+  /** Its class (`a:::topic`): the pattern a map MavisDraw wrote has there. */
+  className?: string;
   /** The web page it opens (`click id href "…"`). */
   link?: string;
 }
@@ -133,6 +135,7 @@ interface NodeRef {
   id: string;
   label?: string;
   shape?: MermaidShape;
+  className?: string;
 }
 
 function parseNodeRef(input: string): { ref: NodeRef; rest: string } | null {
@@ -168,8 +171,9 @@ function parseNodeRef(input: string): { ref: NodeRef; rest: string } | null {
   }
 
   // Inline class assignment: A:::important
-  rest = rest.replace(/^:::[\w-]+/, '');
-  return { ref: { id, label, shape }, rest };
+  const inline = /^:::([\w-]+)/.exec(rest);
+  if (inline) rest = rest.slice(inline[0].length);
+  return { ref: { id, label, shape, className: inline?.[1] }, rest };
 }
 
 function parseNodeGroup(input: string): { refs: NodeRef[]; rest: string } | null {
@@ -281,11 +285,13 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
         label: ref.label ?? ref.id,
         shape: ref.shape ?? 'rect',
         subgraph: current,
+        ...(ref.className ? { className: ref.className } : {}),
       });
       return;
     }
     if (ref.label !== undefined) existing.label = ref.label;
     if (ref.shape !== undefined) existing.shape = ref.shape;
+    if (ref.className !== undefined) existing.className = ref.className;
     // First subgraph a node appears in claims it
     if (existing.subgraph === null && current !== null) existing.subgraph = current;
   };

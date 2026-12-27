@@ -10,6 +10,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
+import { patternStyles } from './pattern';
 
 /**
  * Convert MavisDraw elements to draw.io XML format.
@@ -218,6 +219,7 @@ function shapeToMxCell(
         styles.set('size', '18');
       } else if (rect.roundness > 0) styles.set('rounded', '1');
       else styles.set('rounded', '0');
+      for (const [key, value] of patternStyles(rect)) styles.set(key, value);
       break;
     }
   }
@@ -225,9 +227,9 @@ function shapeToMxCell(
   styles.set('whiteSpace', 'wrap');
   styles.set('html', '1');
 
-  if (el.backgroundColor !== 'transparent') {
-    styles.set('fillColor', el.backgroundColor);
-  }
+  // (Left out, draw.io would fill it with its own colour)
+  const filled = el.fillStyle !== 'none' && el.backgroundColor !== 'transparent';
+  styles.set('fillColor', filled ? el.backgroundColor : 'none');
   styles.set('strokeColor', el.strokeWidth > 0 ? el.strokeColor : 'none');
   styles.set('strokeWidth', String(Math.max(1, el.strokeWidth)));
   if (el.strokeStyle === 'dashed') styles.set('dashed', '1');

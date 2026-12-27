@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import { STENCILS } from '@mavisdraw/export/library';
 import { exportToMermaid, parseMermaidFlowchart, type MermaidGraph } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -71,6 +72,59 @@ describe('exporting a map as Mermaid', () => {
     expect(b.edges).toContain('Web App solid> Checkout Backend ');
     expect(b.edges).toContain('API Gateway solid> Orders Service gRPC');
     expect(b.edges).toContain('Orders Service thick> Orders DB ');
+  });
+
+  it('patterns come out as Mermaid’s nearest shape, and back as themselves', async () => {
+    const ids = STENCILS.map((s) => s.id);
+    await importMermaidGraph(
+      parseMermaidFlowchart(
+        [
+          'flowchart LR',
+          ...ids.map((id) => `  n_${id}["The ${id}"]:::${id}`),
+          '  jobs[Jobs]:::queue',
+          '  jobs --> n_topic',
+        ].join('\n'),
+      ),
+      { x: 0, y: 0 },
+    );
+    const drawn = () => {
+      const all = [...useElementsStore.getState().elements.values()];
+      return Object.fromEntries(
+        all
+          .filter((el): el is TextElement => el.type === 'text')
+          .map((label) => {
+            const shape = all.find((el) => el.id === label.containerId)!;
+            return [
+              label.text,
+              shape.type === 'rectangle' ? (shape as RectangleElement).stencil : shape.type,
+            ];
+          }),
+      );
+    };
+    const want = { ...Object.fromEntries(ids.map((id) => [`The ${id}`, id])), Jobs: 'queue' };
+    expect(drawn()).toEqual(want);
+
+    const text = exportToMermaid(ROOT, byDiagram());
+    expect(text).toContain('the_topic[/"The topic"/]:::topic');
+    expect(text).toContain('the_cache[("The cache")]:::cache');
+    expect(text).toContain('the_gateway{{"The gateway"}}:::gateway');
+    expect(text).toContain('jobs[("Jobs")]:::queue');
+    useElementsStore.setState({ elements: new Map() });
+    await importMermaidGraph(parseMermaidFlowchart(text), { x: 0, y: 0 });
+    expect(drawn()).toEqual(want);
+  });
+
+  it('someone else’s classes don’t change what a shape is', async () => {
+    await importMermaidGraph(
+      parseMermaidFlowchart(`flowchart LR
+        a{Valid?}:::filter --> b[Next]:::important`),
+      { x: 0, y: 0 },
+    );
+    const shapes = [...useElementsStore.getState().elements.values()].filter(
+      (el) => el.type === 'diamond' || el.type === 'rectangle',
+    );
+    expect(shapes.map((el) => el.type).sort()).toEqual(['diamond', 'rectangle']);
+    expect(shapes.some((el) => 'stencil' in el && el.stencil)).toBe(false);
   });
 
   it('names Mermaid would misread are quoted, ids are its own words never', async () => {

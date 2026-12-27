@@ -32,6 +32,7 @@
     "build:skill": "node scripts/build-skill.mjs"
   },
   "dependencies": {
+    "@mavisdraw/export": "workspace:*",
     "@mavisdraw/math": "workspace:*",
     "@mavisdraw/types": "workspace:*",
     "yaml": "^2.9.1"
@@ -41,7 +42,6 @@
     "jsdom": "^28.1.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0",
-    "@mavisdraw/export": "workspace:*",
     "@mavisdraw/llm": "workspace:*"
   }
 }

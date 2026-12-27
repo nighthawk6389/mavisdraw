@@ -25,6 +25,7 @@ import {
   mapStrokeStyle,
   mapRoundness,
 } from './mapping';
+import { patternOf } from './pattern';
 
 let idCounter = 0;
 function generateId(): string {
@@ -598,6 +599,7 @@ function convertCell(
   };
 
   const elementType = inferElementType(style, cell.edge);
+  const pattern = patternOf(style);
 
   switch (elementType) {
     case 'rectangle':
@@ -615,6 +617,7 @@ function convertCell(
                 : {}),
             }
           : {}),
+        ...(pattern ? { stencil: pattern } : {}),
       } as RectangleElement;
 
     case 'ellipse':

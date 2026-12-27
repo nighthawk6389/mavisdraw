@@ -157,14 +157,31 @@ export interface MermaidImportOptions {
    * component it shows (shapes for one thing on several levels are one
    * component), or `type: 'text'` for a note: free text, not a shape.
    */
-  nodeExtras?: (nodeId: string) =>
-    | {
-        type?: 'rectangle' | 'cylinder' | 'queue' | 'text';
-        stencil?: StencilId;
-        icon?: string;
-        componentId?: string;
-      }
-    | undefined;
+  nodeExtras?: (nodeId: string) => NodeExtras | undefined;
+}
+
+interface NodeExtras {
+  type?: 'rectangle' | 'cylinder' | 'queue' | 'text';
+  stencil?: StencilId;
+  icon?: string;
+  componentId?: string;
+}
+
+/**
+ * What a node is drawn as, besides what Mermaid says: what the caller knows
+ * of it, or the pattern its class names (`orders:::topic`, as an exported map
+ * has). A decision stays one, whatever its class.
+ */
+function extrasOf(
+  node: MermaidNode | undefined,
+  options: MermaidImportOptions,
+): NodeExtras | undefined {
+  if (!node) return undefined;
+  const known = options.nodeExtras?.(node.id);
+  if (known || !node.className || node.shape === 'diamond') return known;
+  if (node.className === 'queue') return { type: 'queue' };
+  if (node.className === 'sticky-note' || !stencilById(node.className)) return undefined;
+  return { type: 'rectangle', stencil: node.className as StencilId };
 }
 
 /** The things on each level of a Mermaid map, and the links between them. */
@@ -185,7 +202,7 @@ function collectLevels(
     add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...PORTAL_SIZE });
   }
   for (const node of graph.nodes.values()) {
-    const extras = options.nodeExtras?.(node.id);
+    const extras = extrasOf(node, options);
     add(node.subgraph, {
       key: node.id,
       label: node.label,
@@ -296,7 +313,7 @@ async function buildLevel(
       continue;
     }
 
-    const extras = options.nodeExtras?.(entity.key);
+    const extras = extrasOf(graph.nodes.get(entity.key), options);
     if (extras?.type === 'text') {
       // A note: free text where the layout put it, not a component
       const base = store.createElement('text', diagramId, x, y, entity.width, entity.height);

@@ -109,7 +109,11 @@ space beside a person's head or outside a hexagon doesn't select the shape.
   an outside system is external; a person is a person. A kind set by hand wins.
 - **The AI's view of a map** ([llm-markdown-syntax.md](llm-markdown-syntax.md)) names it:
   `- [rectangle] "order-placed" (pattern: topic)`.
-- **Exports**: PNG, SVG, PDF and README embeds draw the pattern. Mermaid, draw.io, Excalidraw and
-  Miro files get a plain box with the label (an outside system is a stadium in Mermaid). A Mermaid
-  export keeps nested systems as subgraphs, so pasted back it's the same map; in a draw.io export a
-  nested system is a box that opens its own page.
+- **Exports**: PNG, SVG, PDF and README embeds draw the pattern, and so does a draw.io file, which
+  brings the drawing along. Mermaid gets its nearest shape (a topic is slanted, a cache is a
+  cylinder, a gateway a hexagon) and the pattern as a class, `orders[/"orders"/]:::topic`.
+  Excalidraw and Miro files get a plain box with the label. Imported again, draw.io and Mermaid
+  files have the same patterns, and nested systems come back too: Mermaid has them as subgraphs,
+  draw.io as boxes that open their own page.
+- **Imports**: draw.io's own integration patterns (router, splitter, message filter…) and its actor
+  become the matching pattern, and so does any Mermaid node whose class is a pattern's name.

@@ -3,6 +3,7 @@ import type {
   MavisElement,
   PortalElement,
   RectangleElement,
+  StencilId,
   TextElement,
 } from '@mavisdraw/types';
 import { webLink } from '@mavisdraw/math';
@@ -30,7 +31,40 @@ function quoted(text: string): string {
 /** An edge label: as a node's, and never a `|`, which would end it. */
 const edgeLabel = (text: string) => quoted(text.replace(/\|/g, '/'));
 
-/** How a shape is written in Mermaid: its delimiters around the label. */
+/**
+ * The nearest thing Mermaid has to each pattern: messages travel in slanted
+ * boxes, stores are cylinders, whatever decides where things go is a hexagon,
+ * and what works on them has double sides.
+ */
+const PATTERN_SHAPES: Partial<Record<StencilId, [string, string]>> = {
+  topic: ['[/', '/]'],
+  'event-log': ['[/', '/]'],
+  'dead-letter': ['[/', '/]'],
+  'message-bus': ['[/', '/]'],
+  message: ['>', ']'],
+  router: ['{{', '}}'],
+  gateway: ['{{', '}}'],
+  splitter: ['[[', ']]'],
+  aggregator: ['[[', ']]'],
+  translator: ['[[', ']]'],
+  filter: ['[[', ']]'],
+  function: ['[[', ']]'],
+  'scheduled-job': ['[[', ']]'],
+  cache: ['[(', ')]'],
+  'object-store': ['[(', ')]'],
+  'search-index': ['[(', ')]'],
+  warehouse: ['[(', ')]'],
+  'external-system': ['([', '])'],
+  person: ['((', '))'],
+  'web-client': ['(', ')'],
+  'mobile-client': ['(', ')'],
+};
+
+/**
+ * How a shape is written in Mermaid: its delimiters around the label. What it
+ * is exactly goes along as a class (`:::topic`), which Mermaid passes over
+ * and MavisDraw reads back.
+ */
 function node(el: MavisElement, label: string): string {
   const q = quoted(label);
   switch (el.type) {
@@ -39,13 +73,14 @@ function node(el: MavisElement, label: string): string {
     case 'diamond':
       return `{${q}}`;
     case 'cylinder':
-    case 'queue':
       return `[(${q})]`;
+    case 'queue':
+      return `[(${q})]:::queue`;
     case 'rectangle': {
       const rect = el as RectangleElement;
-      // An outside system reads as one
-      if (rect.stencil === 'external-system') return `([${q}])`;
-      return rect.roundness > 0 && !rect.stencil ? `(${q})` : `[${q}]`;
+      const pattern = rect.stencil && PATTERN_SHAPES[rect.stencil];
+      if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
+      return rect.roundness > 0 ? `(${q})` : `[${q}]`;
     }
     default:
       return `[${q}]`;
