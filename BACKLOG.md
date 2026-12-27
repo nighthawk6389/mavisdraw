@@ -268,7 +268,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 **Links on shapes, still to do**:
 
-- **A component's own links** (its panel's "Links", kept in the model) have no badge on the canvas (`apps/web/src/components/links/LinkLayer.tsx`), so the same word means two things.
+- **A component's own links** (its panel's "Links") have a badge in the editor, but not in embeds, published pages or exports: those are drawn from the shapes alone (`packages/export/src/svgMarkup.ts`), without the model.
 - **Proposals can't set or remove a link**: `propose_map` says so in its notes instead (`apps/server/src/services/mapDiff.ts`).
 
 ### Testing / CI

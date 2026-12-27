@@ -252,6 +252,21 @@ test.describe('The model in the editor', () => {
       'href',
       'https://wiki.example.com/api',
     );
+    // On the canvas too, by its shape: opened there; with another, they're listed
+    const badge = page.getByTestId('link-badge');
+    await expect(badge).toHaveAttribute('href', 'https://wiki.example.com/api');
+    await expect(badge).toHaveAccessibleName('Open Runbook');
+    await panel.getByLabel('Link name').fill('Dashboard');
+    await panel.getByLabel('Link address').fill('https://grafana.example.com/api');
+    await panel.getByRole('button', { name: 'Add' }).click();
+    await expect(badge).toHaveAccessibleName('2 links');
+    await badge.click();
+    const list = page.getByTestId('link-list').getByRole('link');
+    await expect(list).toHaveText(['Runbook', 'Dashboard']);
+    await expect(list.last()).toHaveAttribute('href', 'https://grafana.example.com/api');
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(badge).toBeFocused();
     // Tags: Enter (or a comma) adds one, × removes it
     const tagInput = panel.getByLabel('Add a tag');
     await tagInput.fill('public');

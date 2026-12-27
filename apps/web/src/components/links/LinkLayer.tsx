@@ -1,12 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Link2 } from 'lucide-react';
+import { ArrowUpRight, Link2, List } from 'lucide-react';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useLayerStore } from '../../stores/layerStore';
+import { useModelStore } from '../../stores/modelStore';
 import { usePresentStore } from '../../stores/presentStore';
 import { useVersionStore } from '../../stores/versionStore';
 import { useViewportStore } from '../../stores/viewportStore';
 import {
+  componentLinks,
   linkSpotsKey,
   openLink,
   readLinkSpots,
@@ -26,7 +28,8 @@ const MIN_ZOOM = 0.25;
 const LINGER_MS = 300;
 
 /**
- * A badge on each linked shape that opens its link, and one that comes up by
+ * A badge on each linked shape that opens its link (or, with its
+ * component's links from the panel, lists them all), and one that comes up by
  * linked words when they're pointed at (pressing the words themselves picks
  * up what they're written in, as pressing any others does). They're real
  * links over the canvas, so the browser does what it does with links: shows where one
@@ -45,12 +48,20 @@ export default function LinkLayer({ editingId }: { editingId: string | null }) {
     () => new Set(layers.filter((l) => !l.isVisible).map((l) => l.id)),
     [layers],
   );
-  const key = useElementsStore((s) => linkSpotsKey(s.elements, diagramId, hidden));
+  const model = useModelStore((s) => s.model);
+  const ofComponents = useMemo(() => componentLinks(model), [model]);
+  const key = useElementsStore((s) => linkSpotsKey(s.elements, diagramId, hidden, ofComponents));
   const badges = useMemo(
     () =>
       readLinkSpots(key).flatMap((spot) => {
-        const link = shownLink(spot.link, diagrams, useElementsStore.getState().elements);
-        return link ? [{ spot, link }] : [];
+        const own = shownLink(spot.link, diagrams, useElementsStore.getState().elements);
+        const links = [
+          ...(own ? [own] : []),
+          ...(spot.component ?? [])
+            .filter((l) => l.url !== own?.href)
+            .map((l): ShownLink => ({ name: l.label, href: l.url, diagramId: null })),
+        ];
+        return links.length > 0 ? [{ spot, links }] : [];
       }),
     [key, diagrams],
   );
@@ -144,19 +155,23 @@ export default function LinkLayer({ editingId }: { editingId: string | null }) {
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
     >
       <div ref={worldRef} className="absolute left-0 top-0">
-        {badges.map(({ spot, link }) => (
-          <LinkBadge
-            key={spot.id}
-            x={spot.x}
-            y={spot.y}
-            dx={spot.dx}
-            dy={spot.dy}
-            name={link.name}
-            href={link.href}
-            diagramId={link.diagramId}
-            shapeId={link.shapeId}
-          />
-        ))}
+        {badges.map(({ spot, links }) =>
+          links.length > 1 ? (
+            <LinksBadge key={spot.id} spot={spot} links={links} />
+          ) : (
+            <LinkBadge
+              key={spot.id}
+              x={spot.x}
+              y={spot.y}
+              dx={spot.dx}
+              dy={spot.dy}
+              name={links[0].name}
+              href={links[0].href}
+              diagramId={links[0].diagramId}
+              shapeId={links[0].shapeId}
+            />
+          ),
+        )}
         {words.map(({ spot, link }) => (
           <WordLink key={spot.id} spot={spot} link={link} />
         ))}
@@ -229,7 +244,7 @@ const LinkBadge = memo(function LinkBadge({
   dx,
   dy,
   ...link
-}: Omit<LinkSpot, 'id' | 'link' | 'to'> & ShownLink) {
+}: Pick<LinkSpot, 'x' | 'y' | 'dx' | 'dy'> & ShownLink) {
   const Icon = link.diagramId ? ArrowUpRight : Link2;
   return (
     <a
@@ -239,13 +254,97 @@ const LinkBadge = memo(function LinkBadge({
       data-tip-side="top"
       data-testid="link-badge"
       className="ui-link-badge"
-      style={{
-        transform:
-          `translate(calc(var(--zoom) * ${x}px + var(--badge) * ${dx}px - 50%), ` +
-          `calc(var(--zoom) * ${y}px + var(--badge) * ${dy}px - 50%)) scale(var(--badge))`,
-      }}
+      style={{ transform: `${badgePlace({ x, y, dx, dy })} scale(var(--badge))` }}
     >
       <Icon size={12} strokeWidth={2.25} aria-hidden="true" />
     </a>
   );
 });
+
+const badgePlace = ({ x, y, dx, dy }: Pick<LinkSpot, 'x' | 'y' | 'dx' | 'dy'>) =>
+  `translate(calc(var(--zoom) * ${x}px + var(--badge) * ${dx}px - 50%), ` +
+  `calc(var(--zoom) * ${y}px + var(--badge) * ${dy}px - 50%))`;
+
+/** A list this wide opens to the right of a badge nearer than that to the left edge. */
+const LIST_WIDTH = 240;
+
+/** The badge of a shape with several links: it lists them. */
+function LinksBadge({ spot, links }: { spot: LinkSpot; links: ShownLink[] }) {
+  const [open, setOpen] = useState<'left' | 'right' | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(null);
+      buttonRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    const layer = rootRef.current?.closest('[data-testid="link-layer"]');
+    const from = layer?.getBoundingClientRect().left ?? 0;
+    const at = buttonRef.current?.getBoundingClientRect().right ?? 0;
+    setOpen((was) => (was ? null : at - from < LIST_WIDTH + 8 ? 'right' : 'left'));
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`absolute left-0 top-0 size-5 ${open ? 'z-10' : ''}`}
+      style={{ transform: badgePlace(spot) }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={`${links.length} links`}
+        aria-expanded={open !== null}
+        data-tip={open ? undefined : links.map((l) => l.name).join(', ')}
+        data-tip-side="top"
+        data-testid="link-badge"
+        className="ui-link-badge"
+        style={{ transform: 'scale(var(--badge))' }}
+        onClick={toggle}
+      >
+        <List size={12} strokeWidth={2.25} aria-hidden="true" />
+      </button>
+      {open && (
+        <ul
+          data-testid="link-list"
+          className={`ui-popover pointer-events-auto absolute top-full mt-1 w-max p-1 ${
+            open === 'left' ? 'right-0' : 'left-0'
+          }`}
+          style={{ maxWidth: LIST_WIDTH }}
+          onClick={() => setOpen(null)}
+        >
+          {links.map((link, i) => {
+            const Icon = link.diagramId ? ArrowUpRight : Link2;
+            return (
+              <li key={`${link.href}:${i}`}>
+                <a
+                  {...linkProps(link)}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-ui-fg outline-none hover:bg-ui-hover focus-visible:bg-ui-hover"
+                >
+                  <Icon size={12} className="shrink-0 text-ui-accent" aria-hidden="true" />
+                  <span className="truncate">{link.name}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

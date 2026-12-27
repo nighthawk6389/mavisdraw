@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Diagram, MavisElement, TextElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, ProjectModel, TextElement } from '@mavisdraw/types';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useUIStore } from '../stores/uiStore';
 import {
+  componentLinks,
   editSelectionLink,
   linkFromText,
   linkSpotsKey,
@@ -190,6 +191,34 @@ describe('where the badges go', () => {
     // Above the label, wherever the connector goes
     store().updateElement(id, { x: 400 });
     expect(spots()[0].x - spot.x).toBeCloseTo(300);
+  });
+
+  it('is on the shapes of a component with links of its own, wherever it’s drawn', () => {
+    const [id, both, bare] = [
+      add('rectangle'),
+      add('rectangle', { link: 'https://a.dev/' }),
+      add('rectangle'),
+    ];
+    const component = (elementId: string, urls: string[]) => ({
+      links: urls.map((url) => ({ label: 'Runbook', url })),
+      appearances: [{ diagramId: 'root', elementId, path: [] }],
+    });
+    const model = {
+      components: [
+        component(id, ['https://wiki.dev/x', 'javascript:alert(1)']),
+        component(both, ['https://wiki.dev/y']),
+        component(bare, ['javascript:alert(1)']),
+      ],
+      relationships: [],
+    } as unknown as ProjectModel;
+    const found = readLinkSpots(
+      linkSpotsKey(store().elements, 'root', new Set(), componentLinks(model)),
+    );
+    expect(found.map(({ id: on, link, component: own }) => [on, link, own])).toEqual([
+      [id, undefined, [{ label: 'Runbook', url: 'https://wiki.dev/x' }]],
+      [both, 'https://a.dev/', [{ label: 'Runbook', url: 'https://wiki.dev/y' }]],
+    ]);
+    expect(componentLinks(null).size).toBe(0);
   });
 
   it('turns with the shape', () => {

@@ -1,4 +1,11 @@
-import type { Diagram, LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
+import type {
+  Diagram,
+  LinearElement,
+  MavisElement,
+  ModelLink,
+  ProjectModel,
+  TextElement,
+} from '@mavisdraw/types';
 import {
   CONNECTOR_LABEL_WIDTH,
   connectorBadge,
@@ -7,6 +14,7 @@ import {
   linkName,
   parseLink,
   webAddress,
+  webLink,
 } from '@mavisdraw/math';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
@@ -152,10 +160,29 @@ export function editSelectionLink(): boolean {
   return true;
 }
 
+const NONE: ReadonlyMap<string, ModelLink[]> = new Map();
+
+/** Each shape's component's links (the ones that open), by the shape's id. */
+export function componentLinks(model: ProjectModel | null): ReadonlyMap<string, ModelLink[]> {
+  const found = new Map<string, ModelLink[]>();
+  for (const component of model?.components ?? []) {
+    const links = component.links.flatMap(({ label, url }) => {
+      const opens = webLink(url);
+      return opens ? [{ label, url: opens }] : [];
+    });
+    if (links.length === 0) continue;
+    for (const { elementId } of component.appearances) found.set(elementId, links);
+  }
+  return found.size > 0 ? found : NONE;
+}
+
 /** Where a badge goes: a point on the canvas, and from there in pixels at 100%. */
 export interface LinkSpot {
   id: string;
-  link: string;
+  /** The shape's own link; absent when only its component has any. */
+  link?: string;
+  /** Its component's links, from its panel. */
+  component?: ModelLink[];
   /** The name of the shape it goes to, if it does: part of what's shown. */
   to: string | null;
   x: number;
@@ -165,7 +192,8 @@ export interface LinkSpot {
 }
 
 /**
- * The linked shapes of a diagram and where their badges go, as text: equal
+ * The linked shapes of a diagram (and those whose component has links:
+ * `ofComponents`) and where their badges go, as text: equal
  * while none of them changed, however much else on the map does. Above the
  * top right corner, clear of the resize handle, turned with the shape; a
  * connector's by its label, or where one would be.
@@ -174,16 +202,22 @@ export function linkSpotsKey(
   elements: ReadonlyMap<string, MavisElement>,
   diagramId: string,
   hiddenLayers: ReadonlySet<string>,
+  ofComponents: ReadonlyMap<string, ModelLink[]> = NONE,
 ): string {
   const spots: LinkSpot[] = [];
   for (const el of elements.values()) {
-    if (!el.link || el.isDeleted || el.diagramId !== diagramId) continue;
-    if (hiddenLayers.has(el.layerId)) continue;
+    if (el.isDeleted || el.diagramId !== diagramId) continue;
+    const component = ofComponents.get(el.id);
+    if ((!el.link && !component) || hiddenLayers.has(el.layerId)) continue;
+    const goes = {
+      id: el.id,
+      ...(el.link ? { link: el.link } : {}),
+      ...(component ? { component } : {}),
+      to: linkedShapeName(el.link, elements),
+    };
     if (isLinear(el)) {
       spots.push({
-        id: el.id,
-        link: el.link,
-        to: linkedShapeName(el.link, elements),
+        ...goes,
         ...connectorSpot(el as LinearElement, elements),
       });
       continue;
@@ -193,9 +227,7 @@ export function linkSpotsKey(
     const [w, h] = [el.width / 2, el.height / 2];
     const [dx, dy] = [-LINK_BADGE.right, -LINK_BADGE.above];
     spots.push({
-      id: el.id,
-      link: el.link,
-      to: linkedShapeName(el.link, elements),
+      ...goes,
       x: el.x + w + w * cos + h * sin,
       y: el.y + h + w * sin - h * cos,
       dx: dx * cos - dy * sin,
