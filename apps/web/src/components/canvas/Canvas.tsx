@@ -43,6 +43,7 @@ import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibra
 import ShapeOffer from './ShapeOffer';
 import SelectionToolbar from '../toolbar/SelectionToolbar';
 import { addConnectedShape, shapeAtConnectorEnd } from '../../editor/actions';
+import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
@@ -1216,6 +1217,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         endSelectionBox: () => { endSelectionBox(); },
         createElement: (type, _diagramId, x, y, w, h) => {
           if (type === 'note') return newNote(activeDiagramIdRef.current, x, y, w, h);
+          if (type === 'shape') {
+            return newShape(useToolStore.getState().shape, activeDiagramIdRef.current, x, y, w, h);
+          }
           const elementType = type as Parameters<typeof createElement>[0];
           return useElementsStore
             .getState()
@@ -1278,6 +1282,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         },
         resetToSelect: () => useToolStore.getState().resetToSelect(),
         isToolLocked: () => useToolStore.getState().isToolLocked,
+        newShapeSize: (tool) =>
+          tool === 'shape' ? sizeOfShape(useToolStore.getState().shape) : null,
         isEditingText: () => editingIdRef.current !== null || namingIdRef.current !== null,
         invalidateStatic: () => renderer.invalidateStatic(),
         onPortalDrillDown: (portalElement: MavisElement) => {
@@ -2178,8 +2184,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           x={shapeOffer.x}
           y={shapeOffer.y}
           onClose={closeShapeOffer}
-          onPick={(type) => {
-            shapeAtConnectorEnd(shapeOffer.connectorId, type);
+          onPick={(choice) => {
+            shapeAtConnectorEnd(shapeOffer.connectorId, choice);
             setShapeOffer(null);
             rendererRef.current?.invalidateStatic();
           }}

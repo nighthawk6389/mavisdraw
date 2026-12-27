@@ -22,6 +22,17 @@ export interface MiroShapeItem {
       | 'rhombus'
       | 'star'
       | 'hexagon'
+      | 'parallelogram'
+      | 'trapezoid'
+      | 'pentagon'
+      | 'octagon'
+      | 'cross'
+      | 'cloud'
+      | 'wedge_round_rectangle_callout'
+      | 'flow_chart_predefined_process'
+      | 'right_arrow'
+      | 'left_arrow'
+      | 'left_right_arrow'
       | 'can';
     content: string;
   };

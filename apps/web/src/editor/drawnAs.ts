@@ -1,5 +1,5 @@
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
-import { stencilById } from '@mavisdraw/export/library';
+import { isGeneralShape, stencilById } from '@mavisdraw/export/library';
 import { labelledShapeMinHeight } from '../stores/elementBindings';
 import { recolourFor } from './patternStyle';
 
@@ -53,8 +53,10 @@ export function drawnAs(
   if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
     changes.roundness = 8;
   }
-  const width = Math.max(el.width, def?.size.width ?? 0);
-  let height = Math.max(el.height, def?.size.height ?? 0);
+  // (A general shape has no glyph to fit: it keeps the size it was given)
+  const least = def && !isGeneralShape(def.id) ? def.size : { width: 0, height: 0 };
+  const width = Math.max(el.width, least.width);
+  let height = Math.max(el.height, least.height);
   // Its label still fits inside the new outline (a diamond holds less)
   if (label) {
     const as = { ...el, type: choice.type, stencil: choice.stencil } as MavisElement;

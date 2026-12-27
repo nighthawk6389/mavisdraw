@@ -248,7 +248,7 @@ describe('a shape for a connector’s loose end', () => {
     const arrow = store().createElement('arrow', D, 100, 30, 200, 0) as LinearElement;
     store().addElement(arrow);
     store().bindArrow(arrow.id, 'start', a.id, 0);
-    expect(actions.shapeAtConnectorEnd(arrow.id, 'diamond')).toBe(true);
+    expect(actions.shapeAtConnectorEnd(arrow.id, { type: 'diamond', stencil: null })).toBe(true);
     const diamond = Array.from(store().elements.values()).find((e) => e.type === 'diamond')!;
     // Its left point on the end
     expect(diamond.x).toBeCloseTo(300);
@@ -264,6 +264,6 @@ describe('a shape for a connector’s loose end', () => {
     expect(loose.endBinding).toBeNull();
     expect(loose.startBinding?.elementId).toBe(a.id);
     // Not for a connector that already ends on something
-    expect(actions.shapeAtConnectorEnd('nope', 'rectangle')).toBe(false);
+    expect(actions.shapeAtConnectorEnd('nope', { type: 'rectangle', stencil: null })).toBe(false);
   });
 });

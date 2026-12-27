@@ -24,6 +24,7 @@ const KEY_TO_TOOL: Record<string, Tool> = {
   d: 'diamond',
   b: 'cylinder',
   u: 'queue',
+  s: 'shape',
   l: 'line',
   a: 'arrow',
   p: 'freedraw',

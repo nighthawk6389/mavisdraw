@@ -237,7 +237,8 @@ can drill into. On an empty map, the bar at the bottom (or ⌘K → *Insert a te
 patterns programmers draw ([docs/patterns.md](docs/patterns.md)): topics, event streams, dead-letter
 queues, message buses, routers, splitters, aggregators, translators, filters and gateways; caches,
 object storage, search indexes and warehouses; outside systems, people, web and mobile apps,
-functions and scheduled jobs. The **shape library** (▦ in the toolbar) has them under **Patterns**,
+functions and scheduled jobs. The **shapes button** (S) has the general ones: hexagon, pill, cloud,
+document, star, block arrows and the rest. The **library** (▦ in the toolbar) has the patterns,
 with what each one means, and the common services of AWS, Google Cloud, Azure and Kubernetes:
 search ("dlq", "postgres", "s3", "pod") and click to add one. **Drawn as** in the style panel turns
 any box into a pattern, and any shape can carry an icon (style panel → *Icon*). Maps generated from

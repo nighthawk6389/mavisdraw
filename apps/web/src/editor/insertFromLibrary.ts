@@ -1,13 +1,13 @@
 import {
   CATALOG,
   entryLook,
+  isGeneralShape,
   PROVIDERS,
   stencilById,
   type CatalogEntry,
-  type LibraryShape,
   type StencilShape,
 } from '@mavisdraw/export/library';
-import type { MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
+import type { ElementType, MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -15,9 +15,10 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
+import { PLAIN_SHAPES } from './shapeChoice';
 
 interface NewShape {
-  type: LibraryShape;
+  type: ElementType;
   stencil?: StencilId;
   icon?: string;
   /** A cloud provider's colour, for its services */
@@ -47,12 +48,13 @@ export function insertFromLibrary(entry: CatalogEntry, at?: { x: number; y: numb
   );
 }
 
-/** Put a pattern (a topic, a cache…) on the canvas, labelled with its short name. */
+/**
+ * Put a pattern (a topic, a cache…) on the canvas, labelled with its short
+ * name; or a general shape, whose name says nothing about what it's for.
+ */
 export function insertPattern(stencil: StencilShape, at?: { x: number; y: number }): string {
-  return insertShape(
-    { type: 'rectangle', stencil: stencil.id, label: stencil.name.replace(/\s*\(.*\)$/, '') },
-    at,
-  );
+  const label = isGeneralShape(stencil.id) ? '' : stencil.name.replace(/\s*\(.*\)$/, '');
+  return insertShape({ type: 'rectangle', stencil: stencil.id, label }, at);
 }
 
 function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
@@ -81,14 +83,14 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
     rect.roundness = 8;
     if (spec.stencil) rect.stencil = spec.stencil;
   }
-  const label = makeLabel(diagramId, shape, spec.label, 20);
-  shape.boundElements = [{ id: label.id, type: 'text' }];
+  const label = spec.label ? makeLabel(diagramId, shape, spec.label, 20) : null;
+  if (label) shape.boundElements = [{ id: label.id, type: 'text' }];
 
   store.pushHistory();
   useElementsStore.setState((prev) => {
     const next = new Map(prev.elements);
     next.set(shape.id, shape);
-    next.set(label.id, label);
+    if (label) next.set(label.id, label);
     return { elements: next };
   });
   useSelectionStore.getState().select(shape.id);
@@ -140,7 +142,7 @@ export function freeSpot(
 export const LIBRARY_DRAG_TYPE = 'application/x-mavisdraw-library';
 
 /** A library item, as dragged: which kind and which one. */
-export function libraryDragData(item: { kind: 'entry' | 'pattern'; id: string }): string {
+export function libraryDragData(item: { kind: 'entry' | 'pattern' | 'shape'; id: string }): string {
   return JSON.stringify(item);
 }
 
@@ -160,6 +162,13 @@ export function dropFromLibrary(data: string, at: { x: number; y: number }): boo
     if (!stencil) return false;
     insertPattern(stencil, at);
     return true;
+  }
+  if (item.kind === 'shape') {
+    const stencil = stencilById(item.id);
+    const plain = PLAIN_SHAPES.find((p) => p.choice.type === item.id);
+    if (stencil) insertPattern(stencil, at);
+    else if (plain) insertShape({ type: plain.choice.type, label: '' }, at);
+    return !!(stencil ?? plain);
   }
   if (item.kind === 'entry') {
     const entry = CATALOG.find((e) => e.id === item.id);

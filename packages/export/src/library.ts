@@ -1,6 +1,6 @@
 import type { ModelComponentKind, StencilId } from '@mavisdraw/types';
 import { ICONS, type IconDefinition } from './iconData.js';
-import { stencilById } from './stencils.js';
+import { isGeneralShape, stencilById } from './stencils.js';
 
 export * from './stencils.js';
 
@@ -36,6 +36,8 @@ export function iconPlacement(el: {
   const stencil = el.type === 'rectangle' ? stencilById(el.stencil) : null;
   if (stencil) {
     const inset = stencil.insets(w, h);
+    // A general shape: above its label, in the middle, where every one of them has room
+    if (isGeneralShape(stencil.id)) return { x: (w - size) / 2, y: inset.top + pad / 2, size };
     const small = Math.round(Math.max(12, Math.min(20, size * 0.8)));
     return { x: w - inset.right - small - pad / 2, y: inset.top + pad / 2, size: small };
   }

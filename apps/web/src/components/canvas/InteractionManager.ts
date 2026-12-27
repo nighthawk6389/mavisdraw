@@ -177,6 +177,8 @@ export interface InteractionCallbacks {
   // Tool
   resetToSelect: () => void;
   isToolLocked: () => boolean;
+  /** The size a click with this tool makes, where it isn't the element type's own. */
+  newShapeSize?: (tool: Tool) => { width: number; height: number } | null;
   /** Words are being typed on the canvas. */
   isEditingText?: () => boolean;
 
@@ -214,6 +216,7 @@ const SHAPE_TOOLS = new Set<Tool>([
   'diamond',
   'cylinder',
   'queue',
+  'shape',
   'note',
   'frame',
   'line',
@@ -247,6 +250,7 @@ const BOX_TOOLS = new Set<Tool>([
   'diamond',
   'cylinder',
   'queue',
+  'shape',
   'portal',
   'note',
   'frame',
@@ -1499,7 +1503,10 @@ export class InteractionManager {
           return;
         } else if (!this.dragActive && BOX_TOOLS.has(tool)) {
           // A click places a shape of the default size, centred on the pointer
-          const box = placedBox(tool, this.creationOrigin);
+          const box = placedBox(
+            this.callbacks.newShapeSize?.(tool) ?? tool,
+            this.creationOrigin,
+          );
           const grid = this.isSnapEnabled() ? this.gridSize() : null;
           if (grid) {
             box.x = snapToGrid(box.x, grid);

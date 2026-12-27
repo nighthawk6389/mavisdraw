@@ -102,7 +102,7 @@ test.describe('Pattern shapes', () => {
     await picker.click();
     const grid = page.getByRole('group', { name: 'Choose a shape' });
     await expect(grid.getByRole('group', { name: 'Messaging' })).toBeVisible();
-    await grid.getByRole('searchbox', { name: 'Search patterns' }).fill('cache');
+    await grid.getByRole('searchbox', { name: 'Search shapes' }).fill('cache');
     await grid.getByRole('button', { name: 'Cache', exact: true }).click();
     await expect(grid).toHaveCount(0);
 

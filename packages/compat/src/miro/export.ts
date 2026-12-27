@@ -117,7 +117,8 @@ function convertNote(el: MavisElement, label?: TextElement): MiroStickyNoteItem 
 
 function convertShape(el: MavisElement, label?: TextElement): MiroShapeItem | null {
   const roundness = el.type === 'rectangle' ? (el as RectangleElement).roundness : 0;
-  const miroShape = mapShapeToMiro(el.type, roundness);
+  const stencil = el.type === 'rectangle' ? (el as RectangleElement).stencil : null;
+  const miroShape = mapShapeToMiro(el.type, roundness, stencil);
   if (!miroShape) return null;
 
   return {

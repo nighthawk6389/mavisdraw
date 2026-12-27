@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Diagram, MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
-import { STENCILS } from '@mavisdraw/export/library';
+import { SHAPES, STENCILS } from '@mavisdraw/export/library';
 import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { stencilPath } from '../drawio/pattern';
@@ -25,6 +25,7 @@ const box = (id: string, stencil: StencilId | undefined, over: object = {}) =>
     strokeWidth: 2,
     strokeStyle: 'solid',
     opacity: 100,
+    angle: 0,
     roundness: 8,
     isDeleted: false,
     groupIds: [],
@@ -44,11 +45,12 @@ const outline = (style: string) =>
 
 describe('pattern shapes in draw.io files', () => {
   it('each pattern is drawn as itself there, and read back as itself', () => {
-    const xml = drawio(STENCILS.map((s) => box(s.id, s.id)));
+    const ALL = [...STENCILS, ...SHAPES];
+    const xml = drawio(ALL.map((s) => box(s.id, s.id)));
     stylesOf(xml).forEach((style, i) => {
       const shape = new DOMParser().parseFromString(outline(style), 'text/xml');
       expect(shape.querySelector('parsererror')).toBeNull();
-      expect(shape.documentElement.getAttribute('name')).toBe(STENCILS[i].id);
+      expect(shape.documentElement.getAttribute('name')).toBe(ALL[i].id);
       expect(shape.querySelectorAll('background > path > move').length).toBeGreaterThan(0);
       for (const el of shape.querySelectorAll('path *')) {
         for (const { name, value } of el.attributes)
@@ -56,7 +58,7 @@ describe('pattern shapes in draw.io files', () => {
       }
     });
     const back = importFromDrawio(xml).elements;
-    expect(back.map((el) => (el as RectangleElement).stencil)).toEqual(STENCILS.map((s) => s.id));
+    expect(back.map((el) => (el as RectangleElement).stencil)).toEqual(ALL.map((s) => s.id));
     expect(back[0]).toMatchObject({ x: 10, y: 20, width: 210, height: 90, roundness: 8 });
   });
 
@@ -114,6 +116,50 @@ describe('pattern shapes in draw.io files', () => {
     ]);
   });
 
+  it('draw.io’s general, flowchart and arrow shapes become ours, turned as they were', () => {
+    const cell = (id: string, style: string) =>
+      `<mxCell id="${id}" value="x" style="${style};html=1;" vertex="1" parent="1"><mxGeometry x="100" y="100" width="60" height="160" as="geometry"/></mxCell>`;
+    const styles = {
+      'shape=hexagon;perimeter=hexagonPerimeter2;fixedSize=1': 'hexagon',
+      'shape=parallelogram;perimeter=parallelogramPerimeter': 'parallelogram',
+      // (Its cloud says it's an ellipse too)
+      'ellipse;shape=cloud': 'cloud',
+      'shape=process;backgroundOutline=1': 'subprocess',
+      'verticalLabelPosition=bottom;shape=mxgraph.basic.star': 'star',
+      'shape=singleArrow': 'arrow-right',
+      'shape=singleArrow;direction=west': 'arrow-left',
+      'shape=singleArrow;direction=south': 'arrow-down',
+      'shape=doubleArrow;direction=south': 'arrow-both',
+      'shape=hexagon;rotation=30': 'hexagon',
+    };
+    const { elements } = importFromDrawio(
+      `<mxfile><diagram name="P" id="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${Object.keys(
+        styles,
+      )
+        .map((style, i) => cell(`c${i}`, style))
+        .join('')}</root></mxGraphModel></diagram></mxfile>`,
+    );
+    const shapes = elements.filter((el) => el.type === 'rectangle') as RectangleElement[];
+    expect(shapes.map((el) => el.stencil)).toEqual(Object.values(styles));
+    expect(shapes[7]).toMatchObject({ x: 100, y: 100, width: 60, height: 160, angle: 0 });
+    // Standing up: the same middle, lying as it's drawn before it's turned
+    expect(shapes[8]).toMatchObject({ x: 50, y: 150, width: 160, height: 60 });
+    expect(shapes[8].angle).toBeCloseTo(Math.PI / 2);
+    expect(shapes[9].angle).toBeCloseTo(Math.PI / 6);
+    // Its label turns with it
+    const label = elements.find((el) => 'containerId' in el && el.containerId === shapes[9].id);
+    expect(label?.angle).toBeCloseTo(Math.PI / 6);
+  });
+
+  it('a turned shape is turned in the file too, and comes back turned', () => {
+    const xml = drawio([box('a', 'hexagon', { angle: Math.PI / 4 }), box('b', 'star')]);
+    expect(stylesOf(xml)[0]).toContain('rotation=45;');
+    expect(stylesOf(xml)[1]).not.toContain('rotation');
+    const [a, b] = importFromDrawio(xml).elements;
+    expect(a.angle).toBeCloseTo(Math.PI / 4);
+    expect(b.angle).toBe(0);
+  });
+
   it('reads every command a pattern is drawn with, and refuses one it can’t', () => {
     expect(stencilPath('M 1 2 L 3 4 A 5 6 0 1 0 7 8 Z')).toBe(
       '<path><move x="1" y="2"/><line x="3" y="4"/><arc rx="5" ry="6" x-axis-rotation="0" large-arc-flag="1" sweep-flag="0" x="7" y="8"/><close/></path>',
@@ -129,5 +175,17 @@ describe('pattern shapes in Mermaid', () => {
     expect(nodes.map((n) => n.className).sort()).toEqual(STENCILS.map((s) => s.id).sort());
     // None is just a box
     expect(nodes.filter((n) => n.shape === 'rect')).toEqual([]);
+  });
+
+  it('general shapes too, as Mermaid’s own where it has them', () => {
+    const text = exportToMermaid('d', new Map([['d', SHAPES.map((s) => box(s.id, s.id))]]));
+    const nodes = [...parseMermaidFlowchart(text).nodes.values()];
+    expect(nodes.map((n) => n.className).sort()).toEqual(SHAPES.map((s) => s.id).sort());
+    const shape = (id: string) => nodes.find((n) => n.className === id)?.shape;
+    expect(shape('hexagon')).toBe('hexagon');
+    expect(shape('trapezoid')).toBe('trapezoid');
+    expect(shape('pill')).toBe('stadium');
+    expect(shape('subprocess')).toBe('subroutine');
+    expect(shape('star')).toBe('rect');
   });
 });

@@ -184,6 +184,12 @@ function frameToMxCell(el: FrameElement, parent: string): string {
   );
 }
 
+/** How far round a shape is, as draw.io says it (whole degrees or so, clockwise). */
+function turned(styles: Map<string, string>, el: MavisElement): void {
+  const degrees = Math.round((el.angle * 1800) / Math.PI) / 10;
+  if (degrees) styles.set('rotation', String(degrees));
+}
+
 function shapeToMxCell(
   el: MavisElement,
   boundTextMap: Map<string, TextElement>,
@@ -234,6 +240,7 @@ function shapeToMxCell(
   styles.set('strokeWidth', String(Math.max(1, el.strokeWidth)));
   if (el.strokeStyle === 'dashed') styles.set('dashed', '1');
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  turned(styles, el);
 
   // Merge bound text into value
   const boundText = boundTextMap.get(el.id);
@@ -287,6 +294,7 @@ function textToMxCell(el: TextElement, parent: string): string {
   styles.set('align', el.textAlign);
   styles.set('verticalAlign', el.verticalAlign);
   styles.set('strokeColor', el.strokeColor);
+  turned(styles, el);
 
   return (
     `        <mxCell id="${el.id}" value="${htmlValue(el)}" ` +

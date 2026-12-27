@@ -26,7 +26,7 @@ import {
   mapStrokeStyle,
   mapRoundness,
 } from './mapping';
-import { patternOf } from './pattern';
+import { patternOf, quarterTurned } from './pattern';
 
 let idCounter = 0;
 function generateId(): string {
@@ -327,7 +327,7 @@ function convertDrawioFile(file: DrawioFile): {
             y: element.y,
             width: element.width,
             height: element.height,
-            angle: 0,
+            angle: element.angle,
             opacity: 100,
             strokeColor: '#000000',
             backgroundColor: 'transparent',
@@ -590,7 +590,7 @@ function convertCell(
     y: geo?.y || 0,
     width: geo?.width || 100,
     height: geo?.height || 60,
-    angle: 0,
+    angle: ((parseFloat(style.get('rotation') ?? '') || 0) * Math.PI) / 180,
     opacity: mapOpacity(style),
     strokeColor: colors.strokeColor,
     backgroundColor: colors.backgroundColor,
@@ -609,8 +609,10 @@ function convertCell(
     updatedAt: Date.now(),
   };
 
-  const elementType = inferElementType(style, cell.edge);
-  const pattern = patternOf(style);
+  const pattern = cell.edge ? null : patternOf(style);
+  const turned = pattern ? quarterTurned(style) : 0;
+  // (A cloud says it's an ellipse too)
+  const elementType = pattern ? 'rectangle' : inferElementType(style, cell.edge);
 
   switch (elementType) {
     case 'rectangle':
@@ -629,6 +631,16 @@ function convertCell(
             }
           : {}),
         ...(pattern ? { stencil: pattern } : {}),
+        ...(turned
+          ? // Its box holds it turned; ours is the one it had before
+            {
+              x: base.x + (base.width - base.height) / 2,
+              y: base.y + (base.height - base.width) / 2,
+              width: base.height,
+              height: base.width,
+              angle: base.angle + turned,
+            }
+          : {}),
       } as RectangleElement;
 
     case 'ellipse':

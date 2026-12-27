@@ -2,25 +2,23 @@
  * Pattern shapes: the notation programmers use for how systems talk.
  * Messaging after Enterprise Integration Patterns (channels, routers,
  * splitters...), the data stores, and the system notation (people, clients,
- * outside systems). Each is drawn from the same geometry by the editor's
+ * outside systems); and the general shapes any drawing needs
+ * (`basicShapes.ts`). Each is drawn from the same geometry by the editor's
  * canvas, the SVG export and embeds: an outline (filled and stroked) and
  * details (stroked), in the shape's own coordinates, scaled to its size.
  * The drawings are MavisDraw's own.
  */
 import type { StencilId } from '@mavisdraw/types';
+import { SHAPES } from './basicShapes.js';
+import { circle, clamp, ellipse, f, line, poly, roundRect } from './paths.js';
 
 export type { StencilId };
-export type StencilCategory = 'Messaging' | 'Data' | 'Systems';
+export { SHAPES };
+export type StencilCategory = 'Messaging' | 'Data' | 'Systems' | 'Shapes';
 
 /** What a pattern is, by colour: a glance tells a topic from a store from a client. */
 export type PatternTone =
-  | 'messaging'
-  | 'data'
-  | 'compute'
-  | 'client'
-  | 'external'
-  | 'failure'
-  | 'note';
+  'messaging' | 'data' | 'compute' | 'client' | 'external' | 'failure' | 'note';
 
 export interface StencilPaths {
   /** The outline: filled and stroked (subpaths allowed). */
@@ -51,8 +49,8 @@ export interface StencilDefinition {
   description: string;
   /** Size of a new one. */
   size: { width: number; height: number };
-  /** Its colours when new (see `PATTERN_TONES`). */
-  tone: PatternTone;
+  /** Its colours when new (see `PATTERN_TONES`); none for a general shape, drawn like any box. */
+  tone?: PatternTone;
   /** Other words for it (search). */
   keywords: string;
   paths: (w: number, h: number) => StencilPaths;
@@ -73,43 +71,7 @@ export interface StencilDefinition {
 /** Anything drawn as a stencil: a pattern, or a sticky note (which is in no category). */
 export type StencilShape = Omit<StencilDefinition, 'category'>;
 
-// ── Path helpers ──────────────────────────────────────────────────────
-
-const f = (n: number) => String(Math.round(n * 100) / 100);
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
-const line = (x1: number, y1: number, x2: number, y2: number) =>
-  `M ${f(x1)} ${f(y1)} L ${f(x2)} ${f(y2)}`;
-const poly = (pts: Array<[number, number]>, close = false) =>
-  pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${f(x)} ${f(y)}`).join(' ') + (close ? ' Z' : '');
-
-function roundRect(x: number, y: number, w: number, h: number, r: number): string {
-  const rr = clamp(r, 0, Math.min(w, h) / 2);
-  if (rr === 0)
-    return poly(
-      [
-        [x, y],
-        [x + w, y],
-        [x + w, y + h],
-        [x, y + h],
-      ],
-      true,
-    );
-  return [
-    `M ${f(x + rr)} ${f(y)}`,
-    `L ${f(x + w - rr)} ${f(y)}`,
-    `A ${f(rr)} ${f(rr)} 0 0 1 ${f(x + w)} ${f(y + rr)}`,
-    `L ${f(x + w)} ${f(y + h - rr)}`,
-    `A ${f(rr)} ${f(rr)} 0 0 1 ${f(x + w - rr)} ${f(y + h)}`,
-    `L ${f(x + rr)} ${f(y + h)}`,
-    `A ${f(rr)} ${f(rr)} 0 0 1 ${f(x)} ${f(y + h - rr)}`,
-    `L ${f(x)} ${f(y + rr)}`,
-    `A ${f(rr)} ${f(rr)} 0 0 1 ${f(x + rr)} ${f(y)} Z`,
-  ].join(' ');
-}
-
-const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
-  `M ${f(cx - rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)} Z`;
-const circle = (cx: number, cy: number, r: number) => ellipse(cx, cy, r, r);
+// ── Glyph helpers ─────────────────────────────────────────────────────
 
 /** The band across the top of a box (`depth` deep), its top corners rounded `r`. */
 function topBand(w: number, depth: number, r: number): string {
@@ -863,7 +825,12 @@ export const STICKY_NOTE: StencilShape = {
 export const isStickyNote = (el: { type: string; stencil?: string | null }): boolean =>
   el.type === 'rectangle' && el.stencil === 'sticky-note';
 
-const BY_ID = new Map<StencilId, StencilShape>([...STENCILS, STICKY_NOTE].map((s) => [s.id, s]));
+const BY_ID = new Map<StencilId, StencilShape>(
+  [...STENCILS, ...SHAPES, STICKY_NOTE].map((s) => [s.id, s]),
+);
+
+/** Is this one of the general shapes (a hexagon, a star…), which mean nothing by themselves? */
+export const isGeneralShape = (id: unknown): boolean => SHAPES.some((s) => s.id === id);
 
 /** A stencil by id (null for anything else, from a file or an older version). */
 export function stencilById(id: unknown): StencilShape | null {
@@ -884,7 +851,7 @@ export function pathPolygons(d: string, stepsPerArc = 10): Polygon[] {
   let poly: Polygon = [];
   let x = 0;
   let y = 0;
-  for (let i = 0; i < t.length; ) {
+  for (let i = 0; i < t.length;) {
     const cmd = t[i++];
     if (cmd === 'M') {
       if (poly.length > 1) out.push(poly);
@@ -1038,11 +1005,14 @@ export function stencilInsets(id: unknown, w: number, h: number): Insets {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS;
 }
 
-/** Stencils whose name, description or keywords match (all of them for nothing). */
-export function searchStencils(query: string): StencilDefinition[] {
+/** Patterns whose name, description or keywords match (all of them for nothing). */
+export const searchStencils = (query: string) => matching(STENCILS, query);
+
+/** The general shapes a search finds. */
+export const searchShapes = (query: string) => matching(SHAPES, query);
+
+function matching(all: StencilDefinition[], query: string): StencilDefinition[] {
   const q = query.trim().toLowerCase();
-  if (!q) return STENCILS;
-  return STENCILS.filter((s) =>
-    `${s.name} ${s.keywords} ${s.description}`.toLowerCase().includes(q),
-  );
+  if (!q) return all;
+  return all.filter((s) => `${s.name} ${s.keywords} ${s.description}`.toLowerCase().includes(q));
 }

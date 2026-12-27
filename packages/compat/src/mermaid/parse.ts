@@ -22,7 +22,8 @@ export type MermaidShape =
   | 'diamond'
   | 'hexagon'
   | 'asymmetric'
-  | 'parallelogram';
+  | 'parallelogram'
+  | 'trapezoid';
 
 export interface MermaidNode {
   id: string;
@@ -122,7 +123,9 @@ const SHAPES: { open: string; close: string; shape: MermaidShape }[] = [
   { open: '((', close: '))', shape: 'circle' },
   { open: '{{', close: '}}', shape: 'hexagon' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
+  { open: '[/', close: '\\]', shape: 'trapezoid' },
   { open: '[\\', close: '\\]', shape: 'parallelogram' },
+  { open: '[\\', close: '/]', shape: 'trapezoid' },
   { open: '[', close: ']', shape: 'rect' },
   { open: '(', close: ')', shape: 'round' },
   { open: '{', close: '}', shape: 'diamond' },
@@ -147,27 +150,29 @@ function parseNodeRef(input: string): { ref: NodeRef; rest: string } | null {
 
   let label: string | undefined;
   let shape: MermaidShape | undefined;
-  for (const d of SHAPES) {
-    if (!rest.startsWith(d.open)) continue;
-    let body = rest.slice(d.open.length);
-    let end: number;
+  const open = SHAPES.find((d) => rest.startsWith(d.open))?.open;
+  if (open) {
+    const body = rest.slice(open.length);
     const trimmed = body.trimStart();
+    // Quoted label may contain delimiter characters
+    let from = 0;
     if (trimmed.startsWith('"')) {
-      // Quoted label may contain delimiter characters
-      const offset = body.length - trimmed.length;
       const closeQuote = trimmed.indexOf('"', 1);
       if (closeQuote < 0) return null;
-      const afterQuote = offset + closeQuote + 1;
-      end = body.indexOf(d.close, afterQuote);
-    } else {
-      end = body.indexOf(d.close);
+      from = body.length - trimmed.length + closeQuote + 1;
     }
-    if (end < 0) return null;
+    // Slanted boxes open alike and close either way: whichever comes first
+    let end = -1;
+    let closed: (typeof SHAPES)[number] | undefined;
+    for (const d of SHAPES) {
+      if (d.open !== open) continue;
+      const at = body.indexOf(d.close, from);
+      if (at >= 0 && (end < 0 || at < end)) [end, closed] = [at, d];
+    }
+    if (!closed) return null;
     label = cleanLabel(body.slice(0, end));
-    shape = d.shape;
-    body = body.slice(end + d.close.length);
-    rest = body;
-    break;
+    shape = closed.shape;
+    rest = body.slice(end + closed.close.length);
   }
 
   // Inline class assignment: A:::important

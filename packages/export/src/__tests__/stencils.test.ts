@@ -9,7 +9,9 @@ import {
   stencilOutline,
   PATTERN_TONES,
   patternColors,
+  SHAPES,
   STENCILS,
+  searchShapes,
   searchStencils,
   stencilById,
   stencilInsets,
@@ -63,7 +65,7 @@ describe('pattern shapes', () => {
   });
 
   it('draws inside its box, at its own size and when stretched or squashed', () => {
-    for (const s of STENCILS) {
+    for (const s of [...STENCILS, ...SHAPES]) {
       for (const [w, h] of [
         [s.size.width, s.size.height],
         [400, 60],
@@ -85,7 +87,7 @@ describe('pattern shapes', () => {
   });
 
   it('leaves room for a label at its own size', () => {
-    for (const s of STENCILS) {
+    for (const s of [...STENCILS, ...SHAPES]) {
       const { width: w, height: h } = s.size;
       const i = s.insets(w, h);
       expect(w - i.left - i.right, s.id).toBeGreaterThan(w * 0.45);
@@ -117,6 +119,28 @@ describe('pattern shapes', () => {
     expect(searchStencils('kafka').map((s) => s.id)).toEqual(['event-log']);
     expect(searchStencils('dlq').map((s) => s.id)).toEqual(['dead-letter']);
     expect(searchStencils('').length).toBe(STENCILS.length);
+  });
+
+  it('general shapes are kept apart: they mean nothing, and wear no colours of their own', () => {
+    expect(new Set([...STENCILS, ...SHAPES].map((s) => s.id)).size).toBe(
+      STENCILS.length + SHAPES.length,
+    );
+    for (const s of SHAPES) {
+      expect(s.category).toBe('Shapes');
+      expect(stencilById(s.id)).toBe(s);
+      expect(patternColors({ stencil: s.id }), s.id).toBeNull();
+      // Filling its box: its outline touches all four sides
+      const [xs, ys] = [0, 1].map((k) =>
+        stencilOutline(s.id, 200, 100)!.flatMap((poly) => poly.map((p) => p[k])),
+      );
+      // (Curves are flattened to a few points: a little short of the edge)
+      expect(Math.abs(Math.min(...xs)), s.id).toBeLessThan(2);
+      expect(Math.abs(Math.max(...xs) - 200), s.id).toBeLessThan(2);
+      expect(Math.abs(Math.min(...ys)), s.id).toBeLessThan(2);
+      expect(Math.abs(Math.max(...ys) - 100), s.id).toBeLessThan(2);
+    }
+    expect(searchShapes('callout').map((s) => s.id)).toEqual(['speech-bubble']);
+    expect(searchStencils('hexagon')).toEqual([]);
   });
 
   it('put an icon top right, clear of the glyph on the left', () => {

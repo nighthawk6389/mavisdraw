@@ -43,7 +43,8 @@ describe('parseMermaidFlowchart', () => {
       g{Decision?}
       h{{Hex}}
       i>Flag]
-      j[/Input/]`);
+      j[/Input/] --> k[/Wide base\\]
+      k --> l[\\Wide top/] --> m[/Out/]`);
     const shapes = Object.fromEntries(Array.from(g.nodes.values()).map((n) => [n.id, [n.shape, n.label]]));
     expect(shapes).toEqual({
       a: ['rect', 'Web App'],
@@ -56,6 +57,9 @@ describe('parseMermaidFlowchart', () => {
       h: ['hexagon', 'Hex'],
       i: ['asymmetric', 'Flag'],
       j: ['parallelogram', 'Input'],
+      k: ['trapezoid', 'Wide base'],
+      l: ['trapezoid', 'Wide top'],
+      m: ['parallelogram', 'Out'],
     });
   });
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PROVIDERS,
   searchCatalog,
+  searchShapes,
   searchStencils,
   type CatalogEntry,
   type Provider,
@@ -16,12 +17,13 @@ import {
 } from '../../editor/insertFromLibrary';
 import { LibraryIcon } from './LibraryIcon';
 import { StencilPreview } from './StencilPreview';
-import { shortName } from '../toolbar/PatternPicker';
+import { shortName } from '../toolbar/ShapeChooser';
 import { CloseButton } from '../ui/Panel';
 
-type Tab = Provider | 'all' | 'patterns';
+type Tab = Provider | 'all' | 'patterns' | 'shapes';
 
-const TABS: Tab[] = ['all', 'patterns', 'generic', 'aws', 'gcp', 'azure', 'kubernetes'];
+const TABS: Tab[] = ['all', 'shapes', 'patterns', 'generic', 'aws', 'gcp', 'azure', 'kubernetes'];
+const TAB_NAMES = { all: 'All', shapes: 'Shapes', patterns: 'Patterns' };
 const CATEGORIES = ['Messaging', 'Data', 'Systems'] as const;
 /** Patterns shown above the services when searching everything. */
 const PATTERNS_IN_ALL = 6;
@@ -120,7 +122,7 @@ export default function LibraryPanel() {
   const [tab, setTab] = useState<Tab>('all');
 
   const entries = useMemo(() => {
-    if (tab === 'patterns') return [];
+    if (tab === 'patterns' || tab === 'shapes') return [];
     const found = searchCatalog(query);
     return tab === 'all' ? found : found.filter((e) => e.provider === tab);
   }, [query, tab]);
@@ -128,7 +130,10 @@ export default function LibraryPanel() {
   // Every pattern on its own tab; the best few on top when searching everything
   const patterns = useMemo(() => {
     if (tab === 'patterns') return searchStencils(query);
-    if (tab === 'all' && query.trim()) return searchStencils(query).slice(0, PATTERNS_IN_ALL);
+    if (tab === 'shapes') return searchShapes(query);
+    if (tab === 'all' && query.trim()) {
+      return [...searchStencils(query), ...searchShapes(query)].slice(0, PATTERNS_IN_ALL);
+    }
     return [];
   }, [query, tab]);
 
@@ -200,7 +205,9 @@ export default function LibraryPanel() {
                 : 'text-ui-subtle hover:bg-ui-hover'
             }`}
           >
-            {t === 'all' ? 'All' : t === 'patterns' ? 'Patterns' : PROVIDERS[t].label}
+            {t in TAB_NAMES
+              ? TAB_NAMES[t as keyof typeof TAB_NAMES]
+              : PROVIDERS[t as Provider].label}
           </button>
         ))}
       </nav>
@@ -209,7 +216,7 @@ export default function LibraryPanel() {
           <div data-testid="library-patterns" aria-label="Patterns" role="group" className="pb-1">
             {tab === 'all' && (
               <h4 className="px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ui-subtle">
-                Patterns
+                Shapes and patterns
               </h4>
             )}
             <PatternGrid patterns={patterns} grouped={tab === 'patterns'} />

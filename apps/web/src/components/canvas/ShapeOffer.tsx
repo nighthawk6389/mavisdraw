@@ -1,22 +1,14 @@
 import { useEffect, useRef } from 'react';
-import type { EndShape } from '../../editor/actions';
+import { GENERAL_SHAPES, PLAIN_SHAPES, type ShapeChoice } from '../../editor/shapeChoice';
+import { moveInGrid, ShapeGlyph } from '../toolbar/ShapeChooser';
 
-/** What a loose connector's end can become, drawn small. */
-const CHOICES: { type: EndShape; label: string; outline: string }[] = [
-  { type: 'rectangle', label: 'Box', outline: 'M4 7h24v14H4z' },
-  { type: 'ellipse', label: 'Ellipse', outline: 'M4 14a12 7 0 1 0 24 0a12 7 0 1 0-24 0z' },
-  { type: 'diamond', label: 'Diamond', outline: 'M16 4l12 10-12 10L4 14z' },
-  {
-    type: 'cylinder',
-    label: 'Database',
-    outline: 'M8 7a8 3 0 0 1 16 0v14a8 3 0 0 1-16 0zM8 7a8 3 0 0 0 16 0',
-  },
-  {
-    type: 'queue',
-    label: 'Queue',
-    outline: 'M7 9h18a3 5 0 0 1 0 10H7a3 5 0 0 1 0-10zM25 9a3 5 0 0 0 0 10',
-  },
+const OFTEN = ['pill', 'hexagon', 'parallelogram', 'document', 'cloud'];
+/** What a loose connector's end can become: the plain shapes, and the general ones flows use. */
+const CHOICES = [
+  ...PLAIN_SHAPES.filter((p) => p.key !== 'triangle'),
+  ...OFTEN.map((id) => GENERAL_SHAPES.find((g) => g.key === id)!),
 ];
+const COLUMNS = 5;
 
 /**
  * Let go of a connector over empty canvas, and this offers what to put at
@@ -32,7 +24,7 @@ export default function ShapeOffer({
   /** Where the end is, relative to the canvas, in CSS pixels. */
   x: number;
   y: number;
-  onPick: (type: EndShape) => void;
+  onPick: (choice: ShapeChoice) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -51,7 +43,7 @@ export default function ShapeOffer({
       role="menu"
       aria-label="Connect to a new shape"
       data-testid="shape-offer"
-      className="ui-popover absolute z-50 flex gap-0.5 p-1"
+      className="ui-popover absolute z-50 grid grid-cols-5 gap-0.5 p-1"
       style={{ left: x + 10, top: y + 10 }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -60,27 +52,20 @@ export default function ShapeOffer({
           onClose();
           return;
         }
-        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (!step) return;
-        e.preventDefault();
-        const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
-        const at = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(at + step + items.length) % items.length]?.focus();
+        moveInGrid(e, COLUMNS);
       }}
     >
       {CHOICES.map((c) => (
         <button
-          key={c.type}
+          key={c.key}
           type="button"
           role="menuitem"
           aria-label={c.label}
           title={c.label}
           className="flex h-9 w-10 items-center justify-center rounded-md text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:bg-ui-hover focus-visible:outline-none"
-          onClick={() => onPick(c.type)}
+          onClick={() => onPick(c.choice)}
         >
-          <svg viewBox="0 0 32 28" width={28} height={24} aria-hidden="true">
-            <path d={c.outline} fill="none" stroke="currentColor" strokeWidth={1.75} />
-          </svg>
+          <ShapeGlyph choice={c.choice} width={30} height={22} color="currentColor" />
         </button>
       ))}
     </div>

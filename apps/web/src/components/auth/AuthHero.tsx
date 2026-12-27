@@ -83,7 +83,7 @@ export default function AuthHero() {
       })}
       {NODES.map((n, i) => {
         const def = stencilById(n.id)!;
-        const tone = PATTERN_TONES[def.tone];
+        const tone = PATTERN_TONES[def.tone ?? 'compute'];
         const { body, details, shade = [] } = def.paths(n.w, n.h);
         const insets = def.insets(n.w, n.h);
         return (

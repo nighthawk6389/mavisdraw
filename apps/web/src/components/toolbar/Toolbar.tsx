@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { Fragment, useState } from 'react';
 import ToolButton, { type ToolTip } from './ToolButton';
 import ViewMenu from './ViewMenu';
+import ShapesMenu from './ShapesMenu';
 import { useToolStore, type Tool } from '../../stores/toolStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useUIStore } from '../../stores/uiStore';
@@ -103,21 +104,24 @@ export default function Toolbar() {
       className="ui-island pointer-events-auto flex max-h-full w-11 shrink-0 animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
     >
       {tools.map((config) => (
-        <ToolButton
-          key={config.tool}
-          icon={config.icon}
-          label={config.label}
-          shortcut={config.shortcut}
-          showKey
-          isActive={activeTool === config.tool}
-          tabIndex={activeTool === config.tool ? 0 : -1}
-          onClick={() => setTool(config.tool)}
-          onDoubleClick={() => {
-            setTool(config.tool);
-            toggleToolLock();
-          }}
-          onTip={setTip}
-        />
+        <Fragment key={config.tool}>
+          <ToolButton
+            icon={config.icon}
+            label={config.label}
+            shortcut={config.shortcut}
+            showKey
+            isActive={activeTool === config.tool}
+            tabIndex={activeTool === config.tool ? 0 : -1}
+            onClick={() => setTool(config.tool)}
+            onDoubleClick={() => {
+              setTool(config.tool);
+              toggleToolLock();
+            }}
+            onTip={setTip}
+          />
+          {/* Every other shape, after the ones with a button of their own */}
+          {config.tool === 'queue' && <ShapesMenu onTip={setTip} />}
+        </Fragment>
       ))}
 
       {/* Shape library: datastores, queues, cloud services, Kubernetes */}
@@ -125,7 +129,7 @@ export default function Toolbar() {
         <ToolButton
           testId="library-button"
           icon={<LibraryShapesIcon />}
-          label="Shape library: databases, queues, cloud services"
+          label="Library: patterns and cloud services"
           isActive={showLibrary}
           onClick={() => setShowLibrary(!showLibrary)}
           onTip={setTip}

@@ -16,7 +16,8 @@ import {
 import ColorPicker from './ColorPicker';
 import CommitField from './CommitField';
 import IconPicker from './IconPicker';
-import PatternPicker, { type PatternChoice } from './PatternPicker';
+import PatternPicker from './PatternPicker';
+import type { ShapeChoice } from '../../editor/shapeChoice';
 import { drawnAs, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
 import { isNote } from '../../editor/notes';
 import { applyFont, commonFormat, formatTexts } from '../../editor/textFormat';
@@ -68,6 +69,7 @@ const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
   diamond: 'diamond',
   cylinder: 'cylinder',
   queue: 'queue',
+  shape: 'rectangle',
   line: 'line',
   arrow: 'arrow',
   freedraw: 'freedraw',
@@ -365,7 +367,7 @@ export default function StylePanel({
 
   // Drawn as another shape
   const setPattern = useCallback(
-    (choice: PatternChoice) => {
+    (choice: ShapeChoice) => {
       const elements = useElementsStore.getState().elements;
       applyEach(
         targets,

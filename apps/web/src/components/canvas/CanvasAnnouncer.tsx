@@ -12,6 +12,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   diamond: 'Diamond',
   cylinder: 'Datastore',
   queue: 'Queue',
+  shape: 'Shape',
   line: 'Line',
   arrow: 'Arrow',
   freedraw: 'Draw',

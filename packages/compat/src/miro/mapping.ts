@@ -1,15 +1,34 @@
 import type { Arrowhead } from '@mavisdraw/types';
 import type { MiroShapeItem, MiroConnectorItem } from './types';
 
+/** The general shapes Miro has too. */
+const GENERAL_SHAPES: Record<string, MiroShapeItem['data']['shape']> = {
+  parallelogram: 'parallelogram',
+  trapezoid: 'trapezoid',
+  pentagon: 'pentagon',
+  hexagon: 'hexagon',
+  octagon: 'octagon',
+  star: 'star',
+  cross: 'cross',
+  cloud: 'cloud',
+  'speech-bubble': 'wedge_round_rectangle_callout',
+  subprocess: 'flow_chart_predefined_process',
+  'arrow-right': 'right_arrow',
+  'arrow-left': 'left_arrow',
+  'arrow-both': 'left_right_arrow',
+};
+
 /**
  * Map MavisDraw element type to Miro shape name.
  */
 export function mapShapeToMiro(
   elementType: string,
   roundness?: number,
+  stencil?: string | null,
 ): MiroShapeItem['data']['shape'] | null {
   switch (elementType) {
     case 'rectangle':
+      if (stencil && Object.hasOwn(GENERAL_SHAPES, stencil)) return GENERAL_SHAPES[stencil];
       return roundness && roundness > 0 ? 'round_rectangle' : 'rectangle';
     case 'ellipse':
       return 'circle';

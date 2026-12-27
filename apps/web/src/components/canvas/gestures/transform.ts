@@ -193,9 +193,9 @@ export function defaultShapeSize(type: string): { width: number; height: number 
   }
 }
 
-/** A box of the default size centred on `at`. */
-export function placedBox(type: string, at: Point): Bounds {
-  const { width, height } = defaultShapeSize(type);
+/** A box of the default size for a type (or of the size given) centred on `at`. */
+export function placedBox(of: string | { width: number; height: number }, at: Point): Bounds {
+  const { width, height } = typeof of === 'string' ? defaultShapeSize(of) : of;
   return { x: at.x - width / 2, y: at.y - height / 2, width, height };
 }
 

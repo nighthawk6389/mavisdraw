@@ -30,7 +30,7 @@ import { deleteFramesWithContents } from './frames';
 
 export { deleteFramesWithContents, frameSelection } from './frames';
 import { flipChanges, type FlipAxis } from './flip';
-import { defaultShapeSize } from '../components/canvas/gestures/transform';
+import { newShape, sameShape, shapeOf, sizeOfShape, type ShapeChoice } from './shapeChoice';
 
 /**
  * Editor commands shared by keyboard shortcuts, the context menu and (later)
@@ -299,9 +299,6 @@ export function addConnectedShape(
   return true;
 }
 
-/** Shapes a loose connector's end can be given (the picker's choices). */
-export type EndShape = 'rectangle' | 'ellipse' | 'diamond' | 'cylinder' | 'queue';
-
 /**
  * Give a connector's loose end a shape (picked where it was let go): beside
  * the end, its facing side on it, the end attached, styled like the shape
@@ -309,15 +306,15 @@ export type EndShape = 'rectangle' | 'ellipse' | 'diamond' | 'cylinder' | 'queue
  * of its own (undone, the connector is loose again). False when the
  * connector isn't loose.
  */
-export function shapeAtConnectorEnd(connectorId: string, type: EndShape): boolean {
+export function shapeAtConnectorEnd(connectorId: string, choice: ShapeChoice): boolean {
   const store = useElementsStore.getState();
   const c = store.elements.get(connectorId) as LinearElement | undefined;
   if (!c || c.isDeleted || c.endBinding || c.points.length < 2) return false;
   const source = c.startBinding ? store.elements.get(c.startBinding.elementId) : undefined;
   const size =
-    source && FLOW_SHAPES.has(source.type) && source.type === type
+    source && FLOW_SHAPES.has(source.type) && sameShape(shapeOf(source), choice)
       ? { width: source.width, height: source.height }
-      : defaultShapeSize(type);
+      : sizeOfShape(choice);
   const last = c.points[c.points.length - 1];
   const before = c.points[c.points.length - 2];
   const end = { x: c.x + last[0], y: c.y + last[1] };
@@ -328,8 +325,8 @@ export function shapeAtConnectorEnd(connectorId: string, type: EndShape): boolea
     Math.abs(dx) >= Math.abs(dy)
       ? { x: end.x + Math.sign(dx || 1) * (size.width / 2), y: end.y }
       : { x: end.x, y: end.y + Math.sign(dy || 1) * (size.height / 2) };
-  const shape = store.createElement(
-    type,
+  const shape = newShape(
+    choice,
     c.diagramId,
     centre.x - size.width / 2,
     centre.y - size.height / 2,

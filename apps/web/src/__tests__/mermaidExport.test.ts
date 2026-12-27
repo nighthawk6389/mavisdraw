@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Diagram, MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
-import { STENCILS } from '@mavisdraw/export/library';
+import { SHAPES, STENCILS } from '@mavisdraw/export/library';
 import { exportToMermaid, parseMermaidFlowchart, type MermaidGraph } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -74,8 +74,28 @@ describe('exporting a map as Mermaid', () => {
     expect(b.edges).toContain('Orders Service thick> Orders DB ');
   });
 
+  it('Mermaid’s own shapes are drawn as they are there', async () => {
+    await importMermaidGraph(
+      parseMermaidFlowchart(
+        'flowchart LR\n a([Start]) --> b[[Check]] --> c{{Prepare}} --> d[/Read/] --> e[/Sort\\] --> f[Box]',
+      ),
+      { x: 0, y: 0 },
+    );
+    const boxes = [...useElementsStore.getState().elements.values()].filter(
+      (el): el is RectangleElement => el.type === 'rectangle',
+    );
+    expect(boxes.map((el) => el.stencil)).toEqual([
+      'pill',
+      'subprocess',
+      'hexagon',
+      'parallelogram',
+      'trapezoid',
+      undefined,
+    ]);
+  });
+
   it('patterns come out as Mermaid’s nearest shape, and back as themselves', async () => {
-    const ids = STENCILS.map((s) => s.id);
+    const ids = [...STENCILS, ...SHAPES].map((s) => s.id);
     await importMermaidGraph(
       parseMermaidFlowchart(
         [

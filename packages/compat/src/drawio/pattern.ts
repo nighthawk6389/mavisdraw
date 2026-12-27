@@ -136,6 +136,36 @@ const OF_DRAWIO: Record<string, StencilId> = {
   'mxgraph.eip.message_filter': 'filter',
   'mxgraph.eip.message_translator': 'translator',
   'mxgraph.eip.deadLetterChannel': 'dead-letter',
+  // Its general, flowchart and arrow shapes
+  parallelogram: 'parallelogram',
+  trapezoid: 'trapezoid',
+  hexagon: 'hexagon',
+  process: 'subprocess',
+  document: 'document',
+  cloud: 'cloud',
+  cube: 'cube',
+  folder: 'folder',
+  step: 'step',
+  singleArrow: 'arrow-right',
+  doubleArrow: 'arrow-both',
+  cross: 'cross',
+  callout: 'speech-bubble',
+  manualInput: 'manual-input',
+  'mxgraph.basic.star': 'star',
+  'mxgraph.basic.pentagon': 'pentagon',
+  'mxgraph.basic.octagon': 'octagon',
+  'mxgraph.basic.octagon2': 'octagon',
+  'mxgraph.flowchart.data': 'parallelogram',
+  'mxgraph.flowchart.document': 'document',
+  'mxgraph.flowchart.document2': 'document',
+  'mxgraph.flowchart.manual_input': 'manual-input',
+  'mxgraph.flowchart.manual_operation': 'trapezoid',
+  'mxgraph.flowchart.multi-document': 'documents',
+  'mxgraph.flowchart.predefined_process': 'subprocess',
+  'mxgraph.flowchart.preparation': 'hexagon',
+  'mxgraph.flowchart.terminator': 'pill',
+  'mxgraph.arrows2.arrow': 'arrow-right',
+  'mxgraph.arrows2.twoWayArrow': 'arrow-both',
 };
 
 /** The pattern a cell is drawn as, by its style. */
@@ -143,5 +173,20 @@ export function patternOf(style: Map<string, string>): StencilId | null {
   const own = style.get('mavisdraw');
   if (stencilById(own)) return own as StencilId;
   const shape = style.get('shape') ?? style.get('_shape') ?? '';
-  return Object.hasOwn(OF_DRAWIO, shape) ? OF_DRAWIO[shape] : null;
+  const pattern = Object.hasOwn(OF_DRAWIO, shape) ? OF_DRAWIO[shape] : null;
+  return pattern === 'arrow-right' ? (FACING[style.get('direction') ?? ''] ?? pattern) : pattern;
+}
+
+/** draw.io's one block arrow, by the way it faces. */
+const FACING: Record<string, StencilId> = {
+  west: 'arrow-left',
+  north: 'arrow-up',
+  south: 'arrow-down',
+};
+
+/** A two-way arrow that draw.io stands up inside the cell's box: how far round it is. */
+export function quarterTurned(style: Map<string, string>): number {
+  if (!/^(doubleArrow|mxgraph\.arrows2\.twoWayArrow)$/.test(style.get('shape') ?? '')) return 0;
+  const direction = style.get('direction');
+  return direction === 'south' ? Math.PI / 2 : direction === 'north' ? -Math.PI / 2 : 0;
 }

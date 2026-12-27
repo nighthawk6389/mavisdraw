@@ -23,7 +23,7 @@ export const StencilPreview = memo(function StencilPreview({
 }) {
   const def = stencilById(id);
   if (!def) return null;
-  const ink = color ?? PATTERN_TONES[def.tone].strokeColor;
+  const ink = color ?? (def.tone ? PATTERN_TONES[def.tone].strokeColor : 'currentColor');
   const { width: w, height: h } = def.size;
   const { body, details, shade = [] } = def.paths(w, h);
   return (

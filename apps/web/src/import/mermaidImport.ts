@@ -178,11 +178,23 @@ function extrasOf(
 ): NodeExtras | undefined {
   if (!node) return undefined;
   const known = options.nodeExtras?.(node.id);
-  if (known || !node.className || node.shape === 'diamond') return known;
+  if (known || node.shape === 'diamond') return known;
   if (node.className === 'queue') return { type: 'queue' };
-  if (node.className === 'sticky-note' || !stencilById(node.className)) return undefined;
-  return { type: 'rectangle', stencil: node.className as StencilId };
+  if (node.className !== 'sticky-note' && stencilById(node.className)) {
+    return { type: 'rectangle', stencil: node.className as StencilId };
+  }
+  const stencil = MERMAID_STENCILS[node.shape];
+  return stencil ? { type: 'rectangle', stencil } : undefined;
 }
+
+/** Mermaid's own shapes drawn as the general shape they are. */
+const MERMAID_STENCILS: Partial<Record<MermaidShape, StencilId>> = {
+  stadium: 'pill',
+  subroutine: 'subprocess',
+  hexagon: 'hexagon',
+  parallelogram: 'parallelogram',
+  trapezoid: 'trapezoid',
+};
 
 /** The things on each level of a Mermaid map, and the links between them. */
 function collectLevels(

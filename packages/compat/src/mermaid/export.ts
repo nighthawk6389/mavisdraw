@@ -7,6 +7,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { webLink } from '@mavisdraw/math';
+import { isGeneralShape } from '@mavisdraw/export/library';
 
 export interface MermaidExportOptions {
   /** Flow direction; by default, the way the top level's connectors mostly run. */
@@ -58,6 +59,13 @@ const PATTERN_SHAPES: Partial<Record<StencilId, [string, string]>> = {
   person: ['((', '))'],
   'web-client': ['(', ')'],
   'mobile-client': ['(', ')'],
+  pill: ['([', '])'],
+  parallelogram: ['[/', '/]'],
+  trapezoid: ['[/', '\\]'],
+  hexagon: ['{{', '}}'],
+  subprocess: ['[[', ']]'],
+  cloud: ['(', ')'],
+  'speech-bubble': ['(', ')'],
 };
 
 /**
@@ -78,7 +86,10 @@ function node(el: MavisElement, label: string): string {
       return `[(${q})]:::queue`;
     case 'rectangle': {
       const rect = el as RectangleElement;
-      const pattern = rect.stencil && PATTERN_SHAPES[rect.stencil];
+      // A shape Mermaid has nothing like (a star, a folder) is a box
+      const pattern =
+        rect.stencil &&
+        (PATTERN_SHAPES[rect.stencil] ?? (isGeneralShape(rect.stencil) ? ['[', ']'] : null));
       if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
       return rect.roundness > 0 ? `(${q})` : `[${q}]`;
     }

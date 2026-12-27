@@ -16,6 +16,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['H · Space+drag', 'Pan'],
       ['R · E · D', 'Rectangle, ellipse, diamond'],
       ['B · U', 'Datastore, queue'],
+      ['S', 'The shape last picked from the shapes menu (hexagon, cloud, star…)'],
       ['A · L', 'Arrow, line'],
       ['P · X', 'Draw, erase'],
       ['T', 'Text (or double-click the canvas)'],
