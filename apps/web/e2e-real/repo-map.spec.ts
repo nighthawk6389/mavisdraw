@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -380,4 +381,28 @@ test('services deployed with a Helm chart and Terraform are mapped with what the
   expect(joined('orders', 'orders (PostgreSQL database)')).toBe(true);
   expect(joined('platform-refunds (Amazon SQS queue)', 'invoices')).toBe(true);
   expect(joined('invoices', 'DynamoDB')).toBe(true);
+});
+
+test('nothing is called gone when the file that shows it is too large to read', async ({
+  page,
+  context,
+}, testInfo) => {
+  const user = await registerUser(context, 'Big Repo');
+  await apiCreateProject(context.request, user, 'Big Repo');
+  await openProject(page, 'Big Repo');
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v1'));
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped services-v1' })).toBeVisible();
+
+  // The same code, with a compose file that has grown past what's read
+  const grown = testInfo.outputPath('services-v1');
+  fs.cpSync(fixture('services-v1'), grown, { recursive: true });
+  fs.appendFileSync(path.join(grown, 'docker-compose.yml'), '# more\n'.repeat(50_000));
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(grown);
+  await expect(
+    page.getByTestId('toast').filter({ hasText: 'The map matches the code that could be read.' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('repo-unread')).toContainText('isn’t reported as gone');
+  await expect(page.getByTestId('drift-item')).toHaveCount(0);
 });

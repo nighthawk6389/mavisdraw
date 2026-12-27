@@ -73,7 +73,7 @@ export function helmWorkloads(
   read: (path: string) => string | undefined,
   /** Is this image a technology the rules know? */
   isTechnology: (image: string) => boolean,
-): Workload[] {
+): { workloads: Workload[]; complete: boolean } {
   const budget: Budget = { left: BUDGET };
   const data = (path: string | undefined): Dict => {
     try {
@@ -89,6 +89,7 @@ export function helmWorkloads(
   };
 
   const out: Workload[] = [];
+  let complete = files.filter(isChartFile).length <= MAX_CHARTS;
   try {
     const charts = new Map<string, Chart>();
     for (const f of files.filter(isChartFile).slice(0, MAX_CHARTS)) {
@@ -300,8 +301,9 @@ export function helmWorkloads(
   } catch (err) {
     // Out of budget: what was found so far still counts
     if (!(err instanceof BudgetError)) throw err;
+    complete = false;
   }
-  return out;
+  return { workloads: out, complete };
 }
 
 const workload = (name: string, image: string | null, file: string): Workload => ({

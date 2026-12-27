@@ -9598,6 +9598,7 @@ function helmWorkloads(files, read, isTechnology) {
     }
   };
   const out = [];
+  let complete = files.filter(isChartFile).length <= MAX_CHARTS;
   try {
     const charts = /* @__PURE__ */ new Map();
     for (const f of files.filter(isChartFile).slice(0, MAX_CHARTS)) {
@@ -9786,8 +9787,9 @@ function helmWorkloads(files, read, isTechnology) {
     }
   } catch (err) {
     if (!(err instanceof BudgetError)) throw err;
+    complete = false;
   }
-  return out;
+  return { workloads: out, complete };
 }
 var workload = (name, image, file) => ({
   name,
@@ -9814,6 +9816,27 @@ function fromValues(values, name, file) {
   const settings = env.filter((e) => /^[A-Z][A-Z0-9_]+$/.test(e.name));
   if (!repository && settings.length === 0) return null;
   return { ...workload(name, repository || null, file), env: settings.slice(0, 500) };
+}
+
+// src/repo/unread.ts
+var EVERYTHING = "*";
+var MAX_UNREAD = 300;
+function shortened(entries, most = MAX_UNREAD) {
+  let all = new Set(entries);
+  if (all.has(EVERYTHING)) return [EVERYTHING];
+  const depthOf = (e) => e.replace(/\/$/, "").split("/").length;
+  while (all.size > most) {
+    const deepest = Math.max(...Array.from(all, depthOf));
+    if (deepest <= 1) return [EVERYTHING];
+    all = new Set(
+      Array.from(
+        all,
+        (e) => depthOf(e) < deepest ? e : e.replace(/\/$/, "").split("/").slice(0, -1).join("/") + "/"
+      )
+    );
+  }
+  const folders = Array.from(all).filter((e) => e.endsWith("/"));
+  return Array.from(all).filter((e) => !folders.some((f) => f !== e && e.startsWith(f))).sort();
 }
 
 // src/repo/hcl.ts
@@ -10266,7 +10289,7 @@ var REGISTRY = [
   [/\/sql-db\/google/, "google_sql_postgresql"]
 ];
 function terraformWorkloads(files, read) {
-  const found = { workloads: [], technologies: [] };
+  const found = { workloads: [], technologies: [], complete: true };
   const blocksIn = /* @__PURE__ */ new Map();
   for (const f of files) {
     const text2 = read(f);
@@ -10301,12 +10324,14 @@ function terraformWorkloads(files, read) {
       reader.load(dir, /* @__PURE__ */ new Map(), 0);
     } catch (err) {
       if (!(err instanceof OutOfBudget)) throw err;
+      found.complete = false;
     }
   }
   try {
     describe(reader, found);
   } catch (err) {
     if (!(err instanceof OutOfBudget)) throw err;
+    found.complete = false;
   }
   return found;
 }
@@ -11674,13 +11699,12 @@ function analyzeRepoWithLeads(snapshot) {
     }
   }
   for (const manifests of manifestsIn.values()) workloads.push(...manifestWorkloads(manifests));
-  workloads.push(
-    ...helmWorkloads(
-      files.filter((f) => isHelmFile(f) && !inTests(f)),
-      (f) => readManifest(snapshot, f),
-      (image) => technologyForImage(rules, image) !== null
-    )
+  const helm = helmWorkloads(
+    files.filter((f) => isHelmFile(f) && !inTests(f)),
+    (f) => readManifest(snapshot, f),
+    (image) => technologyForImage(rules, image) !== null
   );
+  workloads.push(...helm.workloads);
   const terraform = terraformWorkloads(
     files.filter((f) => isTerraformFile(f) && !inTests(f)),
     (f) => readManifest(snapshot, f)
@@ -11950,8 +11974,29 @@ function analyzeRepoWithLeads(snapshot) {
       lead({ kind: "unconnected", component: c.id, subject: c.name, where: c.path });
     }
   }
+  const missed = files.filter(
+    (f) => isManifest(f) && !inTests(f) && readManifest(snapshot, f) === void 0
+  );
+  const unread = /* @__PURE__ */ new Set();
+  for (const f of missed) {
+    if (isRulesFile(f)) unread.add(EVERYTHING);
+    else if (isKubernetes(f)) unread.add(dirOf3(f) === "." ? f : `${dirOf3(f)}/`);
+    else if (!isHelmFile(f) && !isTerraformFile(f)) unread.add(f);
+  }
+  if (!helm.complete || missed.some(isHelmFile))
+    for (const d of chartDirs) unread.add(d === "." ? EVERYTHING : `${d}/`);
+  if (!terraform.complete || missed.some(isTerraformFile)) unread.add("*.tf");
+  if (snapshot.partial) unread.add(EVERYTHING);
+  if (unread.size > 0) {
+    for (const l of leads.values()) {
+      if (l.kind !== "address" || !l.component) continue;
+      const comp = components.find((c) => c.id === l.component);
+      if (comp) (comp.unexplained ??= []).push(`${l.where}: ${l.subject}`);
+    }
+  }
   const model = {
     name: snapshot.name,
+    ...unread.size > 0 ? { unread: shortened(unread) } : {},
     components,
     // Running infrastructure nobody uses still shows (a database in compose), unless
     // its databases or topics already stand for it

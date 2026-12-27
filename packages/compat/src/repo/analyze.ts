@@ -40,6 +40,7 @@ import {
   type SourceFacts,
 } from './sources.js';
 import { helmWorkloads, isChartFile, isHelmFile } from './helm.js';
+import { EVERYTHING, shortened } from './unread.js';
 import { isTerraformFile, terraformWorkloads } from './terraform.js';
 import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
 import {
@@ -62,6 +63,8 @@ export interface RepoSnapshot {
   read: (path: string) => string | undefined;
   /** Source files to read besides its own selection, where they matter (a pull request's). */
   alsoRead?: string[];
+  /** The list of files itself is cut short. */
+  partial?: boolean;
   /** Who owns it (the GitHub organization or user), when known: their libraries are in-house. */
   owner?: string;
 }
@@ -129,6 +132,11 @@ export interface RepoComponent {
    * one that isn't in `uses` may still be in the code.
    */
   unread?: boolean;
+  /**
+   * Settings ("file: NAME") for a host nothing that was read explains. Only
+   * kept when something wasn't (see RepoModel.unread).
+   */
+  unexplained?: string[];
 }
 
 export interface RepoResource {
@@ -151,6 +159,8 @@ export interface RepoModel {
   provides?: RepoInterface;
   /** What it points at but doesn't explain: perhaps another repository's. */
   refers?: RepoReferences;
+  /** Build and deployment files that weren't read, when some weren't (see unread.ts). */
+  unread?: string[];
 }
 
 /** The names a repository's components go by, outside it. */
@@ -709,13 +719,12 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     }
   }
   for (const manifests of manifestsIn.values()) workloads.push(...manifestWorkloads(manifests));
-  workloads.push(
-    ...helmWorkloads(
-      files.filter((f) => isHelmFile(f) && !inTests(f)),
-      (f) => readManifest(snapshot, f),
-      (image) => technologyForImage(rules, image) !== null,
-    ),
+  const helm = helmWorkloads(
+    files.filter((f) => isHelmFile(f) && !inTests(f)),
+    (f) => readManifest(snapshot, f),
+    (image) => technologyForImage(rules, image) !== null,
   );
+  workloads.push(...helm.workloads);
   const terraform = terraformWorkloads(
     files.filter((f) => isTerraformFile(f) && !inTests(f)),
     (f) => readManifest(snapshot, f),
@@ -1059,8 +1068,32 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       lead({ kind: 'unconnected', component: c.id, subject: c.name, where: c.path });
     }
   }
+  // ── What wasn't read
+  const missed = files.filter(
+    (f) => isManifest(f) && !inTests(f) && readManifest(snapshot, f) === undefined,
+  );
+  const unread = new Set<string>();
+  for (const f of missed) {
+    if (isRulesFile(f)) unread.add(EVERYTHING);
+    // A folder's manifests are applied together, and so are charts, and all of Terraform
+    else if (isKubernetes(f)) unread.add(dirOf(f) === '.' ? f : `${dirOf(f)}/`);
+    else if (!isHelmFile(f) && !isTerraformFile(f)) unread.add(f);
+  }
+  if (!helm.complete || missed.some(isHelmFile))
+    for (const d of chartDirs) unread.add(d === '.' ? EVERYTHING : `${d}/`);
+  if (!terraform.complete || missed.some(isTerraformFile)) unread.add('*.tf');
+  if (snapshot.partial) unread.add(EVERYTHING);
+  if (unread.size > 0) {
+    for (const l of leads.values()) {
+      if (l.kind !== 'address' || !l.component) continue;
+      const comp = components.find((c) => c.id === l.component);
+      if (comp) (comp.unexplained ??= []).push(`${l.where}: ${l.subject}`);
+    }
+  }
+
   const model: RepoModel = {
     name: snapshot.name,
+    ...(unread.size > 0 ? { unread: shortened(unread) } : {}),
     components,
     // Running infrastructure nobody uses still shows (a database in compose), unless
     // its databases or topics already stand for it

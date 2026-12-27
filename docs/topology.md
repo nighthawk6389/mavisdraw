@@ -332,5 +332,9 @@ They're hints, not rules: they can point it somewhere, but they can't change wha
   later isn't added on its own (map again, or add it to the map by hand). Grouping repositories into
   systems or domains at the top level is still to come.
 
-For those, teach it with `.mavisdraw/topology.yml`, investigate, or draw them on the map: drift
+**Files it didn't read.** A file over 256 KB isn't read, nor is everything in a very large repository
+(at most 300 build and deployment files from GitHub; charts and Terraform up to a point). A check then
+says so, and never reports something as gone when it was only known from a file it didn't read.
+
+For what it can't see, teach it with `.mavisdraw/topology.yml`, investigate, or draw them on the map: drift
 checks only ever propose changes for what they can see.

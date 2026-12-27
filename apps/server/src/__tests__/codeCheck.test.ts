@@ -327,3 +327,27 @@ describe('what an agent may send', () => {
     expect(repoModelSchema.safeParse(longEvidence).success).toBe(false);
   });
 });
+
+describe('a checkout too large to read all of', () => {
+  it('calls nothing gone that only an unread file showed, and says so', () => {
+    const partly = analyzeRepo({
+      name: 'shop',
+      owner: 'acme',
+      files: Object.keys(THEN),
+      read: (p) =>
+        p === 'apps/api/.env.example' ? undefined : (THEN as Record<string, string>)[p],
+    });
+    const result = checkCode({
+      project: { id: 'p1', name: 'Shop Map' },
+      source: source(then),
+      scene: mapScene(),
+      model: buildProjectModel(mapScene(), undefined),
+      checkout: {
+        repository: 'acme/shop',
+        model: repoModelSchema.parse(JSON.parse(JSON.stringify(partly))) as RepoModel,
+      },
+    });
+    expect(result.drift).toEqual([]);
+    expect(result.note).toContain('too large, or too many, to read');
+  });
+});

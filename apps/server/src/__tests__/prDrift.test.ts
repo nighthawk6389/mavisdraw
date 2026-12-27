@@ -150,6 +150,25 @@ describe('reading a pull request', () => {
     ]);
   });
 
+  it('reads a changed file at both ends, even one past the most it reads', () => {
+    const many = Array.from({ length: 5 }, (_, i) => `a/b/c${i}/package.json`);
+    const deep = 'a/b/c/d/package.json';
+    const toRead = manifestsToRead(
+      [...many, deep, 'a/b/c/old/package.json'],
+      [
+        { filename: deep, status: 'modified' },
+        {
+          filename: 'a/b/c/new/package.json',
+          previous_filename: 'a/b/c/old/package.json',
+          status: 'renamed',
+        },
+        { filename: 'a/b/c/added/package.json', status: 'added' },
+      ],
+      5,
+    );
+    expect(toRead.base).toEqual([...many, deep, 'a/b/c/old/package.json']);
+  });
+
   it('finds the architecture changes between base and head', () => {
     const lines = drift().map((d) => d.kind);
     expect(lines).toEqual(

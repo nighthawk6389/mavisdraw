@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   describeDrift,
+  describeUnread,
   rulesProblems,
   type DriftChange,
   type RepoSnapshot,
@@ -49,6 +50,17 @@ function warnAboutRules(snapshot: RepoSnapshot) {
   toast(`${problems[0]}${more}`, 'error');
 }
 
+/** Nothing changed, as far as the code could be read. */
+function sayItMatches() {
+  const { latest } = useRepoStore.getState();
+  toast(
+    latest?.unread?.length
+      ? 'The map matches the code that could be read.'
+      : 'The map matches the code.',
+    'success',
+  );
+}
+
 /** A folder picker (webkitdirectory isn't in React's input typings). */
 function FolderInput({ onPick, label }: { onPick: (files: FileList) => void; label: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -79,6 +91,8 @@ export default function RepoMapDialog() {
   useModalDialog(dialogRef, () => setOpen(false), open);
   const source = useRepoStore((s) => s.source);
   const drift = useRepoStore((s) => s.drift);
+  const latest = useRepoStore((s) => s.latest);
+  const unreadNote = drift && latest ? describeUnread(latest) : null;
   const applied = useRepoStore((s) => s.applied);
   const [busy, setBusy] = useState(false);
   const [connections, setConnections] = useState<GitHubConnection[]>([]);
@@ -181,7 +195,7 @@ export default function RepoMapDialog() {
     run(async () => {
       const snapshot = await snapshotFromFolder(files);
       const changes = checkDrift(snapshot);
-      if (changes.length === 0) toast('The map matches the code.', 'success');
+      if (changes.length === 0) sayItMatches();
       warnAboutRules(snapshot);
     });
 
@@ -191,7 +205,7 @@ export default function RepoMapDialog() {
       if (source?.repos?.length) {
         try {
           const changes = await checkRepoSetDrift(reading);
-          if (changes.length === 0) toast('The map matches the code.', 'success');
+          if (changes.length === 0) sayItMatches();
         } finally {
           setProgress(null);
         }
@@ -205,7 +219,7 @@ export default function RepoMapDialog() {
         source.ref,
       );
       const changes = checkDrift(snapshot);
-      if (changes.length === 0) toast('The map matches the code.', 'success');
+      if (changes.length === 0) sayItMatches();
       warnAboutRules(snapshot);
     });
 
@@ -379,6 +393,11 @@ export default function RepoMapDialog() {
               />
             )}
 
+            {unreadNote && (
+              <p className="mb-3 text-xs text-ui-muted" data-testid="repo-unread">
+                {unreadNote}
+              </p>
+            )}
             {drift && drift.length > 0 && (
               <>
                 <h3 className="mb-2 font-medium text-ui-fg">

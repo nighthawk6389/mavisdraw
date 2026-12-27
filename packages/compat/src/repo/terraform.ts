@@ -139,13 +139,15 @@ export interface TerraformFound {
   workloads: Workload[];
   /** Technologies it sets up (rule ids), whether or not something here uses them. */
   technologies: string[];
+  /** All of it was worked through. */
+  complete: boolean;
 }
 
 export function terraformWorkloads(
   files: string[],
   read: (path: string) => string | undefined,
 ): TerraformFound {
-  const found: TerraformFound = { workloads: [], technologies: [] };
+  const found: TerraformFound = { workloads: [], technologies: [], complete: true };
   const blocksIn = new Map<string, Array<{ block: Block; file: string }>>();
   for (const f of files) {
     const text = read(f);
@@ -185,12 +187,14 @@ export function terraformWorkloads(
     } catch (err) {
       // Out of budget: what was found so far still counts
       if (!(err instanceof OutOfBudget)) throw err;
+      found.complete = false;
     }
   }
   try {
     describe(reader, found);
   } catch (err) {
     if (!(err instanceof OutOfBudget)) throw err;
+    found.complete = false;
   }
   return found;
 }

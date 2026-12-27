@@ -103,7 +103,12 @@ export async function snapshotFromGitHub(
 ): Promise<{ snapshot: RepoSnapshot; ref: string; truncated: boolean }> {
   const { snapshot } = await apiGetRepoSnapshot(connectionId, owner, repo, ref);
   return {
-    snapshot: { name: snapshot.name, files: snapshot.files, read: (p) => snapshot.manifests[p] },
+    snapshot: {
+      name: snapshot.name,
+      files: snapshot.files,
+      read: (p) => snapshot.manifests[p],
+      ...(snapshot.truncated ? { partial: true } : {}),
+    },
     ref: snapshot.ref,
     truncated: snapshot.truncated,
   };

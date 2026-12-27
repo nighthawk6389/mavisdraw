@@ -165,8 +165,12 @@ export function stitchRepos(entries: RepoSetEntry[], name: string): RepoModel {
     c.uses = Array.from(new Set(mine.filter((l) => resources.has(l.to)).map((l) => l.to))).sort();
   }
   const used = new Set(components.flatMap((c) => c.uses));
+  const unread = entries.flatMap(({ repo, model }) =>
+    (model.unread ?? []).map((e) => `${repo} ${e}`),
+  );
   return {
     name,
+    ...(unread.length > 0 ? { unread } : {}),
     components,
     resources: Array.from(resources.values())
       .filter((r) => used.has(r.id) || !r.on)

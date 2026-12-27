@@ -72,9 +72,20 @@ export function manifestsToRead(
   const changed = changes
     .filter((c) => c.status !== 'removed' && isAnalyzed(c.filename))
     .map((c) => c.filename);
+  const read = changed.slice(0, limit);
+  const existing = new Set(baseFiles);
+  // One read at the head is read at the base too: what it says isn't all new
+  const was = changes.flatMap((c) =>
+    read.includes(c.filename) ? (c.previous_filename ?? c.filename) : [],
+  );
   return {
-    base: manifestsInOrder(baseFiles.filter(isRelevantPath)).slice(0, limit),
-    changed: changed.slice(0, limit),
+    base: Array.from(
+      new Set([
+        ...manifestsInOrder(baseFiles.filter(isRelevantPath)).slice(0, limit),
+        ...was.filter((f) => existing.has(f) && isAnalyzed(f)),
+      ]),
+    ),
+    changed: read,
   };
 }
 

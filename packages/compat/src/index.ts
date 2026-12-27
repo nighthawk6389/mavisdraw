@@ -24,6 +24,7 @@ export {
   repoToGraph,
   diffModels,
   describeDrift,
+  describeUnread,
   componentKey,
   resourceKey,
   resourceLabel,

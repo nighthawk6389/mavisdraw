@@ -51,6 +51,7 @@ export {
   componentPart,
   resourcePart,
 } from './map.js';
+export { describeUnread } from './unread.js';
 export { apisIn, frameworkOf, isSchemaFile, tablesIn, MAX_SCHEMA_CHARS } from './describe.js';
 export type { RepoApi } from './describe.js';
 export type { RepoGraph, RepoSetGraph, DriftChange } from './map.js';

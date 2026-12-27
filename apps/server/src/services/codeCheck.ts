@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  describeUnread,
   diffModels,
   driftEvidence,
   repoShortName,
@@ -56,6 +57,7 @@ export const repoModelSchema = z
               .optional(),
             repo: z.string().max(200).optional(),
             unread: z.boolean().optional(),
+            unexplained: z.array(z.string().max(700)).max(2000).optional(),
           })
           .passthrough(),
       )
@@ -74,6 +76,7 @@ export const repoModelSchema = z
           .passthrough(),
       )
       .max(2000),
+    unread: z.array(z.string().max(1000)).max(1000).optional(),
     provides: z
       .object({
         packages: z.array(z.object({ name: z.string().max(300), component: id })).max(500),
@@ -184,6 +187,7 @@ export function checkCode(input: {
     }
     drift = diffModels(source.model as RepoModel, checkout.model);
   }
+  note = [note, describeUnread(checkout.model)].filter(Boolean).join(' ') || null;
   const at = checkout.ref ? ` (${checkout.ref})` : '';
   const impact = impactOnProject({
     project: input.project,

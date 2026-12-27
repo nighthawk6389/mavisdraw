@@ -3,6 +3,7 @@ import type { LinkHow, RepoComponent, RepoLink, RepoModel, RepoResource } from '
 import type { RepoApi } from './describe';
 import { isServiceSource } from './sources.js';
 import { isShareable, repoShortName } from './stitch.js';
+import { mayRemain } from './unread.js';
 
 /** Subgraph id used for a component (stable, so drift can find it again). */
 export const componentKey = (id: string) => `c_${id.replace(/[^A-Za-z0-9]/g, '_') || 'root'}`;
@@ -462,10 +463,16 @@ export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
   const oldR = new Map(before.resources.map((r) => [r.id, r]));
   const newR = new Map(after.resources.map((r) => [r.id, r]));
 
+  const remains = mayRemain(before, after);
+  /** It may still use it, where wasn't read: in its code, or in a build or deployment file. */
+  const maybeStill = (now: RepoComponent, prev: RepoComponent, resource: string) =>
+    (!!now.unread && onlyInCode(prev, resource)) || remains.link(prev, resource);
+
   for (const c of after.components)
     if (!oldC.has(c.id)) changes.push({ kind: 'component-added', component: c });
   for (const c of before.components)
-    if (!newC.has(c.id)) changes.push({ kind: 'component-removed', component: c });
+    if (!newC.has(c.id) && !remains.component(c))
+      changes.push({ kind: 'component-removed', component: c });
 
   for (const c of after.components) {
     const prev = oldC.get(c.id);
@@ -475,21 +482,24 @@ export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
         changes.push({ kind: 'dependency-added', from: c, to: newC.get(d)! });
     }
     for (const d of prev.dependsOn) {
-      if (!c.dependsOn.includes(d) && newC.has(d))
+      if (!c.dependsOn.includes(d) && newC.has(d) && !remains.link(prev, newC.get(d)!))
         changes.push({ kind: 'dependency-removed', from: c, to: newC.get(d)! });
     }
     for (const u of c.uses) {
       if (!prev.uses.includes(u)) {
-        // The topic it was known by is only in code that wasn't read: nothing new
-        if (c.unread && prev.uses.some((v) => isOn(oldR.get(v)?.on, u) && onlyInCode(prev, v)))
+        // The topic it was known by is only somewhere that wasn't read: nothing new
+        if (
+          prev.uses.some(
+            (v) => isOn(oldR.get(v)?.on, u) && !c.uses.includes(v) && maybeStill(c, prev, v),
+          )
+        )
           continue;
         changes.push({ kind: 'resource-added', from: c, resource: newR.get(u)! });
       }
     }
     for (const u of prev.uses) {
       if (!c.uses.includes(u)) {
-        // Named only in its code, which wasn't all read: it may still be there
-        if (c.unread && onlyInCode(prev, u)) continue;
+        if (maybeStill(c, prev, u)) continue;
         // Named in more detail now (its databases or topics): not a removal
         // (in a map of several repositories, the technology is the repository's own)
         if (c.uses.some((v) => isOn(newR.get(v)?.on, u))) continue;
