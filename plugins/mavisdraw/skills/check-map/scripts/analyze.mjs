@@ -10190,6 +10190,7 @@ var MAX_MODULES = 1e3;
 var MAX_THINGS = 5e3;
 var MAX_TEXT2 = 4e3;
 var MAX_LIST = 500;
+var MAX_DEPTH2 = 300;
 var OutOfBudget = class extends Error {
 };
 var UNKNOWN = /* @__PURE__ */ Symbol("unknown");
@@ -10315,6 +10316,7 @@ var Reader = class {
   }
   things = [];
   left = BUDGET2;
+  depth = 0;
   loaded = 0;
   /** The modules being read, one inside the other. */
   inside = [];
@@ -10452,6 +10454,19 @@ var Reader = class {
   }
   eval(e, scope) {
     this.spend();
+    return this.deeper(() => this.evaluate(e, scope), UNKNOWN);
+  }
+  /** `read`, unless it's too far down already. */
+  deeper(read, otherwise) {
+    if (this.depth >= MAX_DEPTH2) return otherwise;
+    this.depth++;
+    try {
+      return read();
+    } finally {
+      this.depth--;
+    }
+  }
+  evaluate(e, scope) {
     switch (e.is) {
       case "value":
         return e.value;
@@ -10562,11 +10577,7 @@ var Reader = class {
       else if (typeof v === "number" || typeof v === "boolean") parts.push(String(v));
       else parts.push(HOLE);
     }
-    this.spend(parts.length);
-    if (parts.length > MAX_LIST) return UNKNOWN;
-    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
-    const text2 = filled2(parts.join("").slice(0, MAX_TEXT2));
-    return text2 || UNKNOWN;
+    return this.assembled(parts);
   }
   force(lazy) {
     if (!lazy || lazy.state === "busy") return UNKNOWN;
@@ -10670,7 +10681,7 @@ var Reader = class {
         return text2((s) => s.trim());
       case "replace":
         return text2(
-          (s) => typeof v[1] === "string" && typeof v[2] === "string" && v[1] && !v[1].startsWith("/") ? s.split(v[1]).join(v[2]).slice(0, MAX_TEXT2) : s
+          (s) => typeof v[1] === "string" && typeof v[2] === "string" && v[1] && !v[1].startsWith("/") ? this.replaced(s.slice(0, MAX_TEXT2), v[1], v[2]) : s
         );
       case "substr":
       case "trimsuffix":
@@ -10706,16 +10717,27 @@ var Reader = class {
         return UNKNOWN;
     }
   }
+  replaced(text2, from, to) {
+    const parts = text2.split(from);
+    this.spend(parts.length * to.length / 64);
+    return parts.join(to).slice(0, MAX_TEXT2);
+  }
+  /** Parts put together as text, unless they refer to a resource. */
+  assembled(parts) {
+    let size = 0;
+    for (const p of parts) size += typeof p === "string" ? p.length : 1;
+    this.spend(parts.length + size / 64);
+    if (parts.length > MAX_LIST) return UNKNOWN;
+    if (parts.some((p) => p instanceof Ref)) return size > MAX_TEXT2 ? UNKNOWN : new Text(parts);
+    return filled2(parts.join("").slice(0, MAX_TEXT2)) || UNKNOWN;
+  }
   joined(values) {
     const parts = values.flatMap((v) => {
       if (v instanceof Ref) return [v];
       if (v instanceof Text) return v.parts;
       return typeof v === "string" || typeof v === "number" ? [String(v)] : [HOLE];
     });
-    this.spend(parts.length);
-    if (parts.length > MAX_LIST) return UNKNOWN;
-    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
-    return filled2(parts.join("").slice(0, MAX_TEXT2)) || UNKNOWN;
+    return this.assembled(parts);
   }
   // ── Looking inside a resource
   attribute(thing, name) {
@@ -10853,14 +10875,17 @@ function describe(r, found) {
     thing.name = thing.label.replace(/_/g, "-");
     const at2 = { body: thing.body, scope: thing.scope };
     const [metadata] = r.blocks(at2, "metadata");
-    const given = [
-      ...CHANNELS[thing.type.replace(/^data\./, "")]?.slice(1) ?? [],
-      "function_name",
-      "family",
-      "topic",
-      "service_name",
-      "name"
-    ].map((a) => r.value(at2, a)).concat(metadata ? [r.value(metadata, "name")] : []).map((v) => written(v)).find((s) => s && !s.includes("://") && s !== "this" && s !== "main");
+    const given = r.deeper(
+      () => [
+        ...CHANNELS[thing.type.replace(/^data\./, "")]?.slice(1) ?? [],
+        "function_name",
+        "family",
+        "topic",
+        "service_name",
+        "name"
+      ].map((a) => r.value(at2, a)).concat(metadata ? [r.value(metadata, "name")] : []).map((v) => written(v)).find((s) => s && !s.includes("://") && s !== "this" && s !== "main"),
+      void 0
+    );
     if (given) thing.name = given;
     return thing.name;
   };
@@ -10892,7 +10917,7 @@ function describe(r, found) {
     const known = stores.get(thing);
     if (known !== void 0) return known;
     stores.set(thing, null);
-    const store = readStore(thing);
+    const store = r.deeper(() => readStore(thing), null);
     stores.set(thing, store);
     if (store) technologies.add(store.technology);
     return store;

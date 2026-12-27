@@ -22,6 +22,8 @@ const MAX_MODULES = 1000;
 const MAX_THINGS = 5000;
 const MAX_TEXT = 4000;
 const MAX_LIST = 500;
+/** How deep an expression, or a chain of things named after each other, is followed. */
+const MAX_DEPTH = 300;
 
 class OutOfBudget extends Error {}
 
@@ -196,6 +198,7 @@ export function terraformWorkloads(
 class Reader {
   readonly things: Thing[] = [];
   private left = BUDGET;
+  private depth = 0;
   private loaded = 0;
   /** The modules being read, one inside the other. */
   private inside: string[] = [];
@@ -347,6 +350,21 @@ class Reader {
 
   eval(e: Expr, scope: Scope): unknown {
     this.spend();
+    return this.deeper(() => this.evaluate(e, scope), UNKNOWN);
+  }
+
+  /** `read`, unless it's too far down already. */
+  deeper<T>(read: () => T, otherwise: T): T {
+    if (this.depth >= MAX_DEPTH) return otherwise;
+    this.depth++;
+    try {
+      return read();
+    } finally {
+      this.depth--;
+    }
+  }
+
+  private evaluate(e: Expr, scope: Scope): unknown {
     switch (e.is) {
       case 'value':
         return e.value;
@@ -467,11 +485,7 @@ class Reader {
       else if (typeof v === 'number' || typeof v === 'boolean') parts.push(String(v));
       else parts.push(HOLE);
     }
-    this.spend(parts.length);
-    if (parts.length > MAX_LIST) return UNKNOWN;
-    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
-    const text = filled(parts.join('').slice(0, MAX_TEXT));
-    return text || UNKNOWN;
+    return this.assembled(parts);
   }
 
   private force(lazy: Lazy | undefined): unknown {
@@ -596,7 +610,7 @@ class Reader {
       case 'replace':
         return text((s) =>
           typeof v[1] === 'string' && typeof v[2] === 'string' && v[1] && !v[1].startsWith('/')
-            ? s.split(v[1]).join(v[2]).slice(0, MAX_TEXT)
+            ? this.replaced(s.slice(0, MAX_TEXT), v[1], v[2])
             : s,
         );
       case 'substr':
@@ -636,16 +650,29 @@ class Reader {
     }
   }
 
+  private replaced(text: string, from: string, to: string): string {
+    const parts = text.split(from);
+    this.spend((parts.length * to.length) / 64);
+    return parts.join(to).slice(0, MAX_TEXT);
+  }
+
+  /** Parts put together as text, unless they refer to a resource. */
+  private assembled(parts: Array<string | Ref>): unknown {
+    let size = 0;
+    for (const p of parts) size += typeof p === 'string' ? p.length : 1;
+    this.spend(parts.length + size / 64);
+    if (parts.length > MAX_LIST) return UNKNOWN;
+    if (parts.some((p) => p instanceof Ref)) return size > MAX_TEXT ? UNKNOWN : new Text(parts);
+    return filled(parts.join('').slice(0, MAX_TEXT)) || UNKNOWN;
+  }
+
   private joined(values: unknown[]): unknown {
     const parts = values.flatMap((v): Array<string | Ref> => {
       if (v instanceof Ref) return [v];
       if (v instanceof Text) return v.parts;
       return typeof v === 'string' || typeof v === 'number' ? [String(v)] : [HOLE];
     });
-    this.spend(parts.length);
-    if (parts.length > MAX_LIST) return UNKNOWN;
-    if (parts.some((p) => p instanceof Ref)) return new Text(parts);
-    return filled(parts.join('').slice(0, MAX_TEXT)) || UNKNOWN;
+    return this.assembled(parts);
   }
 
   // ── Looking inside a resource
@@ -816,18 +843,22 @@ function describe(r: Reader, found: TerraformFound): void {
     thing.name = thing.label.replace(/_/g, '-');
     const at = { body: thing.body, scope: thing.scope };
     const [metadata] = r.blocks(at, 'metadata');
-    const given = [
-      ...(CHANNELS[thing.type.replace(/^data\./, '')]?.slice(1) ?? []),
-      'function_name',
-      'family',
-      'topic',
-      'service_name',
-      'name',
-    ]
-      .map((a) => r.value(at, a))
-      .concat(metadata ? [r.value(metadata, 'name')] : [])
-      .map((v) => written(v))
-      .find((s) => s && !s.includes('://') && s !== 'this' && s !== 'main');
+    const given = r.deeper(
+      () =>
+        [
+          ...(CHANNELS[thing.type.replace(/^data\./, '')]?.slice(1) ?? []),
+          'function_name',
+          'family',
+          'topic',
+          'service_name',
+          'name',
+        ]
+          .map((a) => r.value(at, a))
+          .concat(metadata ? [r.value(metadata, 'name')] : [])
+          .map((v) => written(v))
+          .find((s) => s && !s.includes('://') && s !== 'this' && s !== 'main'),
+      undefined,
+    );
     if (given) thing.name = given;
     return thing.name;
   };
@@ -874,7 +905,7 @@ function describe(r: Reader, found: TerraformFound): void {
     const known = stores.get(thing);
     if (known !== undefined) return known;
     stores.set(thing, null);
-    const store = readStore(thing);
+    const store = r.deeper(() => readStore(thing), null);
     stores.set(thing, store);
     if (store) technologies.add(store.technology);
     return store;

@@ -382,4 +382,50 @@ resource "aws_sqs_queue" "q" { name = "q" }`;
     expect(performance.now() - from).toBeLessThan(4000);
     expect(linksOf(model, 'orders')).toContain('publishes sns/order-placed');
   });
+
+  describe('each on its own finishes, with the rest of the map intact', () => {
+    const chain = (n: number, line: (i: number) => string) =>
+      Array.from({ length: n }, (_, i) => line(i)).join('\n');
+    const lambda = (settings: string) => `
+resource "aws_lambda_function" "f" {
+  function_name = "f"
+  environment {
+    variables = {
+      ${settings}
+    }
+  }
+}`;
+    const hostile: Record<string, string> = {
+      'a long chain of locals': `locals {
+c0 = "x"
+${chain(8000, (i) => `c${i + 1} = local.c${i}`)}
+}${lambda('A = local.c8000')}`,
+      'a long sum': lambda(`A = 1${' + 1'.repeat(50_000)}`),
+      'a long path': lambda(`A = x${'.y'.repeat(50_000)}`),
+      'queues named after each other': chain(
+        2000,
+        (i) => `resource "aws_sqs_queue" "n${i}" {\nname = aws_sqs_queue.n${i + 1}.name\n}`,
+      ),
+      'databases on each other': chain(
+        2000,
+        (i) =>
+          `resource "google_sql_database" "d${i}" {\ninstance = google_sql_database.d${i + 1}.name\n}`,
+      ),
+      'text that grows by being replaced': `locals {
+  big = "${'a'.repeat(3900)}"
+}${lambda(chain(400, (i) => `V${i} = [for a in split("", local.big) : replace(local.big, "a", local.big)]`))}`,
+      'text that grows by being joined': `locals {
+  big = "${'a'.repeat(3900)}"
+  many = [for a in split("", local.big) : local.big]
+}${lambda(chain(400, (i) => `V${i} = [for a in local.many : join(local.big, local.many)]`))}`,
+    };
+    for (const [name, text] of Object.entries(hostile))
+      it(name, () => {
+        const files: Record<string, string> = { ...SERVERLESS, 'zz/main.tf': text };
+        const from = performance.now();
+        const model = analyze(files);
+        expect(performance.now() - from).toBeLessThan(4000);
+        expect(linksOf(model, 'orders')).toContain('publishes sns/order-placed');
+      });
+  });
 });
