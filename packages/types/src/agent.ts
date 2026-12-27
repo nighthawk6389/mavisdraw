@@ -1,5 +1,15 @@
 // ── Agent / AI Chat Types ──────────────────────────────────
 
+/** What's inside a system a proposal adds: applied with it, in its nested diagram. */
+export interface ProposedContents {
+  /** The nested map, in MavisDraw's Markdown (its own nested levels included). */
+  markdown: string;
+  /** Names of the shapes in it, for reviewers (the first few). */
+  shapes: string[];
+  /** How many shapes there are in it, on every level. */
+  total: number;
+}
+
 export interface ProposedChangeAdd {
   action: 'add';
   elementType: string; // 'rectangle' | 'ellipse' | 'diamond' | 'portal' | 'arrow'
@@ -14,12 +24,17 @@ export interface ProposedChangeAdd {
   drawnOn?: string;
   /** The nested diagram it opens into, if any (an added portal reuses it). */
   detailDiagramId?: string;
+  contents?: ProposedContents;
 }
 
 export interface ProposedChangeModify {
   action: 'modify';
   elementId: string;
   label?: string;
+  /** Draw it as this type from now on ('cylinder'; 'portal' makes it a system to open). */
+  elementType?: string;
+  /** With 'portal': what's inside it. */
+  contents?: ProposedContents;
   properties?: Record<string, unknown>;
 }
 

@@ -17,8 +17,7 @@ import ColorPicker from './ColorPicker';
 import CommitField from './CommitField';
 import IconPicker from './IconPicker';
 import PatternPicker, { type PatternChoice } from './PatternPicker';
-import { recolourFor } from '../../editor/patternStyle';
-import { stencilById } from '@mavisdraw/export/library';
+import { drawnAs, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
 import { isNote } from '../../editor/notes';
 import { applyFont, commonFormat, formatTexts } from '../../editor/textFormat';
 import { FormatButtons } from './TextFormatBar';
@@ -38,22 +37,10 @@ import type {
 } from '@mavisdraw/types';
 import Select from '../ui/Select';
 import { parseFontSize } from '../../utils/styleInput';
-import { labelledShapeMinHeight, sizeToFitLabel } from '../../stores/elementBindings';
+import { sizeToFitLabel } from '../../stores/elementBindings';
 import { CloseButton, SectionTitle } from '../ui/Panel';
 import { useNarrow } from '../../hooks/useNarrow';
 
-/**
- * Shapes that can be drawn as another (a box, an ellipse, a diamond, a
- * triangle, a database, a queue, a pattern), keeping their label and links.
- */
-const PATTERN_SHAPES = new Set([
-  'rectangle',
-  'ellipse',
-  'diamond',
-  'triangle',
-  'cylinder',
-  'queue',
-]);
 /** A rounded box's corner radius (Excalidraw's "round" edges). */
 const ROUND_CORNERS = 12;
 
@@ -376,45 +363,13 @@ export default function StylePanel({
     [applyEach, targets],
   );
 
-  // Drawn as another shape: a pattern is never smaller than its own size
-  // (its glyph and its label both fit), growing about the shape's centre
+  // Drawn as another shape
   const setPattern = useCallback(
     (choice: PatternChoice) => {
-      const def = stencilById(choice.stencil);
+      const elements = useElementsStore.getState().elements;
       applyEach(
         targets,
-        (el) => {
-          // Plain or toned shapes take the new one's colours; picked ones stay
-          const changes: Record<string, unknown> = {
-            type: choice.type,
-            ...recolourFor(el, choice),
-          };
-          if (choice.stencil || (el as RectangleElement).stencil) changes.stencil = choice.stencil;
-          if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
-            changes.roundness = 8;
-          }
-          let width = el.width;
-          let height = el.height;
-          if (def) {
-            width = Math.max(width, def.size.width);
-            height = Math.max(height, def.size.height);
-          }
-          // Its label still fits inside the new outline (a diamond holds less)
-          const label = labelOfShape(el);
-          if (label) {
-            const as = { ...el, type: choice.type, stencil: choice.stencil } as MavisElement;
-            height = Math.max(height, labelledShapeMinHeight(as, width, label));
-          }
-          if (width !== el.width || height !== el.height) {
-            Object.assign(changes, {
-              width,
-              height,
-              x: el.x - (width - el.width) / 2,
-              y: el.y - (height - el.height) / 2,
-            });
-          }
-          return changes as Partial<MavisElement>;
-        },
+        (el) => drawnAs(el, choice, labelOfShape(el, elements)),
         // Not remembered for the next shape drawn
         {},
         // Each switch is an undo step of its own
@@ -1049,16 +1004,6 @@ export default function StylePanel({
       {details}
     </aside>
   );
-}
-
-/** A shape's label, if it has one. */
-function labelOfShape(el: MavisElement): TextElement | undefined {
-  const elements = useElementsStore.getState().elements;
-  for (const b of el.boundElements ?? []) {
-    const t = b.type === 'text' ? elements.get(b.id) : undefined;
-    if (t && !t.isDeleted && t.type === 'text') return t as TextElement;
-  }
-  return undefined;
 }
 
 // ─── Sub-components ────────────────────────────────────────────

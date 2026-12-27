@@ -1,0 +1,335 @@
+import { describe, it, expect } from 'vitest';
+import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
+import {
+  buildProjectModel,
+  deserializeScene,
+  indexComponents,
+  serializeScene,
+} from '@mavisdraw/llm';
+import { diffMap, linksOn } from '../services/mapDiff.js';
+import { buildProposal } from '../services/proposalInput.js';
+import { arrow, box, diagram, portal, shopScene } from './fixtures/scene.js';
+
+/** A map edited as Markdown, compared with the map as it is. */
+
+const MAP = `# Architecture: Checkout
+
+### Elements
+
+- [rectangle] "Web" (pattern: web-client)
+- [rectangle] "Gateway" (pattern: gateway)
+- [rectangle] "Orders"
+- [rectangle] "Payments"
+- [cylinder] "Orders DB"
+- [rectangle] "Stripe" (pattern: external-system)
+- [portal] "Billing" → drills into "Billing"
+
+### Connections
+
+- "Web" --> "Gateway"
+- "Gateway" --> "Orders"
+- "Gateway" --> "Payments"
+- "Orders" -->[SQL] "Orders DB"
+- "Payments" --> "Stripe"
+- "Billing" --> "Stripe"
+
+## Billing
+
+### Elements
+
+- [rectangle] "Invoicer"
+- [cylinder] "Invoices"
+- [rectangle] "Stripe" (pattern: external-system)
+
+### Connections
+
+- "Invoicer" --> "Invoices"
+- "Invoicer" --> "Stripe"
+`;
+
+const scene = deserializeScene(MAP);
+const idOf = (label: string) => indexComponents(scene).find((c) => c.label === label)!.elementId;
+const diff = (markdown: string, renamed?: Array<{ component: string; to: string }>) =>
+  diffMap(markdown, scene, scene.rootDiagramId, 'why', renamed);
+/** Only what's asked for: the empty lists left out. */
+const asked = (markdown: string, renamed?: Array<{ component: string; to: string }>) =>
+  diff(markdown, renamed).levels.map(({ request: { description: _d, ...lists } }) =>
+    Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0)),
+  );
+
+describe('the map as it is', () => {
+  it('has nothing to propose, with one name on two levels', () => {
+    expect(diff(MAP)).toEqual({ levels: [], notes: [] });
+    expect(diff(serializeScene(scene, 'Checkout'))).toEqual({ levels: [], notes: [] });
+  });
+
+  it('nor with things on it that aren’t named components', () => {
+    const odd = shopScene();
+    const [plain] = box('nameless-1', '');
+    const like = (id: string, extra: object) =>
+      ({ ...plain, boundElements: [], id, ...extra }) as unknown as MavisElement;
+    odd.elements.push(
+      like('nameless-1', {}),
+      like('note', { type: 'text', text: 'Draft, ask Ada', containerId: null }),
+      like('pic-12345', { type: 'image' }),
+      like('tri', { type: 'triangle', boundElements: [{ id: 'tri-t', type: 'text' }] }),
+      { ...box('tri', 'Splitter')[1] },
+      like('area', { type: 'frame', name: 'Ours' }),
+      arrow('a9', 'web', 'nameless-1'),
+      arrow('a10', 'note', 'web'),
+      // Drawn round in a circle: a level that opens the one above
+      portal('back', 'Shop', 'root', null, 'api-d'),
+    );
+    expect(diffMap(serializeScene(odd, 'Shop'), odd, 'root', 'x')).toEqual({
+      levels: [],
+      notes: [],
+    });
+    const more = serializeScene(odd, 'Shop').replace(
+      '- [text] "Draft, ask Ada"',
+      '- [text] "Draft, ask Ada"\n- [text] "Reviewed"',
+    );
+    expect(diffMap(more, odd, 'root', 'x')).toEqual({
+      levels: [],
+      notes: [`"Reviewed": a proposal can't add free text. Write it in the editor.`],
+    });
+  });
+});
+
+describe('renames', () => {
+  it('are told from a removal and an addition by what stays the same', () => {
+    // In its place, with its connection
+    expect(asked(MAP.replaceAll('"Payments"', '"Checkout API"'))).toEqual([
+      { rename: [{ component: idOf('Payments'), to: 'Checkout API' }] },
+    ]);
+    // Moved to the end of the list: by its words and what it's connected to
+    const moved = MAP.replace('- [rectangle] "Payments"\n', '')
+      .replace('- [portal]', '- [rectangle] "Payment Service"\n- [portal]')
+      .replaceAll('"Payments"', '"Payment Service"');
+    expect(asked(moved)).toEqual([
+      { rename: [{ component: idOf('Payments'), to: 'Payment Service' }] },
+    ]);
+    // Two at once, connected to each other
+    const both = MAP.replaceAll('"Orders"', '"Order Service"').replaceAll(
+      '"Orders DB"',
+      '"Order Store"',
+    );
+    expect(asked(both)).toEqual([
+      {
+        rename: [
+          { component: idOf('Orders'), to: 'Order Service' },
+          { component: idOf('Orders DB'), to: 'Order Store' },
+        ],
+      },
+    ]);
+  });
+
+  it('of a system are known by what’s inside it, and its level is still compared', () => {
+    const edited = MAP.replaceAll('"Billing"', '"Invoicing"')
+      .replace('## Billing', '## Invoicing')
+      .replace('- [rectangle] "Invoicer"', '- [rectangle] "Invoicer"\n- [rectangle] "Mailer"')
+      .replace('- "Billing"', '- "Invoicing"');
+    expect(asked(edited)).toEqual([
+      { rename: [{ component: idOf('Billing'), to: 'Invoicing' }] },
+      { add: [{ name: 'Mailer', shape: 'rectangle' }] },
+    ]);
+  });
+
+  it('come with their other changes, connected as they were', () => {
+    const edited = MAP.replaceAll('"Payments"', '"Payment Service"')
+      .replace(
+        '- [rectangle] "Payment Service"',
+        '- [rectangle] "Payment Service" (pattern: function)',
+      )
+      .replace(
+        '- "Payment Service" --> "Stripe"',
+        '- "Payment Service" --> "Stripe"\n- "Payment Service" --> "Orders DB"',
+      );
+    expect(asked(edited)).toEqual([
+      {
+        rename: [{ component: idOf('Payments'), to: 'Payment Service' }],
+        restyle: [{ component: idOf('Payments'), shape: 'rectangle', pattern: 'function' }],
+        connect: [{ from: 'Payments', to: 'Orders DB' }],
+      },
+    ]);
+  });
+
+  it('aren’t read into one technology replacing another, or something else entirely', () => {
+    const kinds = (markdown: string) => asked(markdown).map((r) => Object.keys(r).sort());
+    expect(kinds(MAP.replaceAll('"Stripe"', '"PayPal"'))).toEqual([
+      expect.arrayContaining(['add', 'remove']),
+      expect.arrayContaining(['add', 'remove']),
+    ]);
+    // Gone, and something new elsewhere with other connections
+    const other = MAP.replace('- [rectangle] "Payments"\n', '')
+      .replace('- "Gateway" --> "Payments"\n', '')
+      .replace('- "Payments" --> "Stripe"\n', '- "Web" --> "Analytics"\n')
+      .replace('- [portal]', '- [rectangle] "Analytics"\n- [portal]');
+    expect(kinds(other)).toEqual([['add', 'connect', 'remove']]);
+    // Two that could each be it: neither is
+    const split = MAP.replace(
+      '- [rectangle] "Payments"',
+      '- [rectangle] "Payments In"\n- [rectangle] "Payments Out"',
+    )
+      .replace(
+        '- "Gateway" --> "Payments"',
+        '- "Gateway" --> "Payments In"\n- "Gateway" --> "Payments Out"',
+      )
+      .replace(
+        '- "Payments" --> "Stripe"',
+        '- "Payments In" --> "Stripe"\n- "Payments Out" --> "Stripe"',
+      );
+    expect(kinds(split)).toEqual([['add', 'connect', 'remove']]);
+  });
+
+  it('can be given, whatever they look like; an unknown one is said', () => {
+    const edited = MAP.replaceAll('"Stripe"', '"PayPal"');
+    const told = diff(edited, [
+      { component: 'Stripe', to: 'PayPal' },
+      { component: 'Nope', to: 'Nothing' },
+    ]);
+    expect(told.levels[0].request.rename).toEqual([{ component: idOf('Stripe'), to: 'PayPal' }]);
+    expect(told.notes).toEqual([expect.stringContaining('"Nope" → "Nothing"')]);
+  });
+});
+
+describe('what a component is drawn as', () => {
+  it('changes with the type written', () => {
+    const edited = MAP.replace('- [rectangle] "Payments"', '- [queue] "Payments"').replace(
+      '- [cylinder] "Orders DB"',
+      '- [rectangle] "Orders DB" (pattern: cache)',
+    );
+    expect(asked(edited)).toEqual([
+      {
+        restyle: [
+          { component: idOf('Payments'), shape: 'queue', pattern: null },
+          { component: idOf('Orders DB'), shape: 'rectangle', pattern: 'cache' },
+        ],
+      },
+    ]);
+  });
+
+  it('can become a system, with what’s inside it', () => {
+    const edited = MAP.replace('- [rectangle] "Orders"\n', '').replace(
+      '- [portal] "Billing"',
+      '- [portal] "Orders" → drills into "Orders"\n- [portal] "Billing"',
+    ).concat(`
+## Orders
+
+### Elements
+
+- [rectangle] "Orders API"
+- [cylinder] "Outbox"
+
+### Connections
+
+- "Orders API" --> "Outbox"
+`);
+    const { levels, notes } = diff(edited);
+    expect(notes).toEqual([]);
+    const [change] = levels[0].request.restyle!;
+    expect(change).toMatchObject({ component: idOf('Orders'), shape: 'system' });
+    expect(change.contents).toContain('- "Orders API" --> "Outbox"');
+    const built = buildProposal(
+      levels[0].request,
+      indexComponents(scene).filter((c) => c.diagramId === scene.rootDiagramId),
+      undefined,
+      linksOn(scene, scene.rootDiagramId),
+    );
+    expect(built).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [
+          {
+            action: 'modify',
+            elementId: idOf('Orders'),
+            elementType: 'portal',
+            contents: { shapes: ['Orders API', 'Outbox'], total: 2 },
+          },
+        ],
+      },
+    });
+  });
+});
+
+describe('a new system', () => {
+  it('comes with everything inside it, its own systems too', () => {
+    const edited = MAP.replace(
+      '- [portal] "Billing" →',
+      '- [portal] "Shipping" → drills into "Shipping"\n- [portal] "Billing" →',
+    ).replace('- "Billing" --> "Stripe"', '- "Billing" --> "Stripe"\n- "Orders" --> "Shipping"')
+      .concat(`
+## Shipping
+
+### Elements
+
+- [rectangle] "Labels" (pattern: function)
+  - link: "Billing"
+- [portal] "Carriers" → drills into "Carriers"
+
+### Connections
+
+- "Labels" --> "Carriers"
+
+### Carriers
+
+#### Elements
+
+- [rectangle] "UPS" (pattern: external-system)
+`);
+    const { levels, notes } = diff(edited);
+    expect(levels).toHaveLength(1);
+    const { add, connect } = levels[0].request;
+    expect(connect).toEqual([{ from: 'Orders', to: 'Shipping' }]);
+    expect(add).toEqual([{ name: 'Shipping', kind: 'system', contents: expect.any(String) }]);
+    const inside: MavisDrawScene = deserializeScene(add![0].contents!);
+    expect(indexComponents(inside).map((c) => [c.path.length, c.label])).toEqual([
+      [1, 'Labels'],
+      [2, 'UPS'],
+      [1, 'Carriers'],
+    ]);
+    // A link out of it can't come along, and that's said
+    expect(notes).toEqual([
+      expect.stringContaining('"Labels" inside "Shipping": a proposal can\'t link it'),
+    ]);
+  });
+
+  it('that’s on another level already keeps its own nested diagram, and that’s said', () => {
+    const shop = shopScene();
+    shop.diagrams.push(diagram('auth-d', 'Auth Service', 'api-d'));
+    const built = buildProposal(
+      {
+        description: 'x',
+        add: [
+          {
+            name: 'Auth Service',
+            kind: 'system',
+            contents: '### Elements\n\n- [rectangle] "Tokens"\n',
+          },
+        ],
+      },
+      indexComponents(shop).filter((c) => c.diagramId === 'root'),
+      buildProjectModel(shop, { components: [], relationships: [] }),
+    );
+    expect(built).toMatchObject({
+      ok: true,
+      proposal: { changes: [{ elementType: 'portal', detailDiagramId: 'auth-d' }] },
+      notes: [expect.stringContaining("wasn't proposed")],
+    });
+    expect(built.ok && built.proposal.changes[0]).not.toHaveProperty('contents');
+  });
+
+  it('is refused with contents that hold nothing, or on something that isn’t a system', () => {
+    const add = (extra: object) =>
+      buildProposal(
+        { description: 'x', add: [{ name: 'Shipping', kind: 'system', ...extra }] },
+        [],
+      );
+    expect(add({ contents: 'Labels and carriers' })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('its contents have no shapes'),
+    });
+    expect(
+      add({ kind: 'component', contents: '### Elements\n\n- [rectangle] "A"\n' }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('only a system has contents') });
+  });
+});

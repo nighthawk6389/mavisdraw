@@ -35,6 +35,28 @@ const proposal: DiagramProposal = {
   connections: [],
 };
 
+it('says what becomes of a shape, and what a new system holds', () => {
+  const changes: DiagramProposal['changes'] = [
+    {
+      action: 'add',
+      elementType: 'portal',
+      label: 'Shipping',
+      contents: { markdown: '…', shapes: ['Labels', 'Carriers'], total: 5 },
+    },
+    { action: 'modify', elementId: 'Orders DB', elementType: 'cylinder' },
+    { action: 'modify', elementId: 'events', properties: { stencil: 'topic' } },
+    { action: 'modify', elementId: 'Orders', elementType: 'portal' },
+  ];
+  act(() => root.render(<ProposalCard proposal={{ ...proposal, changes }} />));
+  const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
+  expect(items).toEqual([
+    '+Add "Shipping" (nested system)With 5 shapes inside: Labels, Carriers and 3 more',
+    '~Draw "Orders DB" as a datastore',
+    '~Draw "events" as a topic',
+    '~Draw "Orders" as a nested system',
+  ]);
+});
+
 const button = (name: string) =>
   Array.from(container.querySelectorAll('button')).find((b) => b.textContent === name);
 

@@ -2,21 +2,27 @@ import type {
   Diagram,
   DiagramProposal,
   ElementType,
+  LinearElement,
   MavisElement,
+  Point,
   PortalElement,
+  ProposedContents,
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { nameIn, renamedLabel } from '@mavisdraw/llm';
+import { deserializeScene, nameIn, renamedLabel } from '@mavisdraw/llm';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
 import { flushPendingSaves } from '../../services/saveTracker';
 import { computeLayout } from '../../layout/autoLayout';
-import { spotBeside } from '../../layout/placement';
+import { spotAmong, type Partner } from '../../layout/placement';
 import { showChanges } from '../../editor/showChanges';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
 import { colourNewShape, recolourFor } from '../../editor/patternStyle';
+import { drawnAs, grownTo, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { reglueArrowEndpoints } from '../../stores/elementBindings';
+import { remapImport } from '../../import/remapImport';
 import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
 import { useModelStore } from '../../stores/modelStore';
@@ -53,10 +59,14 @@ const ADDABLE = new Set<ElementType>([
   'rectangle',
   'ellipse',
   'diamond',
+  'triangle',
   'cylinder',
   'queue',
   'portal',
 ]);
+
+/** A system's card, at least. */
+const PORTAL_SIZE = { width: 220, height: 130 };
 
 export interface ApplyResult {
   added: number;
@@ -79,6 +89,37 @@ function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string 
   return null;
 }
 
+/** What makes a shape a system that opens into `diagramId`: its name goes on its card. */
+function asSystem(el: MavisElement, diagramId: string, name: string | null) {
+  if (el.type === 'portal') return { targetDiagramId: diagramId };
+  return {
+    type: 'portal',
+    targetDiagramId: diagramId,
+    label: name ?? 'System',
+    thumbnailDataUrl: null,
+    portalStyle: 'card',
+    githubLink: null,
+    ...((el as RectangleElement).stencil ? { stencil: null } : {}),
+    ...recolourFor(el, { type: 'portal' }),
+    ...grownTo(el, PORTAL_SIZE.width, PORTAL_SIZE.height),
+  };
+}
+
+/** Shapes in the groups their connections make. */
+function connectedGroups(
+  shapes: MavisElement[],
+  links: Array<{ from: string; to: string }>,
+): MavisElement[][] {
+  const groupOf = new Map(shapes.map((s) => [s.id, [s]]));
+  for (const { from, to } of links) {
+    const [a, b] = [groupOf.get(from)!, groupOf.get(to)!];
+    if (a === b) continue;
+    a.push(...b);
+    for (const s of b) groupOf.set(s.id, a);
+  }
+  return Array.from(new Set(groupOf.values()));
+}
+
 /**
  * Apply an AI proposal to the active diagram as a single undo step.
  * New shapes are laid out as a cluster beside the existing content (next to
@@ -99,6 +140,10 @@ export async function applyProposal(
     if (proposal.changes.some((c) => c.action === 'delete' && c.everywhere)) {
       const ids = Array.from(useDiagramStore.getState().diagrams.keys());
       await Promise.all(ids.map((id) => loadDiagramElements(id).catch(() => undefined)));
+    }
+    // What it needs, loaded before the canvas is read: nothing to wait for after
+    if (proposal.changes.some((c) => c.action !== 'delete' && c.contents)) {
+      await import('@mavisdraw/export');
     }
     return await applyTo(proposal, newDiagrams, options.diagramId);
   } catch (err) {
@@ -147,6 +192,27 @@ async function applyTo(
   const created: MavisElement[] = [];
   const newByLabel = new Map<string, MavisElement>();
   const newShapes: MavisElement[] = [];
+  /** What goes inside the systems it makes, on diagrams of their own. */
+  const nested: MavisElement[] = [];
+
+  /** The nested diagram a new system opens into, with what the proposal puts in it. */
+  const openInto = async (portalId: string, name: string, contents?: ProposedContents) => {
+    const child = useDiagramStore.getState().createDiagram(diagramId, portalId, name);
+    newDiagrams.push(child);
+    if (typeof contents?.markdown === 'string') {
+      // Laid out as importing the same Markdown lays it out, every level
+      const { layoutScene } = await import('@mavisdraw/export');
+      const inside = remapImport(layoutScene(deserializeScene(contents.markdown)), child);
+      useDiagramStore.setState((prev) => {
+        const next = new Map(prev.diagrams);
+        for (const d of inside.diagrams) next.set(d.id, d);
+        return { diagrams: next };
+      });
+      newDiagrams.push(...inside.diagrams);
+      nested.push(...inside.elements);
+    }
+    return child.id;
+  };
 
   for (const change of proposal.changes) {
     if (change.action !== 'add') continue;
@@ -164,8 +230,9 @@ async function applyTo(
       continue;
     }
     const text = measureText(change.label, 20, 'hand-drawn', 1.25);
-    const width = type === 'portal' ? 220 : Math.min(300, Math.max(140, text.width + 48));
-    const height = type === 'portal' ? 130 : Math.max(70, text.height + 36);
+    const width =
+      type === 'portal' ? PORTAL_SIZE.width : Math.min(300, Math.max(140, text.width + 48));
+    const height = type === 'portal' ? PORTAL_SIZE.height : Math.max(70, text.height + 36);
     const shape = store.createElement(type, diagramId, 0, 0, width, height);
 
     // A component the map already has elsewhere: shown here too, not a new one
@@ -193,9 +260,7 @@ async function applyTo(
         // The same system opens into the same diagram
         portal.targetDiagramId = detail;
       } else {
-        const child = useDiagramStore.getState().createDiagram(diagramId, portal.id, change.label);
-        portal.targetDiagramId = child.id;
-        newDiagrams.push(child);
+        portal.targetDiagramId = await openInto(portal.id, change.label, change.contents);
       }
     } else {
       const label = makeLabel(diagramId, shape, change.label, 20);
@@ -207,8 +272,21 @@ async function applyTo(
     newByLabel.set(change.label.trim().toLowerCase(), shape);
   }
 
-  const resolve = (ref: string) =>
-    newByLabel.get(ref.trim().toLowerCase()) ?? resolveExisting(ref);
+  /** Shapes it makes systems of → the diagram each opens into. */
+  const madeSystems = new Map<string, string>();
+  for (const change of proposal.changes) {
+    if (change.action !== 'modify' || change.elementType !== 'portal') continue;
+    const target = resolveExisting(change.elementId);
+    if (!target || madeSystems.has(target.id)) continue;
+    // One already, that opens: whatever's in there by now stays
+    const opens = target.type === 'portal' && (target as PortalElement).targetDiagramId;
+    if (opens && useDiagramStore.getState().diagrams.has(opens)) continue;
+    if (target.type !== 'portal' && !PATTERN_SHAPES.has(target.type)) continue;
+    const name = labelOf(target, elements) ?? change.label ?? 'System';
+    madeSystems.set(target.id, await openInto(target.id, name, change.contents));
+  }
+
+  const resolve = (ref: string) => newByLabel.get(ref.trim().toLowerCase()) ?? resolveExisting(ref);
 
   // ── Connections to components drawn only elsewhere: recorded in the model.
   // An end the proposal saw elsewhere may be here by now (an earlier proposal
@@ -244,73 +322,119 @@ async function applyTo(
 
   if (newShapes.length > 0) {
     const newIds = new Set(newShapes.map((s) => s.id));
-    const positions = await computeLayout(
-      newShapes.map((s) => ({ id: s.id, width: s.width, height: s.height })),
-      connections
-        .filter((c) => newIds.has(c.from.id) && newIds.has(c.to.id))
-        .map((c) => ({ from: c.from.id, to: c.to.id, labelled: !!c.conn.label })),
-      'LR',
-    );
-
-    // One new shape joined to one that's here: beside it, clear of the rest
-    const alone = newShapes.length === 1 ? newShapes[0] : null;
-    const partners = alone
-      ? connections
-          .filter((c) => c.from.id === alone.id || c.to.id === alone.id)
-          .map((c) => (c.from.id === alone.id ? c.to : c.from))
-          .filter((el) => !newIds.has(el.id))
-      : [];
-    const beside =
-      alone && partners.length === 1
-        ? spotBeside(
-            partners[0],
-            alone,
-            existing.concat(
-              Array.from(elements.values()).filter(
-                (e) => e.diagramId === diagramId && !e.isDeleted && e.type === 'text',
-              ),
-            ),
-            new Set([partners[0].id]),
-          )
-        : null;
-
-    let originX: number;
-    let originY: number;
-    if (beside) {
-      // (the cluster is this one shape, at 0,0 of its layout)
-      originX = beside.x - positions.get(alone!.id)!.x;
-      originY = beside.y - positions.get(alone!.id)!.y;
-    } else if (existing.length > 0) {
-      const maxX = Math.max(...existing.map((e) => e.x + e.width));
-      // Line up with the existing shapes the new ones connect to, if any
-      const anchors = connections
-        .flatMap((c) => [c.from, c.to])
-        .filter((el) => !newIds.has(el.id));
-      const anchorY =
-        anchors.length > 0
-          ? anchors.reduce((sum, a) => sum + a.y + a.height / 2, 0) / anchors.length
-          : Math.min(...existing.map((e) => e.y)) + 60;
-      let clusterH = 0;
-      for (const s of newShapes) clusterH = Math.max(clusterH, positions.get(s.id)!.y + s.height);
-      originX = maxX + 160;
-      originY = anchorY - clusterH / 2;
-    } else {
-      const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
-      let clusterW = 0;
-      let clusterH = 0;
-      for (const s of newShapes) {
-        const p = positions.get(s.id)!;
-        clusterW = Math.max(clusterW, p.x + s.width);
-        clusterH = Math.max(clusterH, p.y + s.height);
+    // What's new goes in by the groups its own connections make, each beside
+    // the shapes here it connects to; the first shapes on an empty level go
+    // together, in the middle of the view
+    const links = connections.map((c) => ({
+      from: c.from.id,
+      to: c.to.id,
+      labelled: !!c.conn.label,
+    }));
+    const inside = links.filter((l) => newIds.has(l.from) && newIds.has(l.to));
+    const groups = existing.length > 0 ? connectedGroups(newShapes, inside) : [newShapes];
+    const partnersOf = (group: MavisElement[]): Partner[] => {
+      const ids = new Set(group.map((s) => s.id));
+      const partners = new Map<string, Partner>();
+      for (const c of connections) {
+        if (ids.has(c.to.id) && !newIds.has(c.from.id)) {
+          partners.set(c.from.id, { box: c.from, flow: 'out' });
+        } else if (ids.has(c.from.id) && !newIds.has(c.to.id)) {
+          partners.set(c.to.id, { box: c.to, flow: 'in' });
+        }
       }
-      originX = at.x - clusterW / 2;
-      originY = at.y - clusterH / 2;
-    }
+      return Array.from(partners.values());
+    };
+    const placed = groups
+      .map((shapes) => ({ shapes, partners: partnersOf(shapes) }))
+      // Those with something to be beside first, the biggest of them first
+      .sort(
+        (p, q) =>
+          Number(q.partners.length > 0) - Number(p.partners.length > 0) ||
+          q.shapes.length - p.shapes.length,
+      );
+    const onLevel = Array.from(elements.values()).filter(
+      (e) => e.diagramId === diagramId && !e.isDeleted,
+    );
+    const goingAway = new Set(
+      proposal.changes.flatMap((c) =>
+        c.action === 'delete' ? [resolveExisting(c.elementId)?.id ?? c.elementId] : [],
+      ),
+    );
+    // (What it takes away leaves its room)
+    const taken: MavisElement[] = onLevel.filter(
+      (e) =>
+        !goingAway.has(e.id) &&
+        !(e.type === 'text' && e.containerId && goingAway.has(e.containerId)) &&
+        !(
+          (e.type === 'arrow' || e.type === 'line') &&
+          [(e as LinearElement).startBinding, (e as LinearElement).endBinding].some(
+            (end) => end && goingAway.has(end.elementId),
+          )
+        ),
+    );
+    const maxX = Math.max(...existing.map((e) => e.x + e.width));
+    const minY = Math.min(...existing.map((e) => e.y));
+    // Room for what nothing here connects to: rows on the right of it all
+    let row = { x: maxX + 160, y: minY, height: 0 };
 
-    for (const s of newShapes) {
-      const p = positions.get(s.id)!;
-      s.x = Math.round(originX + p.x);
-      s.y = Math.round(originY + p.y);
+    for (const { shapes, partners } of placed) {
+      const ids = new Set(shapes.map((s) => s.id));
+      const positions = await computeLayout(
+        shapes.map((s) => ({ id: s.id, width: s.width, height: s.height })),
+        inside.filter((l) => ids.has(l.from)),
+        'LR',
+      );
+      const size = { width: 0, height: 0 };
+      for (const s of shapes) {
+        const at = positions.get(s.id)!;
+        size.width = Math.max(size.width, at.x + s.width);
+        size.height = Math.max(size.height, at.y + s.height);
+      }
+      let origin: Point;
+      if (existing.length === 0) {
+        const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
+        origin = { x: at.x - size.width / 2, y: at.y - size.height / 2 };
+      } else {
+        // Its connectors' labels have to fit between
+        const labels = connections
+          .filter((c) => c.conn.label && ids.has(c.from.id) !== ids.has(c.to.id))
+          .map((c) => measureText(c.conn.label!, 16, 'hand-drawn', 1.25).width + 72);
+        const gap = Math.min(260, Math.max(120, ...labels));
+        const beside = partners.length > 0 ? spotAmong(size, partners, taken, gap) : null;
+        if (beside) {
+          origin = beside;
+        } else {
+          if (row.x > maxX + 160 && row.x + size.width > maxX + 160 + 760) {
+            row = { x: maxX + 160, y: row.y + row.height + 60, height: 0 };
+          }
+          // (Something may have been put there, beside a shape on that side)
+          for (let tries = 0; tries < 50; tries++) {
+            const box = { x: row.x, y: row.y, ...size };
+            const hit = newShapes.find(
+              (s) =>
+                taken.includes(s) &&
+                s.x < box.x + box.width + 40 &&
+                s.x + s.width + 40 > box.x &&
+                s.y < box.y + box.height + 40 &&
+                s.y + s.height + 40 > box.y,
+            );
+            if (!hit) break;
+            row = { x: maxX + 160, y: hit.y + hit.height + 60, height: 0 };
+          }
+          origin = { x: row.x, y: row.y };
+          row = {
+            x: row.x + size.width + 60,
+            y: row.y,
+            height: Math.max(row.height, size.height),
+          };
+        }
+      }
+      for (const s of shapes) {
+        const p = positions.get(s.id)!;
+        s.x = Math.round(origin.x + p.x);
+        s.y = Math.round(origin.y + p.y);
+        taken.push(s);
+      }
     }
     // Re-fit labels to the final positions
     for (const el of created) {
@@ -338,6 +462,10 @@ async function applyTo(
     useElementsStore.setState((prev) => {
       const next = new Map(prev.elements);
       for (const el of created) next.set(el.id, el);
+      for (const el of nested) next.set(el.id, el);
+      for (const el of nested) {
+        if (el.type === 'arrow' || el.type === 'line') reglueArrowEndpoints(next, el.id);
+      }
       return { elements: next };
     });
 
@@ -373,31 +501,34 @@ async function applyTo(
         for (const [k, v] of Object.entries(change.properties ?? {})) {
           if (MODIFIABLE.has(k)) props[k] = v;
         }
-        // Drawn as a pattern (or plain again), at least its own size, about its centre
+        // Drawn as another shape or pattern (or plain again)
         const asked = change.properties?.stencil;
-        if (target.type === 'rectangle' && asked !== undefined) {
-          const def = asked === null ? null : stencilById(asked);
+        const opensInto = madeSystems.get(target.id);
+        if (opensInto) {
+          Object.assign(props, asSystem(target, opensInto, labelOf(target, elements)));
+        } else if (PATTERN_SHAPES.has(target.type)) {
+          const type = PATTERN_SHAPES.has(change.elementType ?? '')
+            ? change.elementType!
+            : target.type;
+          const def = asked === undefined || type !== 'rectangle' ? null : stencilById(asked);
           const now = (target as RectangleElement).stencil ?? null;
-          if ((asked === null || def) && (def?.id ?? null) !== now) {
-            const look = { stencil: def?.id ?? null, type: 'rectangle' };
-            Object.assign(props, recolourFor(target, look));
-            props.stencil = def?.id;
-            if (def) {
-              const width = Math.max(target.width, def.size.width);
-              const height = Math.max(target.height, def.size.height);
-              props.x = target.x - (width - target.width) / 2;
-              props.y = target.y - (height - target.height) / 2;
-              props.width = width;
-              props.height = height;
-            }
+          // (A pattern it doesn't know changes nothing)
+          const stencil = def ? def.id : asked === null || type !== 'rectangle' ? null : now;
+          if (type !== target.type || stencil !== now) {
+            const label = labelOfShape(target, elements);
+            Object.assign(props, drawnAs(target, { type, stencil }, label));
           }
         }
         if (Object.keys(props).length > 0) {
           useElementsStore.getState().updateElement(target.id, props as Partial<MavisElement>);
         }
+        const words = opensInto ? labelOfShape(target, elements) : undefined;
+        if (words) useElementsStore.getState().deleteElements([words.id]);
         if (change.label) {
-          if (target.type === 'portal') {
-            useElementsStore.getState().updateElement(target.id, { label: change.label } as Partial<MavisElement>);
+          if (target.type === 'portal' || opensInto) {
+            useElementsStore
+              .getState()
+              .updateElement(target.id, { label: change.label } as Partial<MavisElement>);
           } else {
             const labelRef = target.boundElements.find((b) => b.type === 'text');
             if (labelRef) {

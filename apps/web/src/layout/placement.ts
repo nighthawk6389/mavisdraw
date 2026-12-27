@@ -1,5 +1,5 @@
-import type { MavisElement, Point } from '@mavisdraw/types';
-import { segmentCrossesRect } from '@mavisdraw/math';
+import type { LinearElement, MavisElement, Point } from '@mavisdraw/types';
+import { frameContents, isFrame, segmentCrossesRect } from '@mavisdraw/math';
 
 const SHAPES = new Set([
   'rectangle',
@@ -88,6 +88,89 @@ export function spotBeside(
     }
   }
   return { x: Math.round(right + 160), y: Math.round(top) };
+}
+
+/** A shape something new connects to, and which way: `out` runs from it to what's new. */
+export interface Partner {
+  box: MavisElement;
+  flow: 'out' | 'in';
+}
+
+/**
+ * Where something new of `size` (a shape, or a few laid out together) goes
+ * among the shapes it connects to: near them, on nothing, its connectors
+ * clear of other shapes where they can be, after what sends to it and before
+ * what it sends to (a system's data moves across). Null when there's no room
+ * near any of them.
+ */
+export function spotAmong(
+  size: { width: number; height: number },
+  partners: Partner[],
+  /** What's on the diagram: shapes, labels, frames and connectors */
+  elements: Iterable<MavisElement>,
+  /** Room between it and them (for a connector's label) */
+  gap = 120,
+): Point | null {
+  const all = Array.from(elements).filter((el) => !el.isDeleted);
+  const own = new Set(partners.map((p) => p.box.id));
+  const obstacles: Array<Box & { id: string }> = [];
+  const lines: Point[][] = [];
+  for (const el of all) {
+    if (el.type === 'arrow' || el.type === 'line') {
+      lines.push((el as LinearElement).points.map(([x, y]) => ({ x: el.x + x, y: el.y + y })));
+    } else if (isFrame(el)) {
+      // Not half onto an area that none of them is in: it would join it
+      if (!frameContents(el, all).some((inside) => own.has(inside.id))) obstacles.push(el);
+    } else if (SHAPES.has(el.type)) {
+      // A shape's own label is inside it already
+      const holder =
+        el.type === 'text' ? (el as { containerId?: string | null }).containerId : null;
+      if (!holder || !own.has(holder)) obstacles.push(el);
+    }
+  }
+
+  const cost = (spot: Box): number => {
+    const at = centre(spot);
+    let total = 0;
+    for (const { box, flow } of partners) {
+      const from = centre(box);
+      total += Math.hypot(at.x - from.x, at.y - from.y);
+      const ahead = flow === 'out' ? at.x - from.x : from.x - at.x;
+      if (ahead < 0) total += 350;
+      else if (ahead < box.width / 2) total += 120;
+      for (const o of obstacles) {
+        if (o.id !== box.id && segmentCrossesRect(from, at, o, 8)) total += 400;
+      }
+    }
+    for (const line of lines) {
+      if (line.some((p, i) => i > 0 && segmentCrossesRect(line[i - 1], p, spot, 8))) total += 250;
+    }
+    return total;
+  };
+
+  let best: { at: Point; cost: number } | null = null;
+  for (const { box } of partners) {
+    const cx = box.x + box.width / 2 - size.width / 2;
+    const cy = box.y + box.height / 2 - size.height / 2;
+    for (let ring = 0; ring < 5; ring++) {
+      const away = gap + ring * 120;
+      const candidates: Point[] = [];
+      for (let k = -3; k <= 3; k++) {
+        // In a column beside it, or a row above or below it
+        const y = cy + k * (size.height + 48);
+        candidates.push({ x: box.x + box.width + away, y }, { x: box.x - away - size.width, y });
+        const x = cx + k * (size.width + 64);
+        candidates.push({ x, y: box.y + box.height + away }, { x, y: box.y - away - size.height });
+      }
+      for (const c of candidates) {
+        const spot = { x: Math.round(c.x), y: Math.round(c.y), ...size };
+        if (obstacles.some((o) => overlaps(spot, o, CLEARANCE))) continue;
+        const total = cost(spot);
+        if (!best || total < best.cost) best = { at: { x: spot.x, y: spot.y }, cost: total };
+      }
+    }
+  }
+  return best?.at ?? null;
 }
 
 /** The area a set of elements covers (deleted ones aside), if any. */

@@ -10,6 +10,7 @@ import {
   interactiveCanvas,
   isConnected,
   openProject,
+  screenCenterOf,
   registerUser,
   runSql,
   twoPeople,
@@ -408,6 +409,135 @@ test.describe('Coding agents (MCP)', () => {
       markdown: edited,
     });
     expect(again.text).toContain('nothing to propose');
+  });
+
+  test('an agent renames, redraws and opens up what’s on a map, in one go', async ({
+    context,
+    page,
+  }) => {
+    const user = await registerUser(context, 'Map Redrawer');
+    const res = await context.request.post(`${API_URL}/api/tokens`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: { name: 'Claude Code' },
+    });
+    const { token } = (await res.json()) as { token: string };
+    const agent = await connectAgent(token);
+    const made = await callTool(agent, 'create_map', {
+      name: 'Storefront',
+      markdown: `# Architecture: Storefront
+
+### Elements
+
+- [rectangle] "Web"
+- [rectangle] "Orders"
+- [rectangle] "Payments"
+- [rectangle] "Orders DB"
+
+### Connections
+
+- "Web" --> "Orders"
+- "Orders" --> "Payments"
+- "Orders" --> "Orders DB"
+`,
+    });
+    expect(made.isError, made.text).toBe(false);
+    await openProject(page, 'Storefront');
+    await isConnected(page);
+    await expect.poll(async () => (await getActiveElements(page)).length).toBeGreaterThan(6);
+    const before = await getActiveElements(page);
+    const shapeNamed = (els: typeof before, name: string) => {
+      const label = els.find((e) => e.type === 'text' && e.text === name)!;
+      return els.find((e) => e.id === label.containerId)!;
+    };
+    const orders = shapeNamed(before, 'Orders').id;
+    const payments = shapeNamed(before, 'Payments').id;
+
+    // As read, then: Payments has a new name, the database looks like one,
+    // Orders opens, and there's a new system with things inside
+    const read = await callTool(agent, 'read_architecture', { project: 'Storefront' });
+    const edited =
+      read.text
+        .replaceAll('"Payments"', '"Payment Service"')
+        .replace('[rectangle] "Orders DB"', '[cylinder] "Orders DB"')
+        .replace(/- \[rectangle\] "Orders" .*\n/, '')
+        .replace(
+          '\n### Connections',
+          '- [portal] "Orders" → drills into "Orders"\n- [portal] "Shipping" → drills into "Shipping"\n\n### Connections',
+        )
+        .trimEnd() +
+      `
+- "Orders" -->[books] "Shipping"
+
+## Orders
+
+### Elements
+
+- [rectangle] "Orders API"
+- [queue] "Fulfilment Jobs"
+
+### Connections
+
+- "Orders API" --> "Fulfilment Jobs"
+
+## Shipping
+
+### Elements
+
+- [rectangle] "Labels"
+- [rectangle] "UPS" (pattern: external-system)
+
+### Connections
+
+- "Labels" --> "UPS"
+`;
+    const proposed = await callTool(agent, 'propose_map', {
+      project: 'Storefront',
+      description: 'Orders and shipping, opened up',
+      markdown: edited,
+      renamed: [{ component: 'Payments', to: 'Payment Service' }],
+    });
+    expect(proposed.isError, proposed.text).toBe(false);
+    expect(proposed.text).toContain(
+      'Storefront: 1 to add, 1 to rename, 2 to restyle, 1 connection to add',
+    );
+    expect(proposed.text).not.toContain('Notes:');
+
+    await page.getByRole('button', { name: 'Proposals · 1' }).click();
+    const card = page.getByTestId('proposal');
+    await expect(card).toContainText('Add "Shipping" (nested system)');
+    await expect(card).toContainText('With 2 shapes inside: Labels, UPS');
+    await expect(card).toContainText('Rename "Payments" to "Payment Service"');
+    await expect(card).toContainText('Draw "Orders DB" as a datastore');
+    await expect(card).toContainText('Draw "Orders" as a nested system');
+    await card.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('toast')).toContainText('Applied: 1 added');
+
+    const after = await getActiveElements(page);
+    const byId = (id: string) => after.find((e) => e.id === id)!;
+    // The same shapes, changed: not others in their place
+    expect(shapeNamed(after, 'Payment Service').id).toBe(payments);
+    expect(shapeNamed(after, 'Orders DB').type).toBe('cylinder');
+    expect(byId(orders).type).toBe('portal');
+
+    // What's inside is on the server, for the agent to read back
+    await expect
+      .poll(async () => (await callTool(agent, 'read_architecture', { project: 'Storefront' })).text)
+      .toMatch(/"Labels" --> "UPS"/);
+    const again = await callTool(agent, 'propose_map', {
+      project: 'Storefront',
+      description: 'Again',
+      markdown: edited,
+    });
+    expect(again.text).toContain('nothing to propose');
+
+    // And it opens
+    await page.getByRole('button', { name: 'Close proposals' }).click();
+    const spot = await screenCenterOf(page, byId(orders));
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await page.mouse.dblclick(spot.x, spot.y);
+    await expect
+      .poll(async () => labelsOf(await getActiveElements(page)))
+      .toEqual(['Fulfilment Jobs', 'Orders API']);
   });
 
   test('an agent creates at most 20 maps a day', async ({ context }) => {

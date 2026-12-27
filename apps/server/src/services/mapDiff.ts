@@ -1,10 +1,17 @@
-import type { LinearElement, MavisDrawScene, RectangleElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisDrawScene,
+  PortalElement,
+  RectangleElement,
+} from '@mavisdraw/types';
 import {
   deserializeScene,
   getBoundText,
   labelDetails,
+  getElementLabel,
   indexComponents,
   parseLink,
+  serializeScene,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -13,13 +20,13 @@ import {
   type ProposalRequest,
   type ShapeName,
 } from './proposalInput.js';
+import { findRenames, type LevelSide } from './mapRenames.js';
 
 /**
  * A map edited as Markdown (what read_architecture gave, changed), turned
  * into the proposals that would make the map say that: per diagram, what
- * to add (as the shape or pattern written), remove, restyle, connect and
- * disconnect. Renames can't be told from a removal and an addition here;
- * propose_update does those.
+ * to add (as the shape or pattern written, a system with what's inside it),
+ * remove, rename, draw differently, connect and disconnect.
  */
 
 const article = (word: string) => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
@@ -101,24 +108,105 @@ function linkOf(scene: MavisDrawScene, elementId: string): string | null {
   return title === undefined ? null : `"${title}"`;
 }
 
+/** Everything from a diagram down: itself, and what its systems open into. */
+function levelsFrom(scene: MavisDrawScene, diagramId: string): Set<string> {
+  const found = new Set([diagramId]);
+  for (const id of found) {
+    for (const el of scene.elements) {
+      if (el.type !== 'portal' || el.isDeleted || el.diagramId !== id) continue;
+      const target = (el as PortalElement).targetDiagramId;
+      if (scene.diagrams.some((d) => d.id === target)) found.add(target);
+    }
+  }
+  return found;
+}
+
+/**
+ * What a map's Markdown says that isn't a component: free text and pictures
+ * (which `read_architecture` lists, and reading it back makes boxes of).
+ */
+function asides(markdown: string): string[] {
+  return Array.from(markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm), (m) => m[1]);
+}
+
 /**
  * What changes between the map (`scene`, from `rootId` down) and the same
  * map written as `markdown`. The Markdown's top level is `rootId`; its
  * nested sections are the diagrams its portals open into, matched by the
  * portal's name.
+ *
+ * `renamed`: which components have a new name, when it's known. Without it
+ * they're worked out (see findRenames) and said in the notes.
  */
 export function diffMap(
   markdown: string,
   scene: MavisDrawScene,
   rootId: string,
   description: string,
+  renamed?: Array<{ component: string; to: string }>,
 ): MapDiff {
   const desired = deserializeScene(markdown);
-  const want = indexComponents(desired);
   const have = indexComponents(scene);
+  // Not components: free text, pictures, and shapes without a name (which
+  // are written as "rectangle_1a2b3c"). They're left as they are
+  const byId = new Map(scene.elements.map((el) => [el.id, el]));
+  const components = new Set(have.map((c) => c.elementId));
+  const named = new Set(have.map((c) => key(c.label)));
+  const besides = new Set(
+    scene.elements
+      .filter((el) => !el.isDeleted && !components.has(el.id))
+      .filter((el) => el.type !== 'arrow' && el.type !== 'line')
+      .map((el) => key(getElementLabel(el, byId))),
+  );
+  const said = asides(markdown);
+  const aside = new Set([...besides, ...said.map(key)].filter((k) => !named.has(k)));
+  const want = indexComponents(desired).filter((c) => !aside.has(key(c.label)));
   const levels: LevelDiff[] = [];
   const notes: string[] = [];
   const seen = new Set<string>();
+  for (const text of new Set(said)) {
+    if (!besides.has(key(text)) && !named.has(key(text))) {
+      notes.push(`"${text}": a proposal can't add free text. Write it in the editor.`);
+    }
+  }
+
+  /** One level's components as they're written: shapes, then systems. */
+  const sideOf = (
+    from: MavisDrawScene,
+    all: ComponentInfo[],
+    here: ComponentInfo[],
+    edges: Edge[],
+  ): LevelSide => ({
+    components: [
+      ...here.filter((c) => c.type !== 'portal'),
+      ...here.filter((c) => c.type === 'portal'),
+    ],
+    links: edges.map((e) => ({ from: key(e.from.label), to: key(e.to.label) })),
+    lookOf: (c) => `${c.type}:${stencilOf(from, c.elementId) ?? ''}`,
+    insideOf: (c) =>
+      new Set(all.filter((o) => o.diagramId === c.drillsInto?.diagramId).map((o) => key(o.label))),
+  });
+  const toldRenames = new Set(renamed ?? []);
+
+  /** What's written inside a system that isn't on the map yet, to be added with it. */
+  const contentsOf = (w: ComponentInfo): string | undefined => {
+    const section = w.drillsInto?.diagramId;
+    if (!section || !want.some((c) => c.diagramId === section)) return undefined;
+    const inside = levelsFrom(desired, section);
+    for (const el of desired.elements) {
+      const link = inside.has(el.diagramId) ? parseLink(el.link) : null;
+      if (link?.kind !== 'diagram' || inside.has(link.id)) continue;
+      const name = want.find((c) => c.elementId === el.id)?.label;
+      notes.push(
+        `"${name}" inside "${w.label}": a proposal can't link it to a diagram outside "${w.label}". Set the link in the editor.`,
+      );
+    }
+    return serializeScene({
+      diagrams: desired.diagrams.filter((d) => inside.has(d.id)),
+      elements: desired.elements.filter((el) => inside.has(el.diagramId)),
+      rootDiagramId: section,
+    });
+  };
 
   const visit = (wantId: string, haveId: string) => {
     if (seen.has(haveId)) return;
@@ -129,18 +217,57 @@ export function diffMap(
     const haveByKey = new Map<string, ComponentInfo>();
     for (const c of haveHere) if (!haveByKey.has(key(c.label))) haveByKey.set(key(c.label), c);
     const wantKeys = new Set(wantHere.map((c) => key(c.label)));
+    const haveEdges = edgesOf(scene, have, haveId);
+    const wantEdges = edgesOf(desired, want, wantId);
+
+    // The same component under a new name: as told, or as it looks
+    const told = new Map<ComponentInfo, ComponentInfo>();
+    for (const r of toldRenames) {
+      const h = haveHere.find(
+        (c) => c.elementId === r.component || key(c.label) === key(r.component),
+      );
+      const w = wantHere.find((c) => key(c.label) === key(r.to));
+      if (!h || !w || wantKeys.has(key(h.label)) || haveByKey.has(key(w.label))) continue;
+      told.set(h, w);
+      toldRenames.delete(r);
+    }
+    const elsewhere = (all: ComponentInfo[], here: string, c: ComponentInfo) =>
+      all.some((o) => o.diagramId !== here && key(o.label) === key(c.label));
+    const renames = renamed
+      ? told
+      : findRenames(
+          sideOf(scene, have, haveHere, haveEdges),
+          sideOf(desired, want, wantHere, wantEdges),
+          key,
+          told,
+          // A new name some other component has, or an old one still in use
+          (c) => elsewhere(have, haveId, c) && elsewhere(want, wantId, c),
+        );
+    const renamedFrom = new Map(Array.from(renames, ([h, w]) => [w, h]));
+    const was = (w: ComponentInfo) => haveByKey.get(key(w.label)) ?? renamedFrom.get(w);
+
     const inside: Array<[string, string]> = [];
     const request: ProposalRequest = {
       description,
       add: [],
       remove: [],
       restyle: [],
+      rename: [],
       connect: [],
       disconnect: [],
     };
 
+    for (const [h, w] of renames) {
+      request.rename!.push({ component: h.elementId, to: w.label });
+      if (!told.has(h)) {
+        notes.push(
+          `On ${path.join(' › ')}, "${h.label}" is proposed as renamed to "${w.label}". If "${w.label}" is another component in its place, have that proposal dismissed and call propose_map again with \`renamed: []\`.`,
+        );
+      }
+    }
+
     for (const w of wantHere) {
-      const h = haveByKey.get(key(w.label));
+      const h = was(w);
       const pattern = stencilOf(desired, w.elementId);
       const link = linkOf(desired, w.elementId);
       if (link !== (h ? linkOf(scene, h.elementId) : null)) {
@@ -149,14 +276,15 @@ export function diffMap(
         );
       }
       const list = listOf(desired, w.elementId);
-      if (list !== (h ? listOf(scene, h.elementId) : '')) {
+      if (w.type !== 'portal' && list !== (h ? listOf(scene, h.elementId) : '')) {
         notes.push(
           `"${w.label}" on ${path.join(' › ')}: a proposal can't change the text under its name. Change it in the editor.`,
         );
       }
       if (!h) {
         if (w.type === 'portal') {
-          request.add!.push({ name: w.label, kind: 'system' });
+          const contents = contentsOf(w);
+          request.add!.push({ name: w.label, kind: 'system', ...(contents ? { contents } : {}) });
         } else {
           const shape = (SHAPE_NAMES as readonly string[]).includes(w.type)
             ? (w.type as ShapeName)
@@ -165,34 +293,42 @@ export function diffMap(
         }
         continue;
       }
-      if (h.type !== w.type) {
+      const shape = (SHAPE_NAMES as readonly string[]).includes(w.type)
+        ? (w.type as ShapeName)
+        : null;
+      if (w.type === 'portal' && !h.drillsInto) {
+        // A box that's a system now, or a system nobody had opened yet
+        const contents = contentsOf(w);
+        if (h.type !== 'portal' && listOf(scene, h.elementId)) {
+          notes.push(
+            `"${h.label}" on ${path.join(' › ')} has a list under its name, which a system has no room for: make it a system in the editor.`,
+          );
+        } else if (h.type !== 'portal' || contents) {
+          request.restyle!.push({
+            component: h.elementId,
+            shape: 'system',
+            ...(contents ? { contents } : {}),
+          });
+        }
+      } else if (h.type === 'portal' && w.type !== 'portal') {
         notes.push(
-          `"${h.label}" on ${path.join(' › ')} is ${article(h.type)}, written as ${article(w.type)}: a proposal can't change a shape's type. Change it in the editor, or remove it and add it again.`,
+          `"${h.label}" on ${path.join(' › ')} is a system, written as ${article(w.type)}: nothing would open its nested diagram, so that isn't proposed. Remove it and add it under another name, or change it in the editor.`,
         );
-      } else if (h.type === 'rectangle' && (stencilOf(scene, h.elementId) ?? null) !== pattern) {
-        request.restyle!.push({ component: h.elementId, pattern });
+      } else if (shape && (h.type !== w.type || stencilOf(scene, h.elementId) !== pattern)) {
+        request.restyle!.push({ component: h.elementId, shape, pattern });
       }
       // A system's insides: the section its portal opens into (after this level)
       if (w.type === 'portal' && w.drillsInto && h.drillsInto) {
         inside.push([w.drillsInto.diagramId, h.drillsInto.diagramId]);
       }
     }
-    for (const w of wantHere) {
-      if (w.type !== 'portal' || !w.drillsInto || haveByKey.has(key(w.label))) continue;
-      if (want.some((c) => c.diagramId === w.drillsInto!.diagramId)) {
-        notes.push(
-          `"${w.label}" is new: its nested diagram is empty until the proposal adding it is applied. Then propose its contents (its "## ${w.drillsInto.title}" section) again.`,
-        );
-      }
-    }
     for (const h of haveHere) {
-      if (!wantKeys.has(key(h.label))) request.remove!.push({ component: h.elementId });
+      if (!wantKeys.has(key(h.label)) && !renames.has(h))
+        request.remove!.push({ component: h.elementId });
     }
 
     // Connectors, by the names they join (and their label)
     const edgeKey = (from: string, to: string) => `${key(from)}\u0000${key(to)}`;
-    const haveEdges = edgesOf(scene, have, haveId);
-    const wantEdges = edgesOf(desired, want, wantId);
     const unmatched = new Map<string, Edge[]>();
     for (const e of haveEdges) {
       const k = edgeKey(e.from.label, e.to.label);
@@ -200,7 +336,9 @@ export function diffMap(
     }
     const removed = new Set(request.remove!.map((r) => r.component));
     for (const e of wantEdges) {
-      const k = edgeKey(e.from.label, e.to.label);
+      const from = was(e.from) ?? e.from;
+      const to = was(e.to) ?? e.to;
+      const k = edgeKey(from.label, to.label);
       const same = unmatched.get(k) ?? [];
       const exact = same.findIndex((h) => key(h.label ?? '') === key(e.label ?? ''));
       if (exact >= 0) {
@@ -213,8 +351,8 @@ export function diffMap(
         request.disconnect!.push({ from: old.from.elementId, to: old.to.elementId });
       }
       request.connect!.push({
-        from: e.from.label,
-        to: e.to.label,
+        from: from.label,
+        to: to.label,
         ...(e.label ? { label: e.label } : {}),
       });
     }
@@ -230,6 +368,7 @@ export function diffMap(
       request.add!.length +
       request.remove!.length +
       request.restyle!.length +
+      request.rename!.length +
       request.connect!.length +
       request.disconnect!.length;
     if (size > 0) levels.push({ diagramId: haveId, path, request });
@@ -237,5 +376,10 @@ export function diffMap(
   };
 
   visit(desired.rootDiagramId, rootId);
+  for (const r of toldRenames) {
+    notes.push(
+      `"${r.component}" → "${r.to}" in \`renamed\`: no diagram has "${r.component}" now and "${r.to}" in its place in the Markdown, so it was left out.`,
+    );
+  }
   return { levels, notes };
 }

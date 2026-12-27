@@ -1,4 +1,10 @@
-import { isStencilId, STENCIL_KIND, type ComponentInfo } from '@mavisdraw/llm';
+import {
+  deserializeScene,
+  isStencilId,
+  labelName,
+  STENCIL_KIND,
+  type ComponentInfo,
+} from '@mavisdraw/llm';
 import {
   catalogFor,
   entryLook,
@@ -8,10 +14,13 @@ import {
 } from '@mavisdraw/export/library';
 import type {
   ModelComponent,
+  PortalElement,
   ProjectModel,
   ProposedChange,
   ProposedChangeAdd,
   ProposedConnection,
+  ProposedContents,
+  TextElement,
 } from '@mavisdraw/types';
 
 /**
@@ -22,11 +31,12 @@ import type {
 export type ComponentKind = 'component' | 'datastore' | 'queue' | 'system' | 'external';
 
 /** A shape asked for by name, as MavisDraw's Markdown writes it (`[cylinder]`). */
-export type ShapeName = 'rectangle' | 'ellipse' | 'diamond' | 'cylinder' | 'queue';
+export type ShapeName = 'rectangle' | 'ellipse' | 'diamond' | 'triangle' | 'cylinder' | 'queue';
 export const SHAPE_NAMES: readonly ShapeName[] = [
   'rectangle',
   'ellipse',
   'diamond',
+  'triangle',
   'cylinder',
   'queue',
 ];
@@ -54,12 +64,22 @@ export interface ProposalRequest {
     shape?: ShapeName;
     /** Drawn as this pattern (a topic, a gateway, a cache…): a rectangle that says what it is. */
     pattern?: string;
+    /** What's inside a new system, in MavisDraw's Markdown: it's applied with it. */
+    contents?: string;
   }>;
   connect?: Array<{ from: string; to: string; label?: string }>;
   /** Connectors to take off this diagram, by the components they join. */
   disconnect?: Array<{ from: string; to: string }>;
-  /** Draw an existing component as a pattern (null: as a plain shape again). */
-  restyle?: Array<{ component: string; pattern: string | null }>;
+  /**
+   * Draw an existing component as a pattern (null: as a plain shape again),
+   * as another shape, or make it a system that opens, with what's inside.
+   */
+  restyle?: Array<{
+    component: string;
+    pattern?: string | null;
+    shape?: ShapeName | 'system';
+    contents?: string;
+  }>;
   rename?: Array<{ component: string; to: string }>;
   /** `everywhere`: every shape of it, on any diagram (it's gone from the code; checks only). */
   remove?: Array<{ component: string; everywhere?: boolean }>;
@@ -144,6 +164,32 @@ export const PROPOSAL_LIMITS = {
 
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** The most a new system's contents may hold: a map of its own is created with create_map. */
+export const MAX_CONTENTS = { diagrams: 30, elements: 2_000 } as const;
+
+/** A new system's contents, checked, with what a reviewer is told of them; or what's wrong. */
+function contentsOf(markdown: string | undefined): ProposedContents | string | undefined {
+  if (!markdown?.trim()) return undefined;
+  const scene = deserializeScene(markdown);
+  const names = scene.elements.flatMap((el) => {
+    if (el.type === 'portal') return [(el as PortalElement).label];
+    // A shape by its words, which are bound to it (a connector's aren't a shape)
+    const text = el.type === 'text' ? (el as TextElement) : null;
+    const holder = text && scene.elements.find((e) => e.id === text.containerId);
+    return holder && holder.type !== 'arrow' ? [labelName(text!.text)] : [];
+  });
+  if (names.length === 0) {
+    return 'its contents have no shapes. Write them as MavisDraw Markdown: an "### Elements" list (- [rectangle] "Name") and a "### Connections" list (- "A" --> "B")';
+  }
+  if (
+    scene.diagrams.length > MAX_CONTENTS.diagrams ||
+    scene.elements.length > MAX_CONTENTS.elements
+  ) {
+    return `its contents are too big for one proposal (${scene.diagrams.length} diagrams, ${scene.elements.length} elements; at most ${MAX_CONTENTS.diagrams} and ${MAX_CONTENTS.elements}). Propose the outline first, then its levels`;
+  }
+  return { markdown, shapes: names.slice(0, 12), total: names.length };
+}
+
 const PATTERNS = `Patterns: ${Object.keys(STENCIL_KIND).join(', ')}.`;
 
 /**
@@ -160,7 +206,7 @@ export function buildProposal(
   components: ComponentInfo[],
   model?: ProjectModel,
   links: LinkInfo[] = [],
-): { ok: true; proposal: BuiltProposal } | { ok: false; error: string } {
+): { ok: true; proposal: BuiltProposal; notes?: string[] } | { ok: false; error: string } {
   const add = request.add ?? [];
   const connect = request.connect ?? [];
   const disconnect = request.disconnect ?? [];
@@ -221,6 +267,7 @@ export function buildProposal(
   };
 
   const errors: string[] = [];
+  const notes: string[] = [];
   const changes: ProposedChange[] = [];
   /** Normalized name → the name as given in "add". */
   const added = new Map<string, string>();
@@ -239,13 +286,22 @@ export function buildProposal(
       errors.push(`"${name}": there's no pattern "${a.pattern}". ${PATTERNS}`);
       continue;
     }
+    const contents = contentsOf(a.contents);
+    if (typeof contents === 'string') {
+      errors.push(`"${name}": ${contents}.`);
+      continue;
+    }
+    if (contents && a.kind !== 'system') {
+      errors.push(`"${name}": only a system has contents. Add it with kind "system".`);
+      continue;
+    }
     const other = elsewhere(name);
     const label = other ? other.name : name;
     if (added.has(key(label))) continue;
     added.set(key(label), label);
     if (other) added.set(key(name), label);
     const look = other
-      ? other.detailDiagramId
+      ? other.detailDiagramId || contents
         ? { elementType: 'portal' }
         : lookOf(
             label,
@@ -265,6 +321,13 @@ export function buildProposal(
       if (other.appearances[0]) change.drawnOn = other.appearances[0].path.join(' › ');
       if (other.detailDiagramId) change.detailDiagramId = other.detailDiagramId;
     }
+    if (contents && other?.detailDiagramId) {
+      notes.push(
+        `"${label}" is on the map already (${change.drawnOn ?? 'elsewhere'}) with a nested diagram of its own, which it opens here too: what's written inside it wasn't proposed. Propose that on its own diagram.`,
+      );
+    } else if (contents) {
+      change.contents = contents;
+    }
     if (a.codePath || look.icon || look.stencil) {
       change.properties = {
         ...(a.codePath ? { codePath: a.codePath } : {}),
@@ -275,6 +338,8 @@ export function buildProposal(
     changes.push(change);
   }
 
+  /** A renamed component's new name → the name it has until the proposal is applied. */
+  const renamed = new Map<string, string>();
   for (const r of rename) {
     const target = find(r.component);
     if (!target) {
@@ -282,6 +347,7 @@ export function buildProposal(
       continue;
     }
     changes.push({ action: 'modify', elementId: target.elementId, label: r.to.trim() });
+    renamed.set(key(r.to), target.label);
   }
 
   for (const r of restyle) {
@@ -290,20 +356,56 @@ export function buildProposal(
       errors.push(`No component "${r.component}" to restyle.`);
       continue;
     }
-    if (r.pattern !== null && !isStencilId(r.pattern)) {
+    if (r.pattern != null && !isStencilId(r.pattern)) {
       errors.push(`"${r.component}": there's no pattern "${r.pattern}". ${PATTERNS}`);
       continue;
     }
-    if (target.type !== 'rectangle') {
+    if (r.pattern === undefined && r.shape === undefined) {
+      errors.push(`"${r.component}": say what to draw it as, a shape or a pattern.`);
+      continue;
+    }
+    if (r.pattern && r.shape !== undefined && r.shape !== 'rectangle') {
+      errors.push(`"${r.component}": a pattern is drawn on a rectangle, not as a ${r.shape}.`);
+      continue;
+    }
+    const contents = contentsOf(r.contents);
+    if (typeof contents === 'string') {
+      errors.push(`"${r.component}": ${contents}.`);
+      continue;
+    }
+    if (r.shape === 'system') {
+      if (target.type === 'portal' && target.drillsInto) {
+        errors.push(
+          `"${target.label}" is a system already: propose changes to its nested diagram, "${target.drillsInto.title}".`,
+        );
+        continue;
+      }
+      changes.push({
+        action: 'modify',
+        elementId: target.elementId,
+        elementType: 'portal',
+        ...(contents ? { contents } : {}),
+      });
+      continue;
+    }
+    if (contents) {
+      errors.push(`"${r.component}": only a system has contents. Give it shape "system".`);
+      continue;
+    }
+    if (!(SHAPE_NAMES as readonly string[]).includes(target.type)) {
       errors.push(
-        `"${target.label}" is a ${target.type}: only a rectangle can be drawn as a pattern. Remove it and add it again with its pattern instead.`,
+        target.type === 'portal'
+          ? `"${target.label}" is a system with a nested diagram, which nothing would open if it were drawn as something else. Remove it and add it again as that instead.`
+          : `"${target.label}" is a ${target.type}, which can't be drawn as something else.`,
       );
       continue;
     }
+    const shape = r.shape ?? 'rectangle';
     changes.push({
       action: 'modify',
       elementId: target.elementId,
-      properties: { stencil: r.pattern },
+      ...(shape === target.type ? {} : { elementType: shape }),
+      ...(shape === 'rectangle' ? { properties: { stencil: r.pattern ?? null } } : {}),
     });
   }
 
@@ -346,6 +448,8 @@ export function buildProposal(
     if (fresh) return { label: fresh };
     const c = find(ref);
     if (c) return { label: c.label };
+    const before = renamed.get(key(ref));
+    if (before) return { label: before };
     const other = elsewhere(ref);
     return other ? { label: other.name, componentId: other.id } : null;
   };
@@ -390,5 +494,6 @@ export function buildProposal(
   return {
     ok: true,
     proposal: { description: request.description.trim(), changes, connections },
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type {
   Diagram,
+  DiagramProposal,
   LinearElement,
   MavisElement,
   PortalElement,
@@ -56,6 +57,11 @@ function resetStores() {
 const store = () => useElementsStore.getState();
 const all = () => Array.from(store().elements.values()).filter((e) => !e.isDeleted);
 const textOf = (el: MavisElement) => (el as TextElement).text;
+
+function labelOfBox(el: MavisElement): string {
+  const label = el.boundElements.find((b) => b.type === 'text');
+  return label ? textOf(store().elements.get(label.id)!) : el.id;
+}
 
 function labelled(diagramId: string): Map<string, MavisElement> {
   const els = Array.from(store().elements.values()).filter((e) => e.diagramId === diagramId && !e.isDeleted);
@@ -620,7 +626,7 @@ describe('applying AI proposals', () => {
     const topic = byLabel.get('Orders') as RectangleElement;
     expect(topic).toMatchObject({ type: 'rectangle', stencil: 'topic' });
     expect(topic.width).toBeGreaterThanOrEqual(210);
-    expect((byLabel.get('Sessions') as RectangleElement).stencil).toBeUndefined();
+    expect((byLabel.get('Sessions') as RectangleElement).stencil ?? null).toBeNull();
     expect(byLabel.get('Ledger')).not.toHaveProperty('stencil');
   });
 
@@ -662,9 +668,157 @@ describe('applying AI proposals', () => {
       connections: [],
     });
     const plain = store().elements.get(bus.id) as RectangleElement;
-    expect(plain.stencil).toBeUndefined();
+    expect(plain.stencil ?? null).toBeNull();
     expect(plain.strokeColor).toBe('#1e1e1e');
     expect(all().some((e) => e.type === 'arrow')).toBe(false);
+  });
+
+  const shape = (label: string, x: number, y: number, type: 'rectangle' | 'cylinder' = 'rectangle') => {
+    const el = store().createElement(type, ROOT, x, y, 160, 80);
+    store().addElement(el);
+    store().createBoundText(el.id, label);
+    return el.id;
+  };
+  const proposing = (rest: Pick<DiagramProposal, 'changes'> & Partial<DiagramProposal>) =>
+    applyProposal({
+      proposalId: 'p',
+      description: 'x',
+      status: 'pending',
+      connections: [],
+      ...rest,
+    });
+  const INSIDE = {
+    markdown: `### Elements
+
+- [rectangle] "Labels" (pattern: function)
+- [portal] "Carriers" → drills into "Carriers"
+
+### Connections
+
+- "Labels" -->[books] "Carriers"
+
+## Carriers
+
+### Elements
+
+- [rectangle] "UPS"
+`,
+    shapes: ['Labels', 'UPS', 'Carriers'],
+    total: 3,
+  };
+
+  it('adds a system with everything inside it, as one step', async () => {
+    shape('Orders', 0, 0);
+    await proposing({
+      changes: [
+        { action: 'add', elementType: 'portal', label: 'Shipping', contents: INSIDE },
+      ],
+      connections: [{ fromLabel: 'Orders', toLabel: 'Shipping' }],
+    });
+    const system = all().find((e) => e.type === 'portal' && e.diagramId === ROOT) as PortalElement;
+    const diagrams = useDiagramStore.getState().diagrams;
+    const level = diagrams.get(system.targetDiagramId)!;
+    expect(level).toMatchObject({ title: 'Shipping', parentDiagramId: ROOT, parentPortalId: system.id });
+    const labels = labelled(level.id).get('Labels') as RectangleElement;
+    expect(labels.stencil).toBe('function');
+    const carriers = all().find(
+      (e) => e.type === 'portal' && e.diagramId === level.id,
+    ) as PortalElement;
+    expect(diagrams.get(carriers.targetDiagramId)).toMatchObject({
+      title: 'Carriers',
+      parentDiagramId: level.id,
+      projectId: 'p1',
+    });
+    expect(labelled(carriers.targetDiagramId).has('UPS')).toBe(true);
+    // Laid out, joined, and not on each other
+    const arrow = all().find((e) => e.type === 'arrow' && e.diagramId === level.id) as LinearElement;
+    expect(arrow.startBinding!.elementId).toBe(labels.id);
+    expect(arrow.endBinding!.elementId).toBe(carriers.id);
+    expect(carriers.x).toBeGreaterThan(labels.x + labels.width);
+
+    store().undo();
+    expect(all().map((e) => e.diagramId)).toEqual([ROOT, ROOT]);
+  });
+
+  it('draws a shape as another type, keeping its name and connections', async () => {
+    const api = shape('API', 0, 0);
+    const store_ = shape('Orders DB', 400, 0);
+    await proposing({
+      changes: [
+        { action: 'modify', elementId: store_, elementType: 'cylinder' },
+        // Not a shape there is: left as it is
+        { action: 'modify', elementId: api, elementType: 'arrow' },
+      ],
+      connections: [{ fromLabel: 'API', toLabel: 'Orders DB' }],
+    });
+    const db = store().elements.get(store_)!;
+    expect(db.type).toBe('cylinder');
+    expect(db.strokeColor).not.toBe('#1e1e1e');
+    expect(labelled(ROOT).get('Orders DB')?.id).toBe(store_);
+    expect(store().elements.get(api)!.type).toBe('rectangle');
+    const arrow = all().find((e) => e.type === 'arrow') as LinearElement;
+    expect(arrow.endBinding!.elementId).toBe(store_);
+  });
+
+  it('makes a box a system that opens, its name on the card and its connectors on it', async () => {
+    const api = shape('API', 0, 0);
+    const orders = shape('Orders', 500, 0);
+    await proposing({ changes: [], connections: [{ fromLabel: 'API', toLabel: 'Orders' }] });
+    await proposing({
+      changes: [
+        { action: 'modify', elementId: orders, elementType: 'portal', contents: INSIDE },
+        { action: 'modify', elementId: orders, label: 'Order Service' },
+      ],
+    });
+    const system = store().elements.get(orders) as PortalElement;
+    expect(system).toMatchObject({ type: 'portal', label: 'Order Service' });
+    // The words it had in it are the card's now, not on it twice
+    expect(system.boundElements.map((b) => b.type)).toEqual(['arrow']);
+    expect(all().filter((e) => e.type === 'text' && e.diagramId === ROOT).map(textOf)).toEqual(['API']);
+    expect(system.x + system.width / 2).toBeCloseTo(580);
+    expect(labelled(system.targetDiagramId).has('Labels')).toBe(true);
+    const arrow = all().find((e) => e.type === 'arrow' && e.diagramId === ROOT) as LinearElement;
+    expect([arrow.startBinding!.elementId, arrow.endBinding!.elementId]).toEqual([api, orders]);
+
+    store().undo();
+    expect(store().elements.get(orders)!.type).toBe('rectangle');
+    expect(labelled(ROOT).get('Orders')?.id).toBe(orders);
+  });
+
+  it('puts each new shape near what it connects to, on nothing', async () => {
+    // Two rows, far apart: what's new for one shouldn't be put by the other
+    const names = ['Web', 'Orders', 'Payments', 'Search'];
+    names.forEach((name, i) => shape(name, (i % 2) * 420, Math.floor(i / 2) * 900));
+    const added = ['Order events', 'Fraud check', 'Index', 'Index builder', 'Alone A', 'Alone B'];
+    await proposing({
+      changes: added.map((label) => ({ action: 'add' as const, elementType: 'rectangle', label })),
+      connections: [
+        { fromLabel: 'Orders', toLabel: 'Order events', label: 'publishes' },
+        { fromLabel: 'Fraud check', toLabel: 'Payments' },
+        { fromLabel: 'Search', toLabel: 'Index' },
+        { fromLabel: 'Index builder', toLabel: 'Index' },
+      ],
+    });
+    const at = labelled(ROOT);
+    const box = (name: string) => at.get(name)!;
+    const boxes = [...names, ...added].map(box);
+    for (const a of boxes) {
+      for (const b of boxes) {
+        if (a === b) continue;
+        const apart =
+          a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        expect(apart, `${labelOfBox(a)} on ${labelOfBox(b)}`).toBe(true);
+      }
+    }
+    // After what sends to it, before what it sends to
+    expect(box('Order events').x).toBeGreaterThan(box('Orders').x + box('Orders').width);
+    expect(Math.abs(box('Order events').y - box('Orders').y)).toBeLessThan(200);
+    expect(box('Fraud check').x + box('Fraud check').width).toBeLessThan(box('Payments').x);
+    // The two that go together, beside the one they join
+    expect(Math.abs(box('Index').y - box('Search').y)).toBeLessThan(300);
+    expect(Math.abs(box('Index builder').y - box('Search').y)).toBeLessThan(300);
+    // What connects to nothing: side by side, not in one tall column
+    expect(box('Alone A').y).toBe(box('Alone B').y);
   });
 
   it('applies as one undo step and ignores unsafe property changes', async () => {

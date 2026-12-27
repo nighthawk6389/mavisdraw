@@ -249,10 +249,6 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 - **Creating maps rides on "propose" access** (`apps/server/src/services/mcpServer.ts`): a token or sign-in that may propose updates may also `create_map`, including ones made before the tool existed (the consent text now says so). A separate "create maps" grant would let people keep agents to proposals only.
 - ~~**No cap on maps an agent creates**~~ — done: a person's agents create at most 20 maps in any 24 hours, counted from `projects.created_by_agent` (`apps/server/src/services/mapCreation.ts`). The limit is fixed; an admin setting could change it per deployment.
-- **`propose_map` can't tell a rename** from a removal and an addition (`apps/server/src/services/mapDiff.ts`), so the skill proposes renames with `propose_update`. Matching a removed and an added shape with the same connections would catch most.
-- **A proposal can't change a shape's type** (a box that should be a cylinder): `propose_map` says so instead of proposing it. A `modify` that changes `type` (as the style panel's "Drawn as" does) would close it.
-- **Contents of a new system** can only be proposed once the proposal adding it is applied (its nested diagram doesn't exist before). Proposals that carry a nested diagram's contents would make it one step.
-- **Shapes added by a proposal** are placed beside what they connect to (`layout/placement`), not by the layered layout a new map gets; a large `propose_map` can still crowd one side of a level.
 
 ### Canvas looks (paper / board, 2026-12-02) — what's still open
 

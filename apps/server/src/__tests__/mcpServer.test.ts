@@ -707,9 +707,11 @@ describe('propose_map', () => {
     ]);
   });
 
-  it('proposes removals, and says what a proposal can’t do', async () => {
+  it('proposes removals and other shapes, and says what a proposal can’t do', async () => {
     const edited = current
       .replace('- [rectangle] "Web App"', '- [ellipse] "Web App"')
+      // A system with a nested diagram, written as a box
+      .replace('- [portal] "API"', '- [rectangle] "API"')
       .replace(/- \[rectangle\] "Orders DB".*\n/, '')
       .replace('- "API" --> "Orders DB"\n', '');
     const { text } = await call('propose_map', {
@@ -718,8 +720,31 @@ describe('propose_map', () => {
       markdown: edited,
     });
     expect(created).toHaveLength(1);
-    expect(created[0].proposal.changes).toEqual([{ action: 'delete', elementId: 'db' }]);
-    expect(text).toContain('"Web App" on Shop is a rectangle, written as an ellipse');
+    expect(created[0].proposal.changes).toEqual([
+      { action: 'modify', elementId: 'web', elementType: 'ellipse' },
+      { action: 'delete', elementId: 'db' },
+    ]);
+    expect(text).toContain('"API" on Shop is a system, written as a rectangle');
+  });
+
+  it('takes the names that were changed, and says which it worked out itself', async () => {
+    const markdown = current.replaceAll('"Orders DB"', '"Ledger"');
+    const args = { project: 'Shop', description: 'It holds the ledger', markdown };
+    const guessed = await call('propose_map', args);
+    expect(guessed.text).toContain('Shop: 1 to rename (proposal prop-1)');
+    expect(guessed.text).toContain('"Orders DB" is proposed as renamed to "Ledger"');
+    const told = await call('propose_map', {
+      ...args,
+      renamed: [{ component: 'Orders DB', to: 'Ledger' }],
+    });
+    expect(told.text).not.toContain('Notes:');
+    expect(created[1].proposal).toEqual(created[0].proposal);
+    expect(created[0].proposal.changes).toEqual([
+      { action: 'modify', elementId: 'db', label: 'Ledger' },
+    ]);
+    // None were: another component in its place
+    await call('propose_map', { ...args, renamed: [] });
+    expect(created[2].proposal.changes.map((c) => c.action)).toEqual(['add', 'delete']);
   });
 
   it('refuses everything if one level can’t be proposed, and viewers', async () => {

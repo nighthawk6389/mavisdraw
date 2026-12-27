@@ -218,7 +218,7 @@ test('a pull request is checked against the map, commented on, and its update ap
   await expect(card).toContainText('Pull request');
   await expect(card).toContainText(`${fullName}#7`);
   await expect(card).toContainText('“Billing and an assistant” changes the architecture');
-  await expect(card).toContainText('Add "billing" (portal)');
+  await expect(card).toContainText('Add "billing" (nested system)');
   await expect(card).toContainText('Remove "api-client" everywhere it’s drawn');
   await expect(card.getByRole('link', { name: 'View source' })).toHaveAttribute(
     'href',
