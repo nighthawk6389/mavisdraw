@@ -104,11 +104,11 @@ test.describe('Snapping and groups', () => {
   test('a selection with a turned shape scales without shearing it', async ({ page }) => {
     const turned = await draw(page, 'r', [200, 200], [400, 300]);
     const plain = await draw(page, 'r', [500, 200], [600, 260]);
-    // Turn the first a quarter: its handle sits 26px above it
+    // Turn the first a quarter: its handle is 20px out from its bottom-left corner
     await page.keyboard.press('Escape');
     const b = await box(page);
     await page.mouse.click(b.x + 300, b.y + 205);
-    await drag(page, [300, 174], [420, 250]);
+    await drag(page, [180, 320], [230, 130]);
     expect((await byId(page, turned.id)).angle).not.toBe(0);
 
     await page.keyboard.press(`${mod}+a`);

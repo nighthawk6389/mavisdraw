@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   LinearElement,
   MavisElement,
   Point,
@@ -24,9 +25,9 @@ import {
   pointInOutline,
   queuePaths,
   stencilInsets,
-  stencilOutline,
 } from '@mavisdraw/export/library';
 import { wrappedTextSize } from '../utils/textLayout';
+import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from './shapeOutline';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -374,9 +375,9 @@ export function getBindingEdgePoint(
   const cy = element.y + element.height / 2;
   const angle = Math.atan2(fromY - cy, fromX - cx);
 
-  // A pattern: where the line from its middle leaves its silhouette (a
-  // person's head, a hexagon's side), not its box
-  const onOutline = patternExit(element, fromX, fromY, gap);
+  // Where the line from its middle leaves what's drawn (a person's head, a
+  // drum's lid, a triangle's side), not its box
+  const onOutline = drawnExit(element, fromX, fromY, gap);
   if (onOutline) return onOutline;
 
   switch (element.type) {
@@ -407,43 +408,13 @@ export function getBindingEdgePoint(
 }
 
 /**
- * Where the line from a pattern's middle towards (toX, toY) leaves its
- * silhouette, `gap` further out; null for other shapes. Unturned frame.
- */
-function patternExit(element: MavisElement, toX: number, toY: number, gap: number): Point | null {
-  if (element.type !== 'rectangle') return null;
-  const polys = stencilOutline(
-    (element as RectangleElement).stencil,
-    element.width,
-    element.height,
-  );
-  if (!polys) return null;
-  const hit = outlineExit(
-    polys,
-    element.width / 2,
-    element.height / 2,
-    toX - element.x,
-    toY - element.y,
-  );
-  if (!hit) return null;
-  const dx = toX - (element.x + element.width / 2);
-  const dy = toY - (element.y + element.height / 2);
-  const len = Math.hypot(dx, dy) || 1;
-  return {
-    x: element.x + hit[0] + (dx / len) * gap,
-    y: element.y + hit[1] + (dy / len) * gap,
-  };
-}
-
-/**
  * A fixed attachment point on a shape (0–1 across its box), `gap` outside
- * the side it's on, turned with the shape. On a pattern, the point on its
- * silhouette in that direction.
+ * the side it's on, turned with the shape. Always on the drawn outline: a
+ * connection dot sits where its side's middle meets it, any other spot at
+ * the nearest point (a resize can carry it a little off).
  */
 export function anchoredPoint(element: MavisElement, anchor: [number, number], gap: number): Point {
-  const [bx, by] = anchorPoint(element, anchor, 0);
-  const onOutline = patternExit(element, bx, by, gap);
-  const [x, y] = onOutline ? [onOutline.x, onOutline.y] : anchorPoint(element, anchor, gap);
+  const { x, y } = uprightAnchor(element, anchor, gap);
   if (!element.angle) return { x, y };
   const cx = element.x + element.width / 2;
   const cy = element.y + element.height / 2;
@@ -454,6 +425,31 @@ export function anchoredPoint(element: MavisElement, anchor: [number, number], g
     y: cy + (x - cx) * sin + (y - cy) * cos,
   };
 }
+
+/** `anchoredPoint` before the shape is turned. */
+function uprightAnchor(element: MavisElement, anchor: [number, number], gap: number): Point {
+  const [bx, by] = anchorPoint(element, anchor, 0);
+  if (isDotAnchor(anchor)) {
+    const onOutline = drawnExit(element, bx, by, gap);
+    if (onOutline) return onOutline;
+  } else {
+    const near = nearestOnOutline(outlineOf(element), bx, by);
+    if (near) {
+      const [nx, ny] = OUTWARD[anchorSide(anchor)];
+      return { x: near.x + nx * gap, y: near.y + ny * gap };
+    }
+  }
+  const [x, y] = anchorPoint(element, anchor, gap);
+  return { x, y };
+}
+
+/** The way out of a shape through each of its sides. */
+const OUTWARD: Record<ReturnType<typeof anchorSide>, [number, number]> = {
+  right: [1, 0],
+  left: [-1, 0],
+  bottom: [0, 1],
+  top: [0, -1],
+};
 
 /**
  * After a container moved or resized, re-fit its label and re-glue every
@@ -531,20 +527,20 @@ function restingEnds(next: Map<string, MavisElement>, l: LinearElement): [Point,
   const centre = (el: MavisElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
   const dot = (
     shape: MavisElement,
-    binding: NonNullable<LinearElement['startBinding']>,
+    binding: ConnectorBinding,
     other: MavisElement,
   ): Point | null => {
-    if (!binding.anchor || !anchorHolds(shape, binding.anchor, centre(other), !elbow)) return null;
-    if (!elbow) return anchoredPoint(shape, binding.anchor, binding.gap);
-    const [x, y] = anchorPoint(shape, binding.anchor, binding.gap);
-    return { x, y };
+    if (!binding.anchor || !pinHolds(shape, binding, centre(other), !elbow)) return null;
+    return elbow
+      ? uprightAnchor(shape, binding.anchor, binding.gap)
+      : anchoredPoint(shape, binding.anchor, binding.gap);
   };
   const pa = dot(a, l.startBinding!, b);
   const pb = dot(b, l.endBinding!, a);
   if (elbow) {
     const [fa, fb] = facingSides(a, b);
-    const ma = sideMidpoint(a, fa, l.startBinding!.gap);
-    const mb = sideMidpoint(b, fb, l.endBinding!.gap);
+    const ma = laneEdgePoint(a, fa, 0, l.startBinding!.gap);
+    const mb = laneEdgePoint(b, fb, 0, l.endBinding!.gap);
     return [pa ?? { x: ma[0], y: ma[1] }, pb ?? { x: mb[0], y: mb[1] }];
   }
   const ta = pb ?? centre(b);
@@ -622,6 +618,8 @@ function parallelsOf(
     const ends = [el.startBinding!.elementId, el.endBinding!.elementId];
     if (ends.includes(a) && ends.includes(b)) found.push(el);
   }
+  // Being drawn, or dragged onto the shape: not one of its connectors yet
+  if (!found.some((el) => el.id === arrow.id)) found.push(arrow);
   return found.sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
 }
 
@@ -667,9 +665,10 @@ function laneEdgePoint(
   const middle = sideMidpoint(shape, side, gap);
   const across = side === 'left' || side === 'right';
   const room = (across ? shape.height : shape.width) / 2 - 4;
-  if (!lane || room <= 0) return middle;
+  // A box's side is its outline; anything else is met where it's drawn
+  if (room <= 0 || (!lane && isBoxShaped(shape))) return middle;
   const d = Math.max(-room, Math.min(room, lane));
-  const [nx, ny] = { right: [1, 0], left: [-1, 0], bottom: [0, 1], top: [0, -1] }[side];
+  const [nx, ny] = OUTWARD[side];
   const sx = shape.x + shape.width / 2 + (across ? 0 : d);
   const sy = shape.y + shape.height / 2 + (across ? d : 0);
   const polys = outlineOf(shape);
@@ -683,30 +682,6 @@ function laneEdgePoint(
     }
   }
   return across ? [middle[0], middle[1] + d] : [middle[0] + d, middle[1]];
-}
-
-/** A shape's outline as polygons, in canvas coordinates (unturned). */
-function outlineOf(el: MavisElement): Array<[number, number][]> {
-  const { x, y, width: w, height: h } = el;
-  const stencil =
-    el.type === 'rectangle' ? stencilOutline((el as RectangleElement).stencil, w, h) : null;
-  if (stencil) {
-    return stencil.map((poly) => poly.map(([px, py]) => [x + px, y + py] as [number, number]));
-  }
-  if (el.type === 'ellipse') {
-    return [
-      Array.from({ length: 48 }, (_, i) => {
-        const t = (i / 48) * Math.PI * 2;
-        const px = x + w / 2 + (w / 2) * Math.cos(t);
-        return [px, y + h / 2 + (h / 2) * Math.sin(t)] as [number, number];
-      }),
-    ];
-  }
-  if (el.type === 'diamond') {
-    return [[[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]];
-  }
-  if (el.type === 'triangle') return [[[x + w / 2, y], [x + w, y + h], [x, y + h]]];
-  return [[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]];
 }
 
 /**
@@ -788,6 +763,23 @@ export function anchorHolds(
 }
 
 /**
+ * Whether a pinned end stays at its pin with the connector going `toward`.
+ * A spot picked on the outline always does, and so does a connection dot
+ * chosen although the connector crosses the shape (`fixed`); any other dot
+ * only while its side faces (`anchorHolds`).
+ */
+function pinHolds(
+  shape: MavisElement,
+  binding: ConnectorBinding,
+  toward: Point,
+  straight: boolean,
+): boolean {
+  const { anchor, fixed } = binding;
+  if (!anchor) return false;
+  return !!fixed || !isDotAnchor(anchor) || anchorHolds(shape, anchor, toward, straight);
+}
+
+/**
  * Put an arrow's bound endpoints back on the outline of the shapes they're
  * bound to. `targetFor` picks which bindings to honour. With `always`, the
  * arrow is rewritten even when nothing moved (the historical behaviour of
@@ -813,13 +805,13 @@ function glueEndpoints(
     index: number,
     otherIndex: number,
     target: MavisElement,
-    binding: NonNullable<LinearElement['startBinding']>,
+    binding: ConnectorBinding,
   ) => {
     const other = points[otherIndex];
     // Attached at a fixed point (a connection dot): it stays there, while
     // that side faces where the connector goes
     const toward = { x: arrow.x + other[0], y: arrow.y + other[1] };
-    if (binding.anchor && anchorHolds(target, binding.anchor, toward, true)) {
+    if (binding.anchor && pinHolds(target, binding, toward, true)) {
       const at = anchoredPoint(target, binding.anchor, binding.gap);
       setPoint(index, at.x, at.y);
       return;
@@ -861,15 +853,17 @@ function glueEndpoints(
     const lane = startShape && endShape ? elbowLaneOffset(next, arrow) : 0;
     const endAt = (
       shape: MavisElement,
-      binding: NonNullable<LinearElement['startBinding']>,
+      binding: ConnectorBinding,
       facing: ReturnType<typeof anchorSide>,
       toward: Point,
-    ) =>
-      binding.anchor && anchorHolds(shape, binding.anchor, toward, false)
-        ? lane
-          ? laneDotPoint(shape, binding.anchor, binding.gap, lane)
-          : anchorPoint(shape, binding.anchor, binding.gap)
-        : laneEdgePoint(shape, facing, lane, binding.gap);
+    ): [number, number] => {
+      if (!binding.anchor || !pinHolds(shape, binding, toward, false)) {
+        return laneEdgePoint(shape, facing, lane, binding.gap);
+      }
+      if (lane) return laneDotPoint(shape, binding.anchor, binding.gap, lane);
+      const { x, y } = uprightAnchor(shape, binding.anchor, binding.gap);
+      return [x, y];
+    };
     if (startShape && arrow.startBinding) {
       const toward = centreOf(endShape ?? looseEnd(last));
       const [x, y] = endAt(startShape, arrow.startBinding, fromSide, toward);
@@ -890,11 +884,11 @@ function glueEndpoints(
     const laneEnd = (
       shape: MavisElement,
       other: MavisElement,
-      binding: NonNullable<LinearElement['startBinding']>,
+      binding: ConnectorBinding,
       by: number,
     ): Point | null => {
       const toward = { x: other.x + other.width / 2, y: other.y + other.height / 2 };
-      if (binding.anchor && anchorHolds(shape, binding.anchor, toward, true)) {
+      if (binding.anchor && pinHolds(shape, binding, toward, true)) {
         const dx = toward.x - (shape.x + shape.width / 2);
         const dy = toward.y - (shape.y + shape.height / 2);
         const side = anchorSide(binding.anchor);
@@ -952,7 +946,7 @@ function rerouteAround(
   const endBinding = arrow.endBinding;
   const endTowards = (
     shape: MavisElement,
-    binding: NonNullable<LinearElement['startBinding']>,
+    binding: ConnectorBinding,
     toward: Point,
   ) =>
     binding.anchor
@@ -1000,12 +994,11 @@ function rerouteAround(
     const [fromSide, toSide] = facingSides(from, to);
     const endAt = (
       shape: MavisElement,
-      binding: NonNullable<LinearElement['startBinding']>,
+      binding: ConnectorBinding,
       side: ReturnType<typeof anchorSide>,
     ) => {
-      const [x, y] = binding.anchor
-        ? anchorPoint(shape, binding.anchor, binding.gap)
-        : sideMidpoint(shape, side, binding.gap);
+      if (binding.anchor) return uprightAnchor(shape, binding.anchor, binding.gap);
+      const [x, y] = laneEdgePoint(shape, side, 0, binding.gap);
       return { x, y };
     };
     path = [endAt(from, startBinding, fromSide), endAt(to, endBinding, toSide)];
@@ -1091,6 +1084,36 @@ export function reglueArrowEndpoints(next: Map<string, MavisElement>, arrowId: s
     },
     false,
   );
+}
+
+/**
+ * Attach a connector's end to a shape, which remembers it, and put its ends
+ * where that leaves them: on the outlines at once, not the next time a shape
+ * moves.
+ */
+export function attachEnd(
+  next: Map<string, MavisElement>,
+  arrowId: string,
+  endpoint: 'start' | 'end',
+  binding: ConnectorBinding,
+): void {
+  const arrow = next.get(arrowId);
+  if (!arrow || (arrow.type !== 'arrow' && arrow.type !== 'line')) return;
+  next.set(
+    arrowId,
+    bump(
+      arrow as LinearElement,
+      endpoint === 'start' ? { startBinding: binding } : { endBinding: binding },
+    ),
+  );
+  const target = next.get(binding.elementId);
+  if (target && !target.boundElements.some((b) => b.id === arrowId)) {
+    next.set(
+      target.id,
+      bump(target, { boundElements: [...target.boundElements, { id: arrowId, type: 'arrow' }] }),
+    );
+  }
+  reglueArrowEndpoints(next, arrowId);
 }
 
 /** Keep a connector's labels centred on it (their size is kept). */

@@ -27,6 +27,16 @@ describe('getConnectionSide', () => {
     expect(side).toBe('top');
   });
 
+  it('goes by the share of the side, so a wide box’s ends aren’t all top or bottom', () => {
+    // 20 in from the left (a tenth of its width), 25 down (a quarter of its height)
+    expect(getConnectionSide(120, 125, x, y, w, h)).toBe('left');
+  });
+
+  it('a point past one edge only is on that side, however near a corner it is', () => {
+    expect(getConnectionSide(101, 90, x, y, w, h)).toBe('top');
+    expect(getConnectionSide(310, 199, x, y, w, h)).toBe('right');
+  });
+
   it('handles point at center of bottom edge', () => {
     expect(getConnectionSide(200, 200, x, y, w, h)).toBe('bottom');
   });

@@ -166,10 +166,18 @@ export interface ConnectorBinding {
   /**
    * A fixed point on the shape, kept as it moves or resizes: 0–1 across its
    * box, so [1, 0.5] is the middle of its right side. Set when a connector
-   * starts from, or is dropped on, a connection dot. Absent, the end slides
-   * around the outline to face where the connector goes.
+   * starts from, or is dropped on, the shape's outline or one of its
+   * connection dots. Absent, the end slides around the outline to face where
+   * the connector goes.
    */
   anchor?: [number, number];
+  /**
+   * Stays at a connection dot even where that side faces away: it was put
+   * there although the connector crosses the shape. Otherwise an end at a dot
+   * moves to the side that faces while the shapes are that way round. (An
+   * anchor that isn't a dot always stays.)
+   */
+  fixed?: boolean;
 }
 
 export interface LinearElement extends BaseElement {

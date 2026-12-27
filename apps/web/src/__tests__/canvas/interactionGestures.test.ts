@@ -1,4 +1,3 @@
-import { getBindingEdgePoint } from '../../stores/elementBindings';
 import { describe, it, expect, vi } from 'vitest';
 import {
   InteractionManager,
@@ -477,10 +476,15 @@ function arrow(id: string, from: [number, number], to: [number, number]): Linear
   };
 }
 
+/** One that add-next arrows aren't offered for: it shows connection dots. */
+const picture = (...at: Parameters<typeof rect>) =>
+  ({ ...rect(...at), type: 'image' }) as unknown as MavisElement;
+
 describe('connection dots', () => {
   it('a click on a shape’s dot selects the shape; a drag from it draws a connector', () => {
-    const h = harness([rect('a', 200, 200, 200, 100)]);
-    // Hovering shows the dots, just outside the outline: the top one is 14px above its middle
+    const h = harness([picture('a', 200, 200, 200, 100)]);
+    // Hovering shows them just outside the outline of what add-next arrows
+    // aren't for (an image): the top one is 14px above its middle
     h.mgr.onPointerMove(300, 250);
     h.mgr.onPointerMove(300, 186);
     h.mgr.onPointerDown(300, 186, { button: 0, shiftKey: false });
@@ -489,10 +493,10 @@ describe('connection dots', () => {
     expect(h.selected()).toEqual(['a']);
     expect(h.all()).toHaveLength(1);
 
-    const g = harness([rect('a', 200, 200, 200, 100)]);
+    const g = harness([picture('a', 200, 200, 200, 100)]);
     g.mgr.onPointerMove(300, 186);
     g.drag([300, 186], [300, 60]);
-    expect(g.all().map((e) => e.type)).toEqual(['rectangle', 'arrow']);
+    expect(g.all().map((e) => e.type)).toEqual(['image', 'arrow']);
   });
 
   it('grabbing a shape by the middle of its edge moves it (the dot is outside)', () => {
@@ -505,7 +509,7 @@ describe('connection dots', () => {
   });
 
   it('follow the shape when it’s dragged away, not left where it was', () => {
-    const h = harness([rect('a', 200, 200, 200, 100)]);
+    const h = harness([picture('a', 200, 200, 200, 100)]);
     // Near its top edge: the dots show
     h.mgr.onPointerMove(300, 205);
     expect(h.mgr.getAnchorTarget()?.x).toBe(200);
@@ -653,9 +657,15 @@ describe('connectors attach where people expect', () => {
     const h = harness([rect('b', 400, 100, 400, 400)], { tool: 'arrow' });
     h.callbacks.getViewport().setViewport({ scrollX: 0, scrollY: 0, zoom: 0.25 });
     // 12 screen px left of b's left edge (48 canvas units), away from its
-    // connection dot (that would fix the side): still attaches, onto the outline
+    // connection dot: still attaches, to the outline level with the pointer
     h.drag([0, 28], [400 * 0.25 - 12, 28]);
-    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(
+      expect.any(String),
+      'end',
+      'b',
+      0,
+      [0, 0.03],
+    );
   });
 
   it('shows a shape’s arrows when hovering anywhere over it, not only near its edge', () => {
@@ -668,21 +678,61 @@ describe('connectors attach where people expect', () => {
     expect(h.mgr.getQuickAddTarget()).toBeNull();
   });
 
+  it('a shape selected on its own keeps its arrows, several selected don’t', () => {
+    const boxes = [rect('a', 100, 100, 160, 80), rect('b', 400, 100, 160, 80)];
+    const one = harness(boxes, { selected: ['a'] });
+    one.mgr.onPointerMove(180, 140, { shiftKey: false });
+    expect(one.mgr.getQuickAddTarget()?.id).toBe('a');
+    // One thing on each side to grab: no dots under the arrows
+    expect(one.mgr.getAnchorTarget()).toBeNull();
+    const both = harness(boxes, { selected: ['a', 'b'] });
+    both.mgr.onPointerMove(180, 140, { shiftKey: false });
+    expect(both.mgr.getQuickAddTarget()).toBeNull();
+  });
+
+  it('the arrow tool shows where a connector would start before it’s pressed', () => {
+    const h = harness([rect('a', 100, 100, 160, 80)], { tool: 'arrow' });
+    // Just off its right side, a quarter down: that spot on the outline
+    h.mgr.onPointerMove(268, 120, { shiftKey: false });
+    expect(h.mgr.getSnapTarget()).toMatchObject({ element: { id: 'a' }, pin: { x: 260, y: 120 } });
+    // Well inside: the shape as a whole
+    h.mgr.onPointerMove(180, 140, { shiftKey: false });
+    expect(h.mgr.getSnapTarget()).toMatchObject({ element: { id: 'a' }, pin: null });
+    h.mgr.onPointerMove(500, 500, { shiftKey: false });
+    expect(h.mgr.getSnapTarget()).toBeNull();
+  });
+
+  it('the selection steps aside while something new is drawn, and shows sizes as they change', () => {
+    const h = harness([rect('a', 100, 100, 160, 80)], { selected: ['a'], tool: 'rectangle' });
+    expect(h.mgr.getSelectionLook()).toEqual({ outline: true, handles: true, measure: null });
+    h.mgr.onPointerDown(400, 100, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(520, 160, { shiftKey: false });
+    expect(h.mgr.getSelectionLook()).toEqual({
+      outline: false,
+      handles: false,
+      measure: '120 × 60',
+    });
+  });
+
   it('pulls a dragged end onto a shape from a wide reach, before letting go (Miro)', () => {
     const h = harness([rect('b', 400, 100, 160, 160)], { tool: 'arrow' });
     h.mgr.onPointerDown(100, 140, { button: 0, shiftKey: false });
     h.mgr.onPointerMove(250, 140, { shiftKey: false });
     // 30 px short of b, away from its side dot: drawn touching b already,
-    // where it will stay (on the outline, facing the start)
+    // where it will stay (on the outline, level with the pointer)
     h.mgr.onPointerMove(370, 140, { shiftKey: false });
     const drawing = h.mgr.getCreatingElement() as LinearElement;
     const end = drawing.points[drawing.points.length - 1];
-    const at = getBindingEdgePoint(h.el('b'), 100, 140, 0);
-    expect(drawing.x + end[0]).toBeCloseTo(at.x);
-    expect(drawing.y + end[1]).toBeCloseTo(at.y);
-    expect(at.x).toBeCloseTo(400);
+    expect(drawing.x + end[0]).toBeCloseTo(400);
+    expect(drawing.y + end[1]).toBeCloseTo(140);
     h.mgr.onPointerUp(370, 140);
-    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
+    expect(h.callbacks.bindArrow).toHaveBeenCalledWith(
+      expect.any(String),
+      'end',
+      'b',
+      0,
+      [0, 0.25],
+    );
   });
 
   it('snaps onto a side dot it comes near, and stays loose with Ctrl/Cmd held', () => {

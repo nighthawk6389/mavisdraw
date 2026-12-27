@@ -81,7 +81,7 @@ export default function FrameNameEditor({
         width: Math.max(72, measureText(name, fontSize, 'sans-serif', 1).width * 1.06 + 14),
         height: height + 2,
         padding: '0 2px',
-        border: '1px solid rgba(74, 144, 217, 0.6)',
+        border: '1px solid rgba(37, 99, 235, 0.6)',
         borderRadius: 3,
         outline: 'none',
         background: '#ffffff',

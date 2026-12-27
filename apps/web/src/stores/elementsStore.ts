@@ -27,6 +27,7 @@ import {
   boundTextBox,
   isLinear,
   cascadeDelete,
+  attachEnd,
   reglueArrowEndpoints,
   reglueParallels,
   rerouteAroundChanged,
@@ -267,6 +268,8 @@ interface ElementsState {
     gap: number,
     /** A fixed point on the shape (0–1 across its box) the end stays at. */
     anchor?: [number, number],
+    /** Kept at a connection dot whichever way the connector goes. */
+    fixed?: boolean,
   ) => void;
 
   /**
@@ -897,6 +900,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     targetId: string,
     gap: number,
     anchor?: [number, number],
+    fixed?: boolean,
   ) => {
     const state = get();
     const arrow = state.elements.get(arrowId);
@@ -906,37 +910,17 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
     state.pushHistory();
     set((prev) => {
+      if (!prev.elements.has(arrowId)) return prev;
       const next = new Map(prev.elements);
-
-      const currentArrow = next.get(arrowId) as LinearElement | undefined;
-      if (!currentArrow) return prev;
-
-      const binding = anchor ? { elementId: targetId, gap, anchor } : { elementId: targetId, gap };
-      const bindingUpdate =
-        endpoint === 'start' ? { startBinding: binding } : { endBinding: binding };
-
-      next.set(arrowId, {
-        ...currentArrow,
-        ...bindingUpdate,
-        version: currentArrow.version + 1,
-        updatedAt: Date.now(),
-      } as LinearElement);
-
-      const currentTarget = next.get(targetId);
-      if (currentTarget && !currentTarget.boundElements.some((b) => b.id === arrowId)) {
-        next.set(targetId, {
-          ...currentTarget,
-          boundElements: [...currentTarget.boundElements, { id: arrowId, type: 'arrow' }],
-          version: currentTarget.version + 1,
-          updatedAt: Date.now(),
-        } as MavisElement);
-      }
-      // The end goes onto the outline now, not the next time the shape moves
-      reglueArrowEndpoints(next, arrowId);
-      // ...and others joining the same two shapes make room for it
+      attachEnd(next, arrowId, endpoint, {
+        elementId: targetId,
+        gap,
+        ...(anchor && { anchor }),
+        ...(anchor && fixed && { fixed }),
+      });
+      // Others joining the same two shapes make room for it
       reglueParallels(next, arrowId);
       reglueArrowEndpoints(next, arrowId);
-
       return { elements: next };
     });
   },

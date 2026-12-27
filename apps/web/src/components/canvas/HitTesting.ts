@@ -918,10 +918,17 @@ export const SELECTION_PADDING_PX = 4;
 const HANDLE_HIT_HALF_PX = 7;
 /** Fingers and pens get bigger handles to hit (tldraw does the same for coarse pointers). */
 const COARSE_HANDLE_HIT_HALF_PX = 12;
-/** Distance of the rotation handle above the selection outline, in screen pixels. */
-export const ROTATION_HANDLE_OFFSET_PX = 22;
+/**
+ * How far out from the selection outline's bottom-left corner the rotation
+ * handle is, each way, in screen pixels: off the sides, where the arrows to
+ * the next shape are (Miro).
+ */
+export const ROTATION_HANDLE_OFFSET_PX = 16;
 /** Drawn radius of the rotation handle, in screen pixels. */
-export const ROTATION_HANDLE_RADIUS_PX = 5;
+export const ROTATION_HANDLE_RADIUS_PX = 9;
+/** How far either side of the outline a side can be grabbed to resize (screen pixels). */
+const SIDE_GRAB_OUT_PX = 6;
+const SIDE_GRAB_IN_PX = 3;
 
 /**
  * Test if a point hits a resize handle. Returns the handle if hit, null otherwise.
@@ -957,24 +964,32 @@ export function hitTestResizeHandle(
   const y = selectionBounds.y - pad;
   const w = selectionBounds.width + pad * 2;
   const h = selectionBounds.height + pad * 2;
-  const centers: [ResizeHandle, number, number][] = [
+  const corners: [ResizeHandle, number, number][] = [
     ['top-left', x, y],
     ['top-right', x + w, y],
     ['bottom-left', x, y + h],
     ['bottom-right', x + w, y + h],
-    ['top-center', x + w / 2, y],
-    ['bottom-center', x + w / 2, y + h],
-    ['middle-left', x, y + h / 2],
-    ['middle-right', x + w, y + h / 2],
   ];
   const shown = shownResizeHandles(selectionBounds, zoom);
-  for (const [handle, cx, cy] of centers) {
+  for (const [handle, cx, cy] of corners) {
     if (!shown.includes(handle)) continue;
     if (Math.abs(canvasPoint.x - cx) <= half && Math.abs(canvasPoint.y - cy) <= half) {
       return handle;
     }
   }
-  return null;
+  // Anywhere along a side (Figma, Excalidraw), a finger with more room; just
+  // inside the outline is the shape's own edge, which moves it
+  const out = Math.max(SIDE_GRAB_OUT_PX, halfPx - 1) / zoom;
+  const within = SIDE_GRAB_IN_PX / zoom;
+  const { x: px, y: py } = canvasPoint;
+  const near = (outside: number) => outside >= -within && outside <= out;
+  const sides: [ResizeHandle, boolean][] = [
+    ['top-center', near(y - py) && px >= x && px <= x + w],
+    ['bottom-center', near(py - (y + h)) && px >= x && px <= x + w],
+    ['middle-left', near(x - px) && py >= y && py <= y + h],
+    ['middle-right', near(px - (x + w)) && py >= y && py <= y + h],
+  ];
+  return sides.find(([handle, hit]) => hit && shown.includes(handle))?.[0] ?? null;
 }
 
 /** Centre of the rotation handle (canvas coordinates), turned with the frame. */
@@ -982,7 +997,8 @@ export function rotationHandleCenter(frame: SelectionFrame, zoom = 1): Point {
   const b = frame.bounds;
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const local = { x: cx, y: b.y - (SELECTION_PADDING_PX + ROTATION_HANDLE_OFFSET_PX) / zoom };
+  const out = (SELECTION_PADDING_PX + ROTATION_HANDLE_OFFSET_PX) / zoom;
+  const local = { x: b.x - out, y: b.y + b.height + out };
   if (!frame.angle) return local;
   const cos = Math.cos(frame.angle);
   const sin = Math.sin(frame.angle);
@@ -993,7 +1009,7 @@ export function rotationHandleCenter(frame: SelectionFrame, zoom = 1): Point {
 
 /**
  * Which transform handle of a selection frame is under the point: the
- * rotation handle above the frame, or one of the eight resize handles.
+ * rotation handle off its corner, or a corner or side to resize by.
  * Works on rotated frames; `coarse` (touch, pen) enlarges the targets.
  */
 export function hitTestTransformHandle(
@@ -1004,9 +1020,10 @@ export function hitTestTransformHandle(
 ): { kind: 'rotate' } | { kind: 'resize'; handle: ResizeHandle } | null {
   const halfPx = coarse ? COARSE_HANDLE_HIT_HALF_PX : HANDLE_HIT_HALF_PX;
   const rotation = rotationHandleCenter(frame, zoom);
+  const turnPx = Math.max(halfPx, ROTATION_HANDLE_RADIUS_PX);
   if (
     !frame.upright &&
-    Math.hypot(canvasPoint.x - rotation.x, canvasPoint.y - rotation.y) <= halfPx / zoom
+    Math.hypot(canvasPoint.x - rotation.x, canvasPoint.y - rotation.y) <= turnPx / zoom
   ) {
     return { kind: 'rotate' };
   }
@@ -1420,10 +1437,10 @@ export function getAnchorDots(
   });
 }
 
-/** How far outside the outline the add-next arrows sit (screen px): beyond the dots. */
-export const QUICK_ADD_OFFSET_PX = 38;
+/** How far outside the outline the add-next arrows sit (screen px): clear of a selection's edge. */
+export const QUICK_ADD_OFFSET_PX = 25;
 /** How close to one of them a press counts (screen px). */
-const QUICK_ADD_HIT_PX = 14;
+const QUICK_ADD_HIT_PX = 13;
 /** Shapes that offer them: the ones a flow step can follow (as Ctrl/Cmd+Arrow adds from). */
 const QUICK_ADD_TYPES = new Set([
   'rectangle',
@@ -1435,8 +1452,8 @@ const QUICK_ADD_TYPES = new Set([
 ]);
 
 /**
- * Whether a hovered shape shows add-next arrows beyond its connection dots
- * (draw.io): one a flow step can follow, unlocked and unturned, big enough
+ * Whether a hovered shape shows add-next arrows beside it, to click or drag a
+ * connector out of (Miro, draw.io): one a flow step can follow, unlocked and unturned, big enough
  * on screen at `zoom` for the arrows to read as its own.
  */
 export function offersQuickAdd(element: MavisElement, zoom: number): boolean {
@@ -1449,7 +1466,7 @@ export function offersQuickAdd(element: MavisElement, zoom: number): boolean {
   );
 }
 
-/** Where a shape's add-next arrows are (canvas coordinates), one beyond each side's dot. */
+/** Where a shape's add-next arrows are (canvas coordinates), one beside each side. */
 export function getQuickAddPoints(
   element: MavisElement,
   zoom: number,

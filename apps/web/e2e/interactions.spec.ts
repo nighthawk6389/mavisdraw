@@ -422,17 +422,19 @@ test.describe('Rotating', () => {
     await mockAuthAndOpenEditor(page);
   });
 
-  // The rotation handle sits 22px above the selection outline (itself 4px out)
-  test('the handle above the selection turns the shape; one undo step', async ({ page }) => {
+  // The rotation handle is 16px out from the bottom-left corner of the
+  // selection outline (itself 4px out)
+  test('the handle off the selection’s corner turns the shape; one undo step', async ({ page }) => {
     const rect = await drawRect(page, 200, 200, 400, 300);
     const cx = rect.x + rect.width / 2;
     const cy = rect.y + rect.height / 2;
     const box = await canvasBox(page);
-    await page.mouse.move(box.x + cx, box.y + rect.y - 26);
+    const handle = { x: rect.x - 20, y: rect.y + rect.height + 20 };
+    await page.mouse.move(box.x + handle.x, box.y + handle.y);
     await expect(page.locator('canvas').last()).toHaveCSS('cursor', 'grab');
 
-    // A quarter turn clockwise: from straight above the centre to its right
-    await drag(page, cx, rect.y - 26, cx + 120, cy);
+    // A quarter turn clockwise about the centre: from below left of it to above left
+    await drag(page, handle.x, handle.y, cx - (handle.y - cy), cy + (handle.x - cx));
     await expect
       .poll(async () => ((await element(page, rect.id)) as El & { angle: number }).angle)
       .toBeCloseTo(Math.PI / 2, 5);
@@ -450,8 +452,16 @@ test.describe('Rotating', () => {
     const cx = rect.x + rect.width / 2;
     const cy = rect.y + rect.height / 2;
     await page.keyboard.down('Shift');
-    // atan2(-40, 100) ≈ -21.8° from "up" is +68.2° → snaps to 75°
-    await drag(page, cx, rect.y - 26, cx + 100, cy - 40);
+    // From below left of the centre to above left of it, 70° clockwise → snaps to 75°
+    const handle = { x: rect.x - 20 - cx, y: rect.y + rect.height + 20 - cy };
+    const by = (70 * Math.PI) / 180;
+    await drag(
+      page,
+      cx + handle.x,
+      cy + handle.y,
+      cx + handle.x * Math.cos(by) - handle.y * Math.sin(by),
+      cy + handle.x * Math.sin(by) + handle.y * Math.cos(by),
+    );
     await page.keyboard.up('Shift');
     await expect
       .poll(async () => ((await element(page, rect.id)) as El & { angle: number }).angle)

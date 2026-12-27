@@ -10,9 +10,13 @@ import type { LinearElement, MavisElement } from '@mavisdraw/types';
 
 export type ConnectionSide = 'top' | 'right' | 'bottom' | 'left';
 
+/** Rounding a point worked out to be on an edge can be off it by. */
+const EDGE_SLACK = 1e-6;
+
 /**
  * Determine which side of a bounding box a point is on by finding the
- * nearest edge.
+ * nearest edge, relative to the box's size: the middle of a triangle's
+ * sloping side, well inside a wide box, is on its right, not its top.
  *
  * @param px - Point x (absolute)
  * @param py - Point y (absolute)
@@ -29,10 +33,17 @@ export function getConnectionSide(
   width: number,
   height: number,
 ): ConnectionSide {
-  const distTop = Math.abs(py - y);
-  const distBottom = Math.abs(py - (y + height));
-  const distLeft = Math.abs(px - x);
-  const distRight = Math.abs(px - (x + width));
+  // Past one edge only (an end kept a little outside): that one, near a corner too
+  const outX = px < x - EDGE_SLACK ? 'left' : px > x + width + EDGE_SLACK ? 'right' : null;
+  const outY = py < y - EDGE_SLACK ? 'top' : py > y + height + EDGE_SLACK ? 'bottom' : null;
+  if (outX && !outY) return outX;
+  if (outY && !outX) return outY;
+  const w = Math.max(width, EDGE_SLACK);
+  const h = Math.max(height, EDGE_SLACK);
+  const distTop = Math.abs(py - y) / h;
+  const distBottom = Math.abs(py - (y + height)) / h;
+  const distLeft = Math.abs(px - x) / w;
+  const distRight = Math.abs(px - (x + width)) / w;
 
   const min = Math.min(distTop, distBottom, distLeft, distRight);
 

@@ -1,3 +1,6 @@
+import type { SnapTarget } from './connectorEnds';
+import { fontStack } from '../../utils/fonts';
+import { outlineOf } from '../../stores/shapeOutline';
 import rough from 'roughjs';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type {
@@ -23,6 +26,7 @@ import {
   SELECTION_PADDING_PX,
   getAnchorDots,
   getQuickAddPoints,
+  isBindable,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
   connectorLabelPoint,
@@ -139,7 +143,11 @@ export interface RenderState {
   quickAddTarget?: MavisElement | null;
   hoveredQuickAdd?: AnchorPosition | null;
   rebindingPreview?: { element: LinearElement; endpoint: 'start' | 'end' } | null;
-  snapTarget?: { element: MavisElement; anchor: string } | null;
+  snapTarget?: SnapTarget | null;
+  /** What the selection shows during a gesture (absent: its outline and handles). */
+  selectionLook?: { outline: boolean; handles: boolean; measure: string | null };
+  /** The connection dots sit on the outline, not beside it: a connector is being drawn. */
+  dotsOnOutline?: boolean;
   /** The frame what's being dragged would go into. */
   frameTarget?: MavisElement | null;
   /** The eraser's recent path, canvas coordinates. */
@@ -228,8 +236,8 @@ export class CanvasRenderer {
   private elementsMap: Map<string, MavisElement> = new Map();
 
   // Selection / handle visual constants
-  private static readonly SELECTION_COLOR = '#4a90d9';
-  private static readonly HOVER_COLOR = '#4a90d9';
+  /** The one blue for everything the editor draws over the canvas (selection, handles, hover). */
+  private static readonly ACCENT = '#2563eb';
   private static readonly HANDLE_SIZE = 8;
   private static readonly HANDLE_FILL = '#ffffff';
   private static readonly SMART_GUIDE_COLOR = '#e74c3c';
@@ -419,6 +427,10 @@ export class CanvasRenderer {
         state.quickAddTarget,
         state.hoveredQuickAdd,
         state.snapTarget,
+        state.selectionLook?.outline,
+        state.selectionLook?.handles,
+        state.selectionLook?.measure,
+        state.dotsOnOutline,
         state.renderMode,
         vp.zoom,
         vp.scrollX,
@@ -782,7 +794,8 @@ export class CanvasRenderer {
     }
 
     // Selected element outlines + handles
-    if (state.selectedIds.size > 0) {
+    const look = state.selectionLook ?? { outline: true, handles: true, measure: null };
+    if (state.selectedIds.size > 0 && look.outline) {
       const selectedElements = elements.filter((e) =>
         state.selectedIds.has(e.id),
       );
@@ -802,11 +815,14 @@ export class CanvasRenderer {
         this.renderSelectionBox(ctx, bounds);
         if (selectedElements.some((e) => e.isLocked)) {
           this.renderLockBadge(ctx, bounds);
-        } else {
+        } else if (look.handles) {
           this.renderResizeHandles(ctx, bounds);
           if (!frame.upright) this.renderRotationHandle(ctx, bounds);
         }
         ctx.restore();
+        // Of several, each one's own edge: what's in the selection, and what only sits in its box
+        if (selectedElements.length > 1) this.renderMembers(ctx, selectedElements);
+        if (look.measure) this.renderMeasure(ctx, bounds, look.measure);
       }
     }
 
@@ -836,6 +852,7 @@ export class CanvasRenderer {
     // Element being created (live preview)
     if (state.creatingElement) {
       this.renderElement(ctx, state.creatingElement, state.renderMode);
+      if (look.measure) this.renderMeasure(ctx, state.creatingElement, look.measure);
     }
 
     // What teammates are drawing, faint until they let go
@@ -855,17 +872,20 @@ export class CanvasRenderer {
       this.renderSmartGuides(ctx, state.smartGuides);
     }
 
+    // What the connector's end would attach to
+    if (state.snapTarget) this.renderSnapFeedback(ctx, state.snapTarget);
+
     // Anchor point indicators (Phase 3)
     if (state.anchorTarget && !state.anchorTarget.isDeleted) {
-      this.renderAnchorPoints(ctx, state.anchorTarget, state.hoveredAnchor ?? null);
+      this.renderAnchorPoints(
+        ctx,
+        state.anchorTarget,
+        state.hoveredAnchor ?? null,
+        !!state.dotsOnOutline,
+      );
     }
     if (state.quickAddTarget && !state.quickAddTarget.isDeleted) {
       this.renderQuickAdd(ctx, state.quickAddTarget, state.hoveredQuickAdd ?? null);
-    }
-
-    // Snap target highlight (Phase 3)
-    if (state.snapTarget) {
-      this.renderSnapFeedback(ctx, state.snapTarget.element, state.snapTarget.anchor);
     }
 
     // Endpoint handles for selected linear elements (Phase 4)
@@ -1060,11 +1080,11 @@ export class CanvasRenderer {
     zoom: number,
   ): void {
     ctx.save();
-    ctx.fillStyle = CanvasRenderer.HOVER_COLOR;
+    ctx.fillStyle = CanvasRenderer.ACCENT;
     ctx.globalAlpha = 0.06;
     ctx.fillRect(frame.x, frame.y, frame.width, frame.height);
     ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = CanvasRenderer.HOVER_COLOR;
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
     ctx.lineWidth = 2 / zoom;
     ctx.strokeRect(frame.x, frame.y, frame.width, frame.height);
     ctx.restore();
@@ -2159,15 +2179,13 @@ export class CanvasRenderer {
   // Selection / interaction overlays
   // ---------------------------------------------------------------------------
 
-  /**
-   * Draw a dashed blue rectangle around the given bounds to indicate selection.
-   */
+  /** The selection's frame: a thin solid line just outside it (Figma, Miro). */
   renderSelectionBox(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
-    const padding = SELECTION_PADDING_PX / this.viewport.getViewport().zoom;
+    const { zoom } = this.viewport.getViewport();
+    const padding = SELECTION_PADDING_PX / zoom;
     ctx.save();
-    ctx.strokeStyle = CanvasRenderer.SELECTION_COLOR;
-    ctx.lineWidth = 1 / this.viewport.getViewport().zoom; // 1px on screen
-    ctx.setLineDash([6 / this.viewport.getViewport().zoom, 4 / this.viewport.getViewport().zoom]);
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.lineWidth = 1.25 / zoom;
     ctx.strokeRect(
       bounds.x - padding,
       bounds.y - padding,
@@ -2177,74 +2195,119 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /**
-   * Draw 8 resize handles (corners + edge midpoints) around the selection bounds.
-   */
-  renderResizeHandles(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
-    const zoom = this.viewport.getViewport().zoom;
-    const padding = SELECTION_PADDING_PX / zoom;
-    const handleSize = CanvasRenderer.HANDLE_SIZE / zoom;
-    const half = handleSize / 2;
-
-    const x = bounds.x - padding;
-    const y = bounds.y - padding;
-    const w = bounds.width + padding * 2;
-    const h = bounds.height + padding * 2;
-
-    // 4 corners + 4 midpoints, fewer on something small (shownResizeHandles)
-    const shown = shownResizeHandles(bounds, zoom);
-    const handles = (
-      [
-        ['top-left', x, y],
-        ['top-center', x + w / 2, y],
-        ['top-right', x + w, y],
-        ['middle-right', x + w, y + h / 2],
-        ['bottom-right', x + w, y + h],
-        ['bottom-center', x + w / 2, y + h],
-        ['bottom-left', x, y + h],
-        ['middle-left', x, y + h / 2],
-      ] as const
-    )
-      .filter(([name]) => shown.includes(name))
-      .map(([, hx, hy]) => [hx, hy] as [number, number]);
-
+  /** Each selected element's own edge, faint, within a frame around several. */
+  private renderMembers(ctx: CanvasRenderingContext2D, selected: MavisElement[]): void {
+    const { zoom } = this.viewport.getViewport();
     ctx.save();
-    ctx.fillStyle = CanvasRenderer.HANDLE_FILL;
-    ctx.strokeStyle = CanvasRenderer.SELECTION_COLOR;
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.setLineDash([]);
-
-    for (const [hx, hy] of handles) {
-      ctx.fillRect(hx - half, hy - half, handleSize, handleSize);
-      ctx.strokeRect(hx - half, hy - half, handleSize, handleSize);
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1 / zoom;
+    for (const el of selected) {
+      // (A connector shows its own handles; a label is in its shape)
+      if ('points' in el && el.type !== 'freedraw') continue;
+      if (el.type === 'text' && el.containerId) continue;
+      ctx.save();
+      if (el.angle) {
+        ctx.translate(el.x + el.width / 2, el.y + el.height / 2);
+        ctx.rotate(el.angle);
+        ctx.translate(-(el.x + el.width / 2), -(el.y + el.height / 2));
+      }
+      ctx.strokeRect(el.x, el.y, el.width, el.height);
+      ctx.restore();
     }
-
     ctx.restore();
   }
 
   /**
-   * Rotation handle: a small circle above the frame's top edge, joined to it
-   * by a short stem (Excalidraw, Figma). Hit-tested by `hitTestTransformHandle`.
+   * A handle at each corner to resize by (one, on something tiny). The sides
+   * resize too, anywhere along them, without a handle: the pointer says so.
    */
-  renderRotationHandle(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
-    const zoom = this.viewport.getViewport().zoom;
-    const centre = rotationHandleCenter({ bounds, angle: 0 }, zoom);
-    const radius = ROTATION_HANDLE_RADIUS_PX / zoom;
-    const top = bounds.y - SELECTION_PADDING_PX / zoom;
+  renderResizeHandles(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
+    const { zoom } = this.viewport.getViewport();
+    const padding = SELECTION_PADDING_PX / zoom;
+    const size = CanvasRenderer.HANDLE_SIZE / zoom;
+    const left = bounds.x - padding;
+    const top = bounds.y - padding;
+    const right = bounds.x + bounds.width + padding;
+    const bottom = bounds.y + bounds.height + padding;
+    const shown = shownResizeHandles(bounds, zoom);
+    const corners = [
+      ['top-left', left, top],
+      ['top-right', right, top],
+      ['bottom-right', right, bottom],
+      ['bottom-left', left, bottom],
+    ] as const;
 
     ctx.save();
-    ctx.strokeStyle = CanvasRenderer.SELECTION_COLOR;
     ctx.fillStyle = CanvasRenderer.HANDLE_FILL;
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.setLineDash([]);
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.lineWidth = 1.25 / zoom;
+    for (const [name, x, y] of corners) {
+      if (!shown.includes(name)) continue;
+      ctx.beginPath();
+      ctx.roundRect(x - size / 2, y - size / 2, size, size, 2.5 / zoom);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The rotation handle: a turning arrow on a small white disc, off the
+   * frame's bottom-left corner. Hit-tested by `hitTestTransformHandle`.
+   */
+  renderRotationHandle(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
+    const { zoom } = this.viewport.getViewport();
+    const { x, y } = rotationHandleCenter({ bounds, angle: 0 }, zoom);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1 / zoom, 1 / zoom);
+    ctx.fillStyle = CanvasRenderer.HANDLE_FILL;
+    ctx.shadowColor = 'rgba(16, 24, 40, 0.18)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1;
     ctx.beginPath();
-    ctx.moveTo(centre.x, top);
-    ctx.lineTo(centre.x, centre.y + radius);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, ROTATION_HANDLE_RADIUS_PX, 0, Math.PI * 2);
     ctx.fill();
+    ctx.shadowColor = 'transparent';
+    // Three quarters of a turn, with an arrowhead where it ends
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.fillStyle = CanvasRenderer.ACCENT;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, -Math.PI * 0.35, Math.PI * 1.15);
     ctx.stroke();
+    const end = Math.PI * 1.15;
+    ctx.translate(4 * Math.cos(end), 4 * Math.sin(end));
+    ctx.rotate(end + Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(3.4, 0);
+    ctx.lineTo(-0.6, -2.7);
+    ctx.lineTo(-0.6, 2.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** A size or an angle under what it's of, while it changes: a small filled tag. */
+  private renderMeasure(ctx: CanvasRenderingContext2D, bounds: Bounds, text: string): void {
+    const { zoom } = this.viewport.getViewport();
+    ctx.save();
+    ctx.translate(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height + (SELECTION_PADDING_PX + 10) / zoom,
+    );
+    ctx.scale(1 / zoom, 1 / zoom);
+    ctx.font = `500 11px ${fontStack('sans-serif')}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const width = ctx.measureText(text).width + 12;
+    ctx.fillStyle = CanvasRenderer.ACCENT;
+    ctx.beginPath();
+    ctx.roundRect(-width / 2, 0, width, 18, 4);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, 0, 9.5);
     ctx.restore();
   }
 
@@ -2257,7 +2320,7 @@ export class CanvasRenderer {
     const y = bounds.y - pad - size / 2;
 
     ctx.save();
-    ctx.fillStyle = CanvasRenderer.SELECTION_COLOR;
+    ctx.fillStyle = CanvasRenderer.ACCENT;
     ctx.beginPath();
     ctx.roundRect(x, y, size, size, 3 / zoom);
     ctx.fill();
@@ -2274,37 +2337,51 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /**
-   * Draw a subtle highlight border around a hovered element.
-   */
-  renderHoverHighlight(
-    ctx: CanvasRenderingContext2D,
-    element: MavisElement,
-  ): void {
-    const zoom = this.viewport.getViewport().zoom;
-    const padding = 4;
-
-    const bounds = this.getElementsBounds([element]);
-
+  /** What's under the pointer: a shape's own outline (Figma), or a box round anything else. */
+  renderHoverHighlight(ctx: CanvasRenderingContext2D, element: MavisElement): void {
+    const { zoom } = this.viewport.getViewport();
     ctx.save();
-    if (element.angle && !('points' in element)) {
-      // Outline a rotated shape along its own edges
-      const cx = bounds.x + bounds.width / 2;
-      const cy = bounds.y + bounds.height / 2;
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.lineWidth = 1.5 / zoom;
+    ctx.globalAlpha = 0.6;
+    if (isBindable(element)) {
+      this.traceOutline(ctx, element);
+      ctx.stroke();
+    } else {
+      const bounds = this.getElementsBounds([element]);
+      const padding = 4 / zoom;
+      if (element.angle && !('points' in element)) {
+        const cx = bounds.x + bounds.width / 2;
+        const cy = bounds.y + bounds.height / 2;
+        ctx.translate(cx, cy);
+        ctx.rotate(element.angle);
+        ctx.translate(-cx, -cy);
+      }
+      ctx.strokeRect(
+        bounds.x - padding,
+        bounds.y - padding,
+        bounds.width + padding * 2,
+        bounds.height + padding * 2,
+      );
+    }
+    ctx.restore();
+  }
+
+  /** A shape's drawn outline as the current path, turned with it. */
+  private traceOutline(ctx: CanvasRenderingContext2D, element: MavisElement): void {
+    ctx.save();
+    if (element.angle) {
+      const cx = element.x + element.width / 2;
+      const cy = element.y + element.height / 2;
       ctx.translate(cx, cy);
       ctx.rotate(element.angle);
       ctx.translate(-cx, -cy);
     }
-    ctx.strokeStyle = CanvasRenderer.HOVER_COLOR;
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 0.5;
-    ctx.strokeRect(
-      bounds.x - padding,
-      bounds.y - padding,
-      bounds.width + padding * 2,
-      bounds.height + padding * 2,
-    );
+    ctx.beginPath();
+    for (const poly of outlineOf(element)) {
+      poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+    }
     ctx.restore();
   }
 
@@ -2395,48 +2472,48 @@ export class CanvasRenderer {
 
     ctx.save();
     // Semi-transparent fill
-    ctx.fillStyle = 'rgba(74, 144, 217, 0.08)';
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.07)';
     ctx.fillRect(box.x, box.y, box.width, box.height);
 
-    // Dashed border
-    ctx.strokeStyle = CanvasRenderer.SELECTION_COLOR;
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
     ctx.lineWidth = 1 / zoom;
-    ctx.setLineDash([6 / zoom, 4 / zoom]);
     ctx.strokeRect(box.x, box.y, box.width, box.height);
 
     ctx.restore();
   }
 
   /**
-   * Render anchor points on a shape for edge-initiated connections.
+   * A shape's connection dots: beside it, to drag a connector out of; on its
+   * outline (`onOutline`) while one is being drawn, to see where it can go.
    */
   private renderAnchorPoints(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
     hoveredAnchor: AnchorPosition | null,
+    onOutline: boolean,
   ): void {
-    const zoom = this.viewport.getViewport().zoom;
-    // Same dots the hit-test uses (turned with rotated shapes, just outside the outline)
-    const anchors = getAnchorDots(element, ANCHOR_DOT_OFFSET_PX / zoom);
-
+    const { zoom } = this.viewport.getViewport();
+    // Where the hit-test has them (turned with rotated shapes)
+    const anchors = getAnchorDots(element, onOutline ? 0 : ANCHOR_DOT_OFFSET_PX / zoom);
+    ctx.save();
     for (const anchor of anchors) {
-      const isHovered = hoveredAnchor === anchor.position;
-      const radius = (isHovered ? 7 : 5) / zoom;
-
-      ctx.save();
+      const lit = hoveredAnchor === anchor.position;
+      // Drawing one, the end's own dot marks the spot it's at
+      if (lit && onOutline) continue;
+      const radius = (onOutline ? 3.5 : lit ? 7 : 5) / zoom;
       ctx.beginPath();
       ctx.arc(anchor.x, anchor.y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = isHovered ? '#2563eb' : '#4a90d9';
+      ctx.fillStyle = onOutline ? '#ffffff' : CanvasRenderer.ACCENT;
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = onOutline ? CanvasRenderer.ACCENT : '#ffffff';
       ctx.lineWidth = 1.5 / zoom;
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   /**
-   * A shape's add-next arrows: a small arrowhead beyond each connection dot,
+   * A shape's add-next arrows: a small arrowhead beside each of its sides,
    * pointing away from the shape; the one under the pointer stronger and
    * bigger (a click there adds the next shape that way).
    */
@@ -2482,27 +2559,32 @@ export class CanvasRenderer {
   }
 
   /**
-   * Render snap feedback when arrow endpoint is near a target shape's anchor.
+   * The shape a connector's end attaches to, outlined as it's drawn: tinted
+   * all over when it attaches to the shape as a whole; a dot on the very
+   * spot when it's pinned to one.
    */
-  private renderSnapFeedback(
-    ctx: CanvasRenderingContext2D,
-    element: MavisElement,
-    _anchor: string,
-  ): void {
+  private renderSnapFeedback(ctx: CanvasRenderingContext2D, target: SnapTarget): void {
     const zoom = this.viewport.getViewport().zoom;
-    const padding = 4;
-
+    const { element, pin } = target;
     ctx.save();
-    ctx.strokeStyle = '#2563eb';
+    this.traceOutline(ctx, element);
+    if (!pin) {
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.08)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.lineJoin = 'round';
     ctx.lineWidth = 2 / zoom;
-    ctx.setLineDash([4 / zoom, 4 / zoom]);
-    ctx.globalAlpha = 0.6;
-    ctx.strokeRect(
-      element.x - padding,
-      element.y - padding,
-      element.width + padding * 2,
-      element.height + padding * 2,
-    );
+    ctx.stroke();
+    if (pin) {
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, 5 / zoom, 0, Math.PI * 2);
+      ctx.fillStyle = CanvasRenderer.ACCENT;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -2532,7 +2614,7 @@ export class CanvasRenderer {
       ctx.arc(px, py, radius, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.fill();
-      ctx.strokeStyle = '#4a90d9';
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 2 / zoom;
       ctx.stroke();
     }
@@ -2557,7 +2639,7 @@ export class CanvasRenderer {
 
       ctx.beginPath();
       ctx.arc(px, py, radius, 0, Math.PI * 2);
-      ctx.fillStyle = '#4a90d9';
+      ctx.fillStyle = CanvasRenderer.ACCENT;
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2 / zoom;
@@ -2598,9 +2680,9 @@ export class CanvasRenderer {
 
       ctx.beginPath();
       ctx.arc(mx, my, radius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(74, 144, 217, 0.2)';
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.2)';
       ctx.fill();
-      ctx.strokeStyle = '#4a90d9';
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 1 / zoom;
       ctx.stroke();
 
@@ -2610,7 +2692,7 @@ export class CanvasRenderer {
       ctx.lineTo(mx + cross, my);
       ctx.moveTo(mx, my - cross);
       ctx.lineTo(mx, my + cross);
-      ctx.strokeStyle = '#4a90d9';
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 1.5 / zoom;
       ctx.stroke();
     }
@@ -2641,9 +2723,9 @@ export class CanvasRenderer {
       // Draw grab dot
       ctx.beginPath();
       ctx.arc(mx, my, dotRadius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(74, 144, 217, 0.3)';
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.3)';
       ctx.fill();
-      ctx.strokeStyle = '#4a90d9';
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 1 / zoom;
       ctx.stroke();
 
@@ -2660,7 +2742,7 @@ export class CanvasRenderer {
         ctx.moveTo(mx - indicatorSize, my);
         ctx.lineTo(mx + indicatorSize, my);
       }
-      ctx.strokeStyle = '#4a90d9';
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 1.5 / zoom;
       ctx.stroke();
     }

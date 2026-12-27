@@ -9,10 +9,10 @@ interface Size {
   height: number;
 }
 
-/** Past the rotation handle and the add-next arrows around a shape. */
-const CLEAR_OF_HANDLES = 56;
+/** Past the add-next arrows around a shape. */
+const CLEAR_OF_HANDLES = 46;
 /** A connector has nothing beyond its own line. */
-const CLEAR_OF_LINE = 20;
+const CLEAR_OF_LINE = 24;
 const EDGE = 8;
 
 /**

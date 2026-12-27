@@ -203,16 +203,19 @@ function harness(initial: MavisElement[], selected: string[]) {
 }
 
 describe('rotating with the handle', () => {
-  // A 200×100 box at (100,100): centre (200,150); handle 26px above its top edge
-  const handle = { x: 200, y: 100 - 26 };
+  // A 200×100 box at (100,100): centre (200,150); its handle is 20px out from
+  // the bottom-left corner each way
+  const handle = { x: 100 - 20, y: 200 + 20 };
 
   it('turns a single shape around its centre', () => {
     const h = harness([rect('a', 100, 100, 200, 100)], ['a']);
     h.mgr.onPointerDown(handle.x, handle.y, { button: 0, shiftKey: false });
     expect(h.mgr.getMode()).toBe('rotating');
-    // Swing the pointer a quarter turn to the right of the centre
-    h.mgr.onPointerMove(200 + 76, 150);
-    h.mgr.onPointerUp(276, 150);
+    // Swing the pointer a quarter turn clockwise about the centre
+    const p = rotatePoint(handle, { x: 200, y: 150 }, 90 * DEG);
+    h.mgr.onPointerMove(p.x, p.y);
+    expect(h.mgr.getSelectionLook().measure).toBe('90°');
+    h.mgr.onPointerUp(p.x, p.y);
     expect(h.el('a').angle).toBeCloseTo(90 * DEG);
     expect(h.el('a')).toMatchObject({ x: 100, y: 100, width: 200, height: 100 });
   });
@@ -228,9 +231,11 @@ describe('rotating with the handle', () => {
   it('turns a multi-selection around its common centre', () => {
     // Frame (0,0)–(300,100), centre (150,50)
     const h = harness([rect('a', 0, 0, 100, 100), rect('b', 200, 0, 100, 100)], ['a', 'b']);
-    h.mgr.onPointerDown(150, -26, { button: 0, shiftKey: false });
-    h.mgr.onPointerMove(150 + 76, 50); // +90°
-    h.mgr.onPointerUp(226, 50);
+    const from = { x: -20, y: 120 };
+    const to = rotatePoint(from, { x: 150, y: 50 }, 90 * DEG);
+    h.mgr.onPointerDown(from.x, from.y, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(to.x, to.y);
+    h.mgr.onPointerUp(to.x, to.y);
     // a's centre (50,50) orbits to (150,-50)
     expect(h.el('a').x + 50).toBeCloseTo(150);
     expect(h.el('a').y + 50).toBeCloseTo(-50);

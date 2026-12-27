@@ -204,6 +204,54 @@ describe('a connector attached at a connection dot keeps that side', () => {
   });
 });
 
+describe('a connector pinned to a spot on the outline', () => {
+  it('stays on that spot as either shape moves, and scales with its shape', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 0, 100, 100);
+    const arrow = addArrow([
+      [50, 30],
+      [300, 25],
+    ]);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    store().bindArrow(arrow.id, 'end', b.id, 0, [0, 0.25]);
+    expect(ends(arrow.id).end).toEqual([300, 25]);
+    // Right round to the other side of A: still that spot, unlike a dot's side
+    store().moveElementWithBindings(b.id, -400, 200);
+    expect(ends(arrow.id).end).toEqual([-400, 225]);
+    store().moveElementWithBindings(a.id, 100, 500);
+    expect(ends(arrow.id).end).toEqual([-400, 225]);
+  });
+
+  it('put on a dot that faces away on purpose, it stays there', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 0);
+    const arrow = addArrow([
+      [50, 30],
+      [400, 30],
+    ]);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    store().bindArrow(arrow.id, 'end', b.id, 0, [1, 0.5], true);
+    expect(ends(arrow.id).end).toEqual([400, 30]);
+    store().moveElementWithBindings(b.id, 300, 100);
+    expect(ends(arrow.id).end).toEqual([400, 130]);
+  });
+
+  it('is on the drawn outline of a shape that isn’t a box', () => {
+    const a = addRect(0, 0);
+    const tri = store().createElement('triangle', D, 300, 0, 100, 100);
+    store().addElement(tri);
+    const arrow = addArrow([
+      [50, 30],
+      [325, 50],
+    ]);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    store().bindArrow(arrow.id, 'end', tri.id, 0, [0.25, 0.5]);
+    const [x, y] = ends(arrow.id).end;
+    expect(x).toBeCloseTo(325);
+    expect(y).toBeCloseTo(50);
+  });
+});
+
 describe('connectors joining the same two shapes', () => {
   it('a reply runs beside the request instead of on top of it, and both follow the shapes', () => {
     const a = addRect(0, 0);

@@ -322,6 +322,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     quickAddTarget: interactionMgr?.getQuickAddTarget() ?? null,
     hoveredQuickAdd: interactionMgr?.getHoveredQuickAdd() ?? null,
     snapTarget: interactionMgr?.getSnapTarget() ?? null,
+    selectionLook: interactionMgr?.getSelectionLook(),
+    dotsOnOutline: interactionMgr?.dotsOnOutline(),
   };
 
   // ─── Memoized, stacking-sorted element lists ──────────────
@@ -937,8 +939,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       getConnectionStatus: () => useCollaborationStore.getState().connectionStatus,
       isRenderLoopAwake: () => renderer.isAwake(),
       getConnectionDots: () => {
-        const target = interactionRef.current?.getAnchorTarget();
+        const mgr = interactionRef.current;
+        const target = mgr?.getQuickAddTarget() ?? mgr?.getAnchorTarget();
         return target ? { id: target.id, x: target.x, y: target.y } : null;
+      },
+      getSnapTarget: () => {
+        const target = interactionRef.current?.getSnapTarget();
+        return target ? { id: target.element.id, pin: target.pin } : null;
       },
       getPeople: () =>
         useCollaborationStore.getState().connectedUsers.map((u) => ({
@@ -976,6 +983,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.quickAddTarget = mgr?.getQuickAddTarget() ?? null;
         state.hoveredQuickAdd = mgr?.getHoveredQuickAdd() ?? null;
         state.snapTarget = mgr?.getSnapTarget() ?? null;
+        state.selectionLook = mgr?.getSelectionLook();
+        state.dotsOnOutline = mgr?.dotsOnOutline();
         state.frameTarget = mgr?.getFrameTarget() ?? null;
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
@@ -1255,8 +1264,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           }
         },
         pushHistory,
-        bindArrow: (arrowId, endpoint, targetId, gap, anchor) => {
-          useElementsStore.getState().bindArrow(arrowId, endpoint, targetId, gap, anchor);
+        bindArrow: (arrowId, endpoint, targetId, gap, anchor, fixed) => {
+          useElementsStore.getState().bindArrow(arrowId, endpoint, targetId, gap, anchor, fixed);
         },
         unbindArrow: (arrowId, endpoint, record) => {
           useElementsStore.getState().unbindArrow(arrowId, endpoint, record);
@@ -1269,6 +1278,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         },
         resetToSelect: () => useToolStore.getState().resetToSelect(),
         isToolLocked: () => useToolStore.getState().isToolLocked,
+        isEditingText: () => editingIdRef.current !== null || namingIdRef.current !== null,
         invalidateStatic: () => renderer.invalidateStatic(),
         onPortalDrillDown: (portalElement: MavisElement) => {
           handlePortalDrillDown(portalElement);
@@ -1638,6 +1648,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         ? mgr.getHoverCursor()
         : '';
   }, []);
+  // Another tool picked from the keyboard: its cursor at once, not at the next move
+  useEffect(applyCursor, [activeTool, applyCursor]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -2068,7 +2080,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         outline: 'none',
         // An edge that takes no room: the text wraps at exactly the label's width
         border: 'none',
-        boxShadow: isNote(container) ? 'none' : '0 0 0 1px rgba(74, 144, 217, 0.4)',
+        boxShadow: isNote(container) ? 'none' : '0 0 0 1px rgba(37, 99, 235, 0.4)',
         borderRadius: '2px',
         // A note's paper shows through: writing on it, not on a form
         background: isNote(container) ? 'transparent' : 'rgba(255, 255, 255, 0.8)',

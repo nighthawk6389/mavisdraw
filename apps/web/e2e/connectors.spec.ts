@@ -230,6 +230,52 @@ test.describe('Connectors', () => {
     expect(at[1]).toBeCloseTo(boxA.y + boxA.height / 2);
   });
 
+  test('an arrow stays on the spot of the outline it’s dropped at; dropped in the middle, it follows the facing side', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [260, 180]); // A
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [660, 260]); // B
+    const [a, b] = await elements(page);
+    const box = await canvasBox(page);
+    const arrowEnd = async () => {
+      const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+      const end = arrow.points!.at(-1)!;
+      return { x: Math.round(arrow.x + end[0]), y: Math.round(arrow.y + end[1]) };
+    };
+
+    // Near the top of B's left side: drawn on the outline there already, before letting go
+    await page.keyboard.press('a');
+    await page.mouse.move(box.x + 180, box.y + 140);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 485, box.y + 120, { steps: 6 });
+    const target = await page.evaluate(() =>
+      (
+        window as unknown as { __MAVISDRAW__: { getSnapTarget: () => unknown } }
+      ).__MAVISDRAW__.getSnapTarget(),
+    );
+    expect(target).toMatchObject({ id: b.id, pin: { x: 500, y: 120 } });
+    await page.mouse.up();
+    expect(await arrowEnd()).toEqual({ x: 500, y: 120 });
+
+    // B moved to the far side of A: still on that spot of B
+    await page.keyboard.press('Escape');
+    await drag(page, [580, 257], [580, 457]);
+    expect(await arrowEnd()).toEqual({ x: 500, y: 320 });
+
+    // Dropped in the middle of B, the end goes with the side that faces A
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`);
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`);
+    await page.keyboard.press('a');
+    await drag(page, [180, 140], [580, 180]);
+    const loose = (await elements(page)).find((e) => e.type === 'arrow')!;
+    expect(loose.endBinding).toEqual({ elementId: b.id, gap: 0 });
+    expect(loose.startBinding).toEqual({ elementId: a.id, gap: 0 });
+    expect((await arrowEnd()).x).toBe(500);
+  });
+
   test('an elbow connector goes around a shape in its way, and straight again once it’s moved', async ({
     page,
   }) => {

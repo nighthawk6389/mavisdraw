@@ -93,7 +93,7 @@ body {
 
 /* The words being given a link, while its address is typed */
 ::highlight(mavis-link-target) {
-  background-color: rgba(74, 144, 217, 0.3);
+  background-color: rgba(37, 99, 235, 0.3);
 }
 
 /* The eraser: a small ring, its centre where it erases */
