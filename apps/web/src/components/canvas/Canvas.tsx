@@ -1377,7 +1377,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         // the middle of a drag, which moves the view itself)
         const motion = motionRef.current;
         if (renderer && motion && !interactionRef.current?.isGestureActive()) {
-          const vp = renderer.getViewport().getViewport();
+          // Where the view is, or is on its way to: another panel may open
+          // while it's still moving for the last one
+          const vp = motion.destination();
           const all = computeElementListRef.current(false);
           const selected = all.filter((el) => useSelectionStore.getState().selectedIds.has(el.id));
           const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
@@ -1397,16 +1399,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
               void motion.glideTo({ ...vp, scrollX: vp.scrollX - shift }, FRAME_MS);
             } else if (!bounds && content && wasAllInView(content, vp, lastWidth, width)) {
               // The whole diagram was in view: it still is, beside the panel
+              const from = reframed && sameView(vp, reframed.to) ? reframed.from : vp;
               getCanvasController()?.zoomToFit();
-              reframed = { from: vp, to: motion.destination() };
+              reframed = { from, to: motion.destination() };
             }
           } else if (width > lastWidth && reframed) {
             // The panel closed and nobody has moved the view since: as it was
             const { from, to } = reframed;
-            const at = motion.destination();
-            if (at.zoom === to.zoom && at.scrollX === to.scrollX && at.scrollY === to.scrollY) {
-              void motion.glideTo(from, FRAME_MS);
-            }
+            if (sameView(vp, to)) void motion.glideTo(from, FRAME_MS);
             reframed = null;
           }
         }
@@ -2226,6 +2226,9 @@ const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navi
 const fadedCopies = new WeakMap<MavisElement, MavisElement>();
 /** The floating inspector's width plus its margins. */
 const INSPECTOR_INSET = 240 + 24;
+
+const sameView = (a: Viewport, b: Viewport): boolean =>
+  a.zoom === b.zoom && a.scrollX === b.scrollX && a.scrollY === b.scrollY;
 
 /**
  * Where content is framed when the canvas fits it: clear of the tools on the
