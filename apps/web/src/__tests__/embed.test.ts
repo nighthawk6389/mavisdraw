@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ancestry, fitView, parseEmbedUrl, zoomAt, MAX_SCALE } from '../embed/model';
+import { ancestry, fitView, viewOf, parseEmbedUrl, zoomAt, MAX_SCALE } from '../embed/model';
 import { embedSnippets } from '../components/collaboration/embedSnippets';
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWx';
@@ -13,9 +13,11 @@ describe('embed viewer', () => {
       theme: 'dark',
       // Drawn clean, as the editor shows it, unless asked otherwise
       style: 'clean',
+      look: 'paper',
     });
     expect(parseEmbedUrl(`?t=${TOKEN}&style=sketchy`)?.style).toBe('sketchy');
     expect(parseEmbedUrl(`?t=${TOKEN}&style=wobbly`)?.style).toBe('clean');
+    expect(parseEmbedUrl(`?t=${TOKEN}&look=board`)?.look).toBe('board');
     expect(parseEmbedUrl(`?t=${TOKEN}&theme=purple`)?.theme).toBe('auto');
     expect(parseEmbedUrl('?t=short')).toBeNull();
     expect(parseEmbedUrl('?t=<script>alert(1)</script>xxxxxxxx')).toBeNull();
@@ -56,6 +58,13 @@ describe('embed viewer', () => {
     expect(fitView(4000, 1000, 832, 432).scale).toBeCloseTo(0.2);
   });
 
+  it('brings a shape into the middle at a size to read, or as much of it as fits', () => {
+    const at = viewOf({ x: 1000, y: 500, w: 100, h: 50 }, 0.2, 800, 400);
+    expect(at).toEqual({ scale: 1, x: 400 - 1050, y: 200 - 525 });
+    expect(viewOf({ x: 0, y: 0, w: 100, h: 50 }, 1.4, 800, 400).scale).toBe(1.4);
+    expect(viewOf({ x: 0, y: 0, w: 1440, h: 50 }, 1, 800, 400).scale).toBe(0.5);
+  });
+
   it('zooms around the cursor, within limits', () => {
     const view = zoomAt({ x: 0, y: 0, scale: 1 }, 2, 100, 50);
     expect(view).toEqual({ x: -100, y: -50, scale: 2 });
@@ -73,6 +82,15 @@ describe('embed snippets', () => {
     expect(s.readmeHtml).toContain(
       `srcset="https://api.example/api/embed/${TOKEN}/svg?theme=dark"`,
     );
+  });
+
+  it('carries the board look into everything it makes', () => {
+    const board = embedSnippets('https://app.example', 'https://api.example', TOKEN, 'S', 'board');
+    expect(board.viewerUrl).toBe(`https://app.example/embed.html?t=${TOKEN}&look=board`);
+    expect(board.imageUrl).toBe(`https://api.example/api/embed/${TOKEN}/svg?look=board`);
+    expect(board.iframe).toContain(`?t=${TOKEN}&amp;look=board"`);
+    expect(board.readmeHtml).toContain('/svg?theme=dark&amp;look=board"');
+    expect(board.readmeHtml).toContain('/svg?look=board"');
   });
 
   it('escapes the project name wherever it appears', () => {

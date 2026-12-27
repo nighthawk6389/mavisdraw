@@ -256,8 +256,6 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 ### Canvas looks (paper / board, 2026-12-02) — what's still open
 
-- **Shared links, embeds and README images** always draw in paper (`apps/web/src/editor/canvasStyle.ts` is applied by the editor's renderer and the Export dialog only). A per-project default look, or `?look=board` on embeds, would let a team that works on the board share it that way.
-- **SVG and PDF exports have no card shadows** (the board's shadow is drawn by the canvas renderer, not the SVG markup); colours, fills and corners do carry over.
 - **The minimap, the in-place text editor and portal cards** keep paper colours on the board (portal cards draw their own frame in `PortalRenderer.ts`).
 - **Only two looks**, with fixed palettes. Theme definitions as data (a palette per look) would make more, or a company's own, easy to add.
 

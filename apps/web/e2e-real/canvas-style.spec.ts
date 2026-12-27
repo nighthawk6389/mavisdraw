@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, apiCreateProject, openProject, registerUser } from './helpers';
+import {
+  API_URL,
+  apiCreateProject,
+  dragOnCanvas,
+  openProject,
+  registerUser,
+  waitForSaved,
+} from './helpers';
 
 /** Each person's canvas look follows them: chosen on one device, there on the next. */
 
@@ -46,4 +53,51 @@ test('the board look is saved to the account and comes back on another device', 
 
   await laptop.close();
   await desktop.close();
+});
+
+test('a map is shared, embedded and pictured in the look of whoever publishes it, or another', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const user = await registerUser(context, 'Board Publisher');
+  await apiCreateProject(context.request, user, 'Board Map');
+  await openProject(page, 'Board Map');
+  await page.getByTestId('view-menu-button').click();
+  await page.getByTestId('board-look-toggle').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('r');
+  await dragOnCanvas(page, { x: 300, y: 250 }, { x: 500, y: 350 });
+  await page.keyboard.type('API');
+  await page.keyboard.press('Escape');
+  await waitForSaved(page);
+
+  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('button', { name: 'Create Link' }).click();
+  const shared = page.locator('input[value*="/share/"]');
+  await expect(shared).toHaveValue(/\/share\/[^?]+\?look=board$/);
+  const sharedUrl = await shared.inputValue();
+  await page.getByRole('button', { name: 'Publish an embed' }).click();
+  const section = page.getByTestId('embed-section');
+  await section.getByRole('tab', { name: 'GitHub README' }).click();
+  const readme = (await section.getByTestId('embed-snippet').textContent())!;
+  const image = /<img [^>]*src="([^"]+)"/.exec(readme)![1];
+
+  const anon = await browser.newContext();
+  const picture = await (await anon.request.get(image)).text();
+  expect(picture).toContain('#f1f3f6');
+  expect(picture).toContain('mavisdraw-card-shadow');
+  const visitor = await anon.newPage();
+  await visitor.goto(sharedUrl);
+  const map = visitor.frameLocator('iframe');
+  await expect(map.locator('svg text', { hasText: 'API' })).toBeVisible();
+  await expect(map.locator('.canvas')).toHaveCSS('background-color', 'rgb(241, 243, 246)');
+
+  // Paper, for these readers
+  await section.getByRole('combobox', { name: 'Look for visitors' }).click();
+  await page.getByRole('option', { name: 'Paper look' }).click();
+  await expect(section.getByTestId('embed-snippet')).not.toContainText('look=board');
+  const plain = await (await anon.request.get(image.replace('?look=board', ''))).text();
+  expect(plain).not.toContain('#f1f3f6');
+  await anon.close();
 });

@@ -8,7 +8,10 @@ import {
 } from '../../services/api';
 import { absoluteApiBase } from '../../services/apiBase';
 import { toast } from '../../stores/toastStore';
+import type { CanvasStyle } from '../../editor/canvasStyle';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { embedSnippets } from './embedSnippets';
+import LookSelect from './LookSelect';
 
 type Tab = 'iframe' | 'readme' | 'link';
 
@@ -35,6 +38,10 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
   const [projectName, setProjectName] = useState('Project');
   const [tab, setTab] = useState<Tab>('iframe');
   const [busy, setBusy] = useState(false);
+  // As the person publishing it sees it, until they choose
+  const ownLook = useCanvasStyleStore((s) => s.style);
+  const [chosenLook, setLook] = useState<CanvasStyle | null>(null);
+  const look = chosenLook ?? ownLook;
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +105,13 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
     );
   }
 
-  const snippets = embedSnippets(window.location.origin, absoluteApiBase(), embed.token, projectName);
+  const snippets = embedSnippets(
+    window.location.origin,
+    absoluteApiBase(),
+    embed.token,
+    projectName,
+    look,
+  );
   const text =
     tab === 'iframe'
       ? snippets.iframe
@@ -162,6 +175,7 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
         >
           Copy
         </button>
+        <LookSelect value={look} onChange={setLook} />
         <button
           type="button"
           disabled={busy}

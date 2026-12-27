@@ -1,4 +1,5 @@
 import type { MavisElement, SvgExportOptions } from '@mavisdraw/types';
+import type { CanvasStyle } from './canvasStyle.js';
 import { renderSvgMarkup } from './svgMarkup.js';
 
 /**
@@ -15,6 +16,7 @@ export function exportToSvg(
   backgroundColor?: string,
   /** The names of what's in a nested diagram, for its card. */
   contentsOf?: (diagramId: string) => string[],
+  look: CanvasStyle = 'paper',
 ): string {
   return renderSvgMarkup(elements, {
     padding: options.padding,
@@ -22,6 +24,7 @@ export function exportToSvg(
     background: options.includeBackground && !!backgroundColor,
     backgroundColor,
     contentsOf,
+    look,
     links: true,
   });
 }

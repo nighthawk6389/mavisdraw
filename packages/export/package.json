@@ -59,6 +59,14 @@
       "types": "./src/portalContents.ts",
       "default": "./src/portalContents.ts"
     },
+    "./canvas-style": {
+      "node": {
+        "types": "./dist/canvasStyle.d.ts",
+        "default": "./dist/canvasStyle.js"
+      },
+      "types": "./src/canvasStyle.ts",
+      "default": "./src/canvasStyle.ts"
+    },
     "./remap": {
       "node": {
         "types": "./dist/remapScene.d.ts",

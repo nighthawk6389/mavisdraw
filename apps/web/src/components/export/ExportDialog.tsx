@@ -4,7 +4,6 @@ import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import {
   CANVAS_BACKGROUND,
   CANVAS_STYLES,
-  dressElement,
   type CanvasStyle,
 } from '../../editor/canvasStyle';
 import { useElementsStore } from '../../stores/elementsStore';
@@ -138,15 +137,14 @@ export default function ExportDialog() {
         }
 
         case 'svg': {
-          const dressed = currentElements.map((el) => dressElement(el, look));
-          const svgString = exportToSvg(dressed, {
+          const svgString = exportToSvg(currentElements, {
             format: 'svg',
             includeBackground,
             scale: 1,
             includeNestedDiagrams: includeNested,
             renderMode,
             padding: 20,
-          }, includeBackground ? lookBackground : undefined, (id) => portalContents(elementsMap, id));
+          }, includeBackground ? lookBackground : undefined, (id) => portalContents(elementsMap, id), look);
           const blob = new Blob([svgString], { type: 'image/svg+xml' });
           downloadBlob(blob, `${filename}.svg`);
           break;
@@ -311,7 +309,7 @@ export default function ExportDialog() {
     );
     if (onScreen.length === 0) return null;
     const svg = exportToSvg(
-      onScreen.map((el) => dressElement(el, look)),
+      onScreen,
       {
         format: 'svg',
         includeBackground,
@@ -322,6 +320,7 @@ export default function ExportDialog() {
       },
       includeBackground ? lookBackground : undefined,
       (id) => portalContents(useElementsStore.getState().elements, id),
+      look,
     );
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }, [

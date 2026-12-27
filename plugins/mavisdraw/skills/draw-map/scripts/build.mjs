@@ -3961,7 +3961,7 @@ function listMarker(line2) {
 var DIAGRAM = "diagram:";
 var MAX_LENGTH = 2048;
 var WEB = /* @__PURE__ */ new Set(["http:", "https:", "mailto:"]);
-var diagramLink = (diagramId) => `${DIAGRAM}${diagramId}`;
+var diagramLink = (diagramId, shapeId) => `${DIAGRAM}${diagramId}${shapeId ? `#${shapeId}` : ""}`;
 function safeUrl(value) {
   if (value.length > MAX_LENGTH)
     return null;

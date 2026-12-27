@@ -62,21 +62,16 @@ import {
   type TextFormat,
   type TextLine,
 } from '@mavisdraw/math';
-import { CANVAS_BACKGROUND, dressElement, type CanvasStyle } from '../../editor/canvasStyle';
+import {
+  CANVAS_BACKGROUND,
+  CARD_SHADOW,
+  castsShadow,
+  dressElement,
+  type CanvasStyle,
+} from '../../editor/canvasStyle';
 
 /** Behind words set as code: seen on paper, on a colour and in the dark. */
 const CODE_TINT = 'rgba(127, 127, 127, 0.18)';
-
-/** Shapes that sit on the board as cards (the board style's shadow). */
-const CARD_TYPES = new Set([
-  'rectangle',
-  'ellipse',
-  'diamond',
-  'triangle',
-  'cylinder',
-  'queue',
-  'portal',
-]);
 
 /** A hex colour at an opacity (rough.js fills take one colour). */
 function withAlpha(hex: string, alpha: number): string {
@@ -959,17 +954,11 @@ export class CanvasRenderer {
 
     // On the board, cards sit on it with a soft shadow (clean lines only:
     // a sketch's many strokes would each cast one)
-    const card =
-      renderMode === 'clean' &&
-      // …and a sticky note does in any look
-      ((style === 'board' && CARD_TYPES.has(element.type)) ||
-        isStickyNote(element as RectangleElement)) &&
-      element.backgroundColor !== 'transparent' &&
-      element.fillStyle !== 'none';
+    const card = renderMode === 'clean' && castsShadow(element, style);
     if (card) {
-      ctx.shadowColor = 'rgba(16, 24, 40, 0.12)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 2;
+      ctx.shadowColor = withAlpha(CARD_SHADOW.color, CARD_SHADOW.opacity);
+      ctx.shadowBlur = CARD_SHADOW.blur;
+      ctx.shadowOffsetY = CARD_SHADOW.down;
     }
 
     switch (element.type) {

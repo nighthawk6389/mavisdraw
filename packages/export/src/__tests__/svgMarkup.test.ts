@@ -507,3 +507,47 @@ describe('formatted text', () => {
     expect(xs[0]).toBe(xs[1]);
   });
 });
+
+describe('the board look', () => {
+  const board = (elements: MavisElement[], theme: 'light' | 'dark' = 'light') =>
+    renderSvgMarkup(elements, { look: 'board', theme });
+
+  it('lays white cards with a soft shadow on a grey board, whatever paper the map has', () => {
+    const svg = renderSvgMarkup([rect, arrow], { look: 'board', backgroundColor: '#ffffff' });
+    expect(svg).toContain('fill="#f1f3f6"');
+    expect(svg).toMatch(/<g filter="url\(#mavisdraw-card-shadow\)"><rect [^>]*rx="12"[^>]*#c4cad3/);
+    expect(svg.match(/filter="url/g)).toHaveLength(1);
+    expect(svg).toContain('#57606a');
+    // On paper, as ever
+    expect(renderSvgMarkup([rect, arrow])).not.toMatch(/filter|#c4cad3|#57606a/);
+  });
+
+  it('is dark cards on a dark page, with labels light on them', () => {
+    const svg = board([rect, label, arrow], 'dark');
+    expect(svg).toContain('fill="#1c2433"');
+    expect(svg).not.toContain('fill="#ffffff"');
+    expect(svg).toMatch(/<text [^>]*fill="#e6edf3"/);
+    expect(svg).toContain('stroke="#9aa4b2"');
+  });
+
+  it('gives a sticky note its shadow in any look, but nothing hand-drawn one', () => {
+    const note = el({
+      id: 'n',
+      type: 'rectangle',
+      stencil: 'sticky-note',
+      width: 100,
+      height: 100,
+      backgroundColor: '#ffec99',
+      fillStyle: 'solid',
+    });
+    expect(renderSvgMarkup([note])).toContain('filter="url');
+    expect(renderSvgMarkup([note], { renderMode: 'sketchy', look: 'board' })).not.toContain(
+      'filter',
+    );
+  });
+
+  it('leaves the shadows out of a map with very many cards', () => {
+    const many = Array.from({ length: 401 }, (_, i) => ({ ...rect, id: `r${i}` }) as MavisElement);
+    expect(board(many)).not.toContain('filter');
+  });
+});

@@ -24,6 +24,7 @@ const svgQuerySchema = z.object({
   d: z.string().max(64).optional(),
   theme: z.enum(['light', 'dark']).optional(),
   style: z.enum(['clean', 'sketchy']).optional(),
+  look: z.enum(['paper', 'board']).optional(),
 });
 
 /** README images: the drawing scales down past this, the viewBox keeps every detail. */
@@ -179,7 +180,10 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
 
   // ── A project's picture on the dashboard (signed in) ───────
 
-  const thumbQuerySchema = z.object({ theme: z.enum(['light', 'dark']).optional() });
+  const thumbQuerySchema = z.object({
+    theme: z.enum(['light', 'dark']).optional(),
+    look: z.enum(['paper', 'board']).optional(),
+  });
   app.get('/api/projects/:id/thumbnail', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const query = thumbQuerySchema.safeParse(request.query ?? {});
@@ -194,7 +198,8 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     const live = loadedRoom(app.hocuspocus.documents, top.id);
     const theme = query.data.theme ?? 'light';
     const version = `${lastChange(levels)}:${live ? sha1(Y.encodeStateVector(live)) : ''}`;
-    const key = ['thumb', RENDERER_ID, top.id, version, theme].join('|');
+    const look = query.data.look ?? 'paper';
+    const key = ['thumb', RENDERER_ID, top.id, version, theme, look].join('|');
     let svg = svgCache.get(key);
     if (svg === undefined) {
       const elements = (
@@ -207,6 +212,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
           ? ''
           : renderSvgMarkup(elements, {
               theme,
+              look,
               renderMode: 'clean',
               background: false,
               padding: 16,
@@ -254,7 +260,8 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     const style = query.data.style ?? 'clean';
     // Known before drawing anything, so revalidations (GitHub's image proxy,
     // CDNs) and repeat fetches cost no rendering
-    const key = [RENDERER_ID, found.diagram.id, found.version, theme, style].join('|');
+    const look = query.data.look ?? 'paper';
+    const key = [RENDERER_ID, found.diagram.id, found.version, theme, style, look].join('|');
     const etag = `"${sha1(key)}"`;
     if (request.headers['if-none-match'] === etag) return svgHeaders(reply, etag).code(304).send();
     let svg = svgCache.get(key);
@@ -264,6 +271,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       svg = renderSvgMarkup(elements, {
         contentsOf: (d) => contents[d] ?? [],
         theme,
+        look,
         renderMode:
           style === 'sketchy' && elements.length <= SKETCHY_MAX_ELEMENTS ? style : 'clean',
         backgroundColor: found.diagram.viewBackgroundColor,

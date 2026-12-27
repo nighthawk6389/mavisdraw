@@ -13,7 +13,10 @@ import {
 import { LINK_LIFETIMES, describeExpiry, isExpired } from './shareLinkExpiry';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { toast } from '../../stores/toastStore';
+import type { CanvasStyle } from '../../editor/canvasStyle';
+import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import EmbedSection from './EmbedSection';
+import LookSelect from './LookSelect';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
 import Select from '../ui/Select';
@@ -28,7 +31,13 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalDialog(dialogRef, onClose, isOpen);
   const [permissions, setPermissions] = useState<PermissionResponse[]>([]);
-  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ url: string; role: string } | null>(null);
+  // How a view link shows the map: as the person sharing it sees it, until they choose
+  const ownLook = useCanvasStyleStore((s) => s.style);
+  const [chosenLook, setLook] = useState<CanvasStyle | null>(null);
+  const look = chosenLook ?? ownLook;
+  const board = created?.role === 'viewer' && look === 'board';
+  const shareLink = created && `${created.url}${board ? '?look=board' : ''}`;
   const [shareRole, setShareRole] = useState<'viewer' | 'editor'>('viewer');
   // Links stop letting people join after a month unless chosen otherwise
   const [shareLifetime, setShareLifetime] = useState<number | null>(30);
@@ -59,7 +68,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
   useEffect(() => {
     if (isOpen) {
       loadPermissions();
-      setShareLink(null);
+      setCreated(null);
       setCopied(false);
       setError(null);
     }
@@ -70,8 +79,8 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
     setError(null);
     try {
       const response = await apiCreateShareLink(projectId, shareRole, shareLifetime);
-      const link = `${window.location.origin}/share/${response.share.shareToken}`;
-      setShareLink(link);
+      const { shareToken, role } = response.share;
+      setCreated({ url: `${window.location.origin}/share/${shareToken}`, role });
       loadPermissions();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create share link';
@@ -298,7 +307,7 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                   type="text"
                   value={shareLink}
                   readOnly
-                  className="flex-1 px-3 py-2 border border-ui-border-strong rounded-md text-sm bg-ui-sunken"
+                  className="min-w-0 flex-1 px-3 py-2 border border-ui-border-strong rounded-md text-sm bg-ui-sunken"
                 />
                 <button
                   onClick={handleCopyLink}
@@ -306,6 +315,15 @@ export default function ShareDialog({ projectId, isOpen, onClose }: ShareDialogP
                 >
                   {copied ? 'Copied!' : 'Copy'}
                 </button>
+                {created?.role === 'viewer' && (
+                  <LookSelect
+                    value={look}
+                    onChange={(next) => {
+                      setLook(next);
+                      setCopied(false);
+                    }}
+                  />
+                )}
               </div>
             )}
           </div>

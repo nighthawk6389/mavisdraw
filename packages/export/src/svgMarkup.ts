@@ -37,6 +37,13 @@ import {
   smoothCurveSegments,
   type ElbowBox,
 } from '@mavisdraw/math';
+import {
+  CANVAS_BACKGROUND,
+  CARD_SHADOW,
+  castsShadow,
+  dressElement,
+  type CanvasStyle,
+} from './canvasStyle.js';
 import { computeElementsBounds } from './utils/bounds.js';
 
 export { computeElementsBounds };
@@ -65,6 +72,8 @@ export interface SvgMarkupOptions {
   padding?: number;
   /** Hand-drawn (rough.js) or clean shapes (default: clean). */
   renderMode?: 'clean' | 'sketchy';
+  /** Ink on paper, or cards on a grey board, as the editor shows it (default: paper). */
+  look?: CanvasStyle;
   /** Dark recolors default ink and the background for dark pages. */
   theme?: 'light' | 'dark';
   /** Paint a background behind the diagram (default true). */
@@ -846,14 +855,30 @@ function drawable(el: MavisElement): MavisElement {
   return Object.keys(fix).length > 0 ? ({ ...el, ...fix } as MavisElement) : el;
 }
 
+const SHADOW_ID = 'mavisdraw-card-shadow';
+const SHADOW_FILTER =
+  `<defs><filter id="${SHADOW_ID}" x="-20%" y="-40%" width="140%" height="180%">` +
+  `<feDropShadow dx="0" dy="${CARD_SHADOW.down}" stdDeviation="${CARD_SHADOW.blur / 2}" ` +
+  `flood-color="${CARD_SHADOW.color}" flood-opacity="${CARD_SHADOW.opacity}" /></filter></defs>`;
+/** A blur per card: past this, a map this big opens and zooms better without. */
+const MAX_SHADOWS = 400;
+
 export function renderSvgMarkup(
   elements: MavisElement[],
   options: SvgMarkupOptions & { backgroundColor?: string } = {},
 ): string {
-  const live = elements.filter((el) => !el.isDeleted).map(drawable);
   const padding = options.padding ?? 24;
   const theme = options.theme ?? 'light';
-  const pal = palette(theme, safeColor(options.backgroundColor, '#ffffff'));
+  const look = options.look ?? 'paper';
+  const live = elements
+    .filter((el) => !el.isDeleted)
+    .map((el) => dressElement(drawable(el), look, theme));
+  const pal = palette(
+    theme,
+    look === 'board'
+      ? CANVAS_BACKGROUND.board.background
+      : safeColor(options.backgroundColor, '#ffffff'),
+  );
   const sketchy = options.renderMode === 'sketchy';
   const ctx: Ctx = {
     pal,
@@ -876,6 +901,13 @@ export function renderSvgMarkup(
   const width = options.maxWidth && w > options.maxWidth ? options.maxWidth : w;
   const height = num((h * width) / w);
 
+  // Clean lines only: a sketch's many strokes would each cast a shadow
+  const shadowed = new Set(
+    sketchy ? [] : live.filter((el) => castsShadow(el, look)).map((el) => el.id),
+  );
+  if (shadowed.size > MAX_SHADOWS) shadowed.clear();
+  const shadow = shadowed.size > 0 ? SHADOW_FILTER : '';
+
   const byId = ctx.byId;
   const body = stacked(live)
     .map((el) => {
@@ -890,7 +922,10 @@ export function renderSvgMarkup(
           ? `<g${opacity < 100 ? ` opacity="${num(opacity / 100)}"` : ''}>${label}</g>`
           : '';
       }
-      const drawing = shape(el, ctx) + icon(el, ctx);
+      const form = shape(el, ctx);
+      const drawing =
+        (form && shadowed.has(el.id) ? `<g filter="url(#${SHADOW_ID})">${form}</g>` : form) +
+        icon(el, ctx);
       if (!drawing) return '';
       const inner = drawing + linkBadge(el, ctx);
       const opacity = num(el.opacity);
@@ -914,6 +949,7 @@ export function renderSvgMarkup(
       : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${pal.background}" />`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${num(width)}" height="${height}">` +
+    shadow +
     background +
     body +
     '</svg>'

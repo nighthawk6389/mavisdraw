@@ -4,7 +4,6 @@ import { renderSvgMarkup } from '@mavisdraw/export/svg-markup';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { apiGetSnapshot, type SnapshotDetail } from '../../services/api';
-import { dressElement } from '../../editor/canvasStyle';
 import { fitView, zoomAt, type View } from '../../embed/model';
 import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { usePermissionStore } from '../../stores/permissionStore';
@@ -257,8 +256,9 @@ function Picture({
     const everything = new Map<string, MavisElement>();
     for (const level of contents.values()) for (const el of level) everything.set(el.id, el);
     const svg = renderSvgMarkup(
-      elements.filter((el) => !el.isDeleted).map((el) => dressElement(el, look)),
+      elements.filter((el) => !el.isDeleted),
       {
+        look,
         theme,
         background: false,
         portalHooks: true,

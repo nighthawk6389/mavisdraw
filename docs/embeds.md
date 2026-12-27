@@ -18,8 +18,12 @@ the token (old embeds and images stop working); **Unpublish** withdraws it every
 
 - Viewer: `&d=<diagramId>` opens a nested diagram first; `&theme=light|dark` (default: the reader's
   system setting); `&style=sketchy` for the hand-drawn look (default: clean, as the editor shows a
-  map).
-- Image: `?d=<diagramId>`, `?theme=dark`, `?style=clean|sketchy` (default: clean).
+  map); `&look=board` for white cards on a grey board (default: ink on paper).
+- Image: `?d=<diagramId>`, `?theme=dark`, `?style=clean|sketchy` (default: clean),
+  `?look=paper|board` (default: paper).
+
+The dialog's **look** menu puts `look` in what you copy; it starts on the one you use yourself. A
+view-only share link takes it too (`/share/<token>?look=board`).
 
 ## Details
 

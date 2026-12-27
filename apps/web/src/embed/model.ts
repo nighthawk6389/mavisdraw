@@ -18,10 +18,12 @@ export interface EmbedOptions {
   theme: 'light' | 'dark' | 'auto';
   /** Clean, as the editor shows a map unless someone chose hand-drawn (`&style=sketchy`) */
   style: 'clean' | 'sketchy';
+  /** Ink on paper, or cards on a board (`&look=board`) */
+  look: 'paper' | 'board';
 }
 
 /**
- * `?t=<token>&d=<diagram>&theme=dark&style=sketchy` → options, or null without a token.
+ * `?t=<token>&d=<diagram>&theme=dark&style=sketchy&look=board` → options, or null without a token.
  * A share link's own page opens the viewer with `?share=<token>`.
  */
 export function parseEmbedUrl(search: string): EmbedOptions | null {
@@ -36,6 +38,7 @@ export function parseEmbedUrl(search: string): EmbedOptions | null {
     diagramId: params.get('d'),
     theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
     style: params.get('style') === 'sketchy' ? 'sketchy' : 'clean',
+    look: params.get('look') === 'board' ? 'board' : 'paper',
   };
 }
 

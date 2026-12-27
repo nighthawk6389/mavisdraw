@@ -1,5 +1,6 @@
 import '@fontsource/architects-daughter/latin-400.css';
 import type { MavisElement } from '@mavisdraw/types';
+import { CANVAS_BACKGROUND } from '@mavisdraw/export/canvas-style';
 import { computeElementsBounds, renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';
 import { API_BASE } from '../services/apiBase';
 import {
@@ -110,7 +111,7 @@ async function start() {
     return;
   }
   const theme = applyTheme(options.theme);
-  const { source, token, style } = options;
+  const { source, token, style, look } = options;
   const api = `/api/${source}/${token}`;
 
   let project: EmbedProject;
@@ -303,6 +304,7 @@ async function start() {
     const markup = renderSvgMarkup(data.elements, {
       // As the editor draws it, unless the embed asked for hand-drawn
       renderMode: style,
+      look,
       theme,
       background: false,
       portalHooks: true,
@@ -353,7 +355,11 @@ async function start() {
       });
     }
     canvas.style.background =
-      theme === 'dark' ? '#0d1117' : safeColor(data.viewBackgroundColor, '#ffffff');
+      theme === 'dark'
+        ? '#0d1117'
+        : look === 'board'
+          ? CANVAS_BACKGROUND.board.background
+          : safeColor(data.viewBackgroundColor, '#ffffff');
     stage.replaceChildren(svg);
     if (refit) fitToView();
   };

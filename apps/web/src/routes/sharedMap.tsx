@@ -24,6 +24,9 @@ export default function SharedMapPage({ token }: { token: string }) {
   const [shared, setShared] = useState<Shared>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const theme = useThemeStore((s) => s.theme);
+  // As whoever sent the link chose to show it
+  const board = new URLSearchParams(window.location.search).get('look') === 'board';
+  const look = board ? '&look=board' : '';
   const signIn = () => navigate(`/share/${encodeURIComponent(token)}/sign-in`);
 
   useEffect(() => {
@@ -106,7 +109,7 @@ export default function SharedMapPage({ token }: { token: string }) {
       </header>
       <iframe
         title={`${shared.name}, view only`}
-        src={`/embed.html?share=${encodeURIComponent(token)}&theme=${theme}`}
+        src={`/embed.html?share=${encodeURIComponent(token)}&theme=${theme}${look}`}
         className="min-h-0 w-full flex-1 border-0"
       />
       <Toaster />

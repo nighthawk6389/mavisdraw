@@ -35,6 +35,7 @@ import {
 } from '../services/api';
 import WorkspaceMembersDialog from '../components/dashboard/WorkspaceMembersDialog';
 import { useUIStore } from '../stores/uiStore';
+import { useCanvasStyleStore } from '../stores/canvasStyleStore';
 import { useThemeStore } from '../stores/themeStore';
 import NotificationBell from '../components/comments/NotificationBell';
 import TemplateCards, { BLANK, TemplatePicture } from '../components/templates/TemplateCards';
@@ -735,12 +736,13 @@ const thumbnails = new Map<string, string | null>();
  */
 function ProjectThumbnail({ id }: { id: string }) {
   const theme = useThemeStore((s) => s.theme);
-  const key = `${id}:${theme}`;
+  const look = useCanvasStyleStore((s) => s.style);
+  const key = `${id}:${theme}:${look}`;
   const [svg, setSvg] = useState<string | null | undefined>(() => thumbnails.get(key));
   useEffect(() => {
     // Always asked again: the server draws it anew only if the map changed
     let live = true;
-    apiFetch<{ svg: string | null }>(`/api/projects/${id}/thumbnail?theme=${theme}`)
+    apiFetch<{ svg: string | null }>(`/api/projects/${id}/thumbnail?theme=${theme}&look=${look}`)
       .then(({ svg: drawn }) => {
         thumbnails.set(key, drawn);
         if (live) setSvg(drawn);
@@ -749,7 +751,7 @@ function ProjectThumbnail({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, key, theme]);
+  }, [id, key, theme, look]);
 
   return (
     <div className="relative h-32 overflow-hidden bg-ui-sunken" data-testid="project-thumbnail">

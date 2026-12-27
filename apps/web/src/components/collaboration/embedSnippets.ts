@@ -1,3 +1,5 @@
+import type { CanvasStyle } from '../../editor/canvasStyle';
+
 /**
  * Ready-to-paste ways to show a published map elsewhere: an interactive
  * iframe (docs, wikis, Notion) and a README image that stays current, with
@@ -21,20 +23,24 @@ export function embedSnippets(
   apiBase: string,
   token: string,
   projectName: string,
+  look: CanvasStyle = 'paper',
 ): EmbedSnippets {
-  const viewerUrl = `${webOrigin}/embed.html?t=${token}`;
-  const imageUrl = `${apiBase}/api/embed/${token}/svg`;
+  const board = look === 'board';
+  const viewerUrl = `${webOrigin}/embed.html?t=${token}${board ? '&look=board' : ''}`;
+  const image = `${apiBase}/api/embed/${token}/svg`;
+  const imageUrl = board ? `${image}?look=board` : image;
+  const darkUrl = `${image}?theme=dark${board ? '&look=board' : ''}`;
   const title = `${projectName} architecture`;
   return {
     viewerUrl,
     imageUrl,
-    iframe: `<iframe src="${viewerUrl}" title="${attr(title)}" width="100%" height="480" style="border: 1px solid #e5e7eb; border-radius: 8px" allowfullscreen></iframe>`,
+    iframe: `<iframe src="${attr(viewerUrl)}" title="${attr(title)}" width="100%" height="480" style="border: 1px solid #e5e7eb; border-radius: 8px" allowfullscreen></iframe>`,
     markdown: `[![${markdownText(title)}](${imageUrl})](${viewerUrl})`,
     readmeHtml: [
-      `<a href="${viewerUrl}">`,
+      `<a href="${attr(viewerUrl)}">`,
       '  <picture>',
-      `    <source media="(prefers-color-scheme: dark)" srcset="${imageUrl}?theme=dark">`,
-      `    <img alt="${attr(title)}" src="${imageUrl}">`,
+      `    <source media="(prefers-color-scheme: dark)" srcset="${attr(darkUrl)}">`,
+      `    <img alt="${attr(title)}" src="${attr(imageUrl)}">`,
       '  </picture>',
       '</a>',
     ].join('\n'),
