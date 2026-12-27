@@ -9,11 +9,13 @@ import {
   isRelevantPath,
   MAX_MANIFEST_CHARS,
   rulesProblems,
+  sourcesToRead,
   type RepoLead,
   type RepoModel,
   type RepoSnapshot,
 } from './analyze.js';
 import { isSchemaFile, MAX_SCHEMA_CHARS } from './describe.js';
+import { MAX_SOURCE_CHARS } from './sources.js';
 
 /** Bumped when what the skill sends changes shape (the server says if it can't read it). */
 export const CHECK_FORMAT = 1;
@@ -54,7 +56,7 @@ export interface LocalCheckout {
   files: string[];
   /** A file's size in bytes, or null when it's not there (deleted, not committed yet). */
   size: (path: string) => number | null;
-  /** A file's text (only manifests are read). */
+  /** A file's text (manifests, and the code of services that use a message broker). */
   read: (path: string) => string;
   /** From `git remote get-url origin`, when there is one. */
   remote?: string | null;
@@ -84,8 +86,9 @@ export interface CheckPayload {
 /**
  * The checkout's snapshot: files the analyzer looks at that are really there,
  * and manifests (and the files describing interfaces and tables) small enough
- * to be ones. Nothing else is read (never `.env`: `isManifest` only takes
- * example env files).
+ * to be ones. Of the code, only files that could name the topics a service
+ * uses (sourcesToRead). Nothing else is read (never
+ * `.env`: `isManifest` only takes example env files).
  */
 export function localSnapshot(checkout: LocalCheckout): RepoSnapshot {
   const remote = checkout.remote ? repoFromRemote(checkout.remote) : null;
@@ -94,8 +97,16 @@ export function localSnapshot(checkout: LocalCheckout): RepoSnapshot {
     .filter((f) => f && isRelevantPath(f) && checkout.size(f) !== null);
   const present = new Set(files);
   const manifests = new Map<string, string | undefined>();
+  /** The code to read, once the manifests have said whose. */
+  let sources: Set<string> | null = null;
   const read = (path: string): string | undefined => {
-    const limit = isManifest(path) ? MAX_MANIFEST_CHARS : isSchemaFile(path) ? MAX_SCHEMA_CHARS : 0;
+    const limit = isManifest(path)
+      ? MAX_MANIFEST_CHARS
+      : isSchemaFile(path)
+        ? MAX_SCHEMA_CHARS
+        : sources?.has(path)
+          ? MAX_SOURCE_CHARS
+          : 0;
     if (!limit || !present.has(path)) return undefined;
     if (!manifests.has(path)) {
       const size = checkout.size(path);
@@ -103,12 +114,14 @@ export function localSnapshot(checkout: LocalCheckout): RepoSnapshot {
     }
     return manifests.get(path);
   };
-  return {
+  const snapshot = {
     name: remote?.repo ?? checkout.name,
     files,
     read,
     ...(remote ? { owner: remote.owner } : {}),
   };
+  sources = new Set(sourcesToRead(snapshot));
+  return snapshot;
 }
 
 /** What the skill prints: the checkout's architecture, and where it came from. */

@@ -256,9 +256,10 @@ the databases it reads and writes, the
 Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
 it calls. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle,
 Cargo, .NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config —
-never source code or a real `.env`. In-house technology is taught in `.mavisdraw/topology.yml`; see
+never a real `.env` — and, only in services that use a message broker, source code for the names of
+their topics and queues (`source: false` turns that off). In-house technology is taught in `.mavisdraw/topology.yml`; see
 [docs/topology.md](docs/topology.md). For what no rule knows — another team's service behind an
-in-house library, a topic named only in code — **Investigate** has AI read the code (and, if you
+in-house library, a topic published through a wrapper — **Investigate** has AI read the code (and, if you
 allow it, the organization's other repositories) and report each finding with the lines it came
 from, to add to the map or dismiss; what it learns can go back to the repository as rules in a
 pull request. Later, **Check against the code** lists what changed since —

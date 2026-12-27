@@ -14,6 +14,7 @@ import {
   analyzeRepoWithLeads,
   isManifest,
   isRelevantPath,
+  sourcesToRead,
   type RepoLead,
   type RepoModel,
   type TechnologyRule,
@@ -458,6 +459,14 @@ export async function runInvestigation(
       isManifest,
       isRelevantPath,
       token.enterpriseUrl,
+      undefined,
+      (files, manifests) =>
+        sourcesToRead({
+          name: primary.repo,
+          owner: primary.owner,
+          files,
+          read: (p) => manifests[p],
+        }),
     );
     const { model, leads } = analyzeRepoWithLeads({
       name: snapshot.name,

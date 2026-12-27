@@ -40,7 +40,9 @@ It needs Node 18 or later, and prints one line of JSON:
 - `problems`: rules in `.mavisdraw/topology.yml` it had to skip.
 
 It reads the file list, build files, compose and Kubernetes manifests, example env files and Spring
-configuration. It never reads source code or `.env`, and sends nothing anywhere.
+configuration, and, in services that use a message broker, source files for the names of topics and
+queues (unless `.mavisdraw/topology.yml` says `source: false`). It never reads `.env`, prints no
+code, and sends nothing anywhere.
 
 ## 3. Find the map
 

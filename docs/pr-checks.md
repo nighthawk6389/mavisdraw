@@ -17,8 +17,10 @@ commits are pushed) with:
 No GitHub App, or not a pull request yet? The [check-map skill](mcp.md#check-your-code-against-the-map-claude-code-plugin)
 does the same check from a checkout on your computer, through Claude Code.
 
-Only file lists, manifests and configuration are read — never source code, and never a `.env`
-file. A repository's own rules in `.mavisdraw/topology.yml` are read from the PR's branch too, so a
+What's read is file lists, manifests and configuration, and, in services that use a message broker,
+source code for the names of topics and queues (a repository can
+[turn that off](topology.md#topics-and-queues-named-in-code)) — never a `.env` file, and no code is
+kept or shown. A repository's own rules in `.mavisdraw/topology.yml` are read from the PR's branch too, so a
 PR that teaches MavisDraw about in-house technology is checked with what it teaches. A PR that changes that
 file also hears which of its rules MavisDraw had to skip, and why (the check is then neutral).
 
@@ -77,4 +79,4 @@ Project owners and admins can switch pull request checks off (and on again) for 
   and checks in the background (GitHub gives up after 10 seconds); pushes to the same PR are
   checked one at a time, in order.
 - Events: `pull_request` — `opened`, `synchronize`, `reopened`, `ready_for_review`.
-- Limits: up to 3,000 changed files and 150 manifests and configuration files per PR.
+- Limits: up to 3,000 changed files and 150 manifests and configuration files per PR, and 100 source files (besides those it changes).

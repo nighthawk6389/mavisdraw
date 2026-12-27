@@ -1,6 +1,7 @@
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, MermaidEdge } from '../mermaid';
 import type { LinkHow, RepoComponent, RepoLink, RepoModel, RepoResource } from './analyze';
 import type { RepoApi } from './describe';
+import { isServiceSource } from './sources.js';
 import { isShareable, repoShortName } from './stitch.js';
 
 /** Subgraph id used for a component (stable, so drift can find it again). */
@@ -445,6 +446,15 @@ export type DriftChange =
  * that appeared or disappeared, and dependencies (between components, or on
  * datastores/services) that were added or dropped.
  */
+/** Is `on` the technology `id` is? (In a map of several repositories, it's the repository's own.) */
+const isOn = (on: string | undefined, id: string) => !!on && (on === id || id.endsWith(`:${on}`));
+
+/** Known from source code alone, not from its settings or build files. */
+function onlyInCode(c: RepoComponent, resource: string): boolean {
+  const evidence = c.links?.find((l) => l.to === resource)?.evidence ?? [];
+  return evidence.length > 0 && evidence.every((e) => isServiceSource(e.split(': ')[0]));
+}
+
 export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
   const changes: DriftChange[] = [];
   const oldC = new Map(before.components.map((c) => [c.id, c]));
@@ -469,20 +479,20 @@ export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
         changes.push({ kind: 'dependency-removed', from: c, to: newC.get(d)! });
     }
     for (const u of c.uses) {
-      if (!prev.uses.includes(u))
+      if (!prev.uses.includes(u)) {
+        // The topic it was known by is only in code that wasn't read: nothing new
+        if (c.unread && prev.uses.some((v) => isOn(oldR.get(v)?.on, u) && onlyInCode(prev, v)))
+          continue;
         changes.push({ kind: 'resource-added', from: c, resource: newR.get(u)! });
+      }
     }
     for (const u of prev.uses) {
       if (!c.uses.includes(u)) {
+        // Named only in its code, which wasn't all read: it may still be there
+        if (c.unread && onlyInCode(prev, u)) continue;
         // Named in more detail now (its databases or topics): not a removal
         // (in a map of several repositories, the technology is the repository's own)
-        if (
-          c.uses.some((v) => {
-            const on = newR.get(v)?.on;
-            return !!on && (on === u || u.endsWith(`:${on}`));
-          })
-        )
-          continue;
+        if (c.uses.some((v) => isOn(newR.get(v)?.on, u))) continue;
         // As it was: how it used what it no longer does
         changes.push({
           kind: 'resource-removed',

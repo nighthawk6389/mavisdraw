@@ -41,6 +41,8 @@ export {
   repoKey,
   isSchemaFile,
   apiLabel,
+  MAX_SOURCE_CHARS,
+  withSources,
 } from './repo';
 export type {
   RepoSnapshot,

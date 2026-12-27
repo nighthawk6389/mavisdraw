@@ -4,9 +4,12 @@ import {
   diffModels,
   stitchRepos,
   type RepoModel,
+  type RepoSnapshot,
   isManifest,
   isRelevantPath,
   isRulesFile,
+  isServiceSource,
+  sourcesToRead,
   rulesProblems,
   linkDrawing,
   resourceLabel,
@@ -71,6 +74,34 @@ export function manifestsToRead(
   return { base: baseFiles.filter(isAnalyzed).slice(0, limit), changed: changed.slice(0, limit) };
 }
 
+/** Source files a PR touches, that could name topics (the ones the analyzer would read). */
+export const sourcesTouched = (changes: PrFileChange[]): PrFileChange[] =>
+  changes.filter(
+    (c) =>
+      (isServiceSource(c.filename) && isRelevantPath(c.filename)) ||
+      (!!c.previous_filename && isServiceSource(c.previous_filename)),
+  );
+
+/** Does it change a file that says what services are made of (more than source files)? */
+export const changesManifests = (changes: PrFileChange[]): boolean =>
+  changes.some(
+    (c) => isManifest(c.filename) || (!!c.previous_filename && isManifest(c.previous_filename)),
+  );
+
+/**
+ * The source files to read for a PR: what the analyzer picks at its base and
+ * at its head, and the ones it changes. The same at both ends, so a topic
+ * never looks new or gone because another file was read.
+ */
+export function pullRequestSources(input: PullRequestInput): string[] {
+  const own = new Set(
+    sourcesTouched(input.changes).flatMap((c) => [c.filename, c.previous_filename]),
+  );
+  own.delete(undefined);
+  const { before, after } = pullRequestSnapshots({ ...input, sources: [...own] as string[] });
+  return Array.from(new Set([...sourcesToRead(before), ...sourcesToRead(after)]));
+}
+
 interface PullRequestInput {
   repoName: string;
   /** The repository's owner: their libraries are in-house (for maps of several repositories). */
@@ -79,6 +110,8 @@ interface PullRequestInput {
   changes: PrFileChange[];
   base: Map<string, string>;
   head: Map<string, string>;
+  /** Source files read at both ends (see pullRequestSources). */
+  sources?: string[];
 }
 
 /** The repository's model at the PR's base and at its head. */
@@ -86,22 +119,38 @@ export function pullRequestModels(input: PullRequestInput): {
   before: RepoModel;
   after: RepoModel;
 } {
+  const { before, after } = pullRequestSnapshots(input);
+  return { before: analyzeRepo(before), after: analyzeRepo(after) };
+}
+
+function pullRequestSnapshots(input: PullRequestInput): {
+  before: RepoSnapshot;
+  after: RepoSnapshot;
+} {
+  const alsoRead = input.sources;
   const removed = new Set(
     input.changes.filter((c) => c.status === 'removed').map((c) => c.filename),
   );
-  const before = analyzeRepo({
+  const changed = new Set(input.changes.map((c) => c.filename));
+  const before = {
     name: input.repoName,
     owner: input.owner,
     files: input.baseFiles,
-    read: (p) => input.base.get(p),
-  });
-  const after = analyzeRepo({
+    read: (p: string) => input.base.get(p),
+    alsoRead,
+  };
+  const after = {
     name: input.repoName,
     owner: input.owner,
     files: headFiles(input.baseFiles, input.changes),
-    // Unchanged manifests read the same at both ends
-    read: (p) => (removed.has(p) ? undefined : (input.head.get(p) ?? input.base.get(p))),
-  });
+    // Unchanged files read the same at both ends; code that couldn't be read isn't what it was
+    read: (p: string) =>
+      removed.has(p)
+        ? undefined
+        : (input.head.get(p) ??
+          (changed.has(p) && isServiceSource(p) ? undefined : input.base.get(p))),
+    alsoRead,
+  };
   return { before, after };
 }
 

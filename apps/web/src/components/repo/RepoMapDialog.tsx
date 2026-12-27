@@ -267,8 +267,9 @@ export default function RepoMapDialog() {
               />
               <p className="mt-1 text-xs text-ui-subtle">
                 Only file names, manifests and deployment config (package.json, go.mod,
-                docker-compose, Kubernetes, .env.example…) are read, in your browser. Passwords in
-                connection strings never reach the map.
+                docker-compose, Kubernetes, .env.example…) are read, in your browser, and the code
+                of services that use a message broker, for the names of their topics. No code is
+                uploaded, and passwords in connection strings never reach the map.
               </p>
             </div>
             <div>

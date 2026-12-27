@@ -6,8 +6,9 @@
  *
  * Bundled (with everything it needs) into
  * plugins/mavisdraw/skills/check-map/scripts/analyze.mjs by
- * `pnpm --filter @mavisdraw/compat run build:skill`. Reads the file list and
- * manifests only, never source code or `.env`; sends nothing anywhere.
+ * `pnpm --filter @mavisdraw/compat run build:skill`. Reads the file list,
+ * manifests, and the code of services that use a message broker (for the names
+ * of topics and queues), never `.env`; prints no code, sends nothing anywhere.
  */
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

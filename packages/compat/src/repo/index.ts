@@ -5,7 +5,10 @@ export {
   isRelevantPath,
   parseCompose,
   rulesProblems,
+  sourcesToRead,
+  withSources,
 } from './analyze.js';
+export { isServiceSource, MAX_SOURCE_CHARS, messagingChanged, SOURCE_BROKERS } from './sources.js';
 export type {
   RepoSnapshot,
   RepoModel,
@@ -22,6 +25,7 @@ export type {
 export {
   BUILTIN_RULES,
   RULES_FILE,
+  RULES_FILES,
   isRulesFile,
   parseRules,
   mergeRules,

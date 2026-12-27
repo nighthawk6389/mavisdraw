@@ -242,6 +242,9 @@ test('services are drawn with the databases, caches, topics and queues they use'
 
   // Three services in Go, Java and Python, wired up in docker-compose
   await openCodeDialog(page);
+  await expect(page.getByRole('dialog')).toContainText(
+    'the code of services that use a message broker, for the names of their topics',
+  );
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped services-v1' })).toContainText(
     '3 components, 6 databases, caches, queues and services',
@@ -304,12 +307,14 @@ test('services are drawn with the databases, caches, topics and queues they use'
   expect(await saved.text()).not.toContain('s3cret');
 
   // ── Later: payments consumes the topic too, billing uses an in-house ledger
+  // and publishes to a topic only its Python code names
   await openCodeDialog(page);
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v2'));
   const items = page.getByTestId('drift-item');
-  await expect(items).toHaveCount(2);
-  await expect(items.nth(0)).toContainText('billing now reads and writes Ledger');
-  await expect(items.nth(1)).toContainText('payments now consumes order-placed (Kafka topic)');
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toContainText('billing now publishes to invoice-raised (Kafka topic)');
+  await expect(items.nth(1)).toContainText('billing now reads and writes Ledger');
+  await expect(items.nth(2)).toContainText('payments now consumes order-placed (Kafka topic)');
   // The rules file taught it Ledger, and says what it skipped
   await expect(
     page.getByTestId('toast').filter({ hasText: '.mavisdraw/topology.yml: technologies[1]' }),
@@ -317,8 +322,10 @@ test('services are drawn with the databases, caches, topics and queues they use'
 
   await items.nth(0).getByRole('button', { name: 'Connect' }).click();
   await expect(items.nth(0)).toContainText('Done ✓');
-  await items.nth(1).getByRole('button', { name: 'Connect' }).click();
-  await expect(items.nth(1)).toContainText('Done ✓');
+  for (const n of [1, 2]) {
+    await items.nth(n).getByRole('button', { name: 'Connect' }).click();
+    await expect(items.nth(n)).toContainText('Done ✓');
+  }
 
   const now = await getActiveElements(page);
   expect(labels(now)).toContain('Ledger');
@@ -327,4 +334,7 @@ test('services are drawn with the databases, caches, topics and queues they use'
   expect(arrowLabel(now, shapeOf(now, 'order-placed (Kafka topic)'), portal(now, 'payments'))).toBe(
     'consumed by',
   );
+  const raised = shapeOf(now, 'invoice-raised (Kafka topic)');
+  expect(raised).toMatchObject({ stencil: 'event-log' });
+  expect(arrowLabel(now, portal(now, 'billing'), raised)).toBe('publishes');
 });

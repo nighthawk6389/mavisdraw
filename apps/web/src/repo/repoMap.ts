@@ -18,6 +18,8 @@ import {
   type RepoModel,
   type RepoResource,
   type RepoSnapshot,
+  MAX_SOURCE_CHARS,
+  withSources,
 } from '@mavisdraw/compat';
 import type {
   LinearElement,
@@ -77,7 +79,20 @@ export async function snapshotFromFolder(fileList: FileList | File[]): Promise<R
       .filter((f) => read(strip(rel(f))) && f.size < 512 * 1024)
       .map(async (f) => manifests.set(strip(rel(f)), await f.text())),
   );
-  return { name: root, files: relevant.map((f) => strip(rel(f))), read: (p) => manifests.get(p) };
+  const byPath = new Map(relevant.map((f) => [strip(rel(f)), f]));
+  return withSources(
+    { name: root, files: Array.from(byPath.keys()), read: (p) => manifests.get(p) },
+    async (paths) => {
+      const sources = new Map<string, string>();
+      await Promise.all(
+        paths.map(async (path) => {
+          const file = byPath.get(path);
+          if (file && file.size <= MAX_SOURCE_CHARS) sources.set(path, await file.text());
+        }),
+      );
+      return sources;
+    },
+  );
 }
 
 export async function snapshotFromGitHub(

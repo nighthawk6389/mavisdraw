@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { isManifest, isRelevantPath, isSchemaFile } from '@mavisdraw/compat/repo';
+import { isManifest, isRelevantPath, isSchemaFile, sourcesToRead } from '@mavisdraw/compat/repo';
 import { requireAuth } from '../middleware/auth.js';
 import {
   getAuthorizeUrl,
@@ -209,6 +209,13 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
           isRelevantPath,
           enterpriseUrl,
           isSchemaFile,
+          (files, manifests) =>
+            sourcesToRead({
+              name: params.data.repo,
+              owner: params.data.owner,
+              files,
+              read: (p) => manifests[p],
+            }),
         );
         return reply.send({ snapshot });
       } catch (err) {

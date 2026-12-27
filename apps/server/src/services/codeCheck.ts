@@ -55,6 +55,7 @@ export const repoModelSchema = z
               .max(500)
               .optional(),
             repo: z.string().max(200).optional(),
+            unread: z.boolean().optional(),
           })
           .passthrough(),
       )

@@ -7374,7 +7374,8 @@ import { basename, join, resolve } from "node:path";
 // src/repo/rules.ts
 var import_yaml = __toESM(require_dist(), 1);
 var RULES_FILE = ".mavisdraw/topology.yml";
-var isRulesFile = (path) => path === RULES_FILE || path === ".mavisdraw/topology.yaml";
+var RULES_FILES = [RULES_FILE, ".mavisdraw/topology.yaml"];
+var isRulesFile = (path) => RULES_FILES.includes(path);
 function matchWildcard(pattern, value) {
   const p = pattern.toLowerCase();
   const v = value.toLowerCase();
@@ -7588,6 +7589,40 @@ var BUILTIN_RULES = {
       schemes: ["pulsar", "pulsar+ssl"]
     },
     {
+      id: "kinesis",
+      name: "Amazon Kinesis",
+      kind: "queue",
+      packages: ["@aws-sdk/client-kinesis", "software.amazon.awssdk:kinesis", "aws-kinesis-agg"],
+      topicEnv: ["KINESIS_STREAM*", "*_KINESIS_STREAM", "*_KINESIS_STREAM_NAME"]
+    },
+    {
+      id: "pubsub",
+      name: "Google Pub/Sub",
+      kind: "queue",
+      packages: [
+        "@google-cloud/pubsub",
+        "google-cloud-pubsub",
+        "cloud.google.com/go/pubsub*",
+        "com.google.cloud:google-cloud-pubsub",
+        "google.cloud.pubsub.v1"
+      ],
+      env: ["PUBSUB_EMULATOR_HOST"],
+      topicEnv: ["*_PUBSUB_TOPIC", "PUBSUB_TOPIC*"]
+    },
+    {
+      id: "servicebus",
+      name: "Azure Service Bus",
+      kind: "queue",
+      packages: [
+        "@azure/service-bus",
+        "azure-servicebus",
+        "com.azure:azure-messaging-servicebus",
+        "azure.messaging.servicebus"
+      ],
+      env: ["SERVICEBUS_*", "*_SERVICEBUS_CONNECTION*", "AZURE_SERVICE_BUS_*"],
+      topicEnv: ["*_SERVICEBUS_QUEUE*", "*_SERVICEBUS_TOPIC*"]
+    },
+    {
       id: "bullmq",
       name: "BullMQ (Redis)",
       kind: "queue",
@@ -7738,6 +7773,8 @@ function parseRules(text) {
   }
   rules.ignore = strings(root.ignore) ?? [];
   rules.internal = strings(root.internal) ?? [];
+  if (typeof root.source === "boolean") rules.source = root.source;
+  else if (root.source !== void 0) problems.push("source is either true or false");
   return { rules, problems };
 }
 function mergeRules(base, extra) {
@@ -7747,7 +7784,8 @@ function mergeRules(base, extra) {
     technologies: Array.from(byId.values()),
     components: [...base.components, ...extra.components],
     ignore: [...base.ignore, ...extra.ignore],
-    internal: [...base.internal ?? [], ...extra.internal ?? []]
+    internal: [...base.internal ?? [], ...extra.internal ?? []],
+    ...base.source === false || extra.source === false ? { source: false } : {}
   };
 }
 var isInternalPackage = (rules, name) => matchesAny(rules.internal, name);
@@ -7912,6 +7950,711 @@ function nameIn(base, text) {
   return void 0;
 }
 
+// src/repo/sources.ts
+var LANGUAGES = {
+  js: "js",
+  jsx: "js",
+  mjs: "js",
+  cjs: "js",
+  ts: "js",
+  tsx: "js",
+  mts: "js",
+  cts: "js",
+  py: "python",
+  java: "jvm",
+  kt: "jvm",
+  go: "go",
+  cs: "csharp",
+  rs: "rust"
+};
+function sourceLanguage(path) {
+  const base = path.split("/").pop() ?? "";
+  if (/\.(d\.[cm]?ts|min\.js)$/.test(base)) return null;
+  return LANGUAGES[base.slice(base.lastIndexOf(".") + 1)] ?? null;
+}
+var TEST_FILE = /(^|\/)(tests?|__tests__|__mocks__|mocks?|spec|specs|e2e|testdata|testing|androidTest)\/|(^|\/)(test_[^/]*|conftest)\.py$|[._-](test|spec|mock|stories)\.[a-z]+$|_test\.(go|py)$|(Tests?|IT|Spec)\.(java|kt|cs)$/;
+var isServiceSource = (path) => sourceLanguage(path) !== null && !TEST_FILE.test(path);
+var MAX_SOURCE_CHARS = 256 * 1024;
+var MAX_SOURCE_FILES = 100;
+var MESSAGING_PATH = /kafka|queue|topic|event|messag|producer|consumer|publish|subscri|listener|worker|job|broker|amqp|rabbit|nats|pubsub|sqs|sns|stream|processor|channel/i;
+var PRODUCER = /produc|kafka|writer|publish/i;
+var CONSUMER = /consum|reader|kafka|subscri/i;
+var NATS = /^(nc|js|conn|connection)$|nats|jetstream/i;
+var CALLS = [
+  // Kafka
+  {
+    on: ["kafka"],
+    name: "send",
+    langs: ["js"],
+    how: "publishes",
+    keys: ["topic"],
+    not: /messaging|fcm|firebase/i
+  },
+  { on: ["kafka"], name: "sendBatch", langs: ["js"], how: "publishes", keys: ["topic"] },
+  { on: ["kafka"], name: "subscribe", langs: ["js"], how: "consumes", keys: ["topic", "topics"] },
+  {
+    on: ["kafka"],
+    name: "subscribe",
+    langs: ["js", "jvm", "rust"],
+    how: "consumes",
+    receiver: CONSUMER,
+    at: 0
+  },
+  {
+    on: ["kafka"],
+    name: "subscribe",
+    langs: ["python"],
+    how: "consumes",
+    receiver: CONSUMER,
+    keys: ["topics"],
+    at: 0
+  },
+  {
+    on: ["kafka"],
+    name: "produce",
+    langs: ["js", "python"],
+    how: "publishes",
+    receiver: PRODUCER,
+    keys: ["topic"],
+    at: 0
+  },
+  ...["send", "send_and_wait"].map((name) => ({
+    on: ["kafka"],
+    name,
+    langs: ["python"],
+    how: "publishes",
+    receiver: PRODUCER,
+    keys: ["topic"],
+    at: 0
+  })),
+  ...["KafkaConsumer", "AIOKafkaConsumer"].map((name) => ({
+    on: ["kafka"],
+    name,
+    langs: ["python"],
+    how: "consumes",
+    at: 0,
+    rest: true
+  })),
+  { on: ["kafka"], name: "KafkaListener", langs: ["jvm"], how: "consumes", keys: ["topics"] },
+  {
+    on: ["kafka"],
+    name: "send",
+    langs: ["jvm"],
+    how: "publishes",
+    receiver: /template|kafka/i,
+    at: 0
+  },
+  { on: ["kafka"], name: "ProducerRecord", langs: ["jvm"], how: "publishes", at: 0 },
+  {
+    on: ["kafka"],
+    name: "stream",
+    langs: ["jvm"],
+    how: "consumes",
+    receiver: /builder/i,
+    at: 0
+  },
+  ...["Message", "Writer", "WriterConfig"].map((name) => ({
+    on: ["kafka"],
+    name,
+    langs: ["go"],
+    how: "publishes",
+    receiver: /kafka/i,
+    keys: ["Topic"]
+  })),
+  { on: ["kafka"], name: "ProducerMessage", langs: ["go"], how: "publishes", keys: ["Topic"] },
+  {
+    on: ["kafka"],
+    name: "Record",
+    langs: ["go"],
+    how: "publishes",
+    receiver: /kgo/,
+    keys: ["Topic"]
+  },
+  {
+    on: ["kafka"],
+    name: "ReaderConfig",
+    langs: ["go"],
+    how: "consumes",
+    keys: ["Topic", "GroupTopics"]
+  },
+  { on: ["kafka"], name: "SubscribeTopics", langs: ["go"], how: "consumes", at: 0 },
+  { on: ["kafka"], name: "ConsumePartition", langs: ["go"], how: "consumes", at: 0 },
+  { on: ["kafka"], name: "ConsumeTopics", langs: ["go"], how: "consumes", at: 0, rest: true },
+  { on: ["kafka"], name: "ProduceAsync", langs: ["csharp"], how: "publishes", at: 0 },
+  {
+    on: ["kafka"],
+    name: "Produce",
+    langs: ["csharp"],
+    how: "publishes",
+    receiver: PRODUCER,
+    at: 0
+  },
+  {
+    on: ["kafka"],
+    name: "Subscribe",
+    langs: ["csharp", "go"],
+    how: "consumes",
+    receiver: CONSUMER,
+    at: 0
+  },
+  { on: ["kafka"], name: "to", langs: ["rust"], how: "publishes", receiver: /Record$/, at: 0 },
+  // NestJS, over whichever broker it uses
+  ...["EventPattern", "MessagePattern"].map((name) => ({
+    on: ["kafka", "rabbitmq", "nats"],
+    name,
+    langs: ["js"],
+    how: "consumes",
+    at: 0
+  })),
+  // RabbitMQ: an exchange, or the queue when it's published to directly
+  { on: ["rabbitmq"], name: "sendToQueue", langs: ["js"], how: "publishes", at: 0 },
+  {
+    on: ["rabbitmq"],
+    name: "publish",
+    langs: ["js"],
+    how: "publishes",
+    receiver: /^ch|channel|rabbit|amqp/i,
+    at: 0
+  },
+  {
+    on: ["rabbitmq"],
+    name: "consume",
+    langs: ["js"],
+    how: "consumes",
+    receiver: /^ch|channel|rabbit|amqp/i,
+    at: 0
+  },
+  { on: ["rabbitmq"], name: "RabbitSubscribe", langs: ["js"], how: "consumes", keys: ["queue"] },
+  {
+    on: ["rabbitmq"],
+    name: "basic_publish",
+    langs: ["python"],
+    how: "publishes",
+    keys: ["exchange", "routing_key"],
+    at: 0
+  },
+  {
+    on: ["rabbitmq"],
+    name: "basic_consume",
+    langs: ["python"],
+    how: "consumes",
+    keys: ["queue"],
+    at: 0
+  },
+  {
+    on: ["rabbitmq"],
+    name: "RabbitListener",
+    langs: ["jvm"],
+    how: "consumes",
+    keys: ["queues"]
+  },
+  { on: ["rabbitmq"], name: "convertAndSend", langs: ["jvm"], how: "publishes", at: 0 },
+  { on: ["rabbitmq"], name: "basicPublish", langs: ["jvm"], how: "publishes", at: 0 },
+  { on: ["rabbitmq"], name: "basicConsume", langs: ["jvm"], how: "consumes", at: 0 },
+  {
+    on: ["rabbitmq"],
+    name: "Publish",
+    langs: ["go"],
+    how: "publishes",
+    receiver: /^ch|channel|rabbit|amqp/i,
+    at: 0
+  },
+  { on: ["rabbitmq"], name: "PublishWithContext", langs: ["go"], how: "publishes", at: 1 },
+  {
+    on: ["rabbitmq"],
+    name: "Consume",
+    langs: ["go"],
+    how: "consumes",
+    receiver: /^ch|channel|rabbit|amqp/i,
+    at: 0
+  },
+  { on: ["rabbitmq"], name: "ConsumeWithContext", langs: ["go"], how: "consumes", at: 1 },
+  ...["BasicPublish", "BasicPublishAsync"].map((name) => ({
+    on: ["rabbitmq"],
+    name,
+    langs: ["csharp"],
+    how: "publishes",
+    keys: ["exchange", "routingKey"],
+    at: 0
+  })),
+  ...["BasicConsume", "BasicConsumeAsync"].map((name) => ({
+    on: ["rabbitmq"],
+    name,
+    langs: ["csharp"],
+    how: "consumes",
+    keys: ["queue"],
+    at: 0
+  })),
+  // BullMQ
+  ...["Queue", "Bull"].map((name) => ({
+    on: ["bullmq"],
+    name,
+    langs: ["js"],
+    how: "publishes",
+    at: 0,
+    isNew: true
+  })),
+  { on: ["bullmq"], name: "Worker", langs: ["js"], how: "consumes", at: 0, isNew: true },
+  { on: ["bullmq"], name: "InjectQueue", langs: ["js"], how: "publishes", at: 0 },
+  { on: ["bullmq"], name: "Processor", langs: ["js"], how: "consumes", keys: ["name"], at: 0 },
+  // NATS
+  ...["publish", "Publish", "request", "Request"].map((name) => ({
+    on: ["nats"],
+    name,
+    langs: ["js", "python", "go", "jvm", "rust"],
+    how: "publishes",
+    receiver: NATS,
+    at: 0
+  })),
+  ...["subscribe", "Subscribe", "QueueSubscribe", "queue_subscribe"].map((name) => ({
+    on: ["nats"],
+    name,
+    langs: ["js", "python", "go", "jvm", "rust"],
+    how: "consumes",
+    receiver: NATS,
+    at: 0
+  })),
+  // Amazon SQS, SNS and Kinesis
+  ...["SendMessageCommand", "SendMessageBatchCommand", "send_message", "send_message_batch"].map(
+    (name) => ({
+      on: ["sqs"],
+      name,
+      langs: ["js", "python"],
+      how: "publishes",
+      keys: ["QueueUrl"]
+    })
+  ),
+  ...["ReceiveMessageCommand", "receive_message"].map((name) => ({
+    on: ["sqs"],
+    name,
+    langs: ["js", "python"],
+    how: "consumes",
+    keys: ["QueueUrl"]
+  })),
+  {
+    on: ["sqs"],
+    name: "create",
+    langs: ["js"],
+    how: "consumes",
+    receiver: /^Consumer$/,
+    keys: ["queueUrl"]
+  },
+  { on: ["sqs"], name: "SqsListener", langs: ["jvm"], how: "consumes", keys: ["value"], at: 0 },
+  { on: ["sns"], name: "PublishCommand", langs: ["js"], how: "publishes", keys: ["TopicArn"] },
+  {
+    on: ["sns"],
+    name: "publish",
+    langs: ["python"],
+    how: "publishes",
+    keys: ["TopicArn"]
+  },
+  ...["PutRecordCommand", "PutRecordsCommand", "put_record", "put_records"].map((name) => ({
+    on: ["kinesis"],
+    name,
+    langs: ["js", "python"],
+    how: "publishes",
+    keys: ["StreamName"]
+  })),
+  // Google Pub/Sub and Azure Service Bus
+  { on: ["pubsub"], name: "topic", langs: ["js"], how: "publishes", at: 0 },
+  { on: ["pubsub"], name: "topic_path", langs: ["python"], how: "publishes", at: 1 },
+  { on: ["pubsub"], name: "Topic", langs: ["go"], how: "publishes", at: 0 },
+  ...["createSender", "CreateSender"].map((name) => ({
+    on: ["servicebus"],
+    name,
+    langs: ["js", "csharp"],
+    how: "publishes",
+    at: 0
+  })),
+  ...["createReceiver", "CreateReceiver", "CreateProcessor"].map((name) => ({
+    on: ["servicebus"],
+    name,
+    langs: ["js", "csharp"],
+    how: "consumes",
+    at: 0
+  })),
+  ...["get_queue_sender", "get_topic_sender"].map((name) => ({
+    on: ["servicebus"],
+    name,
+    langs: ["python"],
+    how: "publishes",
+    keys: ["queue_name", "topic_name"],
+    at: 0
+  })),
+  {
+    on: ["servicebus"],
+    name: "get_queue_receiver",
+    langs: ["python"],
+    how: "consumes",
+    keys: ["queue_name"],
+    at: 0
+  },
+  // Pulsar
+  ...["createProducer", "ProducerOptions", "create_producer"].map((name) => ({
+    on: ["pulsar"],
+    name,
+    langs: ["js", "python", "go"],
+    how: "publishes",
+    keys: ["topic", "Topic"],
+    ...name === "create_producer" ? { at: 0 } : {}
+  })),
+  { on: ["pulsar"], name: "ConsumerOptions", langs: ["go"], how: "consumes", keys: ["Topic"] },
+  { on: ["pulsar"], name: "subscribe", langs: ["js"], how: "consumes", keys: ["topic"] },
+  {
+    on: ["pulsar"],
+    name: "subscribe",
+    langs: ["python"],
+    how: "consumes",
+    receiver: /client|pulsar/i,
+    keys: ["topic"],
+    at: 0
+  }
+];
+var SOURCE_BROKERS = new Set(CALLS.flatMap((c) => c.on));
+var BY_NAME = /* @__PURE__ */ new Map();
+for (const c of CALLS) BY_NAME.set(c.name, [...BY_NAME.get(c.name) ?? [], c]);
+var MAX_CALLS = 200;
+var MAX_CONSTANTS = 500;
+var MAX_LOOKED_AT = 2e3;
+var MAX_ARGUMENTS = 6e3;
+var isWord = (c) => c !== void 0 && /[\w$]/.test(c);
+function withoutComments(text, lang) {
+  const out = [];
+  const blank = (from, to) => {
+    out.push(text.slice(from, to).replace(/[^\n]/g, " "));
+  };
+  let i = 0;
+  let kept = 0;
+  const skipTo = (end) => {
+    out.push(text.slice(kept, i));
+    blank(i, end);
+    i = kept = end;
+  };
+  const endOf = (mark, from) => {
+    const at = text.indexOf(mark, from);
+    return at < 0 ? text.length : at + mark.length;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (lang === "python") {
+      if (c === "#") {
+        const end = text.indexOf("\n", i);
+        skipTo(end < 0 ? text.length : end);
+        continue;
+      }
+      if ((c === '"' || c === "'") && next === c && text[i + 2] === c) {
+        skipTo(endOf(c.repeat(3), i + 3));
+        continue;
+      }
+    } else if (c === "/" && next === "/") {
+      const end = text.indexOf("\n", i);
+      skipTo(end < 0 ? text.length : end);
+      continue;
+    } else if (c === "/" && next === "*") {
+      skipTo(endOf("*/", i + 2));
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") i = endOfString(text, i);
+    else i++;
+  }
+  out.push(text.slice(kept));
+  return out.join("");
+}
+function endOfString(text, at) {
+  const quote = text[at];
+  for (let i = at + 1; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\\") i++;
+    else if (c === quote) return i + 1;
+    else if (c === "\n" && quote !== "`") return i;
+  }
+  return text.length;
+}
+var CLOSES = { "(": ")", "[": "]", "{": "}" };
+function insideOf(text, open) {
+  const parts = [];
+  const stack = [CLOSES[text[open]]];
+  let from = open + 1;
+  const limit = Math.min(text.length, open + MAX_ARGUMENTS);
+  for (let i = open + 1; i < limit; ) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      i = endOfString(text, i);
+      continue;
+    }
+    if (CLOSES[c]) stack.push(CLOSES[c]);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (stack.pop() !== c) return null;
+      if (stack.length === 0) {
+        parts.push(text.slice(from, i));
+        return parts.map((p) => p.trim()).filter((p, n) => p || n < parts.length - 1);
+      }
+    } else if (c === "," && stack.length === 1) {
+      parts.push(text.slice(from, i));
+      from = i + 1;
+    }
+    i++;
+  }
+  return null;
+}
+var NAMED = /^(?:['"]?)([A-Za-z_]\w*)(?:['"]?)\s*(?::(?!:)|=(?![=>]))\s*/;
+function named(args, keys, depth = 0) {
+  const here = [];
+  for (const key of keys) {
+    for (const arg of args) {
+      const m = NAMED.exec(arg);
+      if (m?.[1] === key) here.push(arg.slice(m[0].length));
+      else if (arg === key && depth > 0) here.push(arg);
+    }
+    if (here.length > 0) return here;
+  }
+  if (depth >= 4) return [];
+  const deeper = [];
+  for (const arg of args) {
+    const m = NAMED.exec(arg);
+    if (m && /^(messages|value|data|body|payload|headers|key|Value|Headers|Body)$/.test(m[1])) {
+      if (m[1] !== "messages" || !/^\[\s*\{\s*topic\b/.test(arg.slice(m[0].length))) continue;
+    }
+    const value = m ? arg.slice(m[0].length) : arg;
+    const open = /^[&*]?[\w.]*\s*(?=[[{])/.exec(value);
+    if (!open) continue;
+    const inner = insideOf(value, open[0].length);
+    if (inner) deeper.push(...named(inner, keys, depth + 1));
+  }
+  return deeper;
+}
+var ENV_CALL = /^[\w.:]*(?:getenv|Getenv|environ\.get|GetEnvironmentVariable|env::var|LookupEnv)\(\s*["'](\w{1,100})["']\s*(?:,\s*["']([^"'\n]{1,200})["']\s*)?\)/;
+var ENV_READ = /^(?:process\.env|Bun\.env|import\.meta\.env|os\.environ)(?:\.(\w{1,100})|\[\s*["'](\w{1,100})["']\s*\])/;
+var CONFIG_CALL = /^[\w.]{0,80}(?:config|Config|settings|Settings|env|environment)\w{0,20}\.(?:get|getOrThrow|getString|getProperty|require)(?:<\w+>)?\(\s*["']([\w.-]{1,100})["']/;
+var DEFAULT = /^\s*!?\s*(?:\?\?|\|\||\?:|or\b)\s*["'`]([^"'`\n]{1,200})["'`]/;
+var LIST = /^(?:(?:List|Set|Arrays|Collections|ImmutableList|ImmutableSet)\.(?:of|asList|singletonList|singleton)|listOf|setOf|arrayOf|mutableListOf)\s*(?=\()|^(?:&|new\s+(?:string\s*)?\[\s*\d*\s*\]\s*|new\s+List<string>\s*(?:\(\s*\))?\s*|\[\]string|vec!)?\s*(?=[[{])/;
+function expressions(raw, lang, depth = 0) {
+  const text = raw.trim().slice(0, MAX_ARGUMENTS);
+  const literal = /^(?:[bru]|@)?(["'`])/i.exec(text);
+  if (literal) {
+    const start = literal[0].length - 1;
+    const end = endOfString(text, start);
+    const after = text.slice(end).trim();
+    if (after && !/^(\.(to_string|to_owned|into|as_str)\(\)|as const\b|as string\b)/.test(after))
+      return [];
+    const value = text.slice(start + 1, end - 1);
+    const property = lang === "jvm" ? /^\\?\$\{([\w.-]+)(?::([^}]*))?\}$/.exec(value) : null;
+    if (property) {
+      return [{ setting: property[1], ...property[2] ? { or: property[2] } : {} }];
+    }
+    if (literal[1] === "`" && value.includes("${")) return [];
+    return [{ is: value }];
+  }
+  const list2 = LIST.exec(text);
+  if (list2 && depth < 2) {
+    const inner = insideOf(text, list2[0].length);
+    return (inner ?? []).slice(0, 50).flatMap((v) => expressions(v, lang, depth + 1));
+  }
+  const env = ENV_CALL.exec(text) ?? ENV_READ.exec(text) ?? CONFIG_CALL.exec(text);
+  if (env) {
+    const name = env[1] ?? env[2];
+    const inCall = ENV_CALL.test(text) ? env[2] : void 0;
+    const or = inCall ?? DEFAULT.exec(text.slice(closeAfter(text, env[0].length)))?.[1];
+    return [{ setting: name, ...or ? { or } : {} }];
+  }
+  const ref = /^&?((?:[A-Za-z_$][\w$]*)(?:(?:\.|::|\?\.)[A-Za-z_$][\w$]*){0,5})!?$/.exec(text);
+  if (ref) {
+    const path = ref[1].replace(/\?\.|::/g, ".").replace(/^(this|self)\./, "").replace(/\.(value|name\(\))$/, "");
+    return path ? [{ ref: path }] : [];
+  }
+  return [];
+}
+function closeAfter(text, at) {
+  const m = /^[^()\n]{0,200}\)/.exec(text.slice(at));
+  return text[at - 1] === ")" || !m ? at : at + m[0].length;
+}
+var MODIFIERS = "(?:(?:export|public|private|protected|internal|static|final|const|let|var|val|readonly|override|String|string|pub)[ \\t]+){0,6}";
+var ASSIGNED = new RegExp(
+  `^[ \\t]*${MODIFIERS}([A-Za-z_$][\\w$]{0,80})(?:[ \\t]+string|[ \\t]*:[ \\t]*[\\w&'. ]{1,40})?[ \\t]*:?=[ \\t]*(\\S.{0,300})$`,
+  "gm"
+);
+var SPRING_VALUE = new RegExp(
+  `@Value\\([ \\t]*"([^"\\n]{1,200})"[ \\t]*\\)\\s{0,40}${MODIFIERS}([A-Za-z_]\\w{0,80})`,
+  "g"
+);
+var CONTAINER = /\b(?:(?:enum|class|interface|object|struct|record)[ \t]+([A-Za-z_]\w{0,80})[^{;\n]{0,120}|(?:const|let|var)[ \t]+([A-Za-z_]\w{0,80})[^{;\n=]{0,80}=[ \t]*(?:Object\.freeze\()?)\{/g;
+var MAX_CONTAINERS = 200;
+var ENTRY = new RegExp(
+  `(?:^|[,{;])[ \\t]*${MODIFIERS}['"]?([A-Za-z_]\\w{0,80})['"]?[ \\t]*(?:[:=(])[ \\t]*(["'\`][^"'\`\\n]{1,200}["'\`]|process\\.env\\b[^,;\\n]{1,200})`,
+  "gm"
+);
+function readSource(path, source) {
+  const facts = { calls: [], constants: [] };
+  const lang = sourceLanguage(path);
+  if (!lang || source.length > MAX_SOURCE_CHARS) return facts;
+  const text = withoutComments(source, lang);
+  const constant = (name, value) => {
+    if (facts.constants.length >= MAX_CONSTANTS) return;
+    const [expr, ...more] = expressions(value.replace(/;\s*$/, ""), lang);
+    if (expr && more.length === 0 && !("ref" in expr)) facts.constants.push([name, expr]);
+  };
+  for (const m of text.matchAll(ASSIGNED)) constant(m[1], m[2]);
+  for (const m of text.matchAll(SPRING_VALUE)) constant(m[2], `"${m[1]}"`);
+  let containers = 0;
+  for (const m of text.matchAll(CONTAINER)) {
+    if (facts.constants.length >= MAX_CONSTANTS || ++containers > MAX_CONTAINERS) break;
+    const open = m.index + m[0].length - 1;
+    for (const e of bodyOf(text, open).matchAll(ENTRY)) constant(`${m[1] ?? m[2]}.${e[1]}`, e[2]);
+  }
+  let lookedAt = 0;
+  for (let i = 0; i < text.length && facts.calls.length < MAX_CALLS; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      i = endOfString(text, i) - 1;
+      continue;
+    }
+    if (c !== "(" && !(c === "{" && lang === "go")) continue;
+    const callee = calleeBefore(text, i);
+    const calls = callee && BY_NAME.get(callee.name);
+    if (!calls) continue;
+    const fits = calls.filter(
+      (call) => call.langs.includes(lang) && (!call.receiver || call.receiver.test(callee.receiver)) && !call.not?.test(callee.receiver) && (!call.isNew || callee.isNew)
+    );
+    if (fits.length === 0) continue;
+    if (++lookedAt > MAX_LOOKED_AT) break;
+    const args = insideOf(text, i);
+    if (!args) continue;
+    for (const call of fits) {
+      const names = channelsOf(call, args, lang);
+      if (names.length === 0) continue;
+      const at = callee.receiver ? `${callee.receiver}.${callee.name}` : callee.name;
+      facts.calls.push({ on: call.on, how: call.how, names, at });
+    }
+  }
+  return facts;
+}
+function bodyOf(text, open) {
+  let depth = 0;
+  const limit = Math.min(text.length, open + 2e4);
+  for (let i = open; i < limit; ) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      i = endOfString(text, i);
+      continue;
+    }
+    if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return text.slice(open, i);
+    i++;
+  }
+  return "";
+}
+function channelsOf(call, args, lang) {
+  const positional = args.filter((a) => !NAMED.test(a) || /^["'`]/.test(a));
+  const empty = (e) => "is" in e && e.is === "";
+  if (call.keys) {
+    for (const key of call.keys) {
+      const found = named(args, [key]).flatMap((v) => expressions(v, lang));
+      const names = found.filter((e) => !empty(e));
+      if (names.length > 0) return names;
+    }
+  }
+  if (call.at === void 0) return [];
+  if (call.rest) return positional.slice(call.at).flatMap((v) => expressions(v, lang));
+  const first = expressions(positional[call.at] ?? "", lang);
+  if (first.length === 1 && empty(first[0])) {
+    return expressions(positional[call.at + 1] ?? "", lang).filter((e) => !empty(e));
+  }
+  return first;
+}
+function calleeBefore(text, open) {
+  let i = open - 1;
+  const spaces = () => {
+    const from = i;
+    while (i >= 0 && from - i < 40 && /\s/.test(text[i])) i--;
+  };
+  const word = () => {
+    const end = i + 1;
+    while (i >= 0 && end - i < 100 && isWord(text[i])) i--;
+    return text.slice(i + 1, end);
+  };
+  const over = (close, opener) => {
+    if (text[i] !== close) return true;
+    let depth = 0;
+    const from = i;
+    for (; i >= 0 && from - i < 300; i--) {
+      if (text[i] === close) depth++;
+      else if (text[i] === opener && --depth === 0) {
+        i--;
+        return true;
+      }
+    }
+    return false;
+  };
+  spaces();
+  if (!over(">", "<")) return null;
+  const name = word();
+  if (!name || !BY_NAME.has(name)) return null;
+  const before = i;
+  spaces();
+  let receiver = "";
+  if (text[i] === "." || text[i] === ":" && text[i - 1] === ":") {
+    i -= text[i] === ":" ? 2 : 1;
+    if (text[i] === "?" || text[i] === "!") i--;
+    spaces();
+    if (!over(")", "(") || !over(">", "<")) return { name, receiver, isNew: false };
+    receiver = word();
+    return { name, receiver, isNew: false };
+  }
+  const keyword = i < before ? word() : "";
+  if (/^(function|def|func|fun|fn|void|async)$/.test(keyword)) return null;
+  return { name, receiver, isNew: keyword === "new" };
+}
+var settingKey = (name) => name.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+var isConstantName = (name) => /^[A-Z][A-Z0-9_]+$/.test(name) || /^[A-Z][a-z0-9]+[A-Z]\w*$/.test(name);
+function shortName(value) {
+  if (/^https?:\/\/[\w.-]*(sqs|queue)[\w.-]*\//.test(value) || /^(non-)?persistent:\/\//.test(value))
+    return value.split("/").pop() ?? "";
+  if (/^arn:[\w-]+:(sqs|sns|kinesis):/.test(value)) return value.split(/[:/]/).pop() ?? "";
+  const path = /^projects\/[^/]+\/topics\/([^/]+)$/.exec(value);
+  return path ? path[1] : value;
+}
+function channelsIn(files, settings, isOwn = () => true) {
+  const put = (map, name, value) => {
+    const known = map.get(name);
+    if (known === void 0) map.set(name, value);
+    else if (JSON.stringify(known) !== JSON.stringify(value)) map.set(name, null);
+  };
+  const shared = /* @__PURE__ */ new Map();
+  for (const { facts } of files) {
+    for (const [name, value] of facts.constants) {
+      if (name.includes(".") || isConstantName(name)) put(shared, name, value);
+    }
+  }
+  const bySetting = /* @__PURE__ */ new Map();
+  for (const [name, value] of settings) {
+    if (!bySetting.has(settingKey(name))) bySetting.set(settingKey(name), value);
+  }
+  const out = [];
+  for (const { path, facts } of files) {
+    if (!isOwn(path) || facts.calls.length === 0) continue;
+    const local = /* @__PURE__ */ new Map();
+    for (const [name, value] of facts.constants) put(local, name, value);
+    const resolve2 = (e) => {
+      if ("is" in e) return e.is;
+      if ("setting" in e) return bySetting.get(settingKey(e.setting)) ?? e.or ?? null;
+      const last = e.ref.split(".").pop();
+      const pair = e.ref.split(".").slice(-2).join(".");
+      const found = local.get(e.ref) ?? shared.get(e.ref) ?? shared.get(pair) ?? (isConstantName(last) || e.ref === last ? local.get(last) : void 0) ?? (isConstantName(last) ? shared.get(last) : void 0);
+      if (found) return "ref" in found ? null : resolve2(found);
+      return found === void 0 && /^[A-Z][A-Z0-9_]+$/.test(last) ? bySetting.get(settingKey(last)) ?? null : null;
+    };
+    for (const call of facts.calls) {
+      for (const e of call.names) {
+        const value = resolve2(e);
+        const name = value === null ? "" : shortName(value.trim());
+        if (name) out.push({ path, on: call.on, how: call.how, name, at: call.at });
+      }
+    }
+  }
+  return out;
+}
+
 // src/repo/describe.ts
 var import_yaml2 = __toESM(require_dist(), 1);
 var MAX_OPERATIONS = 40;
@@ -7962,7 +8705,7 @@ function openApi(path, text) {
     }
   ];
 }
-var withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+var withoutComments2 = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 function blocks(text, opener) {
   const out = [];
   for (const m of text.matchAll(opener)) {
@@ -7981,7 +8724,7 @@ function blocks(text, opener) {
   return out;
 }
 function protoServices(path, text) {
-  return blocks(withoutComments(text), /\bservice\s+(\w+)\s*\{/g).map(({ name, body }) => {
+  return blocks(withoutComments2(text), /\bservice\s+(\w+)\s*\{/g).map(({ name, body }) => {
     const rpcs = Array.from(body.matchAll(/\brpc\s+(\w+)\s*\(/g), (r) => r[1]);
     return {
       kind: "grpc",
@@ -8372,7 +9115,7 @@ var DEFAULT_HOW = {
   queue: "uses",
   external: "calls"
 };
-var TOPIC_BROKERS = /* @__PURE__ */ new Set(["kafka", "sns", "pulsar", "nats"]);
+var TOPIC_BROKERS = /* @__PURE__ */ new Set(["kafka", "sns", "pulsar", "nats", "pubsub", "kinesis"]);
 var PUBLISHING = /* @__PURE__ */ new Set([
   "PUBLISH",
   "PUBLISHER",
@@ -8423,6 +9166,9 @@ var MAX_TABLES = 200;
 var MAX_LEADS = 60;
 var LEAD_ORDER = ["library", "address", "image", "unconnected"];
 var isLocalOrIp = (host) => host === "localhost" || host === "0.0.0.0" || /^[\d.]+$/.test(host) || host.includes(":");
+function sourcesToRead(snapshot) {
+  return analyzeRepoWithLeads(snapshot).sources;
+}
 function analyzeRepoWithLeads(snapshot) {
   const rulesPath = snapshot.files.find(isRulesFile);
   const repoRules = rulesPath ? parseRules(readManifest(snapshot, rulesPath) ?? "").rules : null;
@@ -8685,7 +9431,11 @@ function analyzeRepoWithLeads(snapshot) {
       (l) => l.to === t.id || resources.get(l.to)?.on === t.id
     )
   );
+  const settingsOf = /* @__PURE__ */ new Map();
   const applySetting = (comp, name, value, where) => {
+    const known = settingsOf.get(comp.id) ?? /* @__PURE__ */ new Map();
+    settingsOf.set(comp.id, known);
+    if (value && !known.has(name)) known.set(name, value);
     const evidence = `${where}: ${name}`;
     const hosts = hostsIn(value);
     for (const h of hosts) {
@@ -8746,6 +9496,75 @@ function analyzeRepoWithLeads(snapshot) {
     const owner2 = components.filter((c) => !c.id.includes("#") && (c.path === "." || f.startsWith(`${c.path}/`))).sort((x, y) => y.path.length - x.path.length)[0];
     if (owner2) applyAll(owner2, settings, f);
   }
+  const bySpecificity = components.filter((c) => found.has(c.path)).sort((a, b) => b.path.length - a.path.length);
+  const ownerOf = (file) => bySpecificity.find((c) => c.path === "." || file.startsWith(`${c.path}/`));
+  const brokersOf = /* @__PURE__ */ new Map();
+  for (const c of bySpecificity) {
+    const uses = Array.from(
+      links.get(c.id)?.values() ?? [],
+      (l) => resources.get(l.to)?.on ?? l.to
+    );
+    const brokers = new Set(uses.filter((id) => SOURCE_BROKERS.has(id)));
+    if (brokers.size > 0) brokersOf.set(c, brokers);
+  }
+  const readFor = /* @__PURE__ */ new Map();
+  if (brokersOf.size > 0) {
+    const sharedBy = /* @__PURE__ */ new Map();
+    for (const c of brokersOf.keys()) {
+      for (const d of deps.get(c.id) ?? []) sharedBy.set(d, [...sharedBy.get(d) ?? [], c]);
+    }
+    for (const f of files) {
+      if (!isServiceSource(f)) continue;
+      const owner2 = ownerOf(f);
+      if (!owner2) continue;
+      const inside = owner2.path === "." ? f : f.slice(owner2.path.length + 1);
+      const readers = brokersOf.has(owner2) ? [owner2] : /topic|queue|event|channel|messag|constant/i.test(inside) ? sharedBy.get(owner2.id) ?? [] : [];
+      for (const c of readers) {
+        const mine = readFor.get(c);
+        if (mine) mine.push(f);
+        else readFor.set(c, [f]);
+      }
+    }
+  }
+  const sources = /* @__PURE__ */ new Set();
+  if (rules.source !== false) {
+    const likely = (f) => MESSAGING_PATH.test(f) ? 0 : 1;
+    const queues = Array.from(
+      readFor.values(),
+      (own) => own.map((path) => ({ path, likely: likely(path), depth: path.split("/").length })).sort((a, b) => a.likely - b.likely || a.depth - b.depth || (a.path < b.path ? -1 : 1)).map((f) => f.path)
+    );
+    const most = Math.max(0, ...queues.map((q) => q.length));
+    for (let i = 0; i < most && sources.size < MAX_SOURCE_FILES; i++) {
+      for (const q of queues) {
+        if (i < q.length && sources.size < MAX_SOURCE_FILES) sources.add(q[i]);
+      }
+    }
+    const also = new Set(snapshot.alsoRead);
+    if (also.size > 0) {
+      for (const q of queues) for (const f of q) if (also.has(f)) sources.add(f);
+    }
+  }
+  const facts = /* @__PURE__ */ new Map();
+  for (const f of sources) {
+    const text = snapshot.read(f);
+    if (text !== void 0 && text.length <= MAX_SOURCE_CHARS) facts.set(f, readSource(f, text));
+  }
+  for (const [comp, mine] of readFor) {
+    const read = mine.flatMap((path) => {
+      const said = facts.get(path);
+      return said ? [{ path, facts: said }] : [];
+    });
+    if (read.length < mine.length) comp.unread = true;
+    const brokers = brokersOf.get(comp);
+    const isOwn = (path) => ownerOf(path) === comp;
+    for (const use of channelsIn(read, settingsOf.get(comp.id) ?? /* @__PURE__ */ new Map(), isOwn)) {
+      const id = use.on.find((b) => brokers.has(b));
+      const broker = id && rules.technologies.find((t) => t.id === id);
+      if (!broker || !isChannelName(use.name)) continue;
+      const detail = TOPIC_BROKERS.has(broker.id) ? "topic" : "queue";
+      link(comp.id, channel(broker, use.name, detail), use.how, `${use.path}: ${use.at}`);
+    }
+  }
   const used = /* @__PURE__ */ new Set();
   for (const comp of components) {
     const mine = Array.from(links.get(comp.id)?.values() ?? []);
@@ -8759,8 +9578,6 @@ function analyzeRepoWithLeads(snapshot) {
     for (const u of comp.uses) used.add(u);
     comp.dependsOn = Array.from(deps.get(comp.id) ?? []).filter((d) => d !== comp.id).sort();
   }
-  const owners = components.filter((c) => found.has(c.path)).sort((a, b) => b.path.length - a.path.length);
-  const ownerOf = (file) => owners.find((c) => c.path === "." || file.startsWith(`${c.path}/`));
   const described = /* @__PURE__ */ new Map();
   for (const f of files) {
     if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === "." ? "" : `${dirOf(f)}/`)) continue;
@@ -8809,7 +9626,8 @@ function analyzeRepoWithLeads(snapshot) {
   };
   return {
     model,
-    leads: Array.from(leads.values()).sort((a, b) => LEAD_ORDER.indexOf(a.kind) - LEAD_ORDER.indexOf(b.kind)).slice(0, MAX_LEADS)
+    leads: Array.from(leads.values()).sort((a, b) => LEAD_ORDER.indexOf(a.kind) - LEAD_ORDER.indexOf(b.kind)).slice(0, MAX_LEADS),
+    sources: Array.from(sources)
   };
 }
 function normalizePath(base, rel) {
@@ -8850,8 +9668,9 @@ function localSnapshot(checkout) {
   const files = checkout.files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")).filter((f) => f && isRelevantPath(f) && checkout.size(f) !== null);
   const present = new Set(files);
   const manifests = /* @__PURE__ */ new Map();
+  let sources = null;
   const read = (path) => {
-    const limit = isManifest(path) ? MAX_MANIFEST_CHARS : isSchemaFile(path) ? MAX_SCHEMA_CHARS : 0;
+    const limit = isManifest(path) ? MAX_MANIFEST_CHARS : isSchemaFile(path) ? MAX_SCHEMA_CHARS : sources?.has(path) ? MAX_SOURCE_CHARS : 0;
     if (!limit || !present.has(path)) return void 0;
     if (!manifests.has(path)) {
       const size = checkout.size(path);
@@ -8859,12 +9678,14 @@ function localSnapshot(checkout) {
     }
     return manifests.get(path);
   };
-  return {
+  const snapshot = {
     name: remote?.repo ?? checkout.name,
     files,
     read,
     ...remote ? { owner: remote.owner } : {}
   };
+  sources = new Set(sourcesToRead(snapshot));
+  return snapshot;
 }
 function checkPayload(checkout) {
   const remote = checkout.remote ? repoFromRemote(checkout.remote) : null;

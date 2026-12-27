@@ -53,18 +53,24 @@ const SHOP = {
     'DATABASE_URL=postgres://db:5432/orders\nORDERS_PRODUCER_TOPIC=order-placed\n',
   'apps/api/.env': 'DATABASE_URL=postgres://admin:hunter2@prod-db:5432/orders\n',
   'apps/api/src/index.ts': 'export const secret = "source code";',
+  'apps/site/package.json': pkg({ name: '@shop/site', dependencies: { react: '^19' } }),
+  'apps/site/src/index.ts': 'export const other = 1;',
   'node_modules/pg/package.json': pkg({ name: 'pg' }),
 };
 
 describe('a checkout, as the analyzer sees it', () => {
-  it('reads manifests only: never source code or .env, nothing under node_modules', () => {
+  it('reads manifests, and code only where a broker is used; never .env or node_modules', () => {
     const c = checkout(SHOP);
     const payload = checkPayload(c.value);
     expect(c.reads.sort()).toEqual([
       'apps/api/.env.example',
       'apps/api/package.json',
+      // It uses Kafka: its code may name topics
+      'apps/api/src/index.ts',
+      'apps/site/package.json',
       'package.json',
     ]);
+    // What it read never leaves the computer
     expect(JSON.stringify(payload)).not.toContain('hunter2');
     expect(JSON.stringify(payload)).not.toContain('source code');
   });
@@ -120,7 +126,7 @@ describe('a checkout, as the analyzer sees it', () => {
     const snapshot = localSnapshot(c.value);
     expect(snapshot.files).not.toContain('apps/legacy/package.json');
     expect(snapshot.read('apps/huge/package.json')).toBeUndefined();
-    expect(snapshot.read('apps/api/src/index.ts')).toBeUndefined();
+    expect(snapshot.read('apps/site/src/index.ts')).toBeUndefined();
     expect(c.reads).not.toContain('apps/huge/package.json');
   });
 

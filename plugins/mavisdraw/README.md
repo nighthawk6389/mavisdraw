@@ -38,7 +38,9 @@ with step 2 alone, writing a file you import.)
 
 `skills/check-map/scripts/analyze.mjs` lists the repository's files (git's list: tracked and new,
 without what's ignored) and reads its build files, compose and Kubernetes manifests, example env
-files and Spring configuration. It never reads source code or `.env`, and sends nothing anywhere: it
+files and Spring configuration. In services that use a message broker it also reads source files, for
+the names of topics and queues (`source: false` in `.mavisdraw/topology.yml` turns that off). It
+never reads `.env`, and sends nothing anywhere: it
 prints the architecture it found, and Claude passes that to MavisDraw's `check_code` tool.
 
 `skills/draw-map/scripts/build.mjs` reads the Markdown file you give it and writes the

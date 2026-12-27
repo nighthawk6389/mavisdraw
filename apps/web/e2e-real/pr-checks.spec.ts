@@ -297,3 +297,80 @@ test('a pull request is checked against the map, commented on, and its update ap
   expect(await commentsOn(context.request, fullName, 8)).toEqual([]);
   expect(await checkRunsOn(context.request, fullName, 'head3')).toEqual([]);
 });
+
+test('a pull request that only changes code is checked when it changes a topic', async ({
+  page,
+  context,
+}) => {
+  const repoName = `services-${Date.now().toString(36)}`;
+  const fullName = `acme/${repoName}`;
+  const folder = path.join(here, 'fixtures', 'services-v2');
+  const base = readTree(folder);
+  const app = 'services/billing/app.py';
+  const at = (text: string) => Object.fromEntries(new Map(base).set(app, text));
+  const change = [{ filename: app, status: 'modified' }];
+  await context.request.post(`${GITHUB_URL}/__test/repo`, {
+    data: {
+      repo: fullName,
+      trees: { base1: Array.from(base.keys()) },
+      contents: {
+        base1: Object.fromEntries(base),
+        head1: at(base.get(app)!.replace('invoice-raised', 'invoice-issued')),
+        head2: at(`${base.get(app)}\n\ndef total(order):\n    return sum(order.lines)\n`),
+      },
+      pulls: { 1: change, 2: change },
+    },
+  });
+
+  const user = await registerUser(context, 'Platform');
+  const project = await apiCreateProject(context.request, user, 'Services');
+  await openProject(page, 'Services');
+  await fromMore(page, 'Map a repository…');
+  await page.getByTestId('repo-folder-input').setInputFiles(folder);
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped services-v2' })).toBeVisible();
+  const { project: saved } = (await (
+    await context.request.get(`${API_URL}/api/projects/${project.id}`, { headers: auth(user) })
+  ).json()) as { project: { repoSource: { model: unknown } } };
+  const linked = await context.request.put(`${API_URL}/api/projects/${project.id}/repo`, {
+    headers: auth(user),
+    data: {
+      kind: 'github',
+      label: `${fullName}@main`,
+      owner: 'acme',
+      repo: repoName,
+      ref: 'main',
+      connectionId: await connectGitHub(context.request, user),
+      model: saved.repoSource.model,
+    },
+  });
+  expect(linked.status()).toBe(200);
+  await isConnected(page);
+
+  const open = (number: number) =>
+    deliver(context.request, 'pull_request', {
+      action: 'opened',
+      installation: { id: 99 },
+      repository: { full_name: fullName, name: repoName, owner: { login: 'acme' } },
+      pull_request: {
+        number,
+        title: 'Billing',
+        html_url: `https://github.com/${fullName}/pull/${number}`,
+        base: { sha: 'base1' },
+        head: { sha: `head${number}` },
+      },
+    });
+  const commentOn = async (number: number) =>
+    (await commentsOn(context.request, fullName, number))[0]?.body ?? '';
+
+  // Another topic: billing publishes to that one now
+  expect((await open(1)).status()).toBe(202);
+  await expect
+    .poll(() => commentOn(1))
+    .toContain('billing now publishes to invoice-issued (Kafka topic) — _not on the map yet_');
+  expect(await commentOn(1)).toMatch(/billing no longer .*invoice-raised \(Kafka topic\)/);
+
+  // Any other change to the same file: which component it touches, nothing more
+  expect((await open(2)).status()).toBe(202);
+  await expect.poll(() => commentOn(2)).toContain('Touches **billing**');
+  expect(await commentOn(2)).not.toContain('Architecture changes');
+});

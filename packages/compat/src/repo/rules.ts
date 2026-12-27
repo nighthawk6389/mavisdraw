@@ -53,12 +53,15 @@ export interface TopologyRules {
    * that no rule recognises is a lead for an investigation, not noise.
    */
   internal?: string[];
+  /** False: read no source code, not even for the names of topics and queues. */
+  source?: boolean;
 }
 
 /** Where a repository keeps its own rules. */
 export const RULES_FILE = '.mavisdraw/topology.yml';
-export const isRulesFile = (path: string) =>
-  path === RULES_FILE || path === '.mavisdraw/topology.yaml';
+/** Where it can be. */
+export const RULES_FILES = [RULES_FILE, '.mavisdraw/topology.yaml'];
+export const isRulesFile = (path: string) => RULES_FILES.includes(path);
 
 // ── Wildcards ─────────────────────────────────────────────────────────
 
@@ -287,6 +290,40 @@ export const BUILTIN_RULES: TopologyRules = {
       schemes: ['pulsar', 'pulsar+ssl'],
     },
     {
+      id: 'kinesis',
+      name: 'Amazon Kinesis',
+      kind: 'queue',
+      packages: ['@aws-sdk/client-kinesis', 'software.amazon.awssdk:kinesis', 'aws-kinesis-agg'],
+      topicEnv: ['KINESIS_STREAM*', '*_KINESIS_STREAM', '*_KINESIS_STREAM_NAME'],
+    },
+    {
+      id: 'pubsub',
+      name: 'Google Pub/Sub',
+      kind: 'queue',
+      packages: [
+        '@google-cloud/pubsub',
+        'google-cloud-pubsub',
+        'cloud.google.com/go/pubsub*',
+        'com.google.cloud:google-cloud-pubsub',
+        'google.cloud.pubsub.v1',
+      ],
+      env: ['PUBSUB_EMULATOR_HOST'],
+      topicEnv: ['*_PUBSUB_TOPIC', 'PUBSUB_TOPIC*'],
+    },
+    {
+      id: 'servicebus',
+      name: 'Azure Service Bus',
+      kind: 'queue',
+      packages: [
+        '@azure/service-bus',
+        'azure-servicebus',
+        'com.azure:azure-messaging-servicebus',
+        'azure.messaging.servicebus',
+      ],
+      env: ['SERVICEBUS_*', '*_SERVICEBUS_CONNECTION*', 'AZURE_SERVICE_BUS_*'],
+      topicEnv: ['*_SERVICEBUS_QUEUE*', '*_SERVICEBUS_TOPIC*'],
+    },
+    {
       id: 'bullmq',
       name: 'BullMQ (Redis)',
       kind: 'queue',
@@ -452,6 +489,8 @@ export function parseRules(text: string): { rules: TopologyRules; problems: stri
 
   rules.ignore = strings(root.ignore) ?? [];
   rules.internal = strings(root.internal) ?? [];
+  if (typeof root.source === 'boolean') rules.source = root.source;
+  else if (root.source !== undefined) problems.push('source is either true or false');
   return { rules, problems };
 }
 
@@ -509,6 +548,7 @@ export function mergeRules(base: TopologyRules, extra: TopologyRules): TopologyR
     components: [...base.components, ...extra.components],
     ignore: [...base.ignore, ...extra.ignore],
     internal: [...(base.internal ?? []), ...(extra.internal ?? [])],
+    ...(base.source === false || extra.source === false ? { source: false } : {}),
   };
 }
 

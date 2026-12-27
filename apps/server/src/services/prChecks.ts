@@ -1,5 +1,12 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { diffModels } from '@mavisdraw/compat/repo';
+import {
+  diffModels,
+  messagingChanged,
+  parseRules,
+  RULES_FILES,
+  SOURCE_BROKERS,
+  type RepoModel,
+} from '@mavisdraw/compat/repo';
 import type { Document } from '@hocuspocus/server';
 import { config, type GitHubAppConfig } from '../config.js';
 import { db } from '../db/client.js';
@@ -15,7 +22,9 @@ import { createProposal } from './proposalService.js';
 import {
   affectsStructure,
   architectureDrift,
+  changesManifests,
   pullRequestModels,
+  pullRequestSources,
   repoSetDrift,
   COMMENT_MARKER,
   hasNews,
@@ -24,6 +33,8 @@ import {
   rulesProblemsAtHead,
   manifestsToRead,
   renderPrComment,
+  sourcesTouched,
+  type PrFileChange,
   type ProjectImpact,
 } from './prDrift.js';
 
@@ -159,6 +170,54 @@ async function readAll(paths: string[], read: (path: string) => Promise<string |
   return out;
 }
 
+/** Source files compared one by one at most; a PR changing more has its services read. */
+const MAX_COMPARED = 30;
+
+/**
+ * Could the repository's services use a message broker, going by the map's
+ * model of it? (One that starts to changes its build files.)
+ */
+export function mayUseBrokers(source: unknown, repo: string): boolean {
+  const { model, repoModels } = (source ?? {}) as {
+    model?: RepoModel;
+    repoModels?: Record<string, RepoModel>;
+  };
+  const own = Object.entries(repoModels ?? {}).find(
+    ([name]) => name.toLowerCase() === repo.toLowerCase(),
+  )?.[1];
+  const resources = (own ?? model)?.resources;
+  return !resources || resources.some((r) => r.kind === 'queue' || SOURCE_BROKERS.has(r.id));
+}
+
+/** Does a PR change which topics or queues the code names? */
+export async function messagingAffected(
+  changes: PrFileChange[],
+  atBase: (path: string) => Promise<string | undefined>,
+  atHead: (path: string) => Promise<string | undefined>,
+): Promise<boolean> {
+  const touched = sourcesTouched(changes);
+  if (touched.length === 0) return false;
+  // The repository may ask for its code not to be read
+  const rules = await Promise.all(RULES_FILES.flatMap((f) => [atBase(f), atHead(f)]));
+  if (rules.some((text) => text && parseRules(text).rules.source === false)) return false;
+  if (touched.length > MAX_COMPARED) return true;
+  const was = (c: PrFileChange) =>
+    c.status === 'added' ? null : (c.previous_filename ?? c.filename);
+  const [before, after] = await Promise.all([
+    readAll(
+      touched.flatMap((c) => was(c) ?? []),
+      atBase,
+    ),
+    readAll(
+      touched.filter((c) => c.status !== 'removed').map((c) => c.filename),
+      atHead,
+    ),
+  ]);
+  return touched.some((c) =>
+    messagingChanged(c.filename, before.get(was(c) ?? '') ?? '', after.get(c.filename) ?? ''),
+  );
+}
+
 export async function checkPullRequest(
   event: PullRequestEvent,
   deps: {
@@ -183,15 +242,38 @@ export async function checkPullRequest(
   let drift: ReturnType<typeof architectureDrift> = [];
   let models: ReturnType<typeof pullRequestModels> | null = null;
   let rulesProblems: string[] = [];
-  if (affectsStructure(changes)) {
+  const at = (sha: string) => (p: string) => gh.content(owner, repo, p, sha);
+  const messaging =
+    linked.some((p) => mayUseBrokers(p.repoSource, `${owner}/${repo}`)) &&
+    (await messagingAffected(changes, at(pr.base.sha), at(pr.head.sha)));
+  if (messaging || affectsStructure(changes)) {
     const baseFiles = await gh.tree(owner, repo, pr.base.sha);
     const toRead = manifestsToRead(baseFiles, changes);
     const [base, head] = await Promise.all([
-      readAll(toRead.base, (p) => gh.content(owner, repo, p, pr.base.sha)),
-      readAll(toRead.changed, (p) => gh.content(owner, repo, p, pr.head.sha)),
+      readAll(toRead.base, at(pr.base.sha)),
+      readAll(toRead.changed, at(pr.head.sha)),
     ]);
-    models = pullRequestModels({ repoName: repo, owner, baseFiles, changes, base, head });
-    rulesProblems = rulesProblemsAtHead({ repoName: repo, owner, baseFiles, changes, base, head });
+    const input = { repoName: repo, owner, baseFiles, changes, base, head };
+    let sources: string[] | undefined;
+    if (messaging || changesManifests(changes)) {
+      sources = pullRequestSources(input);
+      const existing = new Set(baseFiles);
+      const changed = new Set(changes.filter((c) => c.status !== 'removed').map((c) => c.filename));
+      const [was, is] = await Promise.all([
+        readAll(
+          sources.filter((p) => existing.has(p)),
+          at(pr.base.sha),
+        ),
+        readAll(
+          sources.filter((p) => changed.has(p)),
+          at(pr.head.sha),
+        ),
+      ]);
+      for (const [p, text] of was) base.set(p, text);
+      for (const [p, text] of is) head.set(p, text);
+    }
+    models = pullRequestModels({ ...input, sources });
+    rulesProblems = rulesProblemsAtHead(input);
     drift = diffModels(models.before, models.after);
   }
 

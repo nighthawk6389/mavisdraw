@@ -97,8 +97,10 @@ map", or run `/mavisdraw:check-map`. It:
 
 1. runs the skill's script in the checkout: `node analyze.mjs` lists the files (git's list,
    tracked and new) and reads build files, compose and Kubernetes manifests, example env files and
-   Spring config, the same analysis MavisDraw does when it [maps a repository](topology.md). It
-   never reads source code or `.env`, and sends nothing itself: it prints the architecture it found;
+   Spring config, the same analysis MavisDraw does when it [maps a repository](topology.md). In
+   services that use a message broker it also reads source files, for the
+   [names of topics and queues](topology.md#topics-and-queues-named-in-code). It never reads `.env`,
+   and sends nothing itself: it prints the architecture it found, never code;
 2. finds the project made from this repository (`list_projects` says what each map was made from:
    a repository, several, or a folder) and calls `check_code` with what the script printed;
 3. reads the files behind each change the map doesn't show yet, to explain it ("billing now

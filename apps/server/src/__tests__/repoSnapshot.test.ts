@@ -89,4 +89,42 @@ describe('GitHub repo snapshot', () => {
     expect(read.filter((p) => p.endsWith('.sql'))).toHaveLength(59);
     expect(read).not.toContain('apps/a0/src/routes.ts');
   });
+
+  it('reads the code it’s told to, once the manifests are in, and stops when GitHub says so', async () => {
+    let limited = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/git/trees/')) {
+          const tree = ['package.json', 'src/kafka.ts', 'src/gone.ts'];
+          return Response.json({
+            truncated: false,
+            tree: tree.map((path) => ({ path, type: 'blob' })),
+          });
+        }
+        if (url.includes('gone.ts')) return new Response('', { status: 404 });
+        if (limited) return new Response('', { status: 429 });
+        return Response.json({ content: Buffer.from('x').toString('base64'), encoding: 'base64' });
+      }),
+    );
+    const sources = vi.fn((files: string[]) => files.filter((f) => f.endsWith('.ts')));
+    const read = () =>
+      getRepoSnapshot(
+        'token',
+        'acme',
+        'shop',
+        'main',
+        isManifest,
+        isRelevantPath,
+        null,
+        undefined,
+        sources,
+      );
+    const snap = await read();
+    expect(sources.mock.calls[0]).toHaveLength(2);
+    expect(Object.keys(snap.manifests)).toEqual(['package.json', 'src/kafka.ts']);
+    // Out of requests: an error, not a repository with files missing
+    limited = true;
+    await expect(read()).rejects.toThrow('rate limit');
+  });
 });

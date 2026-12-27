@@ -4,8 +4,9 @@
  * Works from a file list plus the contents of manifests and configuration
  * (build files in every common ecosystem, docker-compose, Kubernetes
  * manifests, example .env files, Spring configuration, and the repo's own
- * topology rules), so it can run on a GitHub tree or a local folder without
- * reading source code. It finds the deployable services and shared
+ * topology rules), so it can run on a GitHub tree or a local folder. Source
+ * code is read only in services that use a message broker, and only for the
+ * names of their topics and queues (`sources.ts`). It finds the deployable services and shared
  * libraries, and what each talks to: the databases it opens, the caches it
  * uses, the topics and queues it publishes to or consumes, and the other
  * services it calls. What counts as a database, cache or broker comes from
@@ -28,6 +29,16 @@ import {
   type TopologyRules,
 } from './rules.js';
 import { dependenciesIn, groupIn, isDependencyFile, nameIn } from './ecosystems.js';
+import {
+  channelsIn,
+  isServiceSource,
+  MAX_SOURCE_CHARS,
+  MAX_SOURCE_FILES,
+  MESSAGING_PATH,
+  readSource,
+  SOURCE_BROKERS,
+  type SourceFacts,
+} from './sources.js';
 import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
 import {
   composeWorkloads,
@@ -45,8 +56,10 @@ export interface RepoSnapshot {
   name: string;
   /** Every file path, posix, relative to the repo root. */
   files: string[];
-  /** Contents of a file, when available (only manifests are needed). */
+  /** Contents of a file, when available (manifests, and what sourcesToRead lists). */
   read: (path: string) => string | undefined;
+  /** Source files to read besides its own selection, where they matter (a pull request's). */
+  alsoRead?: string[];
   /** Who owns it (the GitHub organization or user), when known: their libraries are in-house. */
   owner?: string;
 }
@@ -108,6 +121,12 @@ export interface RepoComponent {
   apis?: RepoApi[];
   /** Its tables, from migrations, schema dumps, Prisma and schema.rb in its folder. */
   tables?: string[];
+  /**
+   * Some of its code that could name topics or queues wasn't read (too many
+   * files, one GitHub didn't give, or the repository asks for none to be):
+   * one that isn't in `uses` may still be in the code.
+   */
+  unread?: boolean;
 }
 
 export interface RepoResource {
@@ -303,7 +322,7 @@ const DEFAULT_HOW: Record<ResourceKind, LinkHow> = {
 };
 
 /** Brokers whose named channels are topics (the rest: queues). */
-const TOPIC_BROKERS = new Set(['kafka', 'sns', 'pulsar', 'nats']);
+const TOPIC_BROKERS = new Set(['kafka', 'sns', 'pulsar', 'nats', 'pubsub', 'kinesis']);
 
 const PUBLISHING = new Set([
   'PUBLISH',
@@ -378,10 +397,36 @@ export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
   return analyzeRepoWithLeads(snapshot).model;
 }
 
+/**
+ * The source files to read before analyzing a repository, once its manifests
+ * can be: those that could name the topics and queues its services use.
+ * Everyone who analyzes a repository reads these same files, so that a map, a
+ * check and a pull request see the same things.
+ */
+export function sourcesToRead(snapshot: RepoSnapshot): string[] {
+  return analyzeRepoWithLeads(snapshot).sources;
+}
+
+/**
+ * A snapshot with the source files it needs, given one with its manifests
+ * (`fetch` returns what it can: a file that's missing isn't counted as read).
+ */
+export async function withSources(
+  snapshot: RepoSnapshot,
+  fetch: (paths: string[]) => Promise<ReadonlyMap<string, string>>,
+): Promise<RepoSnapshot> {
+  const wanted = sourcesToRead(snapshot);
+  if (wanted.length === 0) return snapshot;
+  const sources = await fetch(wanted);
+  return { ...snapshot, read: (p) => snapshot.read(p) ?? sources.get(p) };
+}
+
 /** The model, and what the analyzer couldn't explain (for an investigation). */
 export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   model: RepoModel;
   leads: RepoLead[];
+  /** The source files it reads (see sourcesToRead). */
+  sources: string[];
 } {
   // ── The repository's own topology rules on top of the built-in ones
   const rulesPath = snapshot.files.find(isRulesFile);
@@ -711,7 +756,12 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
           (l) => l.to === t.id || resources.get(l.to)?.on === t.id,
         ),
     );
+  /** Each component's settings, for the code that reads a topic's name from one. */
+  const settingsOf = new Map<string, Map<string, string>>();
   const applySetting = (comp: RepoComponent, name: string, value: string, where: string) => {
+    const known = settingsOf.get(comp.id) ?? new Map<string, string>();
+    settingsOf.set(comp.id, known);
+    if (value && !known.has(name)) known.set(name, value);
     const evidence = `${where}: ${name}`;
     const hosts = hostsIn(value);
     // Another of our services: a call
@@ -790,6 +840,88 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     if (owner) applyAll(owner, settings, f);
   }
 
+  // ── Topics and queues named in the code of the services that use a broker
+  const bySpecificity = components
+    .filter((c) => found.has(c.path))
+    .sort((a, b) => b.path.length - a.path.length);
+  const ownerOf = (file: string) =>
+    bySpecificity.find((c) => c.path === '.' || file.startsWith(`${c.path}/`));
+  const brokersOf = new Map<RepoComponent, Set<string>>();
+  for (const c of bySpecificity) {
+    const uses = Array.from(
+      links.get(c.id)?.values() ?? [],
+      (l) => resources.get(l.to)?.on ?? l.to,
+    );
+    const brokers = new Set(uses.filter((id) => SOURCE_BROKERS.has(id)));
+    if (brokers.size > 0) brokersOf.set(c, brokers);
+  }
+  // Their own files, and those of the packages they use that give topics their names
+  const readFor = new Map<RepoComponent, string[]>();
+  if (brokersOf.size > 0) {
+    const sharedBy = new Map<string, RepoComponent[]>();
+    for (const c of brokersOf.keys()) {
+      for (const d of deps.get(c.id) ?? []) sharedBy.set(d, [...(sharedBy.get(d) ?? []), c]);
+    }
+    for (const f of files) {
+      if (!isServiceSource(f)) continue;
+      const owner = ownerOf(f);
+      if (!owner) continue;
+      const inside = owner.path === '.' ? f : f.slice(owner.path.length + 1);
+      const readers = brokersOf.has(owner)
+        ? [owner]
+        : /topic|queue|event|channel|messag|constant/i.test(inside)
+          ? (sharedBy.get(owner.id) ?? [])
+          : [];
+      for (const c of readers) {
+        const mine = readFor.get(c);
+        if (mine) mine.push(f);
+        else readFor.set(c, [f]);
+      }
+    }
+  }
+  const sources = new Set<string>();
+  if (rules.source !== false) {
+    const likely = (f: string) => (MESSAGING_PATH.test(f) ? 0 : 1);
+    const queues = Array.from(readFor.values(), (own) =>
+      own
+        .map((path) => ({ path, likely: likely(path), depth: path.split('/').length }))
+        .sort((a, b) => a.likely - b.likely || a.depth - b.depth || (a.path < b.path ? -1 : 1))
+        .map((f) => f.path),
+    );
+    // One of each service's in turn, so a big one doesn't crowd out the others
+    const most = Math.max(0, ...queues.map((q) => q.length));
+    for (let i = 0; i < most && sources.size < MAX_SOURCE_FILES; i++) {
+      for (const q of queues) {
+        if (i < q.length && sources.size < MAX_SOURCE_FILES) sources.add(q[i]);
+      }
+    }
+    const also = new Set(snapshot.alsoRead);
+    if (also.size > 0) {
+      for (const q of queues) for (const f of q) if (also.has(f)) sources.add(f);
+    }
+  }
+  const facts = new Map<string, SourceFacts>();
+  for (const f of sources) {
+    const text = snapshot.read(f);
+    if (text !== undefined && text.length <= MAX_SOURCE_CHARS) facts.set(f, readSource(f, text));
+  }
+  for (const [comp, mine] of readFor) {
+    const read = mine.flatMap((path) => {
+      const said = facts.get(path);
+      return said ? [{ path, facts: said }] : [];
+    });
+    if (read.length < mine.length) comp.unread = true;
+    const brokers = brokersOf.get(comp)!;
+    const isOwn = (path: string) => ownerOf(path) === comp;
+    for (const use of channelsIn(read, settingsOf.get(comp.id) ?? new Map(), isOwn)) {
+      const id = use.on.find((b) => brokers.has(b));
+      const broker = id && rules.technologies.find((t) => t.id === id);
+      if (!broker || !isChannelName(use.name)) continue;
+      const detail = TOPIC_BROKERS.has(broker.id) ? 'topic' : 'queue';
+      link(comp.id, channel(broker, use.name, detail), use.how, `${use.path}: ${use.at}`);
+    }
+  }
+
   // ── Finish: the most specific links only, sorted
   const used = new Set<string>();
   for (const comp of components) {
@@ -815,11 +947,6 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   // ── What each component offers and keeps: its interfaces and tables, from
   // the files in its folder that describe them (the innermost component owns
   // a file), and the framework it's built on
-  const owners = components
-    .filter((c) => found.has(c.path))
-    .sort((a, b) => b.path.length - a.path.length);
-  const ownerOf = (file: string) =>
-    owners.find((c) => c.path === '.' || file.startsWith(`${c.path}/`));
   const described = new Map<RepoComponent, Array<{ path: string; text: string }>>();
   for (const f of files) {
     if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === '.' ? '' : `${dirOf(f)}/`)) continue;
@@ -881,6 +1008,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     leads: Array.from(leads.values())
       .sort((a, b) => LEAD_ORDER.indexOf(a.kind) - LEAD_ORDER.indexOf(b.kind))
       .slice(0, MAX_LEADS),
+    sources: Array.from(sources),
   };
 }
 

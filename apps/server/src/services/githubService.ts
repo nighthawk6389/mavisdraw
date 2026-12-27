@@ -629,7 +629,10 @@ export interface RepoSnapshotData {
   name: string;
   ref: string;
   files: string[];
-  /** path → contents, for the manifests (and files describing interfaces and tables) only. */
+  /**
+   * path → contents: the manifests, files describing interfaces and tables,
+   * and the code that could name a service's topics.
+   */
   manifests: Record<string, string>;
   truncated: boolean;
 }
@@ -649,6 +652,8 @@ export async function getRepoSnapshot(
   enterpriseUrl?: string | null,
   /** Files describing interfaces and tables, read too (fewer, and never in a manifest's place). */
   isSchema?: (path: string) => boolean,
+  /** Source files to read, once the manifests say which services use a message broker. */
+  sources?: (files: string[], manifests: Record<string, string>) => string[],
 ): Promise<RepoSnapshotData> {
   const tree = await githubFetch<{
     tree: Array<{ path: string; type: string }>;
@@ -676,17 +681,25 @@ export async function getRepoSnapshot(
   }
 
   const manifests: Record<string, string> = {};
-  for (let i = 0; i < wanted.length; i += 8) {
-    const batch = wanted.slice(i, i + 8);
-    const results = await Promise.all(
-      batch.map((path) =>
-        getFileContent(accessToken, owner, repo, path, ref, enterpriseUrl)
-          .then((f) => [path, f.content] as const)
-          .catch(() => null),
-      ),
-    );
-    for (const r of results) if (r) manifests[r[0]] = r[1];
-  }
+  const read = async (paths: string[]) => {
+    for (let i = 0; i < paths.length; i += 8) {
+      const batch = paths.slice(i, i + 8);
+      const results = await Promise.all(
+        batch.map((path) =>
+          getFileContent(accessToken, owner, repo, path, ref, enterpriseUrl)
+            .then((f) => [path, f.content] as const)
+            .catch((err: unknown) => {
+              // Out of requests: a map with parts missing would say they're gone
+              if (err instanceof GitHubError && err.statusCode === 429) throw err;
+              return null;
+            }),
+        ),
+      );
+      for (const r of results) if (r) manifests[r[0]] = r[1];
+    }
+  };
+  await read(wanted);
+  if (sources) await read(sources(files, manifests));
   return {
     name: repo,
     ref,

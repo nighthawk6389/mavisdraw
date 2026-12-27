@@ -13,9 +13,10 @@ orders ──calls─────────▶ payments
 ```
 
 Everything here is worked out from facts in the repository's files, the same way every time, so
-a map can be checked against the code later and a pull request's change explained. No source code
-is read: only manifests, configuration, and the files that describe interfaces and tables (API
-specs, schemas, migrations).
+a map can be checked against the code later and a pull request's change explained. That's
+manifests, configuration, the files that describe interfaces and tables (API specs, schemas,
+migrations) and, only in services that use a message broker, source code, for the names of their
+topics and queues ([more on that](#topics-and-queues-named-in-code), and how to turn it off).
 
 ## What is read
 
@@ -52,10 +53,46 @@ Setting values are only looked at for host, database and topic names. Each conne
 the file and setting it came from (`docker-compose.yml: DATABASE_URL`), never the value, so a
 password in a connection string never reaches the map, its saved baseline or a PR comment.
 
+## Topics and queues named in code
+
+Many services name their topics in code, not in a setting. In a service that uses a message broker
+(a Kafka library in its `package.json`, `RABBITMQ_URL` in its settings…), MavisDraw reads the
+source files for calls to the broker's client libraries:
+
+```ts
+await producer.send({ topic: 'order-placed', messages }); // publishes to order-placed
+await consumer.subscribe({ topics: [TOPICS.refunds] }); // consumes what TOPICS.refunds says
+```
+
+- **Languages and libraries**: JavaScript and TypeScript, Python, Java and Kotlin (Spring
+  included), Go, C# and Rust; the usual clients for Kafka, RabbitMQ, BullMQ, NATS, SQS, SNS,
+  Kinesis, Google Pub/Sub, Azure Service Bus and Pulsar (Kafka in all of them, the others where
+  they're most used).
+- **Names** can be written in place, come from a constant (in the same file, in the service, or in
+  a package of the repository it uses), or from a setting the service's configuration has a value
+  or a default for. One that's put together as the program runs (`` `orders-${region}` ``) is left
+  out, not guessed.
+- **What's kept** is the topic's name, whether it's published to or consumed, and where
+  (`services/orders/src/kafka.ts: producer.send`), never the code. Mapping from GitHub reads the
+  files through your connection, as it does manifests; a folder's stay in your browser, and the
+  check-map skill's on your computer. No AI is involved.
+- **Which files**: up to 100 for a repository, each up to 256 KB: those whose names suggest
+  messaging first, shared among the services. Tests, generated files and services with no broker
+  are never read. When some of a service's code wasn't read, a check doesn't say that a topic only
+  named in code is gone.
+- **Pull requests**: the code a pull request changes is compared first, and the rest is read only
+  when a topic's name changed or a manifest did.
+
+To have no source code read at all, say so in the repository's `.mavisdraw/topology.yml`:
+
+```yaml
+source: false
+```
+
 ## Built in
 
 PostgreSQL, MySQL, MongoDB, SQLite, Elasticsearch, Cassandra, DynamoDB, S3 · Redis, Memcached ·
-Kafka, RabbitMQ, SQS, SNS, NATS, Pulsar, BullMQ · Stripe, Anthropic, OpenAI, GitHub, SendGrid,
+Kafka, RabbitMQ, SQS, SNS, NATS, Pulsar, BullMQ, Kinesis, Google Pub/Sub, Azure Service Bus · Stripe, Anthropic, OpenAI, GitHub, SendGrid,
 Twilio, Sentry, Supabase, Firebase — with their client libraries in npm, PyPI, Go, Maven, Cargo
 and NuGet, their images, settings and URL schemes.
 
@@ -95,6 +132,8 @@ ignore: # paths left off the map
 internal: # libraries that are the company's own (leads for an investigation)
   - '@acme/*'
   - 'com.acme.*'
+
+source: true # false: read no source code, not even for the names of topics and queues
 ```
 
 With that, a service depending on `@acme/bus-client` with
@@ -228,8 +267,9 @@ They're hints, not rules: they can point it somewhere, but they can't change wha
 
 ## What it can't see (yet)
 
-- Without an investigation: topic and queue names that only appear in source code, and calls
-  through a service mesh or gateway with no host in the settings.
+- Without an investigation: topics and queues published to through an in-house wrapper
+  (`AcmeProducer.send(…)`) or named as the program runs, and calls through a service mesh or
+  gateway with no host in the settings.
 - Helm charts (templates aren't YAML until rendered); Terraform.
 - Investigations need a map linked to GitHub (a folder's code stays on your computer), and
   GitHub code search only covers default branches.

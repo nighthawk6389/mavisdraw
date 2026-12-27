@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
 import { buildProjectModel } from '@mavisdraw/llm';
 import { analyzeRepo, describeDrift } from '@mavisdraw/compat/repo';
@@ -11,11 +11,14 @@ import {
   manifestsToRead,
   prSource,
   pullRequestModels,
+  pullRequestSources,
+  sourcesTouched,
   rulesProblemsAtHead,
   renderPrComment,
   repoSetDrift,
   type PrFileChange,
 } from '../services/prDrift.js';
+import { mayUseBrokers, messagingAffected } from '../services/prChecks.js';
 import { arrow, box, diagram, portal } from './fixtures/scene.js';
 
 // ── A small monorepo, before and after a pull request ──────────────────
@@ -671,5 +674,90 @@ describe('a map of several repositories', () => {
         label: 'consumed by',
       }),
     ]);
+  });
+});
+
+describe('topics a pull request changes in the code', () => {
+  const send = (topic: string) => `producer.send({ topic: '${topic}', messages });`;
+  const files: Record<string, string> = {
+    'package.json': pkg({ name: 'shop', workspaces: ['apps/*'] }),
+    'apps/api/package.json': pkg({ name: 'api', dependencies: { kafkajs: '^2' } }),
+    'apps/api/src/orders.ts': send('orders'),
+    'apps/site/package.json': pkg({ name: 'site' }),
+    'apps/site/src/index.ts': send('never-read'),
+  };
+  const input = (changes: PrFileChange[], head: Record<string, string>) => ({
+    repoName: 'shop',
+    baseFiles: Object.keys(files),
+    changes,
+    base: new Map(Object.entries(files)),
+    head: new Map(Object.entries(head)),
+  });
+  const said = (i: ReturnType<typeof input>) =>
+    architectureDrift({ ...i, sources: pullRequestSources(i) }).map(
+      (d) => `${d.kind} ${'resource' in d ? d.resource.id : ''}`,
+    );
+
+  it('shows one it adds, and one it renames', () => {
+    const added = input([{ filename: 'apps/api/src/new.ts', status: 'added' }], {
+      'apps/api/src/new.ts': send('refunds'),
+    });
+    expect(pullRequestSources(added).sort()).toEqual([
+      'apps/api/src/new.ts',
+      'apps/api/src/orders.ts',
+    ]);
+    expect(said(added)).toEqual(['resource-added kafka/refunds']);
+    const changed = input([{ filename: 'apps/api/src/orders.ts', status: 'modified' }], {
+      'apps/api/src/orders.ts': send('sales'),
+    });
+    expect(said(changed)).toEqual(['resource-added kafka/sales', 'resource-removed kafka/orders']);
+    // Its new version couldn't be read: nothing is said to be gone
+    expect(said({ ...changed, head: new Map() })).toEqual([]);
+  });
+
+  it('reads the changed file at both ends, however many others there are', () => {
+    const late = 'apps/api/src/a/b/c/late.ts';
+    for (let i = 0; i < 150; i++) files[`apps/api/src/f${i}.ts`] = '';
+    files[late] = send('late');
+    const i = input([{ filename: late, status: 'modified' }], { [late]: send('later') });
+    expect(pullRequestSources(i)).toContain(late);
+    expect(said(i)).toEqual(['resource-added kafka/later']);
+  });
+
+  it('only counts code as touched, not tests or docs', () => {
+    const at = (filename: string) => ({ filename, status: 'modified' });
+    expect(sourcesTouched([at('src/a.ts'), at('src/a.test.ts'), at('README.md')])).toEqual([
+      at('src/a.ts'),
+    ]);
+  });
+
+  const reader = (text: Record<string, string>) => {
+    const read = vi.fn(async (p: string) => text[p] as string | undefined);
+    return read;
+  };
+  it('compares the changed code first, unless the repository keeps it private', async () => {
+    const change = [{ filename: 'apps/api/src/orders.ts', status: 'modified' }];
+    const base = reader({ 'apps/api/src/orders.ts': send('orders') });
+    const same = reader({ 'apps/api/src/orders.ts': `${send('orders')} // sent` });
+    const other = reader({ 'apps/api/src/orders.ts': send('sales') });
+    expect(await messagingAffected(change, base, same)).toBe(false);
+    expect(await messagingAffected(change, base, other)).toBe(true);
+    const optedOut = reader({ '.mavisdraw/topology.yml': 'source: false' });
+    expect(await messagingAffected(change, optedOut, optedOut)).toBe(false);
+    expect(optedOut.mock.calls.some(([p]) => p.endsWith('.ts'))).toBe(false);
+    const none = reader({});
+    expect(
+      await messagingAffected([{ filename: 'README.md', status: 'modified' }], none, none),
+    ).toBe(false);
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it('skips repositories whose map has no broker', () => {
+    const model = (kind: string) => ({ name: 'x', components: [], resources: [{ id: 'x', kind }] });
+    expect(mayUseBrokers({ model: model('datastore') }, 'acme/shop')).toBe(false);
+    expect(mayUseBrokers({ model: model('queue') }, 'acme/shop')).toBe(true);
+    const set = { model: model('queue'), repoModels: { 'acme/Shop': model('datastore') } };
+    expect(mayUseBrokers(set, 'acme/shop')).toBe(false);
+    expect(mayUseBrokers(null, 'acme/shop')).toBe(true);
   });
 });
