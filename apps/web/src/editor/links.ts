@@ -15,6 +15,8 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { useUIStore } from '../stores/uiStore';
 import { connectorLabelPoint } from '../components/canvas/HitTesting';
 import { isLinear } from '../stores/elementBindings';
+import { toast } from '../stores/toastStore';
+import { goToShape, shapeName } from './findShape';
 import { linkedWords, type LinkedWords } from '../utils/textLayout';
 import { parseRoute, projectPath } from '../routing';
 import { isLockedIn } from './styleChanges';
@@ -25,12 +27,19 @@ export interface ShownLink {
   href: string;
   /** Another diagram of this project: opened here, not in a new tab. */
   diagramId: string | null;
+  /** The shape on it to open it on. */
+  shapeId?: string;
 }
 
-/** Null for no link, one that's unsafe to open, or a diagram that's gone. */
+/**
+ * Null for no link, one that's unsafe to open, or a diagram that's gone. A
+ * shape is called by its name once its level has loaded, by the diagram's
+ * until then, or when it's gone (the link still opens the diagram).
+ */
 export function shownLink(
   value: string | undefined,
   diagrams: ReadonlyMap<string, Diagram>,
+  elements: ReadonlyMap<string, MavisElement>,
 ): ShownLink | null {
   const link = parseLink(value);
   if (!link) return null;
@@ -38,16 +47,31 @@ export function shownLink(
   const diagram = diagrams.get(link.id);
   if (!diagram) return null;
   return {
-    name: diagram.title,
-    href: projectPath(diagram.projectId, diagram.id),
+    name: linkedShapeName(value, elements) ?? diagram.title,
+    href: shapePath(diagram, link.shape),
     diagramId: diagram.id,
+    ...(link.shape ? { shapeId: link.shape } : {}),
   };
 }
 
+function linkedShapeName(
+  value: string | undefined,
+  elements: ReadonlyMap<string, MavisElement>,
+): string | null {
+  const link = value?.includes('#') ? parseLink(value) : null;
+  const shape = link?.kind === 'diagram' && link.shape ? elements.get(link.shape) : undefined;
+  return shape && !shape.isDeleted ? shapeName(shape, elements) : null;
+}
+
+/** The address of a diagram, opened on one of its shapes. */
+const shapePath = (diagram: Diagram, shapeId: string | undefined): string =>
+  projectPath(diagram.projectId, diagram.id) +
+  (shapeId ? `?shape=${encodeURIComponent(shapeId)}` : '');
+
 /**
  * What someone typed, as a link to keep: an address, or one of this
- * project's own (copied from the address bar) as a link to that diagram, so
- * it opens in place and survives the app moving. Null when it's neither.
+ * project's own (copied from the address bar, or a shape's menu) as a link to
+ * that diagram, or the shape on it, so it opens in place and survives the app moving. Null when it's neither.
  */
 export function linkFromText(
   typed: string,
@@ -64,7 +88,10 @@ export function linkFromText(
     ? diagrams.get(route.diagramId)
     : Array.from(diagrams.values()).find((d) => !d.parentDiagramId);
   // (?thread=… opens a comment: keep the address as it is)
-  return target?.projectId === route.projectId && !url.search ? diagramLink(target.id) : address;
+  if (target?.projectId !== route.projectId) return address;
+  const shape = url.searchParams.get('shape');
+  if (shape && url.searchParams.size === 1) return diagramLink(target.id, shape);
+  return url.search ? address : diagramLink(target.id);
 }
 
 /** Give a shape a link, or take it away (null). One undo step. */
@@ -77,18 +104,44 @@ export function setLink(elementId: string, link: string | null): void {
 
 /** Go where a link goes: a diagram here, a page in a new tab. */
 export function openLink(link: ShownLink): void {
-  if (link.diagramId) useDiagramStore.getState().navigateToDiagram(link.diagramId);
+  if (link.diagramId && link.shapeId) void goToShape(link.diagramId, link.shapeId);
+  else if (link.diagramId) useDiagramStore.getState().navigateToDiagram(link.diagramId);
   else if (link.href.startsWith('mailto:')) window.location.href = link.href;
   else window.open(link.href, '_blank', 'noopener,noreferrer');
 }
 
+/** The one selected shape, whatever it is: where a link to a shape can go. */
+function selectedShape(): MavisElement | null {
+  const { selectedIds } = useSelectionStore.getState();
+  if (selectedIds.size !== 1) return null;
+  const el = useElementsStore.getState().elements.get(Array.from(selectedIds)[0]);
+  return el && !el.isDeleted ? el : null;
+}
+
+/**
+ * Copy the address that opens this map on the selected shape: for a message
+ * or a ticket, or to paste as another shape's link.
+ */
+export async function copyShapeLink(): Promise<void> {
+  const el = selectedShape();
+  const diagram = el && useDiagramStore.getState().diagrams.get(el.diagramId);
+  if (!el || !diagram) {
+    toast('Select one shape to copy a link to it');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(`${window.location.origin}${shapePath(diagram, el.id)}`);
+    toast('Link copied', 'success');
+  } catch {
+    toast('Your browser didn’t allow copying the link', 'error');
+  }
+}
+
 /** The one selected shape a link can be put on, if that's what's selected. */
 export function linkableSelection(): MavisElement | null {
-  const { selectedIds } = useSelectionStore.getState();
-  if (selectedIds.size !== 1 || !usePermissionStore.getState().canEdit) return null;
+  const el = usePermissionStore.getState().canEdit ? selectedShape() : null;
   const { elements } = useElementsStore.getState();
-  const el = elements.get(Array.from(selectedIds)[0]);
-  return el && !el.isDeleted && canLink(el) && !isLockedIn(elements, el) ? el : null;
+  return el && canLink(el) && !isLockedIn(elements, el) ? el : null;
 }
 
 /** Open the selected shape's link box. False when there's no one shape to link. */
@@ -103,6 +156,8 @@ export function editSelectionLink(): boolean {
 export interface LinkSpot {
   id: string;
   link: string;
+  /** The name of the shape it goes to, if it does: part of what's shown. */
+  to: string | null;
   x: number;
   y: number;
   dx: number;
@@ -130,6 +185,7 @@ export function linkSpotsKey(
     spots.push({
       id: el.id,
       link: el.link,
+      to: linkedShapeName(el.link, elements),
       x: el.x + w + w * cos + h * sin,
       y: el.y + h + w * sin - h * cos,
       dx: dx * cos - dy * sin,
@@ -146,6 +202,8 @@ export const readLinkSpots = (key: string): LinkSpot[] =>
 export interface WordSpot {
   id: string;
   link: string;
+  /** The name of the shape it goes to, if it does: part of what's shown. */
+  to: string | null;
   text: string;
   cx: number;
   cy: number;
@@ -189,6 +247,7 @@ export function wordSpotsKey(
       spots.push({
         id: `${el.id}:${i}`,
         link: word.link,
+        to: linkedShapeName(word.link, elements),
         text: word.text,
         cx: middle.x + dx * cos - dy * sin,
         cy: middle.y + dx * sin + dy * cos,

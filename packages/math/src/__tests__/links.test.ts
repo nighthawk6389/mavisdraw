@@ -9,6 +9,8 @@ describe('a stored link', () => {
     });
     expect(parseLink('mailto:ops@acme.com')).toEqual({ kind: 'web', url: 'mailto:ops@acme.com' });
     expect(parseLink(diagramLink('abc'))).toEqual({ kind: 'diagram', id: 'abc' });
+    const shape = parseLink(diagramLink('abc', 's#1'));
+    expect(shape).toEqual({ kind: 'diagram', id: 'abc', shape: 's#1' });
   });
 
   it('is nothing when it would run script, read files, or not open at all', () => {
@@ -22,6 +24,7 @@ describe('a stored link', () => {
       'blob:https://acme.com/1',
       'acme.com',
       'diagram:',
+      'diagram:#s1',
       '',
       `https://acme.com/${'a'.repeat(3000)}`,
       null,

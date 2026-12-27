@@ -170,6 +170,25 @@ a.link:focus-visible rect {
   stroke-width: 2;
 }
 
+/* The shape a link went to: a ring that shows where to look, then goes */
+.pointed-out {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  pointer-events: none;
+  animation: pointed-out 2.4s ease-out forwards;
+}
+
+@keyframes pointed-out {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--focus);

@@ -38,6 +38,8 @@ import {
   type ElbowBox,
 } from '@mavisdraw/math';
 import { computeElementsBounds } from './utils/bounds.js';
+
+export { computeElementsBounds };
 import {
   cylinderPaths,
   detailWidth,
@@ -446,7 +448,9 @@ function linkTarget(el: MavisElement, ctx: Ctx): string | null {
 function linkAttributes(link: ElementLink, ctx: Ctx): string | null {
   if (!ctx.links) return null;
   if (link.kind === 'diagram') {
-    return ctx.portalHooks ? `data-diagram="${escapeXml(link.id)}"` : null;
+    if (!ctx.portalHooks) return null;
+    const shape = link.shape ? ` data-shape="${escapeXml(link.shape)}"` : '';
+    return `data-diagram="${escapeXml(link.id)}"${shape}`;
   }
   return (
     `href="${escapeXml(link.url)}" target="_blank" rel="noopener noreferrer" ` +

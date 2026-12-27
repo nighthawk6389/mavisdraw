@@ -11,6 +11,8 @@ const elements = (page: Page) =>
     ).__MAVISDRAW__.getActiveElements(),
   );
 const box = async (page: Page) => (await elements(page)).find((el) => el.type === 'rectangle')!;
+/** (Shapes on every level are listed, the open one's or not.) */
+const linked = async (page: Page) => (await elements(page)).find((el) => el.link);
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function at(page: Page, x: number, y: number) {
@@ -82,7 +84,7 @@ test('the shortcut opens the link box; Escape leaves the link, clearing it takes
   await page.keyboard.press(`${mod}+Alt+k`);
   await expect(linkBox(page)).toBeFocused();
   await page.keyboard.type('not an address');
-  await expect(page.getByText('Not a web address.')).toBeVisible();
+  await expect(page.getByText('Not a web address, and nothing here has that name.')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(linkBox(page)).toBeVisible();
   await linkBox(page).fill('https://runbooks.example/a');
@@ -184,4 +186,61 @@ test('connectors and several shapes at once have no link to add', async ({ page 
   await page.keyboard.press(`${mod}+Alt+k`);
   await expect(linkBox(page)).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a shape is linked to another shape by name, on whatever level, and opens on it', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // A shape inside a nested system
+  await page.keyboard.press('o');
+  await drag(page, [650, 250], [870, 380]);
+  const root = page.url();
+  await page.keyboard.press('Enter');
+  await expect(page).not.toHaveURL(root);
+  await page.keyboard.press('r');
+  await drag(page, [500, 300], [700, 400]);
+  await page.keyboard.type('Ledger');
+  await page.keyboard.press('Escape');
+  const inside = page.url();
+  // Its own address, from its menu
+  await page.mouse.click(...(await at(page, 600, 350)), { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy link to this' }).click();
+  const address = await page.evaluate(() => navigator.clipboard.readText());
+  expect(address).toMatch(/\/d\/[^/?]+\?shape=[^&]+$/);
+  await page.keyboard.press('Escape');
+  await page.goBack();
+  await expect(page).toHaveURL(root);
+
+  await page.mouse.click(...(await at(page, 400, 251)));
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await linkBox(page).fill('ledg');
+  const option = page.getByRole('option', { name: /^Ledger/ });
+  await expect(option).toContainText('›');
+  await option.click();
+  expect((await linked(page))?.link).toMatch(/^diagram:[^#]+#.+$/);
+  await expect(badge(page)).toHaveAccessibleName('Open Ledger');
+  await expect(badge(page)).toHaveAttribute(
+    'href',
+    new URL(address).pathname + new URL(address).search,
+  );
+
+  await badge(page).click();
+  await expect(page).toHaveURL(inside);
+  await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+
+  // The address pasted as a link is the same link
+  await page.goBack();
+  await expect(page).toHaveURL(root);
+  await expect(badge(page)).toHaveCount(1);
+  await page.mouse.click(...(await at(page, 400, 251)));
+  const link = (await linked(page))?.link;
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await page.getByRole('button', { name: 'Remove link' }).click();
+  await page.keyboard.press(`${mod}+Alt+k`);
+  await linkBox(page).fill(address);
+  await expect(page.getByRole('option').first()).toContainText('Ledger');
+  await page.keyboard.press('Enter');
+  expect((await linked(page))?.link).toBe(link);
 });

@@ -95,3 +95,48 @@ test('links are kept, and open pages and levels in the published map', async ({
   await expect(page.locator('.crumbs button')).toHaveText('Linked Shop');
   await expect(interactiveCanvas(page)).toHaveCount(0);
 });
+
+test('a link to a shape opens the map on it: from an address, and in the published map', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Pointer');
+  const project = await apiCreateProject(context.request, user, 'Pointed Shop');
+  await openProject(page, 'Pointed Shop');
+  await page.keyboard.press('r');
+  await dragOnCanvas(page, { x: 200, y: 200 }, { x: 360, y: 280 });
+  await page.keyboard.type('API');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('r');
+  await dragOnCanvas(page, { x: 700, y: 400 }, { x: 860, y: 480 });
+  await page.keyboard.type('Ledger');
+  await page.keyboard.press('Escape');
+  const elements = await getActiveElements(page);
+  const ledger = elements.filter((el) => el.type === 'rectangle').at(-1)!;
+  // The other one, by its edge
+  const canvas = (await interactiveCanvas(page).boundingBox())!;
+  await page.mouse.click(canvas.x + 280, canvas.y + 201);
+  await page.keyboard.press('Control+Alt+k');
+  await linkBox(page).fill('Ledger');
+  await page.getByRole('option', { name: /^Ledger/ }).click();
+  await waitForSaved(page);
+
+  await page.goto(`/p/${project.id}?shape=${ledger.id}`);
+  const toolbar = page.getByRole('toolbar', { name: 'Selection' });
+  await expect(toolbar).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${project.id}$`));
+
+  const res = await context.request.post(`${API_URL}/api/projects/${project.id}/embed`, {
+    headers: { Authorization: `Bearer ${user.accessToken}` },
+    data: {},
+  });
+  const { embed } = (await res.json()) as { embed: { token: string } };
+  await page.goto(`/embed.html?t=${embed.token}`);
+  await page.locator('a.link[data-shape]').click();
+  await expect(page.locator('.pointed-out')).toHaveCount(1);
+  // In the middle of the view
+  const at = (await page.getByText('Ledger', { exact: true }).boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(Math.abs(at.x + at.width / 2 - view.width / 2)).toBeLessThan(20);
+  expect(Math.abs(at.y + at.height / 2 - view.height / 2)).toBeLessThan(60);
+});

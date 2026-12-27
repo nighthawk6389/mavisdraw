@@ -1,7 +1,10 @@
+import type { Diagram, MavisElement } from '@mavisdraw/types';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link2, Unlink, Workflow } from 'lucide-react';
+import { Link2, Shapes, Unlink, Workflow } from 'lucide-react';
 import { diagramLink, linkName, parseLink, webLink } from '@mavisdraw/math';
 import { useDiagramStore } from '../../stores/diagramStore';
+import { useElementsStore } from '../../stores/elementsStore';
+import { loadEveryLevel, matchScore, pathTitle, shapeName } from '../../editor/findShape';
 import { linkFromText, openLink, shownLink } from '../../editor/links';
 import IconButton from '../ui/IconButton';
 
@@ -9,26 +12,35 @@ interface Choice {
   key: string;
   link: string;
   name: string;
-  /** For a diagram: the one it's in */
+  /** For a diagram or a shape: the one it's in */
   detail?: string;
-  kind: 'web' | 'diagram';
+  kind: 'web' | 'diagram' | 'shape';
 }
 
+const ICON = { web: Link2, diagram: Workflow, shape: Shapes };
+
+/** Shapes offered at once: past this, a longer name finds it sooner than scrolling. */
+const MAX_SHAPES = 20;
+
 /**
- * Where a link (a shape's, or some words') goes: paste an address, or find a diagram of this
- * project by name. Enter takes the highlighted one; Escape leaves it as it was.
+ * Where a link (a shape's, or some words') goes: paste an address, or find a
+ * diagram of this project, or a shape on one, by name. Enter takes the highlighted one; Escape leaves it as it was.
  */
 export default function LinkPicker({
   link,
+  on,
   onPick,
   onClose,
 }: {
   link: string | undefined;
+  /** The shape it's on, which it can't go to. */
+  on: string | null;
   /** The link to keep, and what it's called; null to take it off. */
   onPick: (link: string | null, name: string) => void;
   onClose: () => void;
 }) {
   const diagrams = useDiagramStore((s) => s.diagrams);
+  const elements = useElementsStore((s) => s.elements);
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
   const current = webLink(link) ?? '';
   const [text, setText] = useState(current);
@@ -42,7 +54,10 @@ export default function LinkPicker({
     latestPick.current = onPick;
   });
 
-  const shown = shownLink(link, diagrams);
+  // Shapes are found on every level
+  useEffect(loadEveryLevel, []);
+
+  const shown = shownLink(link, diagrams, elements);
   const gone = parseLink(link)?.kind === 'diagram' && !shown;
   const edited = text.trim() !== current;
 
@@ -60,6 +75,7 @@ export default function LinkPicker({
           kind: 'diagram',
         }),
       );
+    if (query) found.push(...shapesNamed(query, elements, diagrams, on));
     const address = edited ? linkFromText(text, diagrams, window.location.origin) : null;
     if (!address) return found;
     const target = parseLink(address);
@@ -67,12 +83,13 @@ export default function LinkPicker({
     const web: Choice = {
       key: 'web',
       link: address,
-      name: here ? here.title : linkName(address),
+      name: shownLink(address, diagrams, elements)?.name ?? linkName(address),
+      detail: target?.kind === 'diagram' && target.shape ? here?.title : undefined,
       kind: here ? 'diagram' : 'web',
     };
     // “node.js” may be a diagram's name: only an address in full goes first
     return /^(https?:|mailto:)/i.test(text.trim()) ? [web, ...found] : [...found, web];
-  }, [text, edited, diagrams, activeDiagramId]);
+  }, [text, edited, diagrams, elements, on, activeDiagramId]);
   const index = Math.min(active, choices.length - 1);
 
   const pick = (choice: Choice) => {
@@ -147,7 +164,7 @@ export default function LinkPicker({
         spellCheck={false}
         ref={inputRef}
         className="ui-input h-8 px-2.5"
-        placeholder={diagrams.size > 1 ? 'Paste an address or find a diagram' : 'Paste an address'}
+        placeholder="Paste an address or find a shape"
         value={text}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => change(e.target.value)}
@@ -191,11 +208,7 @@ export default function LinkPicker({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(choice)}
             >
-              {choice.kind === 'web' ? (
-                <Link2 size={14} className="shrink-0 text-ui-subtle" aria-hidden="true" />
-              ) : (
-                <Workflow size={14} className="shrink-0 text-ui-subtle" aria-hidden="true" />
-              )}
+              <ChoiceIcon kind={choice.kind} />
               <span className="truncate">{choice.name}</span>
               {choice.detail && (
                 <span className="ml-auto max-w-[40%] truncate text-xs text-ui-subtle">
@@ -209,10 +222,47 @@ export default function LinkPicker({
         edited &&
         text.trim() && (
           <p className="mt-1.5 px-1 text-xs text-ui-muted">
-            Not a web address{diagrams.size > 1 ? ', and no diagram has that name' : ''}.
+            Not a web address, and nothing here has that name.
           </p>
         )
       )}
     </div>
   );
+}
+
+function ChoiceIcon({ kind }: { kind: Choice['kind'] }) {
+  const Icon = ICON[kind];
+  return <Icon size={14} className="shrink-0 text-ui-subtle" aria-hidden="true" />;
+}
+
+/** The map's shapes with this in their name, best matches first. (Nested systems: their diagram is.) */
+function shapesNamed(
+  query: string,
+  elements: ReadonlyMap<string, MavisElement>,
+  diagrams: ReadonlyMap<string, Diagram>,
+  except: string | null,
+): Choice[] {
+  const found: { score: number; choice: Choice }[] = [];
+  for (const el of elements.values()) {
+    if (el.isDeleted || el.type === 'portal' || el.id === except || !diagrams.has(el.diagramId)) {
+      continue;
+    }
+    const name = shapeName(el, elements);
+    const score = name ? matchScore(name, query) : 0;
+    if (!name || !score) continue;
+    found.push({
+      score,
+      choice: {
+        key: el.id,
+        link: diagramLink(el.diagramId, el.id),
+        name,
+        detail: pathTitle(diagrams, el.diagramId),
+        kind: 'shape',
+      },
+    });
+  }
+  return found
+    .sort((a, b) => b.score - a.score || a.choice.name.localeCompare(b.choice.name))
+    .slice(0, MAX_SHAPES)
+    .map((f) => f.choice);
 }

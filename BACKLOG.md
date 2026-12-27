@@ -275,7 +275,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 **Links on shapes, still to do**:
 
 - **A component's own links** (its panel's "Links", kept in the model) have no badge on the canvas (`apps/web/src/components/links/LinkLayer.tsx`), so the same word means two things.
-- **A link goes to a diagram, not to a shape on it** (`diagram:<id>` in `packages/math/src/links.ts`).
+- **In Markdown and draw.io files, a link to a shape becomes a link to its diagram** (`pushLink` in `packages/llm/src/serialize.ts`, `withLink` in `packages/compat/src/drawio/export.ts`): neither names the shape on the other side. `.mavisdraw` files and copies of a project keep it.
 - **Proposals can't set or remove a link**: `propose_map` says so in its notes instead (`apps/server/src/services/mapDiff.ts`).
 - **Lines and arrows can't have links** (`canLink`): where the badge would go on a bent route isn't settled.
 

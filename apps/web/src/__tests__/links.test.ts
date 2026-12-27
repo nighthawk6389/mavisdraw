@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, TextElement } from '@mavisdraw/types';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
@@ -47,6 +47,8 @@ describe('what a link box is given', () => {
     expect(linkFromText('acme.com/x', diagrams, APP)).toBe('https://acme.com/x');
     expect(linkFromText(`${APP}/p/p1/d/pay`, diagrams, APP)).toBe('diagram:pay');
     expect(linkFromText(`${APP}/p/p1`, diagrams, APP)).toBe('diagram:root');
+    expect(linkFromText(`${APP}/p/p1/d/pay?shape=s1`, diagrams, APP)).toBe('diagram:pay#s1');
+    expect(linkFromText(`${APP}/p/p1?shape=s1`, diagrams, APP)).toBe('diagram:root#s1');
     expect(linkFromText('payments', diagrams, APP)).toBeNull();
   });
 
@@ -55,6 +57,7 @@ describe('what a link box is given', () => {
       `${APP}/p/p2`,
       `${APP}/p/p2/d/other`,
       `${APP}/p/p1/d/pay?thread=t1`,
+      `${APP}/p/p1/d/pay?shape=s1&thread=t1`,
       'https://elsewhere.example/p/p1/d/pay',
     ]) {
       expect(linkFromText(url, diagrams, APP)).toBe(url);
@@ -80,18 +83,44 @@ describe('a shape’s link', () => {
   });
 
   it('is shown by its address or its diagram’s name, and not when it goes nowhere', () => {
-    expect(shownLink('https://www.a.dev/x', diagrams)).toEqual({
+    expect(shownLink('https://www.a.dev/x', diagrams, new Map())).toEqual({
       name: 'a.dev/x',
       href: 'https://www.a.dev/x',
       diagramId: null,
     });
-    expect(shownLink('diagram:pay', diagrams)).toEqual({
+    expect(shownLink('diagram:pay', diagrams, new Map())).toEqual({
       name: 'Payments',
       href: '/p/p1/d/pay',
       diagramId: 'pay',
     });
-    expect(shownLink('diagram:gone', diagrams)).toBeNull();
-    expect(shownLink('javascript:alert(1)', diagrams)).toBeNull();
+    expect(shownLink('diagram:gone', diagrams, new Map())).toBeNull();
+    expect(shownLink('javascript:alert(1)', diagrams, new Map())).toBeNull();
+  });
+
+  it('to a shape is called by its name, and by its diagram’s when it’s gone', () => {
+    const id = add('rectangle');
+    const label = {
+      ...store().createElement('text', 'root', 0, 0, 10, 10),
+      text: 'Ledger\n• entries',
+      containerId: id,
+    } as MavisElement;
+    store().addElement(label);
+    store().updateElement(id, { boundElements: [{ id: label.id, type: 'text' }] });
+    const link = `diagram:root#${id}`;
+    const from = add('rectangle', { link });
+    expect(shownLink(link, diagrams, store().elements)).toEqual({
+      name: 'Ledger',
+      href: `/p/p1/d/root?shape=${id}`,
+      diagramId: 'root',
+      shapeId: id,
+    });
+    // What's shown follows a new name
+    const spots = () => readLinkSpots(linkSpotsKey(store().elements, 'root', new Set()));
+    expect(spots()).toMatchObject([{ id: from, to: 'Ledger' }]);
+    store().updateElement(label.id, { text: 'Books' } as Partial<MavisElement>);
+    expect(spots()).toMatchObject([{ to: 'Books' }]);
+    store().updateElement(id, { isDeleted: true });
+    expect(shownLink(link, diagrams, store().elements)?.name).toBe('Shop');
   });
 
   it('can be edited on one shape you may change', () => {
@@ -132,7 +161,9 @@ describe('where the badges go', () => {
     add('rectangle');
     add('rectangle', { link: 'https://a.dev/', diagramId: 'pay' });
     const id = add('rectangle', { link: 'https://a.dev/' });
-    expect(spots()).toEqual([{ id, link: 'https://a.dev/', x: 300, y: 100, dx: -18, dy: -14 }]);
+    expect(spots()).toEqual([
+      { id, link: 'https://a.dev/', to: null, x: 300, y: 100, dx: -18, dy: -14 },
+    ]);
     expect(spots(new Set([get(id).layerId]))).toEqual([]);
     store().deleteElements([id]);
     expect(spots()).toEqual([]);
@@ -177,15 +208,31 @@ it('a file’s links go to the copies of its diagrams, or are dropped when those
         el('2', 'diagram:a'),
         el('3', 'diagram:zzz'),
         el('4', 'https://a.dev/'),
+        el('5', 'diagram:b#1'),
+        el('6', 'diagram:b#deleted'),
+        {
+          ...el('7', ''),
+          runs: [
+            { text: 'x', link: 'diagram:b#1' },
+            { text: 'y', link: 'diagram:zzz', bold: true },
+          ],
+        } as MavisElement,
       ],
     },
     { id: 'here', projectId: 'p1', createdBy: 'me' },
     () => `new${++n}`,
   );
-  expect(elements.map((e) => e.link)).toEqual([
-    `diagram:${added[0].id}`,
+  const copy = `diagram:${added[0].id}`;
+  expect((elements[6] as TextElement).runs).toEqual([
+    { text: 'x', link: `${copy}#${elements[0].id}` },
+    { text: 'y', bold: true },
+  ]);
+  expect(elements.slice(0, 6).map((e) => e.link)).toEqual([
+    copy,
     'diagram:here',
     undefined,
     'https://a.dev/',
+    `${copy}#${elements[0].id}`,
+    copy,
   ]);
 });

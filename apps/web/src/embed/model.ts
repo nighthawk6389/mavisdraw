@@ -72,6 +72,26 @@ export function fitView(w: number, h: number, viewW: number, viewH: number, marg
   return { x: (viewW - w * scale) / 2, y: (viewH - h * scale) / 2, scale };
 }
 
+/** With this part of the content in the middle: at least at 100%, unless it wouldn't fit. */
+export function viewOf(
+  part: { x: number; y: number; w: number; h: number },
+  current: number,
+  viewW: number,
+  viewH: number,
+  margin = 40,
+): View {
+  const fits = Math.min(
+    (viewW - margin * 2) / Math.max(part.w, 1),
+    (viewH - margin * 2) / Math.max(part.h, 1),
+  );
+  const scale = clampScale(Math.min(Math.max(current, 1), fits));
+  return {
+    scale,
+    x: viewW / 2 - (part.x + part.w / 2) * scale,
+    y: viewH / 2 - (part.y + part.h / 2) * scale,
+  };
+}
+
 /** Zoom by `factor`, keeping the point under the cursor where it is. */
 export function zoomAt(view: View, factor: number, px: number, py: number): View {
   const scale = clampScale(view.scale * factor);

@@ -209,6 +209,7 @@ export default function TextFormatBar({
         <div className="ui-popover absolute left-[min(0px,calc(var(--room)-18rem))] w-72 p-2 group-data-[side=above]:bottom-full group-data-[side=below]:top-full group-data-[side=above]:mb-1.5 group-data-[side=below]:mt-1.5">
           <LinkPicker
             link={linking.link ?? undefined}
+            on={null}
             onPick={(link, name) => field.setLink(linking, link, name)}
             onClose={done}
           />

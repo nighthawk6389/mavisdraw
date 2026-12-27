@@ -103,6 +103,7 @@ import {
   toDiagram,
 } from './services/diagramSync';
 import { recordSaved, resetSaveTracking } from './services/saveTracker';
+import { goToShape } from './editor/findShape';
 import { keepOneSidePanel } from './stores/sidePanels';
 import type { MavisElement, Diagram } from '@mavisdraw/types';
 
@@ -486,6 +487,7 @@ async function loadProject(
   // link) opens that thread once the canvas is up
   const threadId = new URLSearchParams(window.location.search).get('thread');
   useCommentsStore.setState({ pendingThreadId: threadId });
+  openOnShape();
   void useCommentsStore.getState().load(projectId);
   useProposalsStore.getState().reset();
   void useProposalsStore.getState().load(projectId);
@@ -500,6 +502,17 @@ async function loadProject(
   usePresentStore.setState({ stops: [], presenting: false, following: false, remote: null });
   void usePresentStore.getState().loadTour();
   void usePresentStore.getState().refreshRemote();
+}
+
+/** ?shape=… (a link to a shape): open on it, once, and leave the address to the diagram. */
+function openOnShape(): void {
+  const params = new URLSearchParams(window.location.search);
+  const shapeId = params.get('shape');
+  if (!shapeId) return;
+  params.delete('shape');
+  const rest = params.toString();
+  window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+  void goToShape(useDiagramStore.getState().activeDiagramId, shapeId);
 }
 
 export default function App() {

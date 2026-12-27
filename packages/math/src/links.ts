@@ -2,16 +2,18 @@ import type { MavisElement } from '@mavisdraw/types';
 
 /**
  * A shape's link: a web page (a runbook, a dashboard, a repository) or
- * another diagram of the project. Kept on the shape as text: the address, or
- * `diagram:<id>`.
+ * another diagram of the project, or a shape on one. Kept on the shape as
+ * text: the address, `diagram:<id>` or `diagram:<id>#<shape id>`.
  */
-export type ElementLink = { kind: 'web'; url: string } | { kind: 'diagram'; id: string };
+export type ElementLink =
+  { kind: 'web'; url: string } | { kind: 'diagram'; id: string; shape?: string };
 
 const DIAGRAM = 'diagram:';
 const MAX_LENGTH = 2048;
 const WEB = new Set(['http:', 'https:', 'mailto:']);
 
-export const diagramLink = (diagramId: string): string => `${DIAGRAM}${diagramId}`;
+export const diagramLink = (diagramId: string, shapeId?: string): string =>
+  `${DIAGRAM}${diagramId}${shapeId ? `#${shapeId}` : ''}`;
 
 function safeUrl(value: string): string | null {
   if (value.length > MAX_LENGTH) return null;
@@ -31,8 +33,10 @@ function safeUrl(value: string): string | null {
 export function parseLink(value: unknown): ElementLink | null {
   if (typeof value !== 'string') return null;
   if (value.startsWith(DIAGRAM)) {
-    const id = value.slice(DIAGRAM.length);
-    return id && id.length <= 200 ? { kind: 'diagram', id } : null;
+    const [id, ...rest] = value.slice(DIAGRAM.length).split('#');
+    const shape = rest.join('#');
+    if (!id || id.length > 200 || shape.length > 200) return null;
+    return shape ? { kind: 'diagram', id, shape } : { kind: 'diagram', id };
   }
   const url = safeUrl(value.trim());
   return url ? { kind: 'web', url } : null;

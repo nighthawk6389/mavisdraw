@@ -1,12 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  Diagram,
-  FrameElement,
-  MavisElement,
-  PortalElement,
-  TextElement,
-} from '@mavisdraw/types';
-import { nameIn } from '@mavisdraw/llm';
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -19,7 +11,15 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { loadDiagramElements } from '../../services/diagramSync';
 import { getCanvasController } from '../canvas/canvasController';
 import * as actions from '../../editor/actions';
-import { editSelectionLink } from '../../editor/links';
+import { copyShapeLink, editSelectionLink } from '../../editor/links';
+import {
+  goToShape,
+  labelOf,
+  loadEveryLevel,
+  matchScore,
+  pathTitle,
+  shapeName,
+} from '../../editor/findShape';
 import { toggleFormat, toggleListFormat } from '../../editor/textFormat';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
@@ -34,41 +34,6 @@ interface Result {
   hint?: string;
   score: number;
   run: () => void | Promise<void>;
-}
-
-/** Human label for an element: its own text, its label, or its portal title. */
-function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string | null {
-  if (el.type === 'portal') return (el as PortalElement).label || null;
-  if (el.type === 'frame') return (el as FrameElement).name?.trim() || null;
-  if (el.type === 'text') return (el as TextElement).containerId ? null : (el as TextElement).text;
-  for (const b of el.boundElements) {
-    if (b.type !== 'text') continue;
-    const t = elements.get(b.id) as TextElement | undefined;
-    if (t && !t.isDeleted && t.text.trim()) return t.text;
-  }
-  return null;
-}
-
-function pathTitle(diagrams: Map<string, Diagram>, id: string): string {
-  const parts: string[] = [];
-  let current: Diagram | undefined = diagrams.get(id);
-  while (current && parts.length < 20) {
-    parts.unshift(current.title);
-    current = current.parentDiagramId ? diagrams.get(current.parentDiagramId) : undefined;
-  }
-  return parts.join(' › ');
-}
-
-/** Case-insensitive match; prefix and word-start matches rank higher. */
-function score(text: string, query: string): number {
-  if (!query) return 1;
-  const t = text.toLowerCase();
-  const q = query.toLowerCase();
-  const idx = t.indexOf(q);
-  if (idx < 0) return 0;
-  if (idx === 0) return 3;
-  if (/\W/.test(t[idx - 1])) return 2;
-  return 1;
 }
 
 /** Commands that change the diagram: not offered to viewers. */
@@ -103,21 +68,6 @@ async function goToDiagram(diagramId: string): Promise<void> {
   getCanvasController()?.zoomToFit();
 }
 
-async function goToElement(el: MavisElement): Promise<void> {
-  if (useDiagramStore.getState().activeDiagramId !== el.diagramId) {
-    useDiagramStore.getState().navigateToDiagram(el.diagramId);
-  }
-  // Labels are found by text, but the shape is what gets selected
-  let target = el;
-  if (el.type === 'text' && el.containerId) {
-    target = useElementsStore.getState().elements.get(el.containerId) ?? el;
-  }
-  useSelectionStore.getState().select(target.id);
-  // Let the canvas pick up the new diagram before zooming
-  await new Promise((r) => requestAnimationFrame(r));
-  getCanvasController()?.zoomToSelection();
-}
-
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
   // What was typed while the palette was loading (more may come before it's
   // on screen: see below)
@@ -138,9 +88,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const input = inputRef.current;
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
-    for (const id of useDiagramStore.getState().diagrams.keys()) {
-      loadDiagramElements(id).catch(() => undefined);
-    }
+    loadEveryLevel();
   }, []);
 
   const commands = useMemo<Omit<Result, 'score'>[]>(
@@ -309,9 +257,16 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         id: 'cmd-link',
         kind: 'command',
         title: 'Add or edit link (selection)',
-        subtitle: 'To a web page, or to another diagram of this project',
+        subtitle: 'To a web page, or to a diagram or shape of this project',
         hint: shortcut('Mod+Alt+K'),
         run: () => void editSelectionLink(),
+      },
+      {
+        id: 'cmd-copy-link',
+        kind: 'command',
+        title: 'Copy link to shape (selection)',
+        subtitle: 'Opens this map on it',
+        run: () => void copyShapeLink(),
       },
       {
         id: 'cmd-ungroup',
@@ -467,7 +422,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const removed = removedLevels(diagrams, useElementsStore.getState().elements);
     for (const d of diagrams.values()) {
       if (removed.has(d.id)) continue;
-      const s = score(d.title, q);
+      const s = matchScore(d.title, q);
       if (s > 0) {
         out.push({
           id: `d-${d.id}`,
@@ -486,16 +441,16 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         const label = labelOf(el, elements);
         if (!label) continue;
         // By its name; else by a word in the list under it
-        const name = (el.type === 'text' ? label : nameIn(el, label)) ?? label;
-        const s = score(name, q) || score(label, q) / 2;
+        const name = shapeName(el, elements) ?? label;
+        const s = matchScore(name, q) || matchScore(label, q) / 2;
         if (s > 0) {
           out.push({
             id: `e-${el.id}`,
             kind: 'element',
-            title: name.replace(/\s+/g, ' '),
+            title: name,
             subtitle: (el.type === 'frame' ? 'Frame in ' : '') + pathTitle(diagrams, el.diagramId),
             score: s,
-            run: () => goToElement(el),
+            run: () => goToShape(el.diagramId, el.id),
           });
         }
       }
@@ -504,7 +459,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const editable = usePermissionStore.getState().canEdit;
     for (const c of commands) {
       if (!editable && (EDITING_COMMANDS.has(c.id) || c.id.startsWith('cmd-align-'))) continue;
-      const s = score(c.title, q);
+      const s = matchScore(c.title, q);
       if (s > 0) out.push({ ...c, score: q ? s - 0.25 : 0 });
     }
 

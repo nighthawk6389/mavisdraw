@@ -42,18 +42,24 @@ export function remapScene(
   const now = Date.now();
   const diagrams = file.diagrams
     .filter((d) => !roots.has(d.id))
-    .map(
-      (d): Diagram => ({
-        ...d,
-        id: diagramIds.get(d.id)!,
-        projectId: target.projectId,
-        parentDiagramId: d.parentDiagramId ? diagramFor(d.parentDiagramId) : target.id,
-        parentPortalId: d.parentPortalId ? (elementIds.get(d.parentPortalId) ?? null) : null,
-        createdBy: target.createdBy,
-        createdAt: now,
-        updatedAt: now,
-      }),
-    );
+    .map((d): Diagram => ({
+      ...d,
+      id: diagramIds.get(d.id)!,
+      projectId: target.projectId,
+      parentDiagramId: d.parentDiagramId ? diagramFor(d.parentDiagramId) : target.id,
+      parentPortalId: d.parentPortalId ? (elementIds.get(d.parentPortalId) ?? null) : null,
+      createdBy: target.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+  // A link to another diagram (or a shape on it): the copy of it, if it came along
+  const linkFor = (value: unknown): unknown => {
+    const link = parseLink(value);
+    if (link?.kind !== 'diagram') return value;
+    const copy = diagramIds.get(link.id);
+    return copy && diagramLink(copy, link.shape && elementIds.get(link.shape));
+  };
 
   const elements = file.elements.map((el) => {
     const source = el as unknown as Record<string, unknown>;
@@ -80,12 +86,18 @@ export function remapScene(
     if (el.type === 'portal' && typeof source.targetDiagramId === 'string') {
       out.targetDiagramId = diagramFor(source.targetDiagramId);
     }
-    // A link to another diagram: the copy of it, if it came along
-    const link = parseLink(source.link);
-    if (link?.kind === 'diagram') {
-      const copy = diagramIds.get(link.id);
-      if (copy) out.link = diagramLink(copy);
-      else delete out.link;
+    if (source.link !== undefined) {
+      const link = linkFor(source.link);
+      if (link === undefined) delete out.link;
+      else out.link = link;
+    }
+    if (Array.isArray(source.runs)) {
+      out.runs = source.runs.map((run) => {
+        if (!run || typeof run !== 'object' || !('link' in run)) return run;
+        const { link, ...words } = run as { link: unknown };
+        const goes = linkFor(link);
+        return goes === undefined ? words : { ...words, link: goes };
+      });
     }
     return out as unknown as MavisElement;
   });

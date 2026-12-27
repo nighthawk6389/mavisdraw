@@ -85,7 +85,7 @@ export interface BaseElement {
 
   /**
    * Where the shape's link goes: a web address, or `diagram:<id>` for
-   * another diagram of the project. Read it with `parseLink`
+   * another diagram of the project (`diagram:<id>#<shape id>`: a shape on it). Read it with `parseLink`
    * (@mavisdraw/math), which refuses anything unsafe to open.
    */
   link?: string;

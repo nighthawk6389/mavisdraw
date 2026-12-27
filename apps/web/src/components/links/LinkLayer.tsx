@@ -28,8 +28,8 @@ const LINGER_MS = 300;
 /**
  * A badge on each linked shape that opens its link, and one that comes up by
  * linked words when they're pointed at (pressing the words themselves picks
- * up what they're written in, as pressing any others does). They're real links over
- * the canvas, so the browser does what it does with links: shows where one
+ * up what they're written in, as pressing any others does). They're real
+ * links over the canvas, so the browser does what it does with links: shows where one
  * goes, opens it in a new tab, copies its address, reaches it with Tab.
  */
 export default function LinkLayer({ editingId }: { editingId: string | null }) {
@@ -49,7 +49,7 @@ export default function LinkLayer({ editingId }: { editingId: string | null }) {
   const badges = useMemo(
     () =>
       readLinkSpots(key).flatMap((spot) => {
-        const link = shownLink(spot.link, diagrams);
+        const link = shownLink(spot.link, diagrams, useElementsStore.getState().elements);
         return link ? [{ spot, link }] : [];
       }),
     [key, diagrams],
@@ -58,7 +58,7 @@ export default function LinkLayer({ editingId }: { editingId: string | null }) {
   const words = useMemo(
     () =>
       readWordSpots(wordsKey).flatMap((spot) => {
-        const link = shownLink(spot.link, diagrams);
+        const link = shownLink(spot.link, diagrams, useElementsStore.getState().elements);
         // (Not of the text being written: its own toolbar has its links)
         return link && !spot.id.startsWith(`${editingId}:`) ? [{ spot, link }] : [];
       }),
@@ -154,6 +154,7 @@ export default function LinkLayer({ editingId }: { editingId: string | null }) {
             name={link.name}
             href={link.href}
             diagramId={link.diagramId}
+            shapeId={link.shapeId}
           />
         ))}
         {words.map(({ spot, link }) => (
@@ -228,7 +229,7 @@ const LinkBadge = memo(function LinkBadge({
   dx,
   dy,
   ...link
-}: Omit<LinkSpot, 'id' | 'link'> & ShownLink) {
+}: Omit<LinkSpot, 'id' | 'link' | 'to'> & ShownLink) {
   const Icon = link.diagramId ? ArrowUpRight : Link2;
   return (
     <a

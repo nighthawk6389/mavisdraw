@@ -7,7 +7,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { canLink, isFrame } from '@mavisdraw/math';
-import { editSelectionLink, openLink, shownLink } from '../../editor/links';
+import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
 import { shortcut } from '../../utils/platform';
@@ -66,7 +66,11 @@ function buildItems(
     }
 
     if (single && canLink(single)) {
-      const link = shownLink(single.link, useDiagramStore.getState().diagrams);
+      const link = shownLink(
+        single.link,
+        useDiagramStore.getState().diagrams,
+        useElementsStore.getState().elements,
+      );
       if (link) {
         items.push({
           kind: 'item',
@@ -84,6 +88,14 @@ function buildItems(
           run: () => void editSelectionLink(),
         });
       }
+    }
+    if (single) {
+      items.push({
+        kind: 'item',
+        id: 'copy-link',
+        label: 'Copy link to this',
+        run: () => void copyShapeLink(),
+      });
       sep('s-link');
     }
 

@@ -393,6 +393,7 @@ export default function SelectionToolbar({
           <LinkPicker
             key={linkable.id}
             link={link}
+            on={linkable.id}
             onPick={(next) => setLink(linkable.id, next)}
             onClose={() => useUIStore.getState().setLinkEditorFor(null)}
           />

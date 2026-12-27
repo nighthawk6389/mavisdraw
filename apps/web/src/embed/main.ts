@@ -1,8 +1,16 @@
 import '@fontsource/architects-daughter/latin-400.css';
 import type { MavisElement } from '@mavisdraw/types';
-import { renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';
+import { computeElementsBounds, renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';
 import { API_BASE } from '../services/apiBase';
-import { ancestry, fitView, parseEmbedUrl, zoomAt, type EmbedDiagram, type View } from './model';
+import {
+  ancestry,
+  fitView,
+  parseEmbedUrl,
+  viewOf,
+  zoomAt,
+  type EmbedDiagram,
+  type View,
+} from './model';
 
 /**
  * The public, read-only map viewer that runs inside iframes (docs, wikis,
@@ -256,7 +264,8 @@ async function start() {
     const id = link.getAttribute('data-diagram');
     const href = link.getAttribute('href');
     if (id !== null) {
-      if (titles.has(id)) void go(ancestry(project.diagrams, id, rootId));
+      if (!titles.has(id)) return;
+      void go(ancestry(project.diagrams, id, rootId), link.getAttribute('data-shape'));
     } else if (href?.startsWith('mailto:')) {
       window.location.href = href;
     } else if (href) {
@@ -349,6 +358,28 @@ async function start() {
     if (refit) fitToView();
   };
 
+  /** Bring a shape a link goes to into the middle, close enough to read, with a ring round it. */
+  const pointOut = (shape: MavisElement) => {
+    const svg = stage.querySelector('svg');
+    const bounds = computeElementsBounds([shape]);
+    if (!svg || !bounds) return;
+    const [left, top] = (svg.getAttribute('viewBox') ?? '0 0').split(' ').map(Number);
+    const { x, y, width: w, height: h } = bounds;
+    view = viewOf(
+      { x: x - left, y: y - top, w, h },
+      view.scale,
+      canvas.clientWidth,
+      canvas.clientHeight,
+    );
+    applyView();
+    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    const at = { x: x - 8, y: y - 8, width: w + 16, height: h + 16, rx: 10 };
+    for (const [name, value] of Object.entries(at)) ring.setAttribute(name, String(value));
+    ring.setAttribute('class', 'pointed-out');
+    svg.append(ring);
+    ring.addEventListener('animationend', () => ring.remove());
+  };
+
   const load = async (id: string, fresh = false): Promise<DiagramData> => {
     const cached = cache.get(id);
     if (cached && !fresh) return cached;
@@ -359,12 +390,15 @@ async function start() {
     return diagram;
   };
 
-  const go = async (next: string[]) => {
+  const go = async (next: string[], shapeId: string | null = null) => {
     path = next;
     renderCrumbs();
     stage.classList.add('loading');
     try {
-      draw(await load(currentId()), true);
+      const data = await load(currentId());
+      draw(data, true);
+      const shape = shapeId && data.elements.find((e) => e.id === shapeId && !e.isDeleted);
+      if (shape) pointOut(shape);
     } catch (err) {
       if (err instanceof NotAvailable) showMessage(err.message);
       else showMessage("Couldn't load this diagram.", () => void start());
