@@ -20,7 +20,7 @@ import PatternPicker from './PatternPicker';
 import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
 import { commonShape } from '../../editor/shapeChoice';
 import { isNote } from '../../editor/notes';
-import { applyFont, commonFormat, formatTexts } from '../../editor/textFormat';
+import { applyFont, commonFormat, formatTexts, inkChange } from '../../editor/textFormat';
 import { FormatButtons } from './TextFormatBar';
 import {
   ArrangeButtons,
@@ -558,7 +558,14 @@ export default function StylePanel({
           colors={STROKE_COLORS}
           role="stroke"
           value={strokeColor}
-          onChange={(color) => applyToAll({ strokeColor: color }, 'strokeColor')}
+          onChange={(color) =>
+            applyEach(
+              targets,
+              (el) => inkChange(el, color),
+              { strokeColor: color },
+              'strokeColor',
+            )
+          }
         />
       </Section>
       )}
@@ -572,6 +579,7 @@ export default function StylePanel({
           colors={BACKGROUND_COLORS}
           role="fill"
           value={backgroundColor}
+          onPaper={onlyNotes}
           onChange={setBackground}
         />
       </Section>
@@ -709,6 +717,7 @@ export default function StylePanel({
                 label="Text colour"
                 colors={STROKE_COLORS}
                 role="stroke"
+                onPaper={onlyNotes}
                 value={
                   textTargets.every((t) => t.strokeColor === textTargets[0].strokeColor)
                     ? textTargets[0].strokeColor
@@ -716,7 +725,7 @@ export default function StylePanel({
                 }
                 // Not the next shape's outline: only these labels change
                 onChange={(color) =>
-                  applyEach(textTargets, () => ({ strokeColor: color }), {}, 'labelColour')
+                  applyEach(textTargets, (el) => inkChange(el, color), {}, 'labelColour')
                 }
               />
             </Section>

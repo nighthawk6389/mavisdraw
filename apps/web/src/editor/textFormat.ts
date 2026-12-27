@@ -17,7 +17,7 @@ import { isLinear, sizeToFitLabel } from '../stores/elementBindings';
 import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
-import { measureText } from '../utils/fonts';
+import { fontLoaded, measureText, whenFontsReady } from '../utils/fonts';
 import { wrappedTextHeight, wrappedTextSize } from '../utils/textLayout';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 import { isLockedIn } from './styleChanges';
@@ -46,7 +46,7 @@ export function fittedText(el: TextElement, change: Partial<TextElement>): Updat
     : undefined;
   const onConnector = !!container && isLinear(container);
 
-  if (!el.containerId && el.autoResize === false) {
+  if (!el.containerId && next.autoResize === false) {
     // Free text with a width of its own: wraps at it, as tall as it needs
     const height = wrappedTextHeight(text, el.width, fontSize, fontFamily, lineHeight, runs);
     return [own({ height: Math.max(height, fontSize * lineHeight) })];
@@ -109,9 +109,10 @@ function selectedTexts(): TextElement[] {
   return textsOf([...selectedIds].flatMap((id) => elements.get(id) ?? []));
 }
 
-/** What all of these texts are: bold, italic…, a kind of list. */
+/** What all of these texts are: bold, italic…, a kind of list, on what colour of marker pen. */
 export function commonFormat(texts: readonly TextElement[]): Record<TextMark, boolean> & {
   list: ListKind | null;
+  highlight: string | null;
 } {
   const looks = texts.map((t) => rangeFormat(textRuns(t)));
   const lists = new Set(texts.map((t) => listKind(t.text)));
@@ -119,8 +120,13 @@ export function commonFormat(texts: readonly TextElement[]): Record<TextMark, bo
   return {
     bold: all('bold'),
     italic: all('italic'),
+    underline: all('underline'),
     strike: all('strike'),
     code: all('code'),
+    highlight:
+      looks.length > 0 && looks.every((l) => l.highlight === looks[0].highlight)
+        ? looks[0].highlight
+        : null,
     list: lists.size === 1 ? [...lists][0] : null,
   };
 }
@@ -169,6 +175,31 @@ export function toggleListFormat(kind: ListKind, texts = selectedTexts()): boole
   });
 }
 
+/** Free text as wide as its words, or wrapping at the width it has now. One undo step. */
+export function setAutoWidth(texts: readonly TextElement[], auto: boolean): void {
+  const open = editableNow(texts).filter((t) => (t.autoResize === false) === auto);
+  if (open.length === 0) return;
+  refit(
+    open.map((el) => ({ el, change: { autoResize: auto } })),
+    `autoWidth:${open.map((t) => t.id).join()}:${Date.now()}`,
+  );
+}
+
+/** A marker pen over whole texts (null: none). */
+export function highlightTexts(highlight: string | null, texts = selectedTexts()): boolean {
+  return reformat(texts, (t) => formatted(formatRange(textRuns(t), { highlight })));
+}
+
+/**
+ * A colour for all of a text: words given one of their own take it too, as
+ * in Figma or a document.
+ */
+export function inkChange(el: MavisElement, strokeColor: string): Partial<MavisElement> {
+  if (el.type !== 'text' || !el.runs?.some((r) => r?.color)) return { strokeColor };
+  const { runs } = formatted(formatRange(textRuns(el), { color: null }));
+  return { strokeColor, runs } as Partial<TextElement> as Partial<MavisElement>;
+}
+
 export const isTextMark = (format: TextMark | ListKind): format is TextMark =>
   (TEXT_MARKS as readonly string[]).includes(format);
 
@@ -187,10 +218,16 @@ export function applyFont(
   undoKey: string,
 ): void {
   useStylePrefs.getState().remember(font);
-  const open = editableNow(texts);
-  if (open.length > 0)
-    refit(
-      open.map((el) => ({ el, change: font })),
-      undoKey,
-    );
+  const change = () => {
+    const open = editableNow(texts);
+    if (open.length > 0)
+      refit(
+        open.map((el) => ({ el, change: font })),
+        undoKey,
+      );
+  };
+  // Measured in its own glyphs: a face nothing here used yet has to load first
+  if (font.fontFamily && !fontLoaded(font.fontFamily)) {
+    void whenFontsReady([font.fontFamily]).then(change);
+  } else change();
 }

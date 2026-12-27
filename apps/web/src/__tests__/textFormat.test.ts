@@ -4,7 +4,10 @@ import * as actions from '../editor/actions';
 import {
   applyFont,
   commonFormat,
+  highlightTexts,
+  inkChange,
   isBlank,
+  setAutoWidth,
   toggleFormat,
   toggleListFormat,
 } from '../editor/textFormat';
@@ -93,6 +96,44 @@ describe('formatting what is selected', () => {
   it('takes markers with nothing after them for no text', () => {
     expect(isBlank('• \n   1. ')).toBe(true);
     expect(isBlank('• a')).toBe(false);
+  });
+});
+
+describe('colours and widths', () => {
+  const runs = [{ text: 'pay ' }, { text: 'now', color: '#e03131' }];
+
+  it('a marker pen goes over all of a text, beside its words’ colours', () => {
+    const { label } = labelled('pay now', { runs });
+    expect(highlightTexts('#ffec99', [text(label)])).toBe(true);
+    expect(text(label).runs).toEqual([
+      { text: 'pay ', highlight: '#ffec99' },
+      { text: 'now', color: '#e03131', highlight: '#ffec99' },
+    ]);
+    expect(commonFormat([text(label)]).highlight).toBe('#ffec99');
+    highlightTexts(null, [text(label)]);
+    expect(text(label).runs).toEqual(runs);
+    expect(commonFormat([text(label)]).highlight).toBeNull();
+  });
+
+  it('a colour for the whole text is every word’s; a shape only takes its outline’s', () => {
+    const { box, label } = labelled('pay now', { runs });
+    expect(inkChange(text(label), '#1971c2')).toEqual({ strokeColor: '#1971c2', runs: undefined });
+    expect(inkChange(get(box), '#1971c2')).toEqual({ strokeColor: '#1971c2' });
+  });
+
+  it('free text wraps at its own width, or is as wide as its words', () => {
+    const free = {
+      ...store().createElement('text', D, 0, 0, 60, 25),
+      text: 'as wide as all of its words',
+      autoResize: false,
+    } as TextElement;
+    store().addElement(free);
+    setAutoWidth([text(free.id)], true);
+    expect(text(free.id).autoResize).toBe(true);
+    expect(text(free.id).width).toBeGreaterThan(60);
+    const wide = text(free.id).width;
+    setAutoWidth([text(free.id)], false);
+    expect(text(free.id)).toMatchObject({ autoResize: false, width: wide });
   });
 });
 

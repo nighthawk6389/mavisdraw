@@ -267,7 +267,7 @@ export default function ExportDialog() {
         }
 
         case 'pdf': {
-          await whenFontsReady();
+          await whenFontsReady(['hand-drawn', 'serif', 'rounded']);
           const renderer = new CanvasRenderer(
             document.createElement('canvas'),
             document.createElement('canvas'),

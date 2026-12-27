@@ -3,8 +3,29 @@ import { mockAuthAndOpenEditor } from './helpers/auth';
 
 /** Bold, italic and lists: while writing, and on what's selected. */
 
-type Run = { text: string; bold?: boolean; italic?: boolean; link?: string };
-type El = { id: string; type: string; text?: string; runs?: Run[]; height: number };
+type Run = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+  highlight?: string;
+  link?: string;
+};
+type El = {
+  id: string;
+  type: string;
+  text?: string;
+  runs?: Run[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  strokeColor: string;
+  fontFamily?: string;
+  fontSize?: number;
+  autoResize?: boolean;
+};
 const elements = (page: Page) =>
   page.evaluate(() =>
     (
@@ -387,4 +408,133 @@ test('on a phone, the buttons stay on the screen', async ({ page }) => {
   await finish(page);
   await page.getByRole('button', { name: 'Text format' }).click();
   await inside((await page.getByTestId('text-format-popover').boundingBox())!);
+});
+
+test.describe('colours, marker pens and fonts', () => {
+  test.beforeEach(({ page }) => mockAuthAndOpenEditor(page));
+
+  test('some of the words, while writing them', async ({ page }) => {
+    await draw(page, 'r', [300, 250], [560, 400]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('pay and ship');
+    await page.keyboard.press(`${mod}+Shift+ArrowLeft`);
+    await bar(page).getByRole('button', { name: 'Text colour' }).click();
+    // One after another, on the same words: they stay selected, and the text keeps the keyboard
+    await bar(page).getByRole('button', { name: 'Words: Red' }).click();
+    await bar(page).getByRole('button', { name: 'Highlight: Yellow' }).click();
+    await expect(editor(page)).toBeFocused();
+    await expect(bar(page).getByRole('button', { name: 'Words: Red' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.keyboard.press(`${mod}+u`);
+    await finish(page);
+    expect((await label(page))!.runs).toEqual([
+      { text: 'pay and ' },
+      { text: 'ship', underline: true, color: '#e03131', highlight: '#ffec99' },
+    ]);
+
+    // Opened again it looks the same, and can be taken off
+    await page.keyboard.press('Enter');
+    const ship = editor(page).locator('span', { hasText: 'ship' });
+    await expect(ship).toHaveCSS('color', 'rgb(224, 49, 49)');
+    await expect(ship).toHaveCSS('background-color', 'rgb(255, 236, 153)');
+    await page.keyboard.press(`${mod}+a`);
+    await bar(page).getByRole('button', { name: 'Text colour' }).click();
+    await bar(page).getByRole('button', { name: 'Words: as the rest' }).click();
+    await bar(page).getByRole('button', { name: 'Highlight: none' }).click();
+    await page.keyboard.press(`${mod}+u`);
+    await page.keyboard.press(`${mod}+u`);
+    await finish(page);
+    expect((await label(page))!.runs).toBeUndefined();
+  });
+
+  test('all of it, from the toolbar: a new colour is every word’s', async ({ page }) => {
+    await draw(page, 'r', [300, 250], [560, 400]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('pay now');
+    await page.keyboard.press(`${mod}+Shift+ArrowLeft`);
+    await bar(page).getByRole('button', { name: 'Text colour' }).click();
+    await bar(page).getByRole('button', { name: 'Words: Red' }).click();
+    await finish(page);
+
+    await page.getByRole('button', { name: 'Text format' }).click();
+    const popover = page.getByTestId('text-format-popover');
+    await popover.getByRole('button', { name: 'Highlight: Green' }).click();
+    expect((await label(page))!.runs).toEqual([
+      { text: 'pay ', highlight: '#b2f2bb' },
+      { text: 'now', color: '#e03131', highlight: '#b2f2bb' },
+    ]);
+    await popover.getByRole('button', { name: 'Text colour: Blue' }).click();
+    expect(await label(page)).toMatchObject({
+      strokeColor: '#1971c2',
+      runs: [{ text: 'pay now', highlight: '#b2f2bb' }],
+    });
+  });
+
+  test('a colour typed in is there to use again', async ({ page }) => {
+    await draw(page, 'r', [300, 250], [460, 350]);
+    const fill = page.getByRole('button', { name: 'Fill colour', exact: true });
+    await fill.click();
+    const hex = page.getByRole('textbox', { name: 'Fill colour (hex)' });
+    await hex.fill('#123456');
+    await hex.press('Enter');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    await draw(page, 'e', [600, 250], [760, 350]);
+    await fill.click();
+    await page.getByRole('button', { name: 'Fill colour: Light green' }).click();
+    await page.getByRole('button', { name: 'Fill colour: #123456' }).click();
+    const [, ellipse] = (await elements(page)) as (El & { backgroundColor: string })[];
+    expect(ellipse.backgroundColor).toBe('#123456');
+  });
+
+  test('a serif font, measured in its own letters', async ({ page }) => {
+    await page.keyboard.press('t');
+    const b = (await page.locator('canvas').last().boundingBox())!;
+    await page.mouse.click(b.x + 400, b.y + 300);
+    await page.keyboard.type('Architecture overview');
+    await finish(page);
+    const before = (await label(page))!;
+    // Level with where it was clicked
+    expect(Math.abs(before.y + before.height / 2 - 300)).toBeLessThan(2);
+
+    await page.getByRole('button', { name: 'Text format' }).click();
+    await page.getByTestId('text-format-popover').getByRole('combobox', { name: 'Font' }).click();
+    await page.getByRole('option', { name: 'Serif', exact: true }).click();
+    await expect.poll(async () => (await label(page))!.fontFamily).toBe('serif');
+    const drawn = await page.evaluate(() => {
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = '20px Lora';
+      return ctx.measureText('Architecture overview').width;
+    });
+    expect((await label(page))!.width).toBeCloseTo(drawn + 10, 0);
+  });
+});
+
+test.describe('a text box drawn to a width', () => {
+  test.beforeEach(({ page }) => mockAuthAndOpenEditor(page));
+
+  test('wraps its words there, as they’re typed and after', async ({ page }) => {
+    await draw(page, 't', [300, 200], [460, 260]);
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type('Everything the checkout service talks to');
+    expect((await editor(page).boundingBox())!.width).toBeCloseTo(160, 0);
+    await finish(page);
+    const text = (await label(page))!;
+    expect(text).toMatchObject({ autoResize: false });
+    expect(Math.round(text.width)).toBe(160);
+    expect(text.height).toBeGreaterThan(text.fontSize! * 1.25 * 2);
+
+    // As wide as its words, from the toolbar; and back
+    await page.getByRole('button', { name: 'Text format' }).click();
+    const popover = page.getByTestId('text-format-popover');
+    await popover.getByRole('button', { name: 'As wide as its words' }).click();
+    const wide = (await label(page))!;
+    expect(wide.width).toBeGreaterThan(300);
+    expect(wide.height).toBeCloseTo(wide.fontSize! * 1.25, 0);
+    await page.keyboard.press(`${mod}+z`);
+    expect(Math.round((await label(page))!.width)).toBe(160);
+  });
 });

@@ -32,6 +32,16 @@ export const BACKGROUND_COLORS: Swatch[] = [
   { value: '#ffffff', name: 'White' },
 ];
 
+/** Marker pens: light enough to read any ink on. */
+export const HIGHLIGHT_COLORS: Swatch[] = [
+  { value: '#ffec99', name: 'Yellow' },
+  { value: '#b2f2bb', name: 'Green' },
+  { value: '#a5d8ff', name: 'Blue' },
+  { value: '#fcc2d7', name: 'Pink' },
+  { value: '#ffd8a8', name: 'Orange' },
+  { value: '#d0bfff', name: 'Violet' },
+];
+
 /** The fill a shape gets when a fill style is picked while it has no colour. */
 export const DEFAULT_FILL = '#a5d8ff';
 

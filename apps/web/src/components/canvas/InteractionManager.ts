@@ -78,6 +78,8 @@ export type InteractionMode =
   | 'idle'
   | 'panning'
   | 'creating'
+  /** The text tool, pressed over nothing: a click writes there, a drag draws the text's width. */
+  | 'placing-text'
   | 'creating-from-anchor'
   | 'dragging'
   | 'resizing'
@@ -290,6 +292,9 @@ function scaledText(text: TextElement, scale: number): Partial<TextElement> {
     height: Math.max(1, text.height * k),
   };
 }
+
+/** A text box drawn narrower than this (screen pixels) is a click. */
+const MIN_TEXT_BOX_PX = 24;
 
 /** Text never shrinks below this while resizing (px). */
 const MIN_FONT_SIZE = 4;
@@ -656,6 +661,7 @@ export class InteractionManager {
         return this.dragActive;
       case 'resizing':
       case 'selecting':
+      case 'placing-text':
       case 'lasso':
       case 'creating-from-anchor':
       case 'rebinding-endpoint':
@@ -1095,7 +1101,9 @@ export class InteractionManager {
       } else if (hitElement && this.editLabelOf(hitElement, elements)) {
         // editing its label
       } else {
-        this.createTextAt(canvasPoint);
+        this.mode = 'placing-text';
+        this.creationOrigin = canvasPoint;
+        return;
       }
       if (!this.callbacks.isToolLocked()) {
         this.callbacks.resetToSelect();
@@ -1242,6 +1250,17 @@ export class InteractionManager {
       case 'selecting': {
         this.callbacks.updateSelectionBox(canvasPoint);
         this.updateMarqueeSelection(canvasPoint);
+        break;
+      }
+
+      case 'placing-text': {
+        if (!this.dragActive) {
+          const now = { x: screenX, y: screenY };
+          if (!exceedsDragThreshold(this.startScreenPoint, now, this.pointerType)) break;
+          this.dragActive = true;
+          this.callbacks.startSelectionBox(this.creationOrigin);
+        }
+        this.callbacks.updateSelectionBox(canvasPoint);
         break;
       }
 
@@ -1564,6 +1583,25 @@ export class InteractionManager {
           this.callbacks.getViewport().screenToCanvas(this.lastScreenPoint.x, this.lastScreenPoint.y),
         );
         this.callbacks.endSelectionBox();
+        break;
+      }
+
+      case 'placing-text': {
+        const from = this.creationOrigin;
+        const viewport = this.callbacks.getViewport();
+        const to = viewport.screenToCanvas(this.lastScreenPoint.x, this.lastScreenPoint.y);
+        this.callbacks.endSelectionBox();
+        // Too narrow to write in: a click whose hand shook
+        const wide = Math.abs(to.x - from.x) >= MIN_TEXT_BOX_PX / viewport.getViewport().zoom;
+        if (this.dragActive && wide) {
+          this.createTextAt(
+            { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y) },
+            Math.abs(to.x - from.x),
+          );
+        } else {
+          this.createTextAt(from);
+        }
+        if (!this.callbacks.isToolLocked()) this.callbacks.resetToSelect();
         break;
       }
 
@@ -2039,9 +2077,27 @@ export class InteractionManager {
     this.editLabelOf(element, this.callbacks.getElements());
   }
 
-  /** New text at a point, ready to type into. */
-  private createTextAt(canvasPoint: Point): void {
-    const newText = this.callbacks.createElement('text', this.diagramId, canvasPoint.x, canvasPoint.y, 200, 30);
+  /**
+   * New text, ready to type into: its first line level with the point it was
+   * clicked at, as wide as its words; or in the width drawn for it, where
+   * its words wrap.
+   */
+  private createTextAt(at: Point, width?: number): void {
+    const newText = this.callbacks.createElement(
+      'text',
+      this.diagramId,
+      at.x,
+      at.y,
+      width ?? 200,
+      30,
+    ) as TextElement;
+    const line = newText.fontSize * newText.lineHeight;
+    if (width) {
+      // (Its box grows downwards from where it was drawn)
+      Object.assign(newText, { autoResize: false, height: line, verticalAlign: 'top' });
+    } else {
+      newText.y -= line / 2;
+    }
     this.callbacks.addElement(newText);
     this.callbacks.select(newText.id);
     this.callbacks.startTextEditing(newText, true);

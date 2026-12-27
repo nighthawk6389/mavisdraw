@@ -169,13 +169,15 @@ describe('InteractionManager', () => {
   });
 
   describe('text tool', () => {
-    it('creates text element on pointer down and starts editing', () => {
+    it('writes where it’s clicked, once the button is let go', () => {
       const callbacks = createMockCallbacks({
         getActiveTool: () => 'text' as any,
       });
       const mgr = new InteractionManager(callbacks, 'd1');
 
       mgr.onPointerDown(200, 200, { button: 0, shiftKey: false });
+      expect(callbacks.createElement).not.toHaveBeenCalled();
+      mgr.onPointerUp(200, 200);
 
       expect(callbacks.createElement).toHaveBeenCalledWith(
         'text',
@@ -197,7 +199,35 @@ describe('InteractionManager', () => {
       const mgr = new InteractionManager(callbacks, 'd1');
 
       mgr.onPointerDown(200, 200, { button: 0, shiftKey: false });
+      mgr.onPointerUp(200, 200);
       expect(callbacks.resetToSelect).toHaveBeenCalled();
+    });
+
+    it('a drag draws the width its words wrap at, whichever way it goes', () => {
+      const callbacks = createMockCallbacks({ getActiveTool: () => 'text' as any });
+      const mgr = new InteractionManager(callbacks, 'd1');
+      mgr.onPointerDown(400, 300, { button: 0, shiftKey: false });
+      mgr.onPointerMove(300, 260);
+      mgr.onPointerMove(160, 240);
+      mgr.onPointerUp(160, 240);
+      expect(callbacks.createElement).toHaveBeenCalledTimes(1);
+      expect(callbacks.createElement).toHaveBeenCalledWith('text', 'd1', 160, 240, 240, 30);
+      expect(callbacks.addElement).toHaveBeenCalledWith(
+        expect.objectContaining({ autoResize: false, verticalAlign: 'top' }),
+      );
+      expect(callbacks.endSelectionBox).toHaveBeenCalled();
+    });
+
+    it('a drag too narrow to write in is a click', () => {
+      const callbacks = createMockCallbacks({ getActiveTool: () => 'text' as any });
+      const mgr = new InteractionManager(callbacks, 'd1');
+      mgr.onPointerDown(200, 200, { button: 0, shiftKey: false });
+      mgr.onPointerMove(212, 260);
+      mgr.onPointerUp(212, 260);
+      expect(callbacks.createElement).toHaveBeenCalledWith('text', 'd1', 200, 200, 200, 30);
+      expect(callbacks.addElement).toHaveBeenCalledWith(
+        expect.not.objectContaining({ autoResize: false }),
+      );
     });
   });
 

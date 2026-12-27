@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  Baseline,
   Bold,
   Code,
   Italic,
@@ -8,6 +9,7 @@ import {
   List,
   ListOrdered,
   Strikethrough,
+  Underline,
   type LucideIcon,
 } from 'lucide-react';
 import { PLAIN_FORMAT, type ListKind, type TextMark } from '@mavisdraw/math';
@@ -20,12 +22,16 @@ import { getVisualBounds } from '../canvas/HitTesting';
 import LinkPicker from '../links/LinkPicker';
 import IconButton from '../ui/IconButton';
 import { placeBar } from './placeToolbar';
+import { Swatches } from './ColorPicker';
+import { isNote } from '../../editor/notes';
+import { HIGHLIGHT_COLORS, STROKE_COLORS } from '../../editor/styleChanges';
 
 type Format = TextMark | ListKind;
 
 const BUTTONS: { format: Format; label: string; keys: string; icon: LucideIcon }[] = [
   { format: 'bold', label: 'Bold', keys: 'Mod+B', icon: Bold },
   { format: 'italic', label: 'Italic', keys: 'Mod+I', icon: Italic },
+  { format: 'underline', label: 'Underline', keys: 'Mod+U', icon: Underline },
   { format: 'strike', label: 'Strikethrough', keys: 'Mod+Shift+X', icon: Strikethrough },
   { format: 'code', label: 'Code', keys: 'Mod+E', icon: Code },
   { format: 'bullet', label: 'Bulleted list', keys: 'Mod+Shift+8', icon: List },
@@ -80,6 +86,8 @@ export default function TextFormatBar({
   const [format, setFormat] = useState<FieldFormat>(NONE);
   /** The words being given a link, while its box is open. */
   const [linking, setLinking] = useState<LinkTarget | null>(null);
+  const [colouring, setColouring] = useState(false);
+  const onNote = useElementsStore((s) => isNote(s.elements.get(aroundId)));
   const linkOpen = linking !== null;
   const ref = useRef<HTMLDivElement>(null);
 
@@ -161,8 +169,8 @@ export default function TextFormatBar({
       observer.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-    // (Its link box is placed as it opens)
-  }, [field, aroundId, canvasRef, linkOpen]);
+    // (What opens from it is placed as it opens)
+  }, [field, aroundId, canvasRef, linkOpen, colouring]);
 
   const done = () => {
     field.root.focus({ preventScroll: true });
@@ -193,14 +201,62 @@ export default function TextFormatBar({
         onPick={(picked) => (isTextMark(picked) ? field.toggle(picked) : field.toggleList(picked))}
       />
       <IconButton
+        label="Text colour"
+        icon={Baseline}
+        tipSide="top"
+        pressed={!!format.color || !!format.highlight}
+        aria-expanded={colouring}
+        onClick={() => {
+          setLinking(null);
+          setColouring(!colouring);
+        }}
+      />
+      <IconButton
         label="Link"
         shortcut={shortcut('Mod+K')}
         icon={Link2}
         tipSide="top"
         pressed={!!format.link}
         aria-expanded={!!linking}
-        onClick={() => (linking ? done() : setLinking(field.linkTarget()))}
+        onClick={() => {
+          setColouring(false);
+          if (linking) done();
+          else setLinking(field.linkTarget());
+        }}
       />
+      {colouring && (
+        // Pressing here leaves the words selected, to try one colour after another
+        <div data-popover className="ui-popover absolute w-56 overflow-y-auto p-2.5">
+          <p className="mb-1 text-[11px] font-medium text-ui-subtle">Words</p>
+          <Swatches
+            label="Words"
+            colors={STROKE_COLORS}
+            role="stroke"
+            onPaper={onNote}
+            value={format.color}
+            none={{
+              name: 'As the rest',
+              current: !format.color,
+              onPick: () => field.setLook({ color: null }),
+            }}
+            onPick={(color) => field.setLook({ color })}
+          />
+          <p className="mb-1 mt-2.5 text-[11px] font-medium text-ui-subtle">Highlight</p>
+          <Swatches
+            label="Highlight"
+            colors={HIGHLIGHT_COLORS}
+            role="fill"
+            onPaper={onNote}
+            value={format.highlight}
+            none={{
+              name: 'None',
+              current: !format.highlight,
+              onPick: () => field.setLook({ highlight: null }),
+            }}
+            onPick={(highlight) => field.setLook({ highlight })}
+          />
+        </div>
+      )}
       {linking && (
         <div data-popover className="ui-popover absolute w-72 overflow-y-auto p-2">
           <LinkPicker

@@ -33,13 +33,22 @@ import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { styleColor } from '../../editor/canvasStyle';
 import * as actions from '../../editor/actions';
 import { isNote } from '../../editor/notes';
-import { applyFont, commonFormat, formatTexts, textsOf } from '../../editor/textFormat';
+import {
+  applyFont,
+  commonFormat,
+  formatTexts,
+  highlightTexts,
+  inkChange,
+  setAutoWidth,
+  textsOf,
+} from '../../editor/textFormat';
 import {
   applyStyle,
   BACKGROUND_COLORS,
   common,
   FILLABLE,
   fillChange,
+  HIGHLIGHT_COLORS,
   STROKE_COLORS,
 } from '../../editor/styleChanges';
 import LinkPicker from '../links/LinkPicker';
@@ -48,7 +57,7 @@ import { shortcut } from '../../utils/platform';
 import { unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
 import Select from '../ui/Select';
-import ColorPicker from './ColorPicker';
+import ColorPicker, { Swatches } from './ColorPicker';
 import { selectionStyleKey } from './StylePanel';
 import { placeBar } from './placeToolbar';
 import { FormatButtons } from './TextFormatBar';
@@ -58,6 +67,7 @@ import {
   ArrangeButtons,
   ArrowheadIcon,
   Arrowheads,
+  Choice,
   FONT_FAMILIES,
   ROUTING_MODES,
   StrokeStyles,
@@ -291,7 +301,8 @@ export default function SelectionToolbar({
   });
   const linkable = selected.length === 1 ? selected[0] : null;
   const onlyText = selected.every((el) => el.type === 'text');
-  const fillName = selected.every(isNote) ? 'Note colour' : 'Fill colour';
+  const onlyNotes = selected.every(isNote);
+  const fillName = onlyNotes ? 'Note colour' : 'Fill colour';
   const strokeName = onlyText ? 'Text colour' : 'Line colour';
   const fill = common(fillable, (el) => (el.fillStyle === 'none' ? 'none' : el.backgroundColor));
   const stroke = common(inked, (el) => el.strokeColor);
@@ -412,6 +423,7 @@ export default function SelectionToolbar({
             <SwatchButton
               label={fillName}
               open={picking === 'fill'}
+              onPaper={onlyNotes}
               color={
                 fill === null
                   ? null
@@ -608,7 +620,7 @@ export default function SelectionToolbar({
         </Popover>
       )}
       {picking === 'text' && written.length > 0 && !locked && (
-        <Popover className="w-56 p-2" testId="text-format-popover">
+        <Popover className="w-64 p-2" testId="text-format-popover">
           <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
           <div className="mt-1.5 flex flex-wrap gap-2">
             <TextAligns
@@ -622,6 +634,26 @@ export default function SelectionToolbar({
               />
             )}
           </div>
+          {onlyText && (
+            <Field label="Width">
+              <div className="flex gap-1">
+                <Choice
+                  label="As wide as its words"
+                  pressed={written.every((t) => t.autoResize !== false)}
+                  onClick={() => setAutoWidth(written, true)}
+                >
+                  Auto
+                </Choice>
+                <Choice
+                  label="Wraps at its own width"
+                  pressed={written.every((t) => t.autoResize === false)}
+                  onClick={() => setAutoWidth(written, false)}
+                >
+                  Wrap
+                </Choice>
+              </div>
+            </Field>
+          )}
           {/* Text on its own is coloured from the toolbar itself */}
           {!onlyText && (
             <Field label="Text colour">
@@ -630,11 +662,29 @@ export default function SelectionToolbar({
                 colors={STROKE_COLORS}
                 role="stroke"
                 value={common(written, (t) => t.strokeColor)}
+                onPaper={onlyNotes}
                 // Not the next shape's outline: only these words change
-                onChange={(color) => setText({ strokeColor: color }, {})}
+                onChange={(color) =>
+                  applyStyle(written, (el) => inkChange(el, color), {}, undoKey('text-strokeColor'))
+                }
               />
             </Field>
           )}
+          <Field label="Highlight">
+            <Swatches
+              label="Highlight"
+              colors={HIGHLIGHT_COLORS}
+              role="fill"
+              value={look.highlight}
+              onPaper={onlyNotes}
+              none={{
+                name: 'None',
+                current: !look.highlight,
+                onPick: () => highlightTexts(null, written),
+              }}
+              onPick={(color) => highlightTexts(color, written)}
+            />
+          </Field>
           <Field label="Font">
             <Select
               label="Font"
@@ -656,6 +706,7 @@ export default function SelectionToolbar({
             colors={BACKGROUND_COLORS}
             role="fill"
             value={common(fillable, (el) => el.backgroundColor)}
+            onPaper={onlyNotes}
             onChange={(color) => {
               const { changesFor, remembered } = fillChange(color);
               applyStyle(fillable, changesFor, remembered, undoKey('backgroundColor'));
@@ -673,7 +724,7 @@ export default function SelectionToolbar({
             onChange={(color) =>
               applyStyle(
                 inked,
-                () => ({ strokeColor: color }),
+                (el) => inkChange(el, color),
                 { strokeColor: color },
                 undoKey('strokeColor'),
               )
@@ -780,12 +831,14 @@ const MIXED = 'conic-gradient(#ffc9c9, #ffec99, #b2f2bb, #a5d8ff, #d0bfff, #ffc9
 function SwatchButton({
   label,
   color,
+  onPaper = false,
   ring = false,
   open,
   onClick,
 }: {
   label: string;
   color: string | null;
+  onPaper?: boolean;
   /** An outline's colour: a ring rather than a dot */
   ring?: boolean;
   open: boolean;
@@ -796,7 +849,7 @@ function SwatchButton({
     <MenuButton label={label} open={open} onClick={onClick}>
       <span
         aria-hidden="true"
-        className="mavis-color flex size-[18px] items-center justify-center rounded-full ring-1 ring-inset ring-black/15"
+        className={`${onPaper ? '' : 'mavis-color'} flex size-[18px] items-center justify-center rounded-full ring-1 ring-inset ring-black/15`}
         style={{ background }}
       >
         {ring && <span className="size-2 rounded-full bg-ui-surface" />}

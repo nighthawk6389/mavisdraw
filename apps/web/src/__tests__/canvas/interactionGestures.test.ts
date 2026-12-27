@@ -91,7 +91,7 @@ function harness(initial: MavisElement[], options: { tool?: Tool; selected?: str
           endArrowhead: 'arrow',
         } as LinearElement;
       }
-      return base;
+      return type === 'text' ? { ...base, type, fontSize: 20, lineHeight: 1.25 } : base;
     }),
     addElement: vi.fn((el: MavisElement) => {
       elements.set(el.id, el);
@@ -906,8 +906,9 @@ describe('starting to type', () => {
     const h = harness([rect('a', 100, 100, 100, 60)]);
     dblclick(h, 400, 300);
     expect(h.callbacks.createElement).toHaveBeenCalledWith('text', 'd1', 400, 300, 200, 30);
+    // Its line's middle where the pointer is
     expect(h.callbacks.startTextEditing).toHaveBeenCalledWith(
-      expect.objectContaining({ x: 400, y: 300 }),
+      expect.objectContaining({ x: 400, y: 300 - 12.5 }),
       true,
     );
   });

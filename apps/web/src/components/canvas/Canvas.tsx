@@ -34,7 +34,7 @@ const DiffOverlay = lazyPanel(() => import('../version/DiffOverlay'), 'Comparing
 import { useCommentsStore } from '../../stores/commentsStore';
 import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
-import { cssFont, whenFontsReady } from '../../utils/fonts';
+import { cssFont, onFontsLoaded, whenFontsReady } from '../../utils/fonts';
 import { listLines } from '../../utils/textLayout';
 import { CONNECTOR_LABEL_WIDTH, linkInk } from '@mavisdraw/math';
 import { isLinear } from '../../stores/elementBindings';
@@ -81,6 +81,8 @@ import type {
 } from '@mavisdraw/types';
 import { useThemeStore } from '../../stores/themeStore';
 import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
+import { styleColor } from '../../editor/canvasStyle';
+import { keptInDark } from '../../editor/darkCanvas';
 import CanvasAnnouncer from './CanvasAnnouncer';
 import TextFormatBar from '../toolbar/TextFormatBar';
 import { RichTextField } from '../../editor/richTextField';
@@ -965,10 +967,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     };
 
     // Repaint once the bundled hand-drawn font has loaded
-    whenFontsReady().then(() => {
+    const redrawText = () => {
       renderer.clearTextLayoutCache();
       renderer.invalidateStatic(true);
-    });
+    };
+    whenFontsReady().then(redrawText);
+    // …and any other, once something in the diagram uses it
+    const stopFonts = onFontsLoaded(redrawText);
 
     renderer.startRenderLoop(
       () => computeElementList(false),
@@ -1170,6 +1175,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       renderer.onViewportChange = null;
       uninstallTestHooks();
       uninstallUndoReveal();
+      stopFonts();
       renderer.destroy();
       rendererRef.current = null;
     };
@@ -1551,6 +1557,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     };
     const field = new RichTextField(editor, {
       onChange: streamTextEdit,
+      ink: (color, role) => {
+        const on = labelNow()?.containerId;
+        const paper = !!on && isNote(useElementsStore.getState().elements.get(on));
+        return shownInk(color, role, paper);
+      },
       placeLists: (value) => {
         const label = labelNow();
         const zoom = rendererRef.current?.getViewport().getViewport().zoom ?? 1;
@@ -2049,6 +2060,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       (!!container && !isLinear(container)) || (!container && textEl.autoResize === false);
     const onConnector = !!container && isLinear(container);
     const vertical = textEl.verticalAlign ?? 'top';
+    const ink = shownInk(textEl.strokeColor, 'stroke', isNote(container));
 
     return {
       frame: {
@@ -2081,8 +2093,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         minWidth: inShape ? undefined : `${Math.max(4, textEl.fontSize * zoom * 0.6)}px`,
         minHeight: `${textEl.fontSize * textEl.lineHeight * zoom}px`,
         font: cssFont(textEl.fontSize * zoom, textEl.fontFamily),
-        color: textEl.strokeColor,
-        '--link-ink': linkInk(textEl.strokeColor),
+        color: ink,
+        '--link-ink': linkInk(ink),
         textAlign: textEl.textAlign,
         outline: 'none',
         // An edge that takes no room: the text wraps at exactly the label's width
@@ -2099,7 +2111,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         // A word too long for the shape breaks, as the canvas draws it (wrapLines)
         overflowWrap: inShape || onConnector ? 'anywhere' : 'normal',
         lineHeight: `${textEl.lineHeight}`,
-        caretColor: textEl.strokeColor,
+        caretColor: ink,
       },
     };
   };
@@ -2229,6 +2241,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 }
 
 // ─── Utility ──────────────────────────────────────────────────
+
+/** A colour of the text being written, as the canvas draws it for this person now. */
+function shownInk(color: string, role: 'stroke' | 'fill', onNote: boolean): string {
+  const styled = styleColor(color, role, useCanvasStyleStore.getState().style);
+  const kept = onNote && useThemeStore.getState().theme === 'dark';
+  return kept ? keptInDark(styled, role) : styled;
+}
 
 /** The width a text wraps at (canvas units): none for free text as wide as its words. */
 function wrapWidthOf(text: TextElement): number {

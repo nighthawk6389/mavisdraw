@@ -160,6 +160,8 @@ export function StrokeStyles({
 export const FONT_FAMILIES: { value: FontFamily; label: string }[] = [
   { value: 'hand-drawn', label: 'Hand-drawn' },
   { value: 'sans-serif', label: 'Sans-serif' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'rounded', label: 'Rounded' },
   { value: 'monospace', label: 'Monospace' },
 ];
 

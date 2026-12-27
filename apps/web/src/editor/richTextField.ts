@@ -8,6 +8,7 @@ import {
   indentList,
   lineRanges,
   linkAt,
+  linkInk,
   listKind,
   listMarker,
   parseLink,
@@ -54,6 +55,8 @@ export interface FieldOptions {
    * its marker hangs out of that, in pixels; null for a line in no list.
    */
   placeLists: (text: FormattedText) => (ListPlace | null)[];
+  /** A colour as the canvas draws it for this person (its look can have its own). */
+  ink?: (color: string, role: 'stroke' | 'fill') => string;
 }
 
 export interface ListPlace {
@@ -243,15 +246,19 @@ export class RichTextField {
 
   /** Bold, italic…, for what's selected or what's typed next. */
   toggle(what: TextMark): void {
+    this.setLook({ [what]: !this.format()[what] });
+  }
+
+  /** A look, or a colour (null: the text's own), for what's selected or what's typed next. */
+  setLook(look: Partial<TextFormat>): void {
     const { from, to } = this.selection();
-    const on = !this.format()[what];
     if (from === to) {
-      this.pending = { ...(this.pending ?? formatAt(this.runs, from)), [what]: on };
+      this.pending = { ...(this.pending ?? formatAt(this.runs, from)), ...look };
       this.pendingAt = from;
       this.showFormat();
       return;
     }
-    this.apply({ runs: formatRange(this.runs, { [what]: on }, from, to), moved: (at) => at });
+    this.apply({ runs: formatRange(this.runs, look, from, to), moved: (at) => at });
   }
 
   toggleList(kind: ListKind): void {
@@ -296,6 +303,7 @@ export class RichTextField {
     };
     if (!e.shiftKey && key === 'b') run(() => this.toggle('bold'));
     else if (!e.shiftKey && key === 'i') run(() => this.toggle('italic'));
+    else if (!e.shiftKey && key === 'u') run(() => this.toggle('underline'));
     else if (!e.shiftKey && key === 'e') run(() => this.toggle('code'));
     else if (e.shiftKey && key === 'x') run(() => this.toggle('strike'));
     else if (!e.shiftKey && key === 'k') run(() => this.askLink?.());
@@ -303,8 +311,6 @@ export class RichTextField {
     else if (e.shiftKey && e.code === 'Digit8') run(() => this.toggleList('bullet'));
     else if (key === 'z') run(() => (e.shiftKey ? this.redo() : this.undo()));
     else if (key === 'y') run(() => this.redo());
-    // Underline isn't a format here: not one that shows, then is gone
-    else if (key === 'u') e.preventDefault();
   }
 
   private onBeforeInput(e: InputEvent): void {
@@ -330,6 +336,9 @@ export class RichTextField {
         return;
       case 'formatItalic':
         handle(() => this.toggle('italic'));
+        return;
+      case 'formatUnderline':
+        handle(() => this.toggle('underline'));
         return;
       case 'formatStrikeThrough':
         handle(() => this.toggle('strike'));
@@ -443,7 +452,13 @@ export class RichTextField {
     // For a document or a message: with its look, as far as that goes
     e.clipboardData.setData(
       'text/html',
-      labelHtml(formatted(part), { bold: 'b', italic: 'i', strike: 's', code: 'code' }),
+      labelHtml(formatted(part), {
+        bold: 'b',
+        italic: 'i',
+        underline: 'u',
+        strike: 's',
+        code: 'code',
+      }),
     );
     e.clipboardData.setData(CLIPBOARD_TYPE, JSON.stringify(part));
     return true;
@@ -543,11 +558,18 @@ export class RichTextField {
       const line = document.createElement('div');
       for (const part of sliceRuns(this.runs, from, to)) {
         const span = document.createElement('span');
-        const { bold, italic, strike, code, link } = formatOf(part);
+        const { bold, italic, underline, strike, code, color, highlight, link } = formatOf(part);
+        const ink = (c: string, role: 'stroke' | 'fill') => this.options.ink?.(c, role) ?? c;
         if (bold) span.style.fontWeight = '700';
         if (italic) span.style.fontStyle = 'italic';
         const goes = !!link && !!parseLink(link);
-        const lines = [goes && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
+        // (Said beside it: a link is underlined too, and colours are drawn each person's way)
+        if (underline) span.dataset.underline = '';
+        if (color) span.dataset.color = color;
+        if (highlight) span.dataset.highlight = highlight;
+        const lines = [(goes || underline) && 'underline', strike && 'line-through']
+          .filter(Boolean)
+          .join(' ');
         if (lines) span.style.textDecorationLine = lines;
         if (code) {
           span.dataset.code = '';
@@ -555,7 +577,9 @@ export class RichTextField {
           span.style.cssText += `font-family: ${fontStack('monospace')}; line-height: 0; background: rgba(127, 127, 127, 0.18); border-radius: 0.2em;`;
         }
         if (link) span.dataset.link = link;
-        if (goes) span.style.color = 'var(--link-ink)';
+        if (color) span.style.color = goes ? linkInk(ink(color, 'stroke')) : ink(color, 'stroke');
+        else if (goes) span.style.color = 'var(--link-ink)';
+        if (highlight) span.style.backgroundColor = ink(highlight, 'fill');
         span.textContent = part.text;
         line.append(span);
       }
@@ -646,8 +670,14 @@ export function readRuns(
 
   const add = (text: string, format: TextFormat) => {
     if (!text) return;
-    const { link, ...marks } = format;
-    runs.push({ text, ...marks, ...(link ? { link } : {}) });
+    const { link, color, highlight, ...marks } = format;
+    runs.push({
+      text,
+      ...marks,
+      ...(color ? { color } : {}),
+      ...(highlight ? { highlight } : {}),
+      ...(link ? { link } : {}),
+    });
     length += text.length;
   };
   const beginLine = () => {
@@ -713,8 +743,12 @@ function formatOfElement(el: HTMLElement, outer: TextFormat): TextFormat {
       ? fontWeight === 'bold' || Number(fontWeight) >= 600
       : outer.bold || tag === 'B' || tag === 'STRONG',
     italic: fontStyle ? fontStyle !== 'normal' : outer.italic || tag === 'I' || tag === 'EM',
+    underline:
+      outer.underline || el.dataset.underline !== undefined || tag === 'U' || tag === 'INS',
     strike: outer.strike || lines.includes('line-through') || tag === 'S' || tag === 'DEL',
     code: outer.code || el.dataset.code !== undefined || tag === 'CODE',
+    color: el.dataset.color ?? outer.color,
+    highlight: el.dataset.highlight ?? outer.highlight,
     link: el.dataset.link ?? (tag === 'A' ? el.getAttribute('href') : outer.link),
   };
 }

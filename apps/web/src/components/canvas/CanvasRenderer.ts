@@ -1665,8 +1665,8 @@ export class CanvasRenderer {
     const lineHeightPx = fontSize * label.lineHeight;
     const align = textAlign === 'center' || textAlign === 'right' ? textAlign : 'left';
     // Words in one format, not in a list: the canvas aligns the line itself
-    const { strike, code, link } = formatOf(runs[0]);
-    const drawn = strike || code || link;
+    const { underline, strike, code, color, highlight, link } = formatOf(runs[0]);
+    const drawn = underline || strike || code || color || highlight || link;
     if (runs.length <= 1 && !drawn && lines.every((l) => l.list === null)) {
       ctx.font = cssFont(fontSize, fontFamily, formatOf(runs[0]));
       ctx.textAlign = align;
@@ -1699,6 +1699,12 @@ export class CanvasRenderer {
     fontSize: number,
   ): void {
     const ink = ctx.fillStyle;
+    if (format.highlight) {
+      // As a line of marker pen: the height of the words, so lines don't run together
+      ctx.fillStyle = format.highlight;
+      ctx.fillRect(x, y - fontSize * 0.92, width, fontSize * 1.2);
+      ctx.fillStyle = ink;
+    }
     if (format.code) {
       ctx.fillStyle = CODE_TINT;
       ctx.beginPath();
@@ -1708,10 +1714,11 @@ export class CanvasRenderer {
       ctx.fillStyle = ink;
     }
     const linked = !!format.link && !!parseLink(format.link);
-    if (linked) ctx.fillStyle = linkInk(String(ink));
+    const own = format.color ?? String(ink);
+    ctx.fillStyle = linked ? linkInk(own) : own;
     ctx.fillText(words, x, y);
     const thick = Math.max(1, fontSize / 15);
-    if (linked) ctx.fillRect(x, y + fontSize * 0.12, width, thick);
+    if (linked || format.underline) ctx.fillRect(x, y + fontSize * 0.12, width, thick);
     if (format.strike) ctx.fillRect(x, y - fontSize * 0.3, width, thick);
     ctx.fillStyle = ink;
   }

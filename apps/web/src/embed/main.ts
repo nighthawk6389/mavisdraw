@@ -1,4 +1,8 @@
 import '@fontsource/architects-daughter/latin-400.css';
+import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-700.css';
+import '@fontsource/nunito/latin-400.css';
+import '@fontsource/nunito/latin-700.css';
 import type { MavisElement } from '@mavisdraw/types';
 import { CANVAS_BACKGROUND } from '@mavisdraw/export/canvas-style';
 import { computeElementsBounds, renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';

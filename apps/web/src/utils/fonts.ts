@@ -1,4 +1,12 @@
 import '@fontsource/architects-daughter/latin-400.css';
+import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-400-italic.css';
+import '@fontsource/lora/latin-700.css';
+import '@fontsource/lora/latin-700-italic.css';
+import '@fontsource/nunito/latin-400.css';
+import '@fontsource/nunito/latin-400-italic.css';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-700-italic.css';
 import type { FontFamily, TextRun } from '@mavisdraw/types';
 import { lineRanges, measureRuns, textRuns, type TextFormat } from '@mavisdraw/math';
 
@@ -8,14 +16,16 @@ import { lineRanges, measureRuns, textRuns, type TextFormat } from '@mavisdraw/m
  * export must all agree, or text boxes are sized for one font and drawn
  * in another.
  *
- * The hand-drawn face is bundled (not left to the OS) so every
- * collaborator sees and measures the same glyphs.
+ * The hand-drawn, serif and rounded faces are bundled (not left to the OS)
+ * so every collaborator sees and measures the same glyphs.
  */
 export const HAND_DRAWN_FONT = 'Architects Daughter';
 
 const FONT_STACKS: Record<FontFamily, string> = {
   'hand-drawn': `"${HAND_DRAWN_FONT}", "Segoe Print", "Comic Sans MS", cursive`,
   'sans-serif': '"Helvetica Neue", Helvetica, Arial, sans-serif',
+  serif: 'Lora, Georgia, "Times New Roman", serif',
+  rounded: 'Nunito, "Arial Rounded MT Bold", Verdana, sans-serif',
   monospace: '"Cascadia Code", "Fira Code", Menlo, Consolas, monospace',
 };
 
@@ -77,14 +87,40 @@ export function measureText(
   return { width, height: lines.length * fontSize * lineHeight };
 }
 
+/** The bundled faces: loaded by the browser when something first uses one. */
+const BUNDLED: Partial<Record<FontFamily, string>> = {
+  'hand-drawn': HAND_DRAWN_FONT,
+  serif: 'Lora',
+  rounded: 'Nunito',
+};
+
 /**
- * Resolve once the bundled faces are ready, so the first canvas paint (and
- * text measurement) use the real glyphs instead of a fallback.
+ * Resolve once these faces are ready, so text is measured and drawn in the
+ * real glyphs instead of a fallback's.
  */
-export function whenFontsReady(): Promise<void> {
+export function whenFontsReady(families: Iterable<FontFamily> = ['hand-drawn']): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts?.load) return Promise.resolve();
-  return document.fonts
-    .load(`20px "${HAND_DRAWN_FONT}"`)
-    .then(() => undefined)
-    .catch(() => undefined);
+  const faces = [...new Set(families)].flatMap((family) => {
+    const name = BUNDLED[family];
+    if (!name) return [];
+    // (The hand-drawn one has no bold or italic of its own)
+    const looks = family === 'hand-drawn' ? [''] : ['', 'bold ', 'italic ', 'italic bold '];
+    return looks.map((look) => document.fonts.load(`${look}20px "${name}"`));
+  });
+  return Promise.allSettled(faces).then(() => undefined);
+}
+
+/** Whether a font can be measured now (the ones left to the OS always can). */
+export function fontLoaded(family: FontFamily): boolean {
+  const name = BUNDLED[family];
+  if (!name || typeof document === 'undefined' || !document.fonts?.check) return true;
+  return document.fonts.check(`20px "${name}"`) && document.fonts.check(`bold 20px "${name}"`);
+}
+
+/** Told when a face has loaded (one a diagram started using): what was measured without it is stale. */
+export function onFontsLoaded(run: () => void): () => void {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+  if (!fonts?.addEventListener) return () => {};
+  fonts.addEventListener('loadingdone', run);
+  return () => fonts.removeEventListener('loadingdone', run);
 }

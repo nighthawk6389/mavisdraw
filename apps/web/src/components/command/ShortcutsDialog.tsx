@@ -42,7 +42,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['Delete', 'Delete'],
       [`${k('Mod+G')} · ${k('Mod+Shift+G')}`, 'Group, ungroup'],
       [k('Mod+Shift+L'), 'Lock, unlock'],
-      [`${k('Mod+B')} · ${k('Mod+I')}`, 'Bold, italic'],
+      [`${k('Mod+B')} · ${k('Mod+I')} · ${k('Mod+U')}`, 'Bold, italic, underline'],
       [`${k('Mod+Shift+X')} · ${k('Mod+E')}`, 'Strikethrough, code'],
       [k('Mod+K'), 'While writing: link the selected words'],
       [

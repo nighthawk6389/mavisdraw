@@ -368,9 +368,9 @@ export function useKeyboard(
 
       // Mod+K = command palette (jump to anything, run commands)
       // The selection's text, all of it: bold, italic…, a list
-      if (mod && !event.altKey && !event.shiftKey && (key === 'b' || key === 'i')) {
+      if (mod && !event.altKey && !event.shiftKey && ['b', 'i', 'u'].includes(key)) {
         event.preventDefault();
-        toggleFormat(key === 'b' ? 'bold' : 'italic');
+        toggleFormat(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline');
         return;
       }
       if (mod && !event.altKey && ((event.shiftKey && key === 'x') || (!event.shiftKey && key === 'e'))) {
