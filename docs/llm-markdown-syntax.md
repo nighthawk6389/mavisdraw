@@ -125,19 +125,27 @@ GitHub links appear as indented sub-items under portal elements:
 
 ### Links
 
-Any element can open a web page or another diagram of the map, as an indented sub-item under it:
+Any element or connection can open a web page, another diagram of the map or a shape on one, as an indented sub-item under it:
 
 ```
 - [rectangle] "Orders API"
   - link: https://wiki.acme.com/runbooks/orders
 - [cylinder] "Orders DB"
   - link: "Payments"
+- [rectangle] "Checkout"
+  - link: "Payments" › "Ledger"
+```
+
+```
+- "Orders API" -->[HTTPS] "Payments"
+  - link: https://api.acme.com/payments/openapi
 ```
 
 | Value | Description |
 |-------|-------------|
 | An address | `http`, `https` or `mailto`; without a scheme (`acme.com/x`), `https` is assumed. Anything else is left out. |
 | `"{Diagram title}"` | Another diagram of the map, by its title. For what's *inside* an element, use a portal instead. |
+| `"{Diagram title}" › "{Name}"` | A shape on that diagram, by its name there (`>` works too). When there's none of that name, the link goes to the diagram. Written only when no other shape there has the name. |
 
 ### Text under a name
 
@@ -210,9 +218,9 @@ label-list      = "\"" , label , "\"" , { ", \"" , label , "\"" }
 
 github-line     = "  - github: " , owner , "/" , repo , [ " @ " , path ] , [ " (" , ref , ")" ] , newline
 text-line       = "  - text: " , text , newline
-link-line       = "  - link: " , ( address | "\"" , text , "\"" ) , newline
+link-line       = "  - link: " , ( address | "\"" , text , "\"" , [ " › \"" , label , "\"" ] ) , newline
 
-connection-line = "- \"" , label , "\" " , arrow , [ "[" , text , "]" ] , " \"" , label , "\"" , newline
+connection-line = "- \"" , label , "\" " , arrow , [ "[" , text , "]" ] , " \"" , label , "\"" , newline , [ link-line ]
 arrow           = "-->" | "---"
 
 text            = { any character except newline }

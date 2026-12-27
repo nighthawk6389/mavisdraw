@@ -1,4 +1,5 @@
 import { webAddress } from '@mavisdraw/math';
+import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
 
 /**
@@ -27,7 +28,9 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
   const levels: Array<Map<string, number>> = [new Map()];
   const headings = new Set<string>();
   const drills: Array<{ title: string; line: number }> = [];
-  const links: Array<{ title: string; line: number }> = [];
+  const links: Array<{ title: string; shape?: string; line: number }> = [];
+  /** Which levels a title is of (two can have the same). */
+  const titled = new Map<string, number[]>();
   const connections: Array<{ from: string; to: string; line: number; level: number }> = [];
   let section: 'elements' | 'connections' | null = null;
   markdown.split('\n').forEach((raw, i) => {
@@ -42,20 +45,22 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
         section = null;
         // (The map's own title starts no level: the top one's there)
         if (!/^Architecture:/i.test(title)) levels.push(new Map());
-        headings.add(title.replace(/^Architecture:\s*/i, ''));
+        const name = title.replace(/^Architecture:\s*/i, '');
+        headings.add(name);
+        titled.set(name, [...(titled.get(name) ?? []), levels.length - 1]);
+      }
+      return;
+    }
+    const link = section && /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
+    if (link) {
+      const to = readWrittenLink(link);
+      if (to) links.push({ ...to, line });
+      else if (!webAddress(link)) {
+        problems.push({ line, message: `link to ${link}: not a web address (left out)` });
       }
       return;
     }
     if (section === 'elements') {
-      const link = /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
-      if (link) {
-        const title = /^"(.+)"$/.exec(link)?.[1];
-        if (title !== undefined) links.push({ title, line });
-        else if (!webAddress(link)) {
-          problems.push({ line, message: `link to ${link}: not a web address (left out)` });
-        }
-        return;
-      }
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
@@ -123,6 +128,11 @@ export function checkMarkdown(markdown: string): MarkdownProblem[] {
   for (const l of links) {
     if (!headings.has(l.title)) {
       problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
+    } else if (l.shape && !titled.get(l.title)!.some((level) => levels[level].has(l.shape!))) {
+      problems.push({
+        line: l.line,
+        message: `link to "${l.shape}", which isn't on "${l.title}" (it goes to the diagram)`,
+      });
     }
   }
   return problems.sort((a, b) => a.line - b.line);

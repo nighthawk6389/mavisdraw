@@ -196,11 +196,36 @@ test('on a phone, the link box stays on the screen', async ({ page }) => {
   await expect(page.getByTestId('selection-palette')).toBeInViewport({ ratio: 1 });
 });
 
-test('connectors and several shapes at once have no link to add', async ({ page }) => {
+test('an arrow’s link has its badge by the middle, then by its label', async ({ page }) => {
+  await page.keyboard.press('a');
+  await drag(page, [600, 450], [800, 450]);
+  await linkTo(page, 'https://runbooks.example/contract');
+  expect((await linked(page))?.type).toBe('arrow');
+  const [x0, y0] = await at(page, 0, 0);
+  const middle = async () => {
+    const b = (await badge(page).boundingBox())!;
+    return { x: b.x + b.width / 2 - x0, y: b.y + b.height / 2 - y0 };
+  };
+  const bare = await middle();
+  expect(Math.abs(bare.x - 700)).toBeLessThan(3);
+  expect(Math.abs(bare.y - 434)).toBeLessThan(3);
+
+  // Named, it makes room for the name
+  await page.mouse.dblclick(...(await at(page, 660, 450)));
+  await page.keyboard.type('places orders');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await middle()).x).toBeGreaterThan(720);
+  expect((await middle()).y).toBeLessThan(430);
+
+  const opened = page.waitForEvent('popup');
+  await badge(page).click();
+  await expect(await opened).toHaveURL('https://runbooks.example/contract');
+});
+
+test('several shapes at once have no link to add', async ({ page }) => {
   await page.keyboard.press('a');
   await drag(page, [600, 450], [800, 500]);
   await expect(page.getByTestId('selection-toolbar')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add link' })).toHaveCount(0);
   await page.keyboard.press(`${mod}+a`);
   await expect(page.getByRole('button', { name: 'Add link' })).toHaveCount(0);
   await page.keyboard.press(`${mod}+Alt+k`);

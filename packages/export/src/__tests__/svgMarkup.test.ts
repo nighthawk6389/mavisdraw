@@ -441,6 +441,48 @@ describe('links on shapes', () => {
     expect(renderSvgMarkup([shape], { links: true })).not.toContain('<a ');
   });
 
+  it('are beside a connector’s label, or its middle without one', () => {
+    const arrow = (extra: Record<string, unknown> = {}) =>
+      linked('https://acme.com', {
+        type: 'arrow',
+        x: 100,
+        y: 50,
+        width: 200,
+        height: 0,
+        points: [
+          [0, 0],
+          [200, 0],
+        ],
+        routingMode: 'straight',
+        startArrowhead: 'none',
+        endArrowhead: 'arrow',
+        boundElements: [],
+        ...extra,
+      });
+    const badge = (els: MavisElement[]) => {
+      const at = /<a [^>]*>.*?translate\((-?[\d.]+) (-?[\d.]+)\)/.exec(
+        renderSvgMarkup(els, { links: true }),
+      )!;
+      return [+at[1], +at[2]];
+    };
+    expect(badge([arrow()])).toEqual([100, -16]);
+    const label = el({
+      ...(rect as unknown as Record<string, unknown>),
+      id: 't',
+      type: 'text',
+      containerId: 'l',
+      text: 'reads',
+      fontSize: 20,
+      fontFamily: 'sans-serif',
+      lineHeight: 1.25,
+      textAlign: 'center',
+      verticalAlign: 'middle',
+    });
+    const [x, y] = badge([arrow({ boundElements: [{ id: 't', type: 'text' }] }), label]);
+    expect(x).toBeGreaterThan(120);
+    expect(y).toBeLessThan(-25);
+  });
+
   it('have room above the topmost shape, and stand upright on a turned one', () => {
     const viewBox = (svg: string) => /viewBox="([^"]+)"/.exec(svg)![1].split(' ').map(Number);
     const shape = linked('https://acme.com');

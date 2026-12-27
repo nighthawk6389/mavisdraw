@@ -125,7 +125,9 @@ repository's `docs/` folder if there is one. The format:
 
 When you know the page people need for a component (a runbook, a dashboard, its API reference), put
 it on an indented line under it: `  - link: https://…`. Only addresses you were given or found in the
-code: never guess one. `  - link: "Payments"` goes to another diagram of the map.
+code: never guess one. `  - link: "Payments"` goes to another diagram of the map, and
+`  - link: "Payments" › "Ledger"` to a shape on it. A connection takes one too, under its line (the API
+contract it's for, say).
 
 A box can say more under its name, one indented line each: `  - text: • takes payments` for a list
 (`   • ` for an item inside another, `1. ` for a numbered one). Keep it to two or three short lines; the

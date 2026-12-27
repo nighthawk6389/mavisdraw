@@ -81,6 +81,74 @@ describe('links in draw.io files', () => {
     expect(elements.find((e) => e.type === 'rectangle')?.link).toBe(`diagram:${payments.id}`);
   });
 
+  it('to a shape open its page and pick it, on whichever page it is', () => {
+    const arrow = el('e', 'arrow', {
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      startBinding: { elementId: 'a', focus: 0, gap: 0 },
+      endBinding: { elementId: 'b', focus: 0, gap: 0 },
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+      routingMode: 'straight',
+      link: 'diagram:d#b',
+    });
+    const ledger = box('l', 'Ledger').map((e) => ({ ...e, diagramId: 'p' }) as MavisElement);
+    const here = [...box('a', 'API', 'diagram:p#l'), ...box('b', 'DB', URL_), arrow];
+    const xml = exportToDrawio(
+      pages,
+      new Map([
+        ['d', here],
+        ['p', ledger],
+      ]),
+    );
+    expect(xml.replace(/&quot;/g, '"')).toContain(
+      'link="data:action/json,{"actions":[{"open":"data:page/id,p"},{"select":{"cells":["l"]}}]}"',
+    );
+    const { diagrams, elements } = importFromDrawio(xml);
+    const [shop, payments] = ['Shop', 'Payments'].map(
+      (t) => diagrams.find((d) => d.title === t)!.id,
+    );
+    const [api, db, books] = elements.filter((e) => e.type === 'rectangle');
+    expect(books.diagramId).toBe(payments);
+    expect(api.link).toBe(`diagram:${payments}#${books.id}`);
+    expect(elements.find((e) => e.type === 'arrow')).toMatchObject({
+      link: `diagram:${shop}#${db.id}`,
+      startBinding: { elementId: api.id },
+      endBinding: { elementId: db.id },
+    });
+  });
+
+  it('made in draw.io as actions go to the page or shape they show', () => {
+    const { xml } = roundTrip([...box('a', 'API', URL_), ...box('b', 'DB')]);
+    const linkFrom = (actions: string) => {
+      const file = importFromDrawio(
+        xml.replace(
+          /link="https[^"]*"/,
+          `link="data:action/json,${actions.replace(/"/g, '&quot;')}"`,
+        ),
+      );
+      const [api, db] = file.elements.filter((e) => e.type === 'rectangle');
+      return api.link
+        ?.replace(db.id, 'DB')
+        .replace(/:[^#]+/, (id) => (id === `:${file.diagrams[0].id}` ? ':Shop' : ':Payments'));
+    };
+    expect(linkFrom('{"actions":[{"highlight":{"cells":["b"]}}]}')).toBe('diagram:Shop#DB');
+    expect(linkFrom('{"actions":[{"open":"data:page/id,p"}]}')).toBe('diagram:Payments');
+    expect(linkFrom('{"actions":[{"toggle":{"cells":["b"]}}]}')).toBeUndefined();
+    expect(linkFrom('{"actions":[null,{"select":null},7]}')).toBeUndefined();
+    expect(linkFrom('{"actions":')).toBeUndefined();
+  });
+
+  it('leave the shapes stacked as they were', () => {
+    const { elements } = roundTrip([...box('a', 'Under', URL_), ...box('b', 'Over')]);
+    expect(elements.filter((e) => e.type === 'rectangle').map((e) => e.link)).toEqual([
+      URL_,
+      undefined,
+    ]);
+  });
+
   it('that would run script are left out, both ways', () => {
     expect(roundTrip(box('a', 'API', 'javascript:alert(1)')).xml).not.toContain('javascript');
     const { xml } = roundTrip(box('a', 'API', URL_));

@@ -123,7 +123,7 @@ describe('a shape’s link', () => {
     expect(shownLink(link, diagrams, store().elements)?.name).toBe('Shop');
   });
 
-  it('can be edited on one shape you may change', () => {
+  it('can be edited on one shape or connector you may change', () => {
     const open = (...ids: string[]) => {
       useSelectionStore.getState().selectMultiple(ids);
       return editSelectionLink();
@@ -132,7 +132,7 @@ describe('a shape’s link', () => {
     expect(open(id)).toBe(true);
     expect(useUIStore.getState().linkEditorFor).toBe(id);
     expect(open(id, add('rectangle'))).toBe(false);
-    expect(open(add('arrow'))).toBe(false);
+    expect(open(add('arrow'))).toBe(true);
     expect(open(add('rectangle', { isLocked: true }))).toBe(false);
     usePermissionStore.setState({ canEdit: false });
     expect(open(id)).toBe(false);
@@ -167,6 +167,29 @@ describe('where the badges go', () => {
     expect(spots(new Set([get(id).layerId]))).toEqual([]);
     store().deleteElements([id]);
     expect(spots()).toEqual([]);
+  });
+
+  it('is beside a connector’s label, or its middle without one', () => {
+    const points = [
+      [0, 0],
+      [200, 0],
+    ];
+    const id = add('arrow', { link: 'https://a.dev/', points } as Partial<MavisElement>);
+    store().updateElement(id, { routingMode: 'straight' } as Partial<MavisElement>);
+    expect(spots()).toMatchObject([{ id, x: 200, y: 100, dy: -16 }]);
+    const label = {
+      ...store().createElement('text', 'root', 0, 0, 10, 10),
+      text: 'reads',
+      containerId: id,
+    } as MavisElement;
+    store().addElement(label);
+    store().updateElement(id, { boundElements: [{ id: label.id, type: 'text' }] });
+    const [spot] = spots();
+    expect(spot.x).toBeGreaterThan(206);
+    expect(spot.y).toBeLessThan(90);
+    // Above the label, wherever the connector goes
+    store().updateElement(id, { x: 400 });
+    expect(spots()[0].x - spot.x).toBeCloseTo(300);
   });
 
   it('turns with the shape', () => {

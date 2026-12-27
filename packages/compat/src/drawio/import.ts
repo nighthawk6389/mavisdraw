@@ -11,7 +11,7 @@ import type {
   RenderMode,
   PortalElement,
 } from '@mavisdraw/types';
-import { canLink, diagramLink, pointAlongPolyline, webLink } from '@mavisdraw/math';
+import { diagramLink, pointAlongPolyline, webLink } from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
@@ -73,23 +73,18 @@ function parseDrawioXml(doc: Document): DrawioFile {
     const gridSize = parseInt(graphModel.getAttribute('gridSize') || '10', 10);
 
     const cells: DrawioCell[] = [];
-    // A cell in an <object> or <UserObject> (custom data, a link) is read with
-    // its wrapper, which has its id, label and link: not on its own as well
-    const wrapped = (node: Element) =>
-      node.parentElement?.tagName === 'object' || node.parentElement?.tagName === 'UserObject';
+    // A cell in an <object> or <UserObject> (custom data, a link) has its id,
+    // label and link on that. All in the file's order, which is what's on top
     for (const cellNode of graphModel.querySelectorAll('mxCell')) {
-      if (!wrapped(cellNode)) cells.push(parseMxCell(cellNode));
-    }
-    for (const objNode of graphModel.querySelectorAll('object, UserObject')) {
-      const innerCell = objNode.querySelector('mxCell');
-      if (!innerCell) continue;
-      const cell = parseMxCell(innerCell);
-      cell.id = objNode.getAttribute('id') || cell.id;
-      cell.value = objNode.getAttribute('label') || cell.value;
-      const link = objNode.getAttribute('link');
-      if (link) cell.link = link;
-      if (objNode.getAttribute('mavisdraw') === 'link') cell.linkOnly = true;
+      const cell = parseMxCell(cellNode);
       cells.push(cell);
+      const holder = cellNode.parentElement;
+      if (holder?.tagName !== 'object' && holder?.tagName !== 'UserObject') continue;
+      cell.id = holder.getAttribute('id') || cell.id;
+      cell.value = holder.getAttribute('label') || cell.value;
+      const link = holder.getAttribute('link');
+      if (link) cell.link = link;
+      if (holder.getAttribute('mavisdraw') === 'link') cell.linkOnly = true;
     }
 
     diagrams.push({ name, id, cells, gridSize, background: background || undefined });
@@ -152,6 +147,41 @@ function parseMxCell(cellNode: Element): DrawioCell {
   return { id, value, style, vertex, edge, source, target, parent, geometry };
 }
 
+/**
+ * The page a draw.io link opens, and the cell it picks there: its page links,
+ * and the actions of its custom links (open a page; select, highlight or
+ * scroll to a cell). `page` is null for a cell on the link's own page.
+ */
+function pageLink(value: string | undefined): { page: string | null; cell?: string } | null {
+  if (!value) return null;
+  const pageIn = (link: unknown) =>
+    typeof link === 'string' ? /^data:page\/id,(.+)$/.exec(link)?.[1] : undefined;
+  const page = pageIn(value);
+  if (page !== undefined) return { page };
+  if (!value.startsWith(ACTIONS) || value.length > 10_000) return null;
+  try {
+    const { actions } = JSON.parse(value.slice(ACTIONS.length)) as { actions?: unknown };
+    let opens: string | null = null;
+    let cell: string | undefined;
+    for (const action of Array.isArray(actions) ? (actions as unknown[]) : []) {
+      if (!action || typeof action !== 'object') continue;
+      const does = action as Record<string, { cells?: unknown } | string | undefined>;
+      opens ??= pageIn(does.open) ?? null;
+      for (const key of ['select', 'highlight', 'scroll']) {
+        const on = does[key];
+        const cells = on && typeof on === 'object' ? on.cells : undefined;
+        if (Array.isArray(cells) && typeof cells[0] === 'string') cell ??= cells[0];
+      }
+    }
+    return opens !== null || cell !== undefined
+      ? { page: opens, ...(cell === undefined ? {} : { cell }) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+const ACTIONS = 'data:action/json,';
+
 function convertDrawioFile(file: DrawioFile): {
   diagrams: Diagram[];
   elements: MavisElement[];
@@ -187,16 +217,28 @@ function convertDrawioFile(file: DrawioFile): {
     if (!pages.has(dioDiag.id)) pages.set(dioDiag.id, diagram);
   }
 
+  // And every cell: a link can go to one on another page
+  const cellIds = file.diagrams.map((page) => {
+    const ids = new Map<string, string>();
+    for (const cell of page.cells) {
+      if (cell.id === '0' || cell.id === '1') continue; // Skip root cells
+      ids.set(cell.id, generateId());
+    }
+    return ids;
+  });
+  /** A cell's link as an element keeps it: an address, a page, or a shape on one. */
+  const linkOf = (value: string | undefined, here: number): string | null => {
+    const to = pageLink(value);
+    if (!to) return webLink(value);
+    const page = to.page === null ? allDiagrams[here] : pages.get(to.page);
+    if (!page) return null;
+    return diagramLink(page.id, to.cell && cellIds[allDiagrams.indexOf(page)].get(to.cell));
+  };
+
   for (let i = 0; i < file.diagrams.length; i++) {
     const dioDiag = file.diagrams[i];
     const diagramId = allDiagrams[i].id;
-
-    // Build ID map for this diagram
-    const idMap = new Map<string, string>();
-    for (const cell of dioDiag.cells) {
-      if (cell.id === '0' || cell.id === '1') continue; // Skip root cells
-      idMap.set(cell.id, generateId());
-    }
+    const idMap = cellIds[i];
 
     placeOnPage(dioDiag.cells);
     const { labels, extra } = edgeLabels(dioDiag.cells);
@@ -245,8 +287,8 @@ function convertDrawioFile(file: DrawioFile): {
 
       const element = convertCell(cell, newId, diagramId, idMap, byId);
       if (element) {
-        const link = page ? diagramLink(page.id) : webLink(cell.link);
-        if (link && canLink(element)) element.link = link;
+        const link = linkOf(cell.link, i);
+        if (link) element.link = link;
         // A container is a frame, unless connectors run to it (they can't to a frame)
         if (isContainer(cell) && !joined.has(cell.id)) {
           const { roundness: _roundness, ...rest } = element as RectangleElement;

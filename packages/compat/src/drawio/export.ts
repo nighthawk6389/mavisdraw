@@ -1,5 +1,5 @@
 import { labelHtml } from '../html';
-import { canLink, compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
+import { compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
 import type {
   MavisElement,
   Diagram,
@@ -107,15 +107,16 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
 /**
  * A cell with its shape's link, as draw.io keeps links: on an object round
  * the cell, which takes its id and label. A page link is marked as one, so
- * reading it back doesn't make the shape a nested system.
+ * reading it back doesn't make the shape a nested system. One to a shape
+ * opens its page and picks it, as draw.io's own actions do.
  */
 function withLink(cellXml: string, el: MavisElement, pages: Set<string>): string {
-  const link = canLink(el) ? parseLink(el.link) : null;
+  const link = parseLink(el.link);
   if (!link || (link.kind === 'diagram' && !pages.has(link.id))) return cellXml;
   const target =
     link.kind === 'web'
       ? `link="${escapeXml(link.url)}"`
-      : `link="data:page/id,${escapeXml(link.id)}" mavisdraw="link"`;
+      : `link="${escapeXml(link.shape ? shapeAction(link.id, link.shape) : `data:page/id,${link.id}`)}" mavisdraw="link"`;
   const wrapped = cellXml.replace(
     /^\s*<mxCell id="([^"]*)" value="([^"]*)" /,
     (_, id: string, value: string) =>
@@ -123,6 +124,12 @@ function withLink(cellXml: string, el: MavisElement, pages: Set<string>): string
   );
   return `${wrapped}\n        </UserObject>`;
 }
+
+/** Opens a page and picks a shape on it, as a draw.io custom link. */
+const shapeAction = (page: string, shape: string) =>
+  `data:action/json,${JSON.stringify({
+    actions: [{ open: `data:page/id,${page}` }, { select: { cells: [shape] } }],
+  })}`;
 
 function elementToMxCell(
   el: MavisElement,

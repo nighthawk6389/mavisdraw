@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { LinearElement, MavisElement, RoutingMode, TextElement } from '@mavisdraw/types';
+import { LINK_BADGE } from '@mavisdraw/math';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useToolStore } from '../../stores/toolStore';
@@ -27,9 +28,8 @@ import {
   fillChange,
   STROKE_COLORS,
 } from '../../editor/styleChanges';
-import { canLink } from '@mavisdraw/math';
 import LinkPicker from '../links/LinkPicker';
-import { setLink } from '../../editor/links';
+import { connectorSpot, setLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
 import { unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
@@ -60,6 +60,28 @@ const SIZES = [
 const keepFocus = (e: React.MouseEvent) => {
   if ((e.target as HTMLElement).closest('button')) e.preventDefault();
 };
+
+/** A selection's box on the screen with its connectors' link badges, which stand off the line. */
+function withBadges(
+  box: { x: number; y: number; width: number; height: number },
+  connectors: LinearElement[],
+  elements: ReadonlyMap<string, MavisElement>,
+) {
+  const { zoom, scrollX, scrollY } = useViewportStore.getState();
+  let [left, top, right, bottom] = [box.x, box.y, box.x + box.width, box.y + box.height];
+  for (const el of connectors) {
+    if (!el.link) continue;
+    const spot = connectorSpot(el, elements);
+    const x = spot.x * zoom + scrollX + spot.dx;
+    const y = spot.y * zoom + scrollY + spot.dy;
+    const half = LINK_BADGE.size / 2;
+    left = Math.min(left, x - half);
+    top = Math.min(top, y - half);
+    right = Math.max(right, x + half);
+    bottom = Math.max(bottom, y + half);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
 
 /**
  * The few changes people make most, right by what's selected (Miro,
@@ -146,15 +168,16 @@ export default function SelectionToolbar({
         .filter((el): el is MavisElement => !!el && !el.isDeleted);
       const bounds = unionVisualBounds(live);
       const { zoom, scrollX, scrollY } = useViewportStore.getState();
+      const box = bounds && {
+        x: bounds.x * zoom + scrollX,
+        y: bounds.y * zoom + scrollY,
+        width: bounds.width * zoom,
+        height: bounds.height * zoom,
+      };
       const at =
-        bounds &&
+        box &&
         placeToolbar(
-          {
-            x: bounds.x * zoom + scrollX,
-            y: bounds.y * zoom + scrollY,
-            width: bounds.width * zoom,
-            height: bounds.height * zoom,
-          },
+          withBadges(box, live.filter(isConnector), elements),
           { width: bar.offsetWidth, height: bar.offsetHeight },
           { width: canvas.clientWidth, height: canvas.clientHeight },
           live.every(isConnector) ? 'near' : 'handles',
@@ -226,7 +249,7 @@ export default function SelectionToolbar({
       .map((b) => elements.get(b.id))
       .filter((t): t is TextElement => t?.type === 'text' && !t.isDeleted);
   });
-  const linkable = selected.length === 1 && canLink(selected[0]) ? selected[0] : null;
+  const linkable = selected.length === 1 ? selected[0] : null;
   const onlyText = selected.every((el) => el.type === 'text');
   const fillName = selected.every(isNote) ? 'Note colour' : 'Fill colour';
   const strokeName = onlyText ? 'Text colour' : 'Line colour';

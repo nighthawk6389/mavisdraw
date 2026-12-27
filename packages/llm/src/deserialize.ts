@@ -11,6 +11,7 @@ import type {
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { diagramLink, webAddress } from '@mavisdraw/math';
 import { labelName } from './labels.js';
+import { readWrittenLink } from './serialize.js';
 import { isStencilId } from './stencils.js';
 
 // ── Public API ──────────────────────────────────────────────
@@ -93,7 +94,8 @@ export function deserializeScene(markdown: string): MavisDrawScene {
       continue;
     }
 
-    // Where the element above goes: - link: https://… or - link: "Diagram title"
+    // Where the element or connection above goes: - link: https://…, - link: "Diagram title"
+    // or - link: "Diagram title" › "Shape"
     const linkMatch = trimmed.match(/^-\s+link:\s+(.+)$/);
     if (linkMatch) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
@@ -147,7 +149,7 @@ interface ParsedShape {
   diagramId: string;
   icon?: string;
   stencil?: StencilId;
-  /** As written: an address, or a diagram's title in quotes. */
+  /** As written: an address, or a diagram's title in quotes (and a shape's). */
   link?: string;
   /** Lines under its name: a list. */
   details?: string[];
@@ -178,6 +180,7 @@ interface ParsedConnection {
   toLabel: string;
   label: string | null;
   diagramId: string;
+  link?: string;
 }
 
 interface ParsedDiagram {
@@ -195,8 +198,11 @@ class ParseContext {
   portals: ParsedPortal[] = [];
   connections: ParsedConnection[] = [];
 
-  /** The element last added: a `- link:` line under it is its link. */
-  last: ParsedShape | ParsedPortal | null = null;
+  /** The element or connection last added: a `- link:` line under it is its link. */
+  last: ParsedShape | ParsedPortal | ParsedConnection | null = null;
+
+  /** Ids of a diagram's shapes by their names (once all of them are read). */
+  private idsByName = new Map<string, Map<string, string>>();
 
   private currentDiagramId: string;
   private rootDiagramId: string;
@@ -273,26 +279,29 @@ class ParseContext {
   }
 
   addConnection(fromLabel: string, toLabel: string, label: string | null): void {
-    this.connections.push({
-      fromLabel,
-      toLabel,
-      label,
-      diagramId: this.currentDiagramId,
-    });
+    const connection = { fromLabel, toLabel, label, diagramId: this.currentDiagramId };
+    this.connections.push(connection);
+    this.last = connection;
   }
 
   /** A link as an element keeps it; nothing for what isn't an address or a diagram here. */
   private linkOf(written: string | undefined): { link?: string } {
     if (!written) return {};
-    const title = /^"(.+)"$/.exec(written)?.[1];
-    if (title === undefined) {
+    const to = readWrittenLink(written);
+    if (!to) {
       const url = webAddress(written);
       return url ? { link: url } : {};
     }
-    const id =
-      this.diagrams.find((d) => d.title === title)?.id ??
-      (title === this.rootTitle ? this.rootDiagramId : null);
-    return id ? { link: diagramLink(id) } : {};
+    // (Of several diagrams of the same title, the one with that shape on it)
+    const called = [
+      ...this.diagrams.filter((d) => d.title === to.title).map((d) => d.id),
+      ...(to.title === this.rootTitle ? [this.rootDiagramId] : []),
+    ];
+    for (const id of to.shape === undefined ? [] : called) {
+      const shape = this.idsByName.get(id)?.get(to.shape!);
+      if (shape) return { link: diagramLink(id, shape) };
+    }
+    return called.length > 0 ? { link: diagramLink(called[0]) } : {};
   }
 
   toScene(): MavisDrawScene {
@@ -319,12 +328,12 @@ class ParseContext {
 
     // Who's called what, level by level: the same name on two levels is two
     // shapes, and a connection joins the ones on its own level
-    const labelToId = new Map<string, Map<string, string>>();
-    const called = (diagramId: string, label: string, id: string) => {
+    const labelToId = this.idsByName;
+    for (const { diagramId, label, id } of [...this.shapes, ...this.portals]) {
       const here = labelToId.get(diagramId) ?? new Map<string, string>();
       here.set(label, id);
       labelToId.set(diagramId, here);
-    };
+    }
 
     const elements: MavisElement[] = [];
     const allDiagrams: Diagram[] = [];
@@ -380,8 +389,6 @@ class ParseContext {
         col = 0;
         row++;
       }
-
-      called(s.diagramId, s.label, s.id);
 
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
@@ -448,8 +455,6 @@ class ParseContext {
         row++;
       }
 
-      called(p.diagramId, p.label, p.id);
-
       const portal: PortalElement = {
         ...baseProps,
         id: p.id,
@@ -500,6 +505,7 @@ class ParseContext {
         routingMode: 'straight',
         startArrowhead: 'none',
         endArrowhead: 'arrow',
+        ...this.linkOf(c.link),
       };
       elements.push(arrow);
 

@@ -6,7 +6,7 @@ import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { canLink, isFrame } from '@mavisdraw/math';
+import { isFrame } from '@mavisdraw/math';
 import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
@@ -65,7 +65,7 @@ function buildItems(
       sep('s-portal');
     }
 
-    if (single && canLink(single)) {
+    if (single) {
       const link = shownLink(
         single.link,
         useDiagramStore.getState().diagrams,

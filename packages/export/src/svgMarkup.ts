@@ -10,9 +10,9 @@ import type {
 } from '@mavisdraw/types';
 import {
   CONNECTOR_LABEL_WIDTH,
+  connectorBadge,
   FRAME_TITLE,
   LINK_BADGE,
-  canLink,
   compareFrames,
   elbowLabelPoint,
   elbowLane,
@@ -450,7 +450,7 @@ function icon(el: MavisElement, ctx: Ctx): string {
 
 /** Where the shape's link goes, as attributes of its `<a>`; null when it has none to show here. */
 function linkTarget(el: MavisElement, ctx: Ctx): string | null {
-  const link = el.link && canLink(el) ? parseLink(el.link) : null;
+  const link = el.link ? parseLink(el.link) : null;
   return link && linkAttributes(link, ctx);
 }
 
@@ -472,9 +472,21 @@ function linkBadge(el: MavisElement, ctx: Ctx): string {
   const target = linkTarget(el, ctx);
   if (!target) return '';
   const { size, right, above } = LINK_BADGE;
+  let [x, y] = [num(el.width) - right, -above];
+  if (el.type === 'line' || el.type === 'arrow') {
+    const connector = el as LinearElement;
+    const [ox, oy] = [num(el.x), num(el.y)];
+    const [mx, my] = connectorMidpoint(connector, ctx);
+    const label = el.boundElements
+      ?.map((b) => ctx.byId.get(b.id))
+      .find((t): t is TextElement => t?.type === 'text');
+    const route = routeOf(connector, ctx).map(([px, py]) => [num(px), num(py)] as const);
+    const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label) : null);
+    [x, y] = [at.x + at.dx, at.y + at.dy];
+  }
   // Upright, however the shape is turned
   const upright = num(el.angle) ? ` rotate(${num((-num(el.angle) * 180) / Math.PI)})` : '';
-  const at = `translate(${num(num(el.width) - right)} ${-above})${upright} translate(${-size / 2} ${-size / 2})`;
+  const at = `translate(${num(x)} ${num(y)})${upright} translate(${-size / 2} ${-size / 2})`;
   return (
     `<a class="link" ${target}><g transform="${at}">` +
     `<rect width="${size}" height="${size}" rx="6" fill="${ctx.pal.portalFill}" stroke="#868e96" stroke-opacity="0.5" />` +
@@ -695,6 +707,15 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   }
   const [x, y] = pointAlongPolyline(route, t);
   return [ox + x, oy + y];
+}
+
+/** How much room a connector's label takes, with its backdrop; null when it says nothing. */
+function labelSize(label: TextElement): { width: number; height: number } | null {
+  if (!String(label.text ?? '').trim()) return null;
+  const size = num(label.fontSize) || 16;
+  const { lines } = laidOut(label, size, CONNECTOR_LABEL_WIDTH);
+  const lineHeight = size * (num(label.lineHeight) || 1.25);
+  return { width: linesWidth(lines) + 12, height: lines.length * lineHeight + 4 };
 }
 
 /** A connector's label, centred on its route, on a backdrop so the line doesn't cross it. */

@@ -72,12 +72,59 @@ export function linkName(url: string): string {
     .trim();
 }
 
-/** Lines and arrows have no corner to put a link on. */
-export const canLink = (el: Pick<MavisElement, 'type'>): boolean =>
-  el.type !== 'line' && el.type !== 'arrow';
-
 /** The badge a linked shape has: its size, and its centre from the top right corner. */
 export const LINK_BADGE = { size: 20, right: 18, above: 14 } as const;
+
+/** Between a connector, or its label, and its badge. */
+const CONNECTOR_GAP = 6;
+
+/**
+ * Where a connector's badge goes: beside its label, or beside the line where
+ * a label would be, on the side the line leaves free. `at` is that place, on
+ * `route` (in the same coordinates); the answer is a point there and, from
+ * it, the badge's centre in the badge's own pixels.
+ */
+export function connectorBadge(
+  route: ReadonlyArray<readonly [number, number]>,
+  at: readonly [number, number],
+  label: { width: number; height: number } | null,
+): { x: number; y: number; dx: number; dy: number } {
+  // Which way the line runs there: along the stretch nearest to it
+  let [ux, uy] = [1, 0];
+  let nearest = Infinity;
+  for (let i = 1; i < route.length; i++) {
+    const [ax, ay] = route[i - 1];
+    const [vx, vy] = [route[i][0] - ax, route[i][1] - ay];
+    const length = Math.hypot(vx, vy);
+    if (length === 0) continue;
+    const t = Math.min(1, Math.max(0, ((at[0] - ax) * vx + (at[1] - ay) * vy) / (length * length)));
+    const away = Math.hypot(at[0] - ax - t * vx, at[1] - ay - t * vy);
+    if (away >= nearest - 1e-6) continue;
+    nearest = away;
+    [ux, uy] = [vx / length, vy / length];
+  }
+  const out = LINK_BADGE.size / 2 + CONNECTOR_GAP;
+  const across = Math.abs(ux) >= Math.abs(uy);
+  if (!label) {
+    // Above a line across, right of one going down
+    const flip = across ? ux < 0 : uy < 0;
+    return { x: at[0], y: at[1], dx: (flip ? -uy : uy) * out, dy: (flip ? ux : -ux) * out };
+  }
+  const slope = Math.abs(ux * uy) < 1e-6 ? 0 : Math.sign(ux * uy);
+  return across
+    ? {
+        x: at[0] + (slope < 0 ? -1 : 1) * (label.width / 2),
+        y: at[1] - label.height / 2,
+        dx: 0,
+        dy: -out,
+      }
+    : {
+        x: at[0] + label.width / 2,
+        y: at[1] + slope * -(label.height / 2),
+        dx: out,
+        dy: 0,
+      };
+}
 
 /** What a frame's name leaves free, at 100%, for the badge at the other end of its edge. */
 export const frameLinkRoom = (frame: Pick<MavisElement, 'link'>): number =>

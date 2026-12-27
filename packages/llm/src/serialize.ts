@@ -1,5 +1,5 @@
 import type { Diagram } from '@mavisdraw/types';
-import { canLink, frameContents, isFrame, parseLink } from '@mavisdraw/math';
+import { frameContents, isFrame, parseLink } from '@mavisdraw/math';
 import type {
   FrameElement,
   MavisElement,
@@ -126,7 +126,7 @@ function serializeDiagram(
         line += ` → connected to ${connectedTo.map((c) => `"${c}"`).join(', ')}`;
       }
       lines.push(line);
-      pushLink(el, diagramMap, lines);
+      pushLink(el, diagramMap, elementMap, lines);
       // The list under its name
       const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
       const details = text ? labelDetails(text) : '';
@@ -144,7 +144,7 @@ function serializeDiagram(
       if (portal.githubLink) {
         lines.push(`  - github: ${formatGitHubLink(portal.githubLink)}`);
       }
-      pushLink(portal, diagramMap, lines);
+      pushLink(portal, diagramMap, elementMap, lines);
     }
 
     // Areas drawn round some of them: a team, a network, a phase
@@ -154,7 +154,7 @@ function serializeDiagram(
         .map((el) => `"${labelLine(el, elementMap)}"`);
       const name = labelLine(frame, elementMap);
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
-      pushLink(frame, diagramMap, lines);
+      pushLink(frame, diagramMap, elementMap, lines);
     }
 
     lines.push('');
@@ -184,6 +184,7 @@ function serializeDiagram(
         } else {
           lines.push(`- "${fromLabel}" ${arrowType} "${toLabel}"`);
         }
+        pushLink(conn, diagramMap, elementMap, lines);
       }
 
       lines.push('');
@@ -206,12 +207,52 @@ function serializeDiagram(
   }
 }
 
-/** Where an element's link goes: an address, or another diagram by its title. */
-function pushLink(el: MavisElement, diagramMap: Map<string, Diagram>, lines: string[]): void {
-  const link = canLink(el) ? parseLink(el.link) : null;
-  if (link?.kind === 'web') lines.push(`  - link: ${link.url}`);
-  const diagram = link?.kind === 'diagram' ? diagramMap.get(link.id) : undefined;
-  if (diagram) lines.push(`  - link: "${oneLine(diagram.title)}"`);
+function pushLink(
+  el: MavisElement,
+  diagramMap: Map<string, Diagram>,
+  elementMap: Map<string, MavisElement>,
+  lines: string[],
+): void {
+  const link = writtenLink(el.link, diagramMap, elementMap);
+  if (link) lines.push(`  - link: ${link}`);
+}
+
+/**
+ * Where a link goes, as the Markdown writes it: an address, another diagram by
+ * its title, or a shape on one (`"Payments" › "Ledger"`), when its name says
+ * which. Null when it goes nowhere the Markdown can say.
+ */
+export function writtenLink(
+  value: string | undefined,
+  diagrams: ReadonlyMap<string, Diagram>,
+  elements: Map<string, MavisElement>,
+): string | null {
+  const link = parseLink(value);
+  if (link?.kind !== 'diagram') return link?.url ?? null;
+  const diagram = diagrams.get(link.id);
+  if (!diagram) return null;
+  const title = `"${oneLine(diagram.title)}"`;
+  const shape = link.shape ? elements.get(link.shape) : undefined;
+  // One that's written under its diagram, by a name nothing else there has
+  const written = (el: MavisElement) =>
+    !el.isDeleted &&
+    el.diagramId === diagram.id &&
+    !['arrow', 'line', 'freedraw', 'frame'].includes(el.type) &&
+    !isLabel(el, elements);
+  if (!shape || !written(shape)) return title;
+  const name = labelLine(shape, elements);
+  for (const el of elements.values()) {
+    if (el !== shape && written(el) && labelLine(el, elements) === name) return title;
+  }
+  return name ? `${title} › "${name}"` : title;
+}
+
+/** A diagram (and a shape on it) as `writtenLink` names them, or null for anything else. */
+export function readWrittenLink(written: string): { title: string; shape?: string } | null {
+  const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
+  if (both) return { title: both[1], shape: both[2] };
+  const title = /^"(.+)"$/.exec(written)?.[1];
+  return title === undefined ? null : { title };
 }
 
 function getConnections(

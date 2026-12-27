@@ -4036,6 +4036,14 @@ var STENCIL_KIND = {
 };
 var isStencilId = (id) => typeof id === "string" && Object.hasOwn(STENCIL_KIND, id);
 
+// ../llm/src/serialize.ts
+function readWrittenLink(written) {
+  const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
+  if (both) return { title: both[1], shape: both[2] };
+  const title = /^"(.+)"$/.exec(written)?.[1];
+  return title === void 0 ? null : { title };
+}
+
 // ../llm/src/deserialize.ts
 function deserializeScene(markdown) {
   const lines = markdown.split("\n");
@@ -4137,8 +4145,10 @@ var ParseContext = class {
   shapes = [];
   portals = [];
   connections = [];
-  /** The element last added: a `- link:` line under it is its link. */
+  /** The element or connection last added: a `- link:` line under it is its link. */
   last = null;
+  /** Ids of a diagram's shapes by their names (once all of them are read). */
+  idsByName = /* @__PURE__ */ new Map();
   currentDiagramId;
   rootDiagramId;
   lastPortalId = null;
@@ -4196,23 +4206,27 @@ var ParseContext = class {
     if (portal) portal.githubLink = link;
   }
   addConnection(fromLabel, toLabel, label) {
-    this.connections.push({
-      fromLabel,
-      toLabel,
-      label,
-      diagramId: this.currentDiagramId
-    });
+    const connection = { fromLabel, toLabel, label, diagramId: this.currentDiagramId };
+    this.connections.push(connection);
+    this.last = connection;
   }
   /** A link as an element keeps it; nothing for what isn't an address or a diagram here. */
   linkOf(written) {
     if (!written) return {};
-    const title = /^"(.+)"$/.exec(written)?.[1];
-    if (title === void 0) {
+    const to = readWrittenLink(written);
+    if (!to) {
       const url = webAddress(written);
       return url ? { link: url } : {};
     }
-    const id = this.diagrams.find((d) => d.title === title)?.id ?? (title === this.rootTitle ? this.rootDiagramId : null);
-    return id ? { link: diagramLink(id) } : {};
+    const called = [
+      ...this.diagrams.filter((d) => d.title === to.title).map((d) => d.id),
+      ...to.title === this.rootTitle ? [this.rootDiagramId] : []
+    ];
+    for (const id of to.shape === void 0 ? [] : called) {
+      const shape = this.idsByName.get(id)?.get(to.shape);
+      if (shape) return { link: diagramLink(id, shape) };
+    }
+    return called.length > 0 ? { link: diagramLink(called[0]) } : {};
   }
   toScene() {
     const now = Date.now();
@@ -4235,12 +4249,12 @@ var ParseContext = class {
       version: 1,
       updatedAt: now
     };
-    const labelToId = /* @__PURE__ */ new Map();
-    const called = (diagramId, label, id) => {
+    const labelToId = this.idsByName;
+    for (const { diagramId, label, id } of [...this.shapes, ...this.portals]) {
       const here = labelToId.get(diagramId) ?? /* @__PURE__ */ new Map();
       here.set(label, id);
       labelToId.set(diagramId, here);
-    };
+    }
     const elements = [];
     const allDiagrams = [];
     allDiagrams.push({
@@ -4287,7 +4301,6 @@ var ParseContext = class {
         col = 0;
         row++;
       }
-      called(s.diagramId, s.label, s.id);
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
         ...baseProps,
@@ -4341,7 +4354,6 @@ var ParseContext = class {
         col = 0;
         row++;
       }
-      called(p.diagramId, p.label, p.id);
       const portal = {
         ...baseProps,
         id: p.id,
@@ -4384,7 +4396,8 @@ var ParseContext = class {
         endBinding: { elementId: toId, gap: 5 },
         routingMode: "straight",
         startArrowhead: "none",
-        endArrowhead: "arrow"
+        endArrowhead: "arrow",
+        ...this.linkOf(c.link)
       };
       elements.push(arrow2);
       if (c.label) {
@@ -4438,6 +4451,7 @@ function checkMarkdown(markdown) {
   const headings = /* @__PURE__ */ new Set();
   const drills = [];
   const links = [];
+  const titled = /* @__PURE__ */ new Map();
   const connections = [];
   let section = null;
   markdown.split("\n").forEach((raw, i) => {
@@ -4451,20 +4465,22 @@ function checkMarkdown(markdown) {
       else {
         section = null;
         if (!/^Architecture:/i.test(title)) levels.push(/* @__PURE__ */ new Map());
-        headings.add(title.replace(/^Architecture:\s*/i, ""));
+        const name = title.replace(/^Architecture:\s*/i, "");
+        headings.add(name);
+        titled.set(name, [...titled.get(name) ?? [], levels.length - 1]);
+      }
+      return;
+    }
+    const link = section && /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
+    if (link) {
+      const to = readWrittenLink(link);
+      if (to) links.push({ ...to, line: line2 });
+      else if (!webAddress(link)) {
+        problems.push({ line: line2, message: `link to ${link}: not a web address (left out)` });
       }
       return;
     }
     if (section === "elements") {
-      const link = /^-\s*link:\s*(.+)$/.exec(text)?.[1].trim();
-      if (link) {
-        const title = /^"(.+)"$/.exec(link)?.[1];
-        if (title !== void 0) links.push({ title, line: line2 });
-        else if (!webAddress(link)) {
-          problems.push({ line: line2, message: `link to ${link}: not a web address (left out)` });
-        }
-        return;
-      }
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
@@ -4531,6 +4547,11 @@ function checkMarkdown(markdown) {
   for (const l of links) {
     if (!headings.has(l.title)) {
       problems.push({ line: l.line, message: `link to "${l.title}", which no diagram is called` });
+    } else if (l.shape && !titled.get(l.title).some((level) => levels[level].has(l.shape))) {
+      problems.push({
+        line: l.line,
+        message: `link to "${l.shape}", which isn't on "${l.title}" (it goes to the diagram)`
+      });
     }
   }
   return problems.sort((a, b) => a.line - b.line);

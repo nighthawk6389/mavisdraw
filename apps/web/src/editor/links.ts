@@ -1,7 +1,7 @@
 import type { Diagram, LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
 import {
-  canLink,
   CONNECTOR_LABEL_WIDTH,
+  connectorBadge,
   diagramLink,
   LINK_BADGE,
   linkName,
@@ -13,11 +13,11 @@ import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useUIStore } from '../stores/uiStore';
-import { connectorLabelPoint } from '../components/canvas/HitTesting';
+import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 import { isLinear } from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
 import { goToShape, shapeName } from './findShape';
-import { linkedWords, type LinkedWords } from '../utils/textLayout';
+import { linkedWords, wrappedTextSize, type LinkedWords } from '../utils/textLayout';
 import { parseRoute, projectPath } from '../routing';
 import { isLockedIn } from './styleChanges';
 
@@ -141,7 +141,7 @@ export async function copyShapeLink(): Promise<void> {
 export function linkableSelection(): MavisElement | null {
   const el = usePermissionStore.getState().canEdit ? selectedShape() : null;
   const { elements } = useElementsStore.getState();
-  return el && canLink(el) && !isLockedIn(elements, el) ? el : null;
+  return el && !isLockedIn(elements, el) ? el : null;
 }
 
 /** Open the selected shape's link box. False when there's no one shape to link. */
@@ -167,7 +167,8 @@ export interface LinkSpot {
 /**
  * The linked shapes of a diagram and where their badges go, as text: equal
  * while none of them changed, however much else on the map does. Above the
- * top right corner, clear of the resize handle, turned with the shape.
+ * top right corner, clear of the resize handle, turned with the shape; a
+ * connector's by its label, or where one would be.
  */
 export function linkSpotsKey(
   elements: ReadonlyMap<string, MavisElement>,
@@ -176,8 +177,17 @@ export function linkSpotsKey(
 ): string {
   const spots: LinkSpot[] = [];
   for (const el of elements.values()) {
-    if (!el.link || el.isDeleted || el.diagramId !== diagramId || !canLink(el)) continue;
+    if (!el.link || el.isDeleted || el.diagramId !== diagramId) continue;
     if (hiddenLayers.has(el.layerId)) continue;
+    if (isLinear(el)) {
+      spots.push({
+        id: el.id,
+        link: el.link,
+        to: linkedShapeName(el.link, elements),
+        ...connectorSpot(el as LinearElement, elements),
+      });
+      continue;
+    }
     const cos = Math.cos(el.angle);
     const sin = Math.sin(el.angle);
     const [w, h] = [el.width / 2, el.height / 2];
@@ -193,6 +203,34 @@ export function linkSpotsKey(
     });
   }
   return spots.length === 0 ? '' : JSON.stringify(spots);
+}
+
+/** A connector's label with its backdrop: measured once per version of it. */
+const labelSizes = new WeakMap<TextElement, { width: number; height: number }>();
+
+/** Where a connector's badge goes: a point on the map and, from it, its centre in pixels. */
+export function connectorSpot(el: LinearElement, elements: ReadonlyMap<string, MavisElement>) {
+  const all = elements as Map<string, MavisElement>;
+  const label = el.boundElements
+    .map((b) => elements.get(b.id))
+    .find((t): t is TextElement => t?.type === 'text' && !t.isDeleted && !!t.text.trim());
+  let size = label && labelSizes.get(label);
+  if (label && !size) {
+    const { width, height } = wrappedTextSize(
+      label.text,
+      CONNECTOR_LABEL_WIDTH,
+      label.fontSize,
+      label.fontFamily,
+      label.lineHeight,
+      label.runs,
+    );
+    size = { width: width + 12, height: height + 4 };
+    labelSizes.set(label, size);
+  }
+  const middle = connectorLabelPoint(el, all);
+  const points = el.routingMode === 'elbow' ? computeElbowPoints(el, all) : el.points;
+  const route = points.map(([x, y]) => [el.x + x, el.y + y] as const);
+  return connectorBadge(route, [middle.x, middle.y], size ?? null);
 }
 
 export const readLinkSpots = (key: string): LinkSpot[] =>
