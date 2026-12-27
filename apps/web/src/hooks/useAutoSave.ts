@@ -162,7 +162,13 @@ function adoptServerVersions(ids: string[], serverElements: MavisElement[]): voi
  * on screen, so navigating away mid-debounce never loses work).
  */
 export function useAutoSave(activeDiagramId: string | null) {
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [saveStatus, setStatus] = useState<SaveStatus>('idle');
+  // (Also for the store subscriptions below, which mustn't re-render to know it)
+  const statusRef = useRef<SaveStatus>('idle');
+  const setSaveStatus = useCallback((status: SaveStatus) => {
+    statusRef.current = status;
+    setStatus(status);
+  }, []);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -207,10 +213,9 @@ export function useAutoSave(activeDiagramId: string | null) {
         }
         setSaveStatus('saved');
         if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-        statusTimerRef.current = setTimeout(
-          () => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)),
-          3000,
-        );
+        statusTimerRef.current = setTimeout(() => {
+          if (statusRef.current === 'saved') setSaveStatus('idle');
+        }, 3000);
       } while (againRef.current);
     };
 
@@ -218,7 +223,7 @@ export function useAutoSave(activeDiagramId: string | null) {
       savingRef.current = null;
     });
     return savingRef.current;
-  }, []);
+  }, [setSaveStatus]);
 
   // Let other code (version snapshots) save pending edits immediately
   useEffect(() => {
@@ -241,18 +246,26 @@ export function useAutoSave(activeDiagramId: string | null) {
       timerRef.current = setTimeout(() => void saveDirty(), DEBOUNCE_MS);
     };
     schedule();
+    // An edit made while "Saved" is still up isn't: stop saying so at once
+    const changed = () => {
+      schedule();
+      if (statusRef.current !== 'saved') return;
+      const { elements } = useElementsStore.getState();
+      if (findDirtyDiagrams(elements, useDiagramStore.getState().diagrams).length === 0) return;
+      setSaveStatus('idle');
+    };
     const unsubscribeElements = useElementsStore.subscribe((state, prev) => {
-      if (state.elements !== prev.elements) schedule();
+      if (state.elements !== prev.elements) changed();
     });
     const unsubscribeDiagrams = useDiagramStore.subscribe((state, prev) => {
-      if (state.diagrams !== prev.diagrams) schedule();
+      if (state.diagrams !== prev.diagrams) changed();
     });
     return () => {
       unsubscribeElements();
       unsubscribeDiagrams();
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [isAuthenticated, saveDirty]);
+  }, [isAuthenticated, saveDirty, setSaveStatus]);
 
   // Don't lose the last edits when the tab is hidden or closed
   useEffect(() => {

@@ -155,6 +155,17 @@ describe('useAutoSave', () => {
     expect(updateDiagram).toHaveBeenCalledTimes(1);
   });
 
+  it('stops saying "Saved" as soon as something else is edited', async () => {
+    await mount();
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('saved');
+    await setElements([box('a', 2, { x: 40 })]);
+    expect(hook.saveStatus).toBe('idle');
+    await wait(1500);
+    expect(hook.saveStatus).toBe('saved');
+  });
+
   it('sends what the server last had as the base, and deletions explicitly', async () => {
     recordSaved(ROOT, [box('a', 3), box('b', 2)], 1);
     await mount();

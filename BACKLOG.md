@@ -285,7 +285,6 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.
 
-- **"Saved" stays up for three seconds, over edits made meanwhile** (`apps/web/src/hooks/useAutoSave.ts`): nothing is lost on a reload then (saved on the way out, and kept in the offline journal), but it says more than it knows.
 
 - The Docker integration suite (`apps/server/src/__tests__/integration`) isn't in CI; the real-backend Playwright lane (`test:e2e:real`) now covers the main flows, but Hocuspocus hooks and WS permissions still have no tests.
 
