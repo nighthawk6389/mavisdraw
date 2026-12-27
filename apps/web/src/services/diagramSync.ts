@@ -154,6 +154,22 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
   return promise;
 }
 
+/**
+ * Diagrams the server just put back to an older version: take what it has
+ * now, whatever this tab holds (their live rooms tell everyone else).
+ */
+export function replaceDiagramElements(diagramId: string, contents: MavisElement[]): void {
+  withoutHistory(() =>
+    useElementsStore.setState((prev) => {
+      const next = new Map(prev.elements);
+      for (const [id, el] of prev.elements) if (el.diagramId === diagramId) next.delete(id);
+      for (const el of contents) next.set(el.id, el);
+      return { elements: next };
+    }),
+  );
+  recordSaved(diagramId, contents);
+}
+
 let listing: Promise<void> | null = null;
 
 function currentProjectId(): string | null {

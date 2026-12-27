@@ -1,16 +1,19 @@
 import { create } from 'zustand';
 import type { MavisElement } from '@mavisdraw/types';
 import {
+  apiGetDiagram,
   apiGetSnapshot,
   apiListSnapshots,
   apiRestoreSnapshot,
   apiSaveDiagram,
   type SnapshotSummary,
 } from '../services/api';
-import { useElementsStore, withoutHistory } from './elementsStore';
+import { useElementsStore } from './elementsStore';
 import { useDiagramStore } from './diagramStore';
 import { isLiveSynced } from './collaborationStore';
-import { flushPendingSaves, recordSaved } from '../services/saveTracker';
+import { flushPendingSaves } from '../services/saveTracker';
+import { isDiagramLoaded, replaceDiagramElements } from '../services/diagramSync';
+import { refreshDiagramTitles } from '../services/modelSync';
 import { toast } from './toastStore';
 
 /**
@@ -27,7 +30,16 @@ interface VersionState {
   saveSnapshot: (label: string) => Promise<void>;
   /** Called by the auto-snapshot hook after bursts of edits. */
   autoSnapshot: (diagramId?: string) => Promise<void>;
-  restoreSnapshot: (snapshotId: string) => Promise<void>;
+  /**
+   * Put the diagram back to a version, and the ones nested in it that were
+   * saved with it (unless `nested` is false). True if it worked.
+   */
+  restoreSnapshot: (snapshotId: string, options?: { nested?: boolean }) => Promise<boolean>;
+
+  /** A version being looked at, before anything is restored. */
+  preview: { diagramId: string; snapshotId: string } | null;
+  startPreview: (snapshotId: string) => void;
+  stopPreview: () => void;
 
   /** A version being compared with what's on the canvas now. */
   compare: {
@@ -46,6 +58,11 @@ export const useVersionStore = create<VersionState>((set, get) => ({
   snapshots: [],
   isLoading: false,
   compare: null,
+  preview: null,
+
+  startPreview: (snapshotId) =>
+    set({ preview: { diagramId: useDiagramStore.getState().activeDiagramId, snapshotId } }),
+  stopPreview: () => set({ preview: null }),
 
   startCompare: async (snapshotId) => {
     const diagramId = useDiagramStore.getState().activeDiagramId;
@@ -99,25 +116,42 @@ export const useVersionStore = create<VersionState>((set, get) => ({
     }
   },
 
-  restoreSnapshot: async (snapshotId) => {
+  restoreSnapshot: async (snapshotId, options = {}) => {
     const diagramId = useDiagramStore.getState().activeDiagramId;
-    const { diagram } = await apiRestoreSnapshot(diagramId, snapshotId);
+    try {
+      // The backup it takes should hold the last second's edits too
+      await flushPendingSaves();
+      const { diagram, restored } = await apiRestoreSnapshot(diagramId, snapshotId, options);
 
-    // Live rooms deliver the restore over Y.js; otherwise apply it here
-    if (!isLiveSynced(diagramId)) {
-      const restored = (diagram.elements ?? []) as MavisElement[];
-      withoutHistory(() =>
-        useElementsStore.setState((prev) => {
-          const next = new Map(prev.elements);
-          for (const [id, el] of prev.elements) if (el.diagramId === diagramId) next.delete(id);
-          for (const el of restored) next.set(el.id, el);
-          // Undo history doesn't span a restore
-          return { elements: next, history: [], historyIndex: -1 };
-        }),
+      const nested = restored.filter((id) => id !== diagramId);
+      const live = isLiveSynced(diagramId);
+      // Undo history doesn't span what's replaced here
+      if (!live || nested.length > 0) useElementsStore.setState({ history: [], historyIndex: -1 });
+      // Live rooms deliver the restore over Y.js; otherwise apply it here
+      if (!live) {
+        replaceDiagramElements(diagramId, (diagram.elements ?? []) as MavisElement[]);
+      }
+      // The nested ones this tab has loaded
+      if (nested.length > 0) {
+        await Promise.all(
+          nested.filter(isDiagramLoaded).map(async (id) => {
+            const level = await apiGetDiagram(id);
+            replaceDiagramElements(id, (level.diagram.elements ?? []) as MavisElement[]);
+          }),
+        );
+        await refreshDiagramTitles();
+      }
+      toast(
+        nested.length > 0
+          ? `Restored, with ${nested.length} nested ${nested.length === 1 ? 'diagram' : 'diagrams'}. What was there is saved as a version.`
+          : 'Version restored. What was there is saved as a version.',
+        'success',
       );
-      recordSaved(diagramId, restored);
+      await get().load(diagramId);
+      return true;
+    } catch (err) {
+      toast(`Couldn't restore that version: ${(err as Error).message}`, 'error');
+      return false;
     }
-    toast('Version restored. The previous state was saved as a backup.', 'success');
-    await get().load(diagramId);
   },
 }));

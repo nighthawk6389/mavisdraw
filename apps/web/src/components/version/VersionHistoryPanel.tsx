@@ -8,6 +8,7 @@ import { getCanvasController } from '../canvas/canvasController';
 import { highlightBounds, type ElementChange } from '../../versions/diff';
 import { useCompareDiff } from './useCompareDiff';
 import { PanelHeader } from '../ui/Panel';
+import VersionPreviewDialog from './VersionPreviewDialog';
 
 function formatDate(timestamp: number): string {
   const d = new Date(timestamp);
@@ -50,7 +51,6 @@ export default function VersionHistoryPanel() {
   const toggleVersionHistory = useUIStore((s) => s.toggleVersionHistory);
   const snapshots = useVersionStore((s) => s.snapshots);
   const saveSnapshot = useVersionStore((s) => s.saveSnapshot);
-  const restoreSnapshot = useVersionStore((s) => s.restoreSnapshot);
   const isLoading = useVersionStore((s) => s.isLoading);
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
   const canEditProject = usePermissionStore((s) => s.canEdit);
@@ -77,14 +77,6 @@ export default function VersionHistoryPanel() {
       setIsSaving(false);
     }
   }, [newLabel, saveSnapshot]);
-
-  const handleRestore = useCallback(
-    async (snapshotId: string) => {
-      if (!confirm('Restore this version? Current state will be saved as a backup.')) return;
-      await restoreSnapshot(snapshotId);
-    },
-    [restoreSnapshot],
-  );
 
   if (!showVersionHistory) return null;
 
@@ -193,9 +185,14 @@ export default function VersionHistoryPanel() {
           >
             <div className="flex items-start justify-between">
               <div className="flex-1 min-w-0">
-                <div className="text-xs font-medium text-ui-fg truncate">
+                <button
+                  type="button"
+                  className="block max-w-full truncate text-left text-xs font-medium text-ui-fg hover:underline"
+                  title="Look at this version"
+                  onClick={() => useVersionStore.getState().startPreview(snapshot.id)}
+                >
                   {snapshot.label || `Version ${snapshot.version}`}
-                </div>
+                </button>
                 <div className="text-[10px] text-ui-subtle mt-0.5 flex items-center gap-1">
                   <span>{formatDate(new Date(snapshot.createdAt).getTime())}</span>
                   {snapshot.trigger === 'auto' && (
@@ -204,7 +201,10 @@ export default function VersionHistoryPanel() {
                     </span>
                   )}
                 </div>
-                <div className="text-[10px] text-ui-subtle">{snapshot.elementCount} elements</div>
+                <div className="text-[10px] text-ui-subtle">
+                  {snapshot.elementCount} elements
+                  {!!snapshot.levelCount && ` · ${snapshot.levelCount} nested`}
+                </div>
               </div>
 
               <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ml-2">
@@ -224,20 +224,23 @@ export default function VersionHistoryPanel() {
                 >
                   Compare
                 </button>
-                {canEditProject && (
-                  <button
-                    onClick={() => handleRestore(snapshot.id)}
-                    className="text-[10px] px-1.5 py-0.5 bg-ui-accent-soft text-ui-accent rounded hover:bg-ui-accent-soft"
-                    title="Restore this version (for everyone)"
-                  >
-                    Restore
-                  </button>
-                )}
+                <button
+                  onClick={() => useVersionStore.getState().startPreview(snapshot.id)}
+                  className="text-[10px] px-1.5 py-0.5 bg-ui-accent-soft text-ui-accent rounded hover:bg-ui-accent-soft"
+                  title={
+                    canEditProject
+                      ? 'Look at this version, and restore it if you want'
+                      : 'Look at this version'
+                  }
+                >
+                  Preview
+                </button>
               </div>
             </div>
           </div>
         ))}
       </div>
+      <VersionPreviewDialog />
     </aside>
   );
 }

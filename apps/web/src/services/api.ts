@@ -398,12 +398,16 @@ export interface SnapshotSummary {
   trigger: 'auto' | 'manual';
   createdBy: string;
   elementCount: number;
+  /** How many of the diagrams nested in it were saved with it. */
+  levelCount?: number;
   createdAt: string;
 }
 
-export interface SnapshotDetail extends Omit<SnapshotSummary, 'elementCount'> {
+export interface SnapshotDetail extends Omit<SnapshotSummary, 'elementCount' | 'levelCount'> {
   elements: unknown[];
   appState: Record<string, unknown>;
+  /** The versions of the diagrams nested in it that were saved with it. */
+  levels: Array<{ id: string; diagramId: string; title: string }>;
 }
 
 export async function apiGetSnapshot(
@@ -422,8 +426,12 @@ export async function apiListSnapshots(
 export async function apiRestoreSnapshot(
   diagramId: string,
   snapshotId: string,
-): Promise<{ diagram: DiagramResponse }> {
-  return apiFetch(`/api/diagrams/${diagramId}/snapshots/${snapshotId}/restore`, { method: 'POST' });
+  options: { nested?: boolean } = {},
+): Promise<{ diagram: DiagramResponse; restored: string[] }> {
+  return apiFetch(`/api/diagrams/${diagramId}/snapshots/${snapshotId}/restore`, {
+    method: 'POST',
+    body: JSON.stringify(options),
+  });
 }
 
 export async function apiListDiagrams(projectId: string): Promise<{ diagrams: DiagramResponse[] }> {

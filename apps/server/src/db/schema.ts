@@ -195,9 +195,15 @@ export const diagramSnapshots = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     trigger: varchar('trigger', { length: 20 }).notNull().default('auto'),
     label: varchar('label', { length: 255 }),
+    /**
+     * Versions saved together share one: a diagram's and those of the levels
+     * nested in it at that moment. Null: this diagram alone (automatic ones).
+     */
+    setId: text('set_id'),
   },
   (table) => [
     index('diagram_snapshots_diagram_id_idx').on(table.diagramId),
+    index('diagram_snapshots_set_id_idx').on(table.setId),
     uniqueIndex('diagram_snapshots_diagram_version_idx').on(table.diagramId, table.version),
   ],
 );

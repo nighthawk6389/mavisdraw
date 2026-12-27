@@ -174,6 +174,8 @@ export async function createSnapshot(
   label?: string,
   /** Live elements (from an open collaboration document), if fresher than the DB. */
   liveElements?: unknown[],
+  /** The versions saved with it, of the levels round it (see versionService). */
+  setId?: string,
 ) {
   const diagram = await getDiagram(diagramId);
   if (!diagram) throw new Error('Diagram not found');
@@ -196,6 +198,7 @@ export async function createSnapshot(
           version: (latestSnapshot?.version ?? 0) + 1,
           elements: liveElements ?? diagram.elements,
           appState: {
+            title: diagram.title,
             viewBackgroundColor: diagram.viewBackgroundColor,
             gridEnabled: diagram.gridEnabled,
             gridSize: diagram.gridSize,
@@ -205,6 +208,7 @@ export async function createSnapshot(
           createdBy: userId,
           trigger,
           label: label ?? null,
+          setId: setId ?? null,
         })
         .returning();
     } catch (err) {

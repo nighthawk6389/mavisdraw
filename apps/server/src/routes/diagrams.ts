@@ -2,10 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { diagrams, projects } from '../db/schema.js';
+import { projects } from '../db/schema.js';
 import {
   createDiagram,
   getDiagram,
+  getDiagramIds,
   getDiagramSummaries,
   updateDiagram,
   deleteDiagram,
@@ -15,11 +16,10 @@ import {
   checkProjectAccess,
 } from '../services/diagramService.js';
 import { requireAuth } from '../middleware/auth.js';
-import { loadedRoom } from '../ws/hocuspocus.js';
+import { loadedRoom, signalDocument } from '../ws/hocuspocus.js';
 import {
   mergeElements,
   readLiveElements,
-  replaceElements,
   type ElementJSON,
 } from '../ws/ydocElements.js';
 import {
@@ -27,6 +27,12 @@ import {
   openRoom,
   replaceStoredElements,
 } from '../services/diagramContents.js';
+import {
+  countVersionLevels,
+  restoreVersion,
+  saveVersionWithLevels,
+  versionLevels,
+} from '../services/versionService.js';
 import type { Document } from '@hocuspocus/server';
 
 /**
@@ -104,6 +110,11 @@ const snapshotPageSchema = z.object({
 const createSnapshotSchema = z.object({
   trigger: z.enum(['auto', 'manual']).optional(),
   label: z.string().max(255).optional(),
+});
+
+const restoreSchema = z.object({
+  /** Also the nested levels saved with the version (they are unless this says not). */
+  nested: z.boolean().optional(),
 });
 
 export async function diagramRoutes(app: FastifyInstance): Promise<void> {
@@ -312,14 +323,21 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send({ error: 'Access denied' });
     }
 
-    const live = await openRoom(app.hocuspocus, id);
-    const snapshot = await createSnapshot(
-      id,
-      userId,
-      parsed.data.trigger ?? 'manual',
-      parsed.data.label,
-      live ? readLiveElements(live) : undefined,
-    );
+    // A version someone saves holds the levels nested in it too; an automatic
+    // one is of the diagram that was edited
+    let snapshot;
+    if (parsed.data.trigger === 'auto') {
+      const live = await openRoom(app.hocuspocus, id);
+      snapshot = await createSnapshot(
+        id,
+        userId,
+        'auto',
+        parsed.data.label,
+        live ? readLiveElements(live) : undefined,
+      );
+    } else {
+      snapshot = await saveVersionWithLevels(app.hocuspocus, id, userId, parsed.data.label);
+    }
 
     return reply.code(201).send({
       snapshot: {
@@ -356,6 +374,8 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
           createdAt: snapshot.createdAt.toISOString(),
           elements: snapshot.elements,
           appState: snapshot.appState,
+          // The nested levels saved with it, each a version to read like this one
+          levels: await versionLevels(snapshot),
         },
       });
     },
@@ -380,6 +400,7 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const snapshotList = await getSnapshots(id, page.data.limit, page.data.offset);
+    const levels = await countVersionLevels(id, snapshotList);
     // The list is for browsing: counts, not whole element arrays
     return reply.code(200).send({
       snapshots: snapshotList.map((s) => ({
@@ -390,6 +411,7 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
         trigger: s.trigger,
         createdBy: s.createdBy,
         elementCount: Array.isArray(s.elements) ? s.elements.length : 0,
+        levelCount: (s.setId && levels.get(s.setId)) || 0,
         createdAt: s.createdAt.toISOString(),
       })),
     });
@@ -402,6 +424,10 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const { id, snapshotId } = request.params as { id: string; snapshotId: string };
       const userId = request.user!.userId;
+      const body = restoreSchema.safeParse(request.body ?? {});
+      if (!body.success) {
+        return reply.code(400).send({ error: 'Validation failed', details: body.error.issues });
+      }
 
       const existing = await getDiagram(id);
       if (!existing) {
@@ -418,48 +444,19 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: 'Snapshot not found' });
       }
 
-      const open = await openRoom(app.hocuspocus, id);
-
-      // Create a new snapshot of current state before restoring
-      // Kept as a named version (automatic ones get pruned) so a restore can
-      // always be undone
-      await createSnapshot(
-        id,
-        userId,
-        'manual',
-        `Before restoring “${snapshot.label ?? `version ${snapshot.version}`}”`,
-        open ? readLiveElements(open) : undefined,
-      );
-
-      // Restore the diagram from the snapshot
-      const appState = snapshot.appState as Record<string, unknown>;
-      const metadata = {
-        viewBackgroundColor: appState.viewBackgroundColor as string | undefined,
-        gridEnabled: appState.gridEnabled as boolean | undefined,
-        gridSize: appState.gridSize as number | undefined,
-        renderMode: appState.renderMode as string | undefined,
-        layers: appState.layers as unknown[] | undefined,
-      };
-      // In the live room everyone connected sees it at once. Otherwise it goes
-      // through the stored CRDT state: what the version doesn't have is
-      // deleted there, so a tab with an older copy can't bring it back.
-      const restored = await changeDiagramElements(app.hocuspocus, id, (doc) =>
-        replaceElements(doc, snapshot.elements as ElementJSON[]),
-      );
+      const restored = await restoreVersion(app.hocuspocus, snapshot, userId, body.data);
       if (!restored) return reply.code(404).send({ error: 'Diagram not found' });
-      const diagram = await updateDiagram(id, metadata);
-
-      // Create a post-restore snapshot
-      await createSnapshot(
-        id,
-        userId,
-        'auto',
-        'Restored from version ' + snapshot.version,
-        restored.live ? readLiveElements(restored.live) : undefined,
-      );
+      // Teammates elsewhere on the map: levels may have been retitled
+      if (restored.length > 1) {
+        for (const room of await getDiagramIds(existing.projectId)) {
+          signalDocument(app.hocuspocus, room.id, 'diagrams');
+        }
+      }
+      const diagram = await getDiagram(id);
 
       return reply.code(200).send({
         diagram: publicDiagram(diagram!),
+        restored,
       });
     },
   );

@@ -175,13 +175,15 @@ test.describe('Teams', () => {
     await a.getByTestId('toolbar').locator('button[aria-label^="Ellipse"]').click();
     await dragOnCanvas(a, { x: 400, y: 150 }, { x: 520, y: 250 });
     await expect.poll(() => types(b)).toEqual(['ellipse', 'rectangle']);
-    b.once('dialog', (d) => d.accept());
     const entry = b
       .getByTestId('version-history')
       .getByTestId('version-entry')
       .filter({ hasText: 'Before the redesign' });
     await entry.hover();
-    await entry.getByRole('button', { name: 'Restore' }).click();
+    await entry.getByRole('button', { name: 'Preview' }).click();
+    const preview = b.getByRole('dialog', { name: 'Before the redesign' });
+    await preview.getByRole('button', { name: 'Restore this version' }).click();
+    await expect(preview).toHaveCount(0);
     await expect.poll(() => types(a)).toEqual(['rectangle']);
     await expect.poll(() => types(b)).toEqual(['rectangle']);
 
