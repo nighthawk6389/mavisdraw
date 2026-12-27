@@ -139,6 +139,10 @@ test('AI investigates what the analyzer couldn’t explain, cites the code, and 
       (e.endBinding as { elementId?: string } | null)?.elementId === ledgerNode?.id,
   );
   expect(arrow && labelOf(arrow.id)).toBe('calls');
+  // Its box opens the repository it was found in
+  await expect
+    .poll(async () => (await getActiveElements(page)).find((e) => e.id === ledgerNode!.id)?.link)
+    .toBe(`${GITHUB_URL}/${org}/ledger`);
 
   // Teach the repository: a pull request adding the rule to .mavisdraw/topology.yml
   await expect(page.getByTestId('investigation-rules')).toContainText(

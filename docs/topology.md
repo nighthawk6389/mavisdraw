@@ -154,6 +154,9 @@ The map has three levels before the code:
 | A repository | Its own map, as it would be on its own, plus stand-ins for the shared things and the other repositories' services it talks to            |
 | A component  | It in context (see below)                                                                                                                |
 
+Each repository's box links to it on GitHub (or your Enterprise host), in shared views and embeds
+too; a component's box has **Open on GitHub** for its folder.
+
 **Check against the code** reads every repository again; drift names the repository
 ("ledger › ledger-api now consumes order-placed (Kafka topic)"), and fixing it draws on the
 repository's level and, where repositories meet, at the top. Pull request checks work on any of the

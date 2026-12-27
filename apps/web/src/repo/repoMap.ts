@@ -47,6 +47,7 @@ import { spotBeside } from '../layout/placement';
 import { showChanges } from '../editor/showChanges';
 import { loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
+import { enterpriseOf, githubUrl } from './githubUrl';
 import { useRepoStore } from './repoStore';
 
 /** How a resource is drawn: one set of rules for maps from code and for proposals */
@@ -144,6 +145,8 @@ export function analyzeRepoSet(
 function elementsFor(
   repoGraph: RepoGraph,
   portal: (component: RepoComponent) => Partial<PortalElement> | undefined,
+  /** In a map of several repositories: a link for the box that is one. */
+  repoLink: (subgraphId: string) => string | null = () => null,
 ) {
   const ids = new Map<string, string>();
   const componentIdOf = (id: string) => {
@@ -157,8 +160,13 @@ function elementsFor(
     portalExtras: (sgId: string): Partial<PortalElement> | undefined => {
       const c = repoGraph.components.get(sgId);
       const componentId = componentIdOf(sgId);
-      if (!c && !componentId) return undefined;
-      return { ...(c ? portal(c) : {}), ...(componentId ? { componentId } : {}) };
+      const link = repoLink(sgId);
+      if (!c && !componentId && !link) return undefined;
+      return {
+        ...(c ? portal(c) : {}),
+        ...(componentId ? { componentId } : {}),
+        ...(link ? { link } : {}),
+      };
     },
     nodeExtras: (nodeId: string) => {
       if (repoGraph.notes.has(nodeId)) return { type: 'text' as const };
@@ -230,7 +238,16 @@ export async function generateMapFromRepos(
   const result = await importMermaidGraph(
     repoGraph.graph,
     freeSpotOnActiveDiagram(),
-    elementsFor(repoGraph, (c) => linkFields(c, githubSourceOf(c.repo!, refs.get(c.repo!)))),
+    elementsFor(
+      repoGraph,
+      (c) => linkFields(c, { ...githubSourceOf(c.repo!, refs.get(c.repo!)), connectionId }),
+      (id) => {
+        const repo = repoGraph.repos.get(id);
+        if (!repo) return null;
+        const enterpriseUrl = enterpriseOf(connectionId);
+        return githubUrl({ ...githubSourceOf(repo, refs.get(repo)), enterpriseUrl });
+      },
+    ),
   );
   const first = read[0].repo;
   await saveBaseline(
@@ -263,8 +280,9 @@ const githubSourceOf = (repo: string, ref?: string) => {
 
 function linkFields(
   c: RepoComponent,
-  source: Pick<RepoSourceInput, 'kind' | 'owner' | 'repo' | 'ref'>,
+  source: Pick<RepoSourceInput, 'kind' | 'owner' | 'repo' | 'ref' | 'connectionId'>,
 ): Partial<PortalElement> {
+  const enterpriseUrl = enterpriseOf(source.connectionId);
   return {
     codePath: c.path,
     githubLink:
@@ -274,6 +292,7 @@ function linkFields(
             repo: source.repo,
             path: c.path === '.' ? '' : c.path,
             ref: source.ref ?? 'HEAD',
+            ...(enterpriseUrl ? { enterpriseUrl } : {}),
           }
         : null,
   };
@@ -578,11 +597,25 @@ async function applyFindingChange(
     return null;
   }
   const resource = findingResource(f);
-  return applyDriftChange({
+  const problem = await applyDriftChange({
     kind: 'resource-added',
     from: { ...comp, links: [{ to: resource.id, how: f.relation, evidence: [] }] },
     resource,
   });
+  if (!problem) linkToRepository(comp, resource, f.target.repository);
+  return problem;
+}
+
+/** What it found lives in another repository: its box opens it (unless it has a link). */
+function linkToRepository(from: RepoComponent, r: RepoResource, repository?: string): void {
+  const [owner, repo, ...rest] = (repository ?? '').split('/');
+  if (!owner || !repo || rest.length > 0) return;
+  const { source } = useRepoStore.getState();
+  const enterpriseUrl = source?.host ?? enterpriseOf(source?.connectionId);
+  const link = githubUrl({ owner, repo, enterpriseUrl });
+  const portal = portalOf(from);
+  const box = portal && resourceNode(portal.diagramId, r);
+  if (link && box && !box.link) useElementsStore.getState().updateElement(box.id, { link });
 }
 
 /**
@@ -612,7 +645,8 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
         freeSpotOnActiveDiagram(),
         elementsFor(repoGraph, (c) => {
           const ref = source.repos?.find((r) => `${r.owner}/${r.repo}` === c.repo)?.ref;
-          return linkFields(c, c.repo ? githubSourceOf(c.repo, ref) : source);
+          const { connectionId } = source;
+          return linkFields(c, c.repo ? { ...githubSourceOf(c.repo, ref), connectionId } : source);
         }),
       );
       return null;

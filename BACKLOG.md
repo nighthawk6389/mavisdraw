@@ -172,7 +172,6 @@ The analyzer now draws what each service talks to — databases (by name, from c
   - **Skills that reach internal systems**: a service catalog (Backstage), a schema registry, a wiki, as MCP servers a company plugs in. Today it only reads GitHub.
   - **Investigating pull requests**: PR checks stay deterministic; a PR adding a library no rule knows could start a (budgeted) investigation of just that lead.
   - **Maps from a folder can't be investigated** (the code is on someone's computer); only GitHub-linked maps.
-  - **What it finds isn't linked to its repository on the map**: the Ledger box doesn't open acme/ledger (only portals carry a code link; `apps/web/src/repo/repoMap.ts` `applyFinding`).
   - **Who may send code to the AI** is the server's call (an `ANTHROPIC_API_KEY` turns it on for everyone); an organization-level switch, and a record of which repositories were read per run, would suit stricter companies (`apps/server/src/services/investigation.ts`).
   - **Two Claude clients**: investigations use the official Anthropic SDK (`@anthropic-ai/sdk`, a loop the server hosts); the chat assistant still uses the AI SDK (`agentService.ts`).
 - **Topic and queue names that only appear in source** (`producer.send('orders', …)`, `@KafkaListener(topics = "orders")`) aren't found by mapping or drift checks, which only read settings; an investigation finds them, but only when someone runs one.
@@ -191,7 +190,6 @@ A map can cover several repositories or an organization's: each analyzed on its 
 - **Every check reads every repository again** (`apps/web/src/repo/repoMap.ts` `checkRepoSetDrift`): fine for tens of repositories, wasteful for hundreds. Snapshots could be kept by commit and only changed repositories re-read, on the server.
 - **Host matching is by name**: a setting pointing at `ledger.internal.acme.io` is matched to the repository or service called `ledger` (`packages/compat/src/repo/stitch.ts`). Two services sharing a name across repositories would be ambiguous; the first wins.
 - **Infrastructure repositories** that deploy images built elsewhere are tied to their source only when compose names the image both places; Kubernetes workloads in a deploy repo show as services of their own.
-- **Repository boxes at the top have no code link** (only the components inside do), so they don't open on GitHub.
 - **Arrows at the top can pass behind other repositories' boxes**: routing avoids only the two shapes an arrow joins (see the elbow connector item below).
 - **Investigations start from one repository of the set** and record findings against it; one that follows a call across repositories records it from that repository's side only.
 

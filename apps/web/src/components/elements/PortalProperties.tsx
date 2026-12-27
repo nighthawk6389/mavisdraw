@@ -6,6 +6,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useGitHubStore } from '../../stores/githubStore';
 import RepoBrowser from '../github/RepoBrowser';
+import { githubUrl } from '../../repo/githubUrl';
 import type { PortalElement, PortalStyle, GitHubLink } from '@mavisdraw/types';
 import Select from '../ui/Select';
 import { Field, SectionTitle } from '../ui/Panel';
@@ -126,6 +127,8 @@ export default function PortalProperties() {
   const hasTarget = selectedPortal.targetDiagramId !== '';
   const targetDiagram = hasTarget ? diagrams.get(selectedPortal.targetDiagramId) : null;
 
+  const onGitHub = selectedPortal.githubLink ? githubUrl(selectedPortal.githubLink) : null;
+
   const action = 'ui-btn ui-btn-sm w-full justify-start';
   return (
     <div
@@ -226,6 +229,16 @@ export default function PortalProperties() {
             >
               Browse the code
             </button>
+            {onGitHub && (
+              <a
+                className={`${action} ui-btn-secondary`}
+                href={onGitHub}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open on GitHub
+              </a>
+            )}
             <button
               type="button"
               className={`${action} ui-btn-ghost text-ui-danger hover:bg-ui-danger/10 hover:text-ui-danger`}
