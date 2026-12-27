@@ -271,22 +271,25 @@ test.describe('Top bar', () => {
 });
 
 test.describe('Moving the view', () => {
-  test('zooming glides, and presses add up', async ({ page }) => {
-    await mockAuthAndOpenEditor(page);
-    const seen = await page.evaluate(async () => {
+  /** Press Zoom in, and every level shown on the way from there. */
+  const levelsShown = (page: Page, presses: number) =>
+    page.evaluate(async (times) => {
       const level = () =>
         parseInt(document.querySelector('[data-testid="zoom-level"]')!.textContent!, 10);
       const button = document.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!;
-      const values = new Set<number>();
-      button.click();
-      button.click();
+      const values = new Set<number>([level()]);
+      for (let i = 0; i < times; i++) button.click();
       const end = performance.now() + 600;
       while (performance.now() < end) {
         values.add(level());
         await new Promise((r) => requestAnimationFrame(r));
       }
       return Array.from(values);
-    });
+    }, presses);
+
+  test('zooming glides, and presses add up', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const seen = await levelsShown(page, 2);
     expect(seen.length).toBeGreaterThan(3);
     expect(seen[seen.length - 1]).toBe(144);
   });
@@ -294,8 +297,8 @@ test.describe('Moving the view', () => {
   test('is immediate for people who ask for less motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mockAuthAndOpenEditor(page);
-    await page.getByRole('button', { name: 'Zoom in' }).click();
-    expect(await zoom(page)).toBe(120);
+    // Straight there, with nothing shown between
+    expect(await levelsShown(page, 1)).toEqual([100, 120]);
   });
 });
 
