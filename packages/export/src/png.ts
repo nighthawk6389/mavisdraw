@@ -22,6 +22,16 @@ export type RenderElementCallback = (
   renderMode: RenderMode,
 ) => void;
 
+/** Browsers draw nothing on a canvas longer or larger than they allow (Safari's the strictest). */
+const MAX_SIDE = 16_384;
+const MAX_AREA = 16_384 * 8_192;
+
+export function largestScale(bounds: { width: number; height: number }, padding: number): number {
+  const w = bounds.width + padding * 2;
+  const h = bounds.height + padding * 2;
+  return Math.min((MAX_SIDE - 1) / Math.max(w, h), Math.sqrt(MAX_AREA / (w * h)));
+}
+
 /**
  * Export elements to a PNG Blob.
  *
@@ -38,6 +48,8 @@ export async function exportToPng(
   backgroundColor?: string,
   diagrams?: Diagram[],
   rootDiagramId?: string,
+  /** The scene to embed, when it isn't what's drawn (several levels in one picture). */
+  sceneElements: MavisElement[] = elements,
 ): Promise<Blob> {
   const liveElements = elements.filter((el) => !el.isDeleted);
   const bounds = computeElementsBounds(liveElements);
@@ -54,7 +66,9 @@ export async function exportToPng(
     });
   }
 
-  const { scale, padding, includeBackground, embedScene, renderMode } = options;
+  const { padding, includeBackground, embedScene, renderMode } = options;
+  // Smaller than asked for, rather than more than a browser can draw (it'd be blank)
+  const scale = Math.min(options.scale, largestScale(bounds, padding));
 
   const canvasWidth = Math.ceil((bounds.width + padding * 2) * scale);
   const canvasHeight = Math.ceil((bounds.height + padding * 2) * scale);
@@ -93,7 +107,7 @@ export async function exportToPng(
 
   // Optionally embed scene JSON in PNG tEXt chunk
   if (embedScene && diagrams && rootDiagramId) {
-    const file = exportToMavisDrawFile(diagrams, elements, rootDiagramId);
+    const file = exportToMavisDrawFile(diagrams, sceneElements, rootDiagramId);
     const sceneJson = JSON.stringify(file);
     const pngBuffer = await blob.arrayBuffer();
     const embeddedBuffer = embedPngTextChunk(pngBuffer, MAVISDRAW_PNG_KEYWORD, sceneJson);

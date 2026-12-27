@@ -10,7 +10,10 @@ let offscreen: CanvasRenderer | null = null;
 /** A renderer bound to detached canvases, used only to draw elements for export. */
 function exportRenderer(): CanvasRenderer {
   if (!offscreen) {
-    offscreen = new CanvasRenderer(document.createElement('canvas'), document.createElement('canvas'));
+    offscreen = new CanvasRenderer(
+      document.createElement('canvas'),
+      document.createElement('canvas'),
+    );
   }
   return offscreen;
 }
@@ -21,12 +24,12 @@ export interface PngOptions {
   padding?: number;
   background?: string | null;
   /** Embed the scene so the PNG can be re-imported as an editable diagram. */
-  embedScene?: { diagrams: Diagram[]; rootDiagramId: string } | null;
+  embedScene?: { diagrams: Diagram[]; rootDiagramId: string; elements?: MavisElement[] } | null;
   /** The look to draw it in (the embedded scene keeps its stored colours). Default paper. */
   canvasStyle?: CanvasStyle;
 }
 
-/** Render elements (one diagram) to a PNG blob exactly as they look on the canvas. */
+/** Render elements (one diagram, or several stacked) to a PNG blob exactly as they look on the canvas. */
 export async function renderElementsToPng(
   elements: MavisElement[],
   options: PngOptions,
@@ -51,6 +54,7 @@ export async function renderElementsToPng(
     options.background ?? undefined,
     options.embedScene?.diagrams,
     options.embedScene?.rootDiagramId,
+    options.embedScene?.elements,
   );
 }
 

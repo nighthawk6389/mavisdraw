@@ -91,6 +91,83 @@ test.describe('Export Dialog', () => {
     await expect(page.getByTestId('export-format')).toHaveText('draw.io (.drawio)');
   });
 
+  test('nested diagrams: a page each in the PDF, one under another in a picture', async ({
+    page,
+  }) => {
+    const box = (await getCanvasBox(page))!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData(
+        'text/plain',
+        `flowchart LR
+          web[Web App] --> api
+          subgraph backend [Checkout Backend]
+            api[API Gateway] -->|gRPC| orders[Orders Service]
+          end`,
+      );
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    });
+    await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+E');
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    const format = page.getByTestId('export-format');
+    const preview = page.getByTestId('export-preview');
+    const nested = dialog.getByRole('checkbox', { name: 'Include nested diagrams (1)' });
+    const drawing = async () => decodeURIComponent((await preview.getAttribute('src'))!);
+
+    // (The nested system's card names what's in it; how that's connected, only its level does)
+    // A PDF has a page for each, and the preview goes through them
+    await choose(format, 'PDF Document');
+    await expect(nested).toBeChecked();
+    const pageName = page.getByTestId('export-preview-page');
+    await expect(pageName).toContainText('Page 1 of 2');
+    expect(await drawing()).toContain('Web App');
+    expect(await drawing()).not.toContain('gRPC');
+    await expect(dialog.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Next page' }).click();
+    await expect(pageName).toHaveText('Page 2 of 2: Checkout Backend');
+    expect(await drawing()).toContain('gRPC');
+    await nested.uncheck();
+    await expect(pageName).toHaveCount(0);
+    expect(await drawing()).toContain('Web App');
+
+    // A picture is what's on screen, or everything when asked
+    await choose(format, 'SVG Image');
+    await expect(nested).not.toBeChecked();
+    expect(await drawing()).not.toContain('gRPC');
+    await nested.check();
+    await expect.poll(drawing).toContain('gRPC');
+    const shown = await drawing();
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+    const svg = fs.readFileSync((await (await downloading).path())!, 'utf8');
+    expect(shown.endsWith(svg)).toBe(true);
+
+    // The nested level is below the first, not on top of it
+    const tops = await page.evaluate((text) => {
+      const holder = document.createElement('div');
+      holder.innerHTML = text;
+      document.body.append(holder);
+      const top = (words: string) =>
+        [...holder.querySelectorAll('text')]
+          .find((t) => t.textContent?.includes(words))!
+          .getBoundingClientRect().top;
+      const all = ['Web App', 'gRPC'].map(top);
+      holder.remove();
+      return all;
+    }, svg);
+    expect(tops[1]).toBeGreaterThan(tops[0] + 60);
+  });
+
+  test('without nested diagrams there’s nothing to include', async ({ page }) => {
+    await drawRectangle(page);
+    await page.keyboard.press('Control+Shift+E');
+    await expect(page.getByTestId('export-preview')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /Include nested/ })).toHaveCount(0);
+  });
+
   test('exports .mavisdraw file', async ({ page }) => {
     // Create a shape first
     await drawRectangle(page);

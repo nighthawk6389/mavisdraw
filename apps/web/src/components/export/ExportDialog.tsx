@@ -13,7 +13,7 @@ import {
   exportToMavisDrawFile,
   createMavisDrawBlob,
 } from '@mavisdraw/export';
-import { exportToSvg, exportToPdf } from '@mavisdraw/export';
+import { exportToSvg, exportToPdf, levelsBelow, stackLevels } from '@mavisdraw/export';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 import { renderElementsToPng } from '../../utils/exportImage';
 import { whenFontsReady } from '../../utils/fonts';
@@ -31,6 +31,7 @@ import type { ExportFormat } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
 import Select from '../ui/Select';
+import ExportPreview from './ExportPreview';
 
 const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'mavisdraw', label: 'MavisDraw (.mavisdraw)', ext: '.mavisdraw' },
@@ -50,6 +51,15 @@ const SCALES = [
   { value: '2', label: '2x' },
   { value: '3', label: '3x' },
 ];
+
+/** Formats that are one picture: just what's on screen, unless you ask for more. */
+const PICTURES: ReadonlySet<ExportFormat> = new Set<ExportFormat>(['png', 'svg']);
+/** Formats that take the project's other diagrams from the top, not from this one down. */
+const WHOLE_PROJECT: ReadonlySet<ExportFormat> = new Set<ExportFormat>([
+  'mavisdraw',
+  'drawio',
+  'llm-text',
+]);
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -89,6 +99,7 @@ export default function ExportDialog() {
   const [format, setFormatState] = useState<ExportFormat>(lastFormat);
   const setFormat = (next: ExportFormat) => {
     setFormatState(next);
+    setPreviewPage(0);
     try {
       localStorage.setItem(FORMAT_KEY, next);
     } catch {
@@ -98,7 +109,12 @@ export default function ExportDialog() {
   const [includeBackground, setIncludeBackground] = useState(true);
   const [scale, setScale] = useState(2);
   const [embedScene, setEmbedScene] = useState(true);
-  const [includeNested, setIncludeNested] = useState(true);
+  // A picture of everything is a choice; a file without it would be missing something
+  const [nestedInPicture, setNestedInPicture] = useState(false);
+  const [nestedInFile, setNestedInFile] = useState(true);
+  const isPicture = PICTURES.has(format);
+  const includeNested = isPicture ? nestedInPicture : nestedInFile;
+  const [previewPage, setPreviewPage] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = useCallback(async () => {
@@ -116,16 +132,26 @@ export default function ExportDialog() {
       const allElements = Array.from(elementsMap.values()).filter(
         (el) => !removed.has(el.diagramId),
       );
-      const currentElements = includeNested
-        ? allElements
-        : allElements.filter((el) => el.diagramId === activeDiagramId);
+      // This diagram and, if they're wanted, the ones nested in it
+      const levels = includeNested ? levelsBelow(activeDiagramId, allElements) : [activeDiagramId];
+      const inLevels = new Set(levels);
+      const diagramById = new Map(diagrams.map((d) => [d.id, d]));
+      const levelDiagrams = levels.flatMap((id) => diagramById.get(id) ?? []);
+      const levelElements = allElements.filter((el) => inLevels.has(el.diagramId));
+      // For what has no pages: one under another
+      const stacked = () =>
+        stackLevels(levels, levelElements, (id) => diagramById.get(id)?.title ?? '');
+      // For what keeps a whole project: all of it, or this diagram alone
+      const currentElements = includeNested ? allElements : levelElements;
+      const fileDiagrams = includeNested ? diagrams : levelDiagrams;
+      const fileRoot = includeNested ? rootDiagramId : activeDiagramId;
 
       const diagramTitle = diagrams.find((d) => d.id === activeDiagramId)?.title || 'diagram';
       const filename = diagramTitle.replace(/[^a-zA-Z0-9-_]/g, '_');
 
       switch (format) {
         case 'mavisdraw': {
-          const file = exportToMavisDrawFile(diagrams, currentElements, rootDiagramId, {
+          const file = exportToMavisDrawFile(fileDiagrams, currentElements, fileRoot, {
             renderMode,
             viewBackgroundColor: '#ffffff',
             gridEnabled: true,
@@ -137,7 +163,7 @@ export default function ExportDialog() {
         }
 
         case 'svg': {
-          const svgString = exportToSvg(currentElements, {
+          const svgString = exportToSvg(stacked(), {
             format: 'svg',
             includeBackground,
             scale: 1,
@@ -151,7 +177,7 @@ export default function ExportDialog() {
         }
 
         case 'excalidraw': {
-          const excFile = exportToExcalidraw(currentElements, {
+          const excFile = exportToExcalidraw(stacked(), {
             viewBackgroundColor: '#ffffff',
             gridSize: 20,
           });
@@ -169,14 +195,14 @@ export default function ExportDialog() {
             arr.push(el);
             elementsByDiagram.set(el.diagramId, arr);
           }
-          const xml = exportToDrawio(diagrams, elementsByDiagram);
+          const xml = exportToDrawio(fileDiagrams, elementsByDiagram);
           const blob = new Blob([xml], { type: 'application/xml' });
           downloadBlob(blob, `${filename}.drawio`);
           break;
         }
 
         case 'miro': {
-          const miroData = exportToMiro(currentElements);
+          const miroData = exportToMiro(stacked());
           const blob = new Blob([JSON.stringify(miroData, null, 2)], {
             type: 'application/json',
           });
@@ -186,9 +212,9 @@ export default function ExportDialog() {
 
         case 'llm-text': {
           const scene = {
-            diagrams: includeNested ? diagrams : diagrams.filter((d) => d.id === activeDiagramId),
+            diagrams: fileDiagrams,
             elements: currentElements,
-            rootDiagramId,
+            rootDiagramId: fileRoot,
           };
           const markdown = serializeScene(scene, diagramTitle);
           const blob = new Blob([markdown], { type: 'text/markdown' });
@@ -199,15 +225,10 @@ export default function ExportDialog() {
         case 'mermaid': {
           // From this level down (the whole map from the top), nested systems as subgraphs
           const elementsByDiagram = new Map<string, typeof allElements>();
-          for (const el of allElements) {
+          for (const el of levelElements) {
             const arr = elementsByDiagram.get(el.diagramId) ?? [];
             arr.push(el);
             elementsByDiagram.set(el.diagramId, arr);
-          }
-          if (!includeNested) {
-            for (const id of elementsByDiagram.keys()) {
-              if (id !== activeDiagramId) elementsByDiagram.delete(id);
-            }
           }
           const text = exportToMermaid(activeDiagramId, elementsByDiagram);
           downloadBlob(new Blob([text], { type: 'text/plain' }), `${filename}.mmd`);
@@ -227,14 +248,18 @@ export default function ExportDialog() {
         }
 
         case 'png': {
-          // PNG shows the current diagram; with "embed scene" on, the file
-          // re-imports as an editable diagram.
-          const visible = allElements.filter((el) => el.diagramId === activeDiagramId);
-          const blob = await renderElementsToPng(visible, {
+          // With "embed scene" on, the file re-imports as an editable diagram
+          const blob = await renderElementsToPng(stacked(), {
             renderMode,
             scale,
             background: includeBackground ? lookBackground : null,
-            embedScene: embedScene ? { diagrams, rootDiagramId } : null,
+            embedScene: embedScene
+              ? {
+                  diagrams: levelDiagrams,
+                  rootDiagramId: activeDiagramId,
+                  elements: levelElements,
+                }
+              : null,
             canvasStyle: look,
           });
           downloadBlob(blob, `${filename}.png`);
@@ -256,11 +281,11 @@ export default function ExportDialog() {
           for (const [id, els] of elementsByDiagram) elementsByDiagram.set(id, sortByStacking(els));
           renderer.setElementsContext(allElements.filter((el) => !el.isDeleted));
           renderer.setCanvasStyle(look);
-          // Active diagram first, then the rest of the hierarchy (one page each)
-          const ordered = [
-            ...diagrams.filter((d) => d.id === activeDiagramId),
-            ...diagrams.filter((d) => d.id !== activeDiagramId),
-          ].map((d) => ({ ...d, viewBackgroundColor: lookBackground }));
+          // A page each: this diagram, then what's nested in it
+          const ordered = levelDiagrams.map((d) => ({
+            ...d,
+            viewBackgroundColor: lookBackground,
+          }));
           const blob = await exportToPdf(
             ordered,
             elementsByDiagram,
@@ -299,17 +324,43 @@ export default function ExportDialog() {
     toggleExportDialog,
   ]);
 
-  // What a picture of the diagram on screen will look like
+  // What the file will look like: the picture, or a page of it
   const isImage = format === 'png' || format === 'svg' || format === 'pdf';
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
+  // This diagram and those nested in it that have something on them (as it opens)
+  const levels = useMemo(() => {
+    if (!showExportDialog) return [];
+    const elements = useElementsStore.getState().elements;
+    const { diagrams } = useDiagramStore.getState();
+    const removed = removedLevels(diagrams, elements);
+    return levelsBelow(activeDiagramId, elements.values())
+      .filter((id) => !removed.has(id) && diagrams.has(id))
+      .map((id) => ({ id, title: diagrams.get(id)!.title || 'Untitled' }));
+  }, [showExportDialog, activeDiagramId]);
+  const otherDiagrams = useMemo(() => {
+    if (!showExportDialog) return 0;
+    const { diagrams } = useDiagramStore.getState();
+    return diagrams.size - removedLevels(diagrams, useElementsStore.getState().elements).size - 1;
+  }, [showExportDialog]);
+  // What "Include nested diagrams" would add; Structurizr has the whole model either way
+  const nestedCount =
+    format === 'structurizr' ? 0 : WHOLE_PROJECT.has(format) ? otherDiagrams : levels.length - 1;
+
+  const paged = format === 'pdf' && includeNested;
+  const page = paged ? Math.min(previewPage, Math.max(0, levels.length - 1)) : 0;
   const preview = useMemo(() => {
     if (!showExportDialog || !isImage) return null;
-    const onScreen = Array.from(useElementsStore.getState().elements.values()).filter(
-      (el) => el.diagramId === activeDiagramId && !el.isDeleted,
+    const all = useElementsStore.getState().elements.values();
+    const shown = levels.map((l) => l.id);
+    const names = new Map(levels.map((l) => [l.id, l.title]));
+    const drawn = stackLevels(
+      includeNested && !paged ? shown : shown.slice(page, page + 1),
+      all,
+      (id) => names.get(id) ?? '',
     );
-    if (onScreen.length === 0) return null;
+    if (drawn.length === 0) return null;
     const svg = exportToSvg(
-      onScreen,
+      drawn,
       {
         format: 'svg',
         includeBackground,
@@ -328,7 +379,10 @@ export default function ExportDialog() {
     isImage,
     includeBackground,
     renderMode,
-    activeDiagramId,
+    levels,
+    includeNested,
+    paged,
+    page,
     look,
     lookBackground,
   ]);
@@ -364,11 +418,13 @@ export default function ExportDialog() {
           </div>
 
           {preview && (
-            <img
+            <ExportPreview
               src={preview}
-              alt="Preview of the export"
-              data-testid="export-preview"
-              className="max-h-48 w-full rounded border border-ui-border bg-ui-sunken object-contain"
+              pages={
+                paged
+                  ? { titles: levels.map((l) => l.title), current: page, onChange: setPreviewPage }
+                  : undefined
+              }
             />
           )}
 
@@ -423,15 +479,19 @@ export default function ExportDialog() {
             </>
           )}
 
-          <label className="flex items-center gap-2 text-sm text-ui-fg">
-            <input
-              type="checkbox"
-              checked={includeNested}
-              onChange={(e) => setIncludeNested(e.target.checked)}
-              className="rounded"
-            />
-            Include nested diagrams
-          </label>
+          {nestedCount > 0 && (
+            <label className="flex items-center gap-2 text-sm text-ui-fg">
+              <input
+                type="checkbox"
+                checked={includeNested}
+                onChange={(e) =>
+                  (isPicture ? setNestedInPicture : setNestedInFile)(e.target.checked)
+                }
+                className="rounded"
+              />
+              Include nested diagrams ({nestedCount})
+            </label>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 px-4 py-3 border-t bg-ui-sunken rounded-b-lg">

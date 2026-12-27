@@ -2,6 +2,7 @@ export { exportToMavisDrawFile, importMavisDrawFile, createMavisDrawBlob } from 
 export { exportToPng, importFromPng, hasMavisDrawScene } from './png';
 export { exportToSvg } from './svg';
 export { exportToPdf } from './pdf';
+export { levelsBelow, stackLevels } from './levels.js';
 export { embedPngTextChunk, extractPngTextChunk } from './utils/png-metadata';
 export type { RenderElementCallback } from './png';
 export { renderSvgMarkup, safeColor, escapeXml, type SvgMarkupOptions } from './svgMarkup.js';
