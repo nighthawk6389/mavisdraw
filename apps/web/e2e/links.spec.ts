@@ -38,6 +38,26 @@ test.beforeEach(async ({ page, context }) => {
   await drag(page, [300, 250], [500, 350]);
 });
 
+/** Back a level, once the view has stopped zooming out: what's clicked is where it will stay. */
+async function backTo(page: Page, url: string, resting: string) {
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  let still = 0;
+  await expect
+    .poll(async () => (still = (await view(page)) === resting ? still + 1 : 0), {
+      intervals: [100],
+    })
+    .toBeGreaterThan(3);
+}
+const view = (page: Page) =>
+  page.evaluate(() =>
+    JSON.stringify(
+      (
+        window as unknown as { __MAVISDRAW__: { getViewport: () => unknown } }
+      ).__MAVISDRAW__.getViewport(),
+    ),
+  );
+
 async function linkTo(page: Page, text: string) {
   await page.getByRole('button', { name: /^(Add|Edit) link$/ }).click();
   await linkBox(page).fill(text);
@@ -197,6 +217,7 @@ test('a shape is linked to another shape by name, on whatever level, and opens o
   await page.keyboard.press('o');
   await drag(page, [650, 250], [870, 380]);
   const root = page.url();
+  const resting = await view(page);
   await page.keyboard.press('Enter');
   await expect(page).not.toHaveURL(root);
   await page.keyboard.press('r');
@@ -210,8 +231,7 @@ test('a shape is linked to another shape by name, on whatever level, and opens o
   const address = await page.evaluate(() => navigator.clipboard.readText());
   expect(address).toMatch(/\/d\/[^/?]+\?shape=[^&]+$/);
   await page.keyboard.press('Escape');
-  await page.goBack();
-  await expect(page).toHaveURL(root);
+  await backTo(page, root, resting);
 
   await page.mouse.click(...(await at(page, 400, 251)));
   await page.keyboard.press(`${mod}+Alt+k`);
@@ -231,8 +251,7 @@ test('a shape is linked to another shape by name, on whatever level, and opens o
   await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
 
   // The address pasted as a link is the same link
-  await page.goBack();
-  await expect(page).toHaveURL(root);
+  await backTo(page, root, resting);
   await expect(badge(page)).toHaveCount(1);
   await page.mouse.click(...(await at(page, 400, 251)));
   const link = (await linked(page))?.link;
