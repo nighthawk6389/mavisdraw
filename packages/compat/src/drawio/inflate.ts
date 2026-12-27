@@ -44,7 +44,9 @@ export async function inflateDrawio(xml: string): Promise<string> {
       model = await inflate(data, budget);
     } catch (err) {
       if (budget.left < 0) throw err;
-      throw new Error('a page of this draw.io file is damaged, so it can’t be read');
+      throw new Error('a page of this draw.io file is damaged, so it can’t be read', {
+        cause: err,
+      });
     }
     out += xml.slice(from, page.index) + open + model + close;
     from = page.index + all.length;
