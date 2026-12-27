@@ -6,6 +6,7 @@ import {
   type RepoModel,
   type RepoSnapshot,
   isManifest,
+  manifestsInOrder,
   isRelevantPath,
   isRulesFile,
   isServiceSource,
@@ -65,13 +66,16 @@ export function affectsStructure(changes: PrFileChange[]): boolean {
 export function manifestsToRead(
   baseFiles: string[],
   changes: PrFileChange[],
-  limit = 150,
+  limit = 200,
 ): { base: string[]; changed: string[] } {
   const isAnalyzed = (f: string) => isManifest(f) && isRelevantPath(f);
   const changed = changes
     .filter((c) => c.status !== 'removed' && isAnalyzed(c.filename))
     .map((c) => c.filename);
-  return { base: baseFiles.filter(isAnalyzed).slice(0, limit), changed: changed.slice(0, limit) };
+  return {
+    base: manifestsInOrder(baseFiles.filter(isRelevantPath)).slice(0, limit),
+    changed: changed.slice(0, limit),
+  };
 }
 
 /** Source files a PR touches, that could name topics (the ones the analyzer would read). */

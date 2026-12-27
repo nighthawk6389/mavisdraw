@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { config, originOf, type Config } from '../config.js';
 import { eq, and } from 'drizzle-orm';
+import { manifestsInOrder } from '@mavisdraw/compat/repo';
 import { db } from '../db/client.js';
 import { githubConnections } from '../db/schema.js';
 import { encrypt, decrypt } from '../utils/encryption.js';
@@ -620,7 +621,7 @@ export async function openFilePullRequest(
 }
 
 /** Most manifest and configuration files fetched for one snapshot (each is an API call). */
-const SNAPSHOT_MAX_MANIFESTS = 200;
+const SNAPSHOT_MAX_MANIFESTS = 300;
 /** And files describing interfaces and tables (OpenAPI, .proto, migrations…), after those. */
 const SNAPSHOT_MAX_SCHEMA_FILES = 60;
 const SNAPSHOT_MAX_FILES = 50_000;
@@ -668,9 +669,8 @@ export async function getRepoSnapshot(
     .filter((e) => e.type === 'blob' && isRelevant(e.path))
     .map((e) => e.path)
     .slice(0, SNAPSHOT_MAX_FILES);
-  // Shallow manifests first: they say the most about the architecture
   const shallowFirst = (a: string, b: string) => a.split('/').length - b.split('/').length;
-  const wanted = files.filter(isManifest).sort(shallowFirst).slice(0, SNAPSHOT_MAX_MANIFESTS);
+  const wanted = manifestsInOrder(files.filter(isManifest)).slice(0, SNAPSHOT_MAX_MANIFESTS);
   if (isSchema) {
     wanted.push(
       ...files

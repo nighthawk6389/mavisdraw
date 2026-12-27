@@ -25,6 +25,7 @@ topics and queues ([more on that](#topics-and-queues-named-in-code), and how to 
 | `package.json`, `requirements*.txt`, `pyproject.toml`, `go.mod`, `pom.xml`, `build.gradle(.kts)`, `Cargo.toml`, `*.csproj` | the services and packages, and the client libraries each one depends on (`kafkajs`, `github.com/jackc/pgx`, `org.springframework.kafka:spring-kafka`, `Confluent.Kafka`…) |
 | `docker-compose*.yml`                                                                                                      | which services run, their images (`postgres:16`, `bitnami/kafka`), `depends_on`, and their environment                                                                    |
 | Kubernetes manifests (YAML under `k8s/`, `kubernetes/`, `deploy/`, `manifests/`, `kustomize/`, `overlays/`, `base/`)       | Deployments, StatefulSets, Jobs and CronJobs, their `env` and `envFrom` ConfigMaps, and the Services that name them                                                       |
+| Helm charts (`Chart.yaml`, `values.yaml`, `templates/`)                                                                    | the same, once rendered ([how](#helm-charts)), and the databases and brokers a chart brings along (`postgresql`, `kafka`…)                                                |
 | `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`                                               | settings a service expects; **never `.env` itself**, where secrets live                                                                                                   |
 | Spring `application*.yml` / `application*.properties`                                                                      | `spring.datasource.url`, `spring.kafka.bootstrap-servers`… (with `${VAR:default}` defaults)                                                                               |
 | `.mavisdraw/topology.yml`                                                                                                  | your own rules (below)                                                                                                                                                    |
@@ -88,6 +89,25 @@ To have no source code read at all, say so in the repository's `.mavisdraw/topol
 ```yaml
 source: false
 ```
+
+## Helm charts
+
+Each chart is rendered, as `helm template` would, with its `values.yaml` and, when it has one,
+`values-prod.yaml` or `values-production.yaml` on top, so the map shows what production runs. The
+result is read like any Kubernetes manifest.
+
+- **Charts inside charts**, and those listed with `repository: file://../…`, are deployed by the
+  chart that brings them along, with the values it gives them, under their `alias`.
+- **A well-known chart** from elsewhere (Bitnami's `postgresql`, `redis`, `kafka`…) is that
+  technology, unless its `condition` or `enabled` turns it off.
+- **A company's own shared chart** kept in another repository can't be rendered. The values it's
+  given say most of it: the image, and the settings under `env`, `config` and the like.
+- **Which service it is** goes by the name of the Deployment, the chart or the image, or the folder
+  the chart is in (`services/orders/chart`).
+
+Rendering runs no code: it's a small reader of Go templates with Helm's usual functions, with a
+limit on how much it does. Secrets in values are looked at only for the host and database in a
+connection string, like any setting.
 
 ## Built in
 
@@ -270,7 +290,8 @@ They're hints, not rules: they can point it somewhere, but they can't change wha
 - Without an investigation: topics and queues published to through an in-house wrapper
   (`AcmeProducer.send(…)`) or named as the program runs, and calls through a service mesh or
   gateway with no host in the settings.
-- Helm charts (templates aren't YAML until rendered); Terraform.
+- Terraform. Values kept outside a Helm chart's folder (one shared chart with a values file per
+  service, Argo CD, Helmfile).
 - Investigations need a map linked to GitHub (a folder's code stays on your computer), and
   GitHub code search only covers default branches.
 - A map of several repositories is the list you picked: a repository added to the organization

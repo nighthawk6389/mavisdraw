@@ -55,7 +55,8 @@ describe('GitHub repo snapshot', () => {
 
   it('reads the files describing interfaces and tables too, after the manifests', async () => {
     const tree = [
-      ...Array.from({ length: 205 }, (_, i) => `apps/a${i}/package.json`),
+      ...Array.from({ length: 305 }, (_, i) => `apps/a${i}/package.json`),
+      ...Array.from({ length: 9 }, (_, i) => `chart/templates/t${i}.yaml`),
       'apps/a0/openapi.yaml',
       ...Array.from({ length: 70 }, (_, i) => `apps/a0/migrations/${1000 + i}_step.sql`),
       'apps/a0/src/routes.ts',
@@ -84,7 +85,8 @@ describe('GitHub repo snapshot', () => {
     );
     const read = Object.keys(snap.manifests);
     // Manifests first, as many as before: describing files never take their place
-    expect(read.filter((p) => p.endsWith('package.json'))).toHaveLength(200);
+    expect(read.filter((p) => p.endsWith('package.json'))).toHaveLength(300);
+    expect(read.some((p) => p.includes('/templates/'))).toBe(false);
     expect(read).toContain('apps/a0/openapi.yaml');
     expect(read.filter((p) => p.endsWith('.sql'))).toHaveLength(59);
     expect(read).not.toContain('apps/a0/src/routes.ts');

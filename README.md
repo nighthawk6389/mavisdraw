@@ -255,7 +255,7 @@ service and package, linked to its folder, its main folders inside, and what eac
 the databases it reads and writes, the
 Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
 it calls. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle,
-Cargo, .NET), `docker-compose`, Kubernetes manifests, example `.env` files and Spring config —
+Cargo, .NET), `docker-compose`, Kubernetes manifests, Helm charts, example `.env` files and Spring config —
 never a real `.env` — and, only in services that use a message broker, source code for the names of
 their topics and queues (`source: false` turns that off). In-house technology is taught in `.mavisdraw/topology.yml`; see
 [docs/topology.md](docs/topology.md). For what no rule knows — another team's service behind an

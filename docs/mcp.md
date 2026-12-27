@@ -96,7 +96,7 @@ claude plugin install mavisdraw@mavisdraw
 map", or run `/mavisdraw:check-map`. It:
 
 1. runs the skill's script in the checkout: `node analyze.mjs` lists the files (git's list,
-   tracked and new) and reads build files, compose and Kubernetes manifests, example env files and
+   tracked and new) and reads build files, compose, Kubernetes manifests, Helm charts, example env files and
    Spring config, the same analysis MavisDraw does when it [maps a repository](topology.md). In
    services that use a message broker it also reads source files, for the
    [names of topics and queues](topology.md#topics-and-queues-named-in-code). It never reads `.env`,

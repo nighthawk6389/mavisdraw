@@ -9,7 +9,7 @@ commits are pushed) with:
 - **how it changes the architecture** — new or removed packages and apps, new dependencies and
   calls between them, a service that starts reading a database, caching in Redis, publishing to or
   consuming a topic or queue, or calling an outside service (from build files, `docker-compose`,
-  Kubernetes manifests, example `.env` files and Spring config at the PR's base and head; see
+  Kubernetes manifests, Helm charts, example `.env` files and Spring config at the PR's base and head; see
   [topology.md](topology.md)) — and whether the map shows that yet;
 - a link to **review the proposed map update**: it waits in the editor's **Proposals** panel for
   someone with edit access to apply (one undoable step) or dismiss. A new push replaces it.
@@ -79,4 +79,4 @@ Project owners and admins can switch pull request checks off (and on again) for 
   and checks in the background (GitHub gives up after 10 seconds); pushes to the same PR are
   checked one at a time, in order.
 - Events: `pull_request` — `opened`, `synchronize`, `reopened`, `ready_for_review`.
-- Limits: up to 3,000 changed files and 150 manifests and configuration files per PR, and 100 source files (besides those it changes).
+- Limits: up to 3,000 changed files and 200 manifests and configuration files per PR, and 100 source files (besides those it changes).

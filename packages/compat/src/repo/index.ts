@@ -3,6 +3,7 @@ export {
   analyzeRepoWithLeads,
   isManifest,
   isRelevantPath,
+  manifestsInOrder,
   parseCompose,
   rulesProblems,
   sourcesToRead,

@@ -323,6 +323,7 @@ describe('what the analyzer reads', () => {
       'deploy/base/kustomization.yaml',
       'svc/src/main/resources/application-prod.yml',
       '.mavisdraw/topology.yml',
+      'charts/x/templates/d.yaml',
     ]) {
       expect(isManifest(path), path).toBe(true);
     }
@@ -330,7 +331,7 @@ describe('what the analyzer reads', () => {
       'svc/.env',
       '.env.local',
       'svc/src/index.yaml',
-      'charts/x/templates/d.yaml',
+      'charts/x/crds/d.yaml',
     ]) {
       expect(isManifest(path), path).toBe(false);
     }

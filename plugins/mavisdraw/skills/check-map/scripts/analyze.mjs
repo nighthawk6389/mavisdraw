@@ -98,7 +98,7 @@ var require_visit = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/visit.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var BREAK = /* @__PURE__ */ Symbol("break visit");
+    var BREAK2 = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove node");
     function visit(node, visitor) {
@@ -110,7 +110,7 @@ var require_visit = __commonJS({
       } else
         visit_(null, node, visitor_, Object.freeze([]));
     }
-    visit.BREAK = BREAK;
+    visit.BREAK = BREAK2;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
     function visit_(key, node, visitor, path) {
@@ -126,8 +126,8 @@ var require_visit = __commonJS({
             const ci = visit_(i, node.items[i], visitor, path);
             if (typeof ci === "number")
               i = ci - 1;
-            else if (ci === BREAK)
-              return BREAK;
+            else if (ci === BREAK2)
+              return BREAK2;
             else if (ci === REMOVE) {
               node.items.splice(i, 1);
               i -= 1;
@@ -136,13 +136,13 @@ var require_visit = __commonJS({
         } else if (identity.isPair(node)) {
           path = Object.freeze(path.concat(node));
           const ck = visit_("key", node.key, visitor, path);
-          if (ck === BREAK)
-            return BREAK;
+          if (ck === BREAK2)
+            return BREAK2;
           else if (ck === REMOVE)
             node.key = null;
           const cv = visit_("value", node.value, visitor, path);
-          if (cv === BREAK)
-            return BREAK;
+          if (cv === BREAK2)
+            return BREAK2;
           else if (cv === REMOVE)
             node.value = null;
         }
@@ -158,7 +158,7 @@ var require_visit = __commonJS({
       } else
         await visitAsync_(null, node, visitor_, Object.freeze([]));
     }
-    visitAsync.BREAK = BREAK;
+    visitAsync.BREAK = BREAK2;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
     async function visitAsync_(key, node, visitor, path) {
@@ -174,8 +174,8 @@ var require_visit = __commonJS({
             const ci = await visitAsync_(i, node.items[i], visitor, path);
             if (typeof ci === "number")
               i = ci - 1;
-            else if (ci === BREAK)
-              return BREAK;
+            else if (ci === BREAK2)
+              return BREAK2;
             else if (ci === REMOVE) {
               node.items.splice(i, 1);
               i -= 1;
@@ -184,13 +184,13 @@ var require_visit = __commonJS({
         } else if (identity.isPair(node)) {
           path = Object.freeze(path.concat(node));
           const ck = await visitAsync_("key", node.key, visitor, path);
-          if (ck === BREAK)
-            return BREAK;
+          if (ck === BREAK2)
+            return BREAK2;
           else if (ck === REMOVE)
             node.key = null;
           const cv = await visitAsync_("value", node.value, visitor, path);
-          if (cv === BREAK)
-            return BREAK;
+          if (cv === BREAK2)
+            return BREAK2;
           else if (cv === REMOVE)
             node.value = null;
         }
@@ -274,9 +274,9 @@ var require_directives = __commonJS({
         this.tags = Object.assign({}, _Directives.defaultTags, tags);
       }
       clone() {
-        const copy = new _Directives(this.yaml, this.tags);
-        copy.docStart = this.docStart;
-        return copy;
+        const copy2 = new _Directives(this.yaml, this.tags);
+        copy2.docStart = this.docStart;
+        return copy2;
       }
       /**
        * During parsing, get a Directives instance for the current document and
@@ -585,10 +585,10 @@ var require_Node = __commonJS({
       }
       /** Create a copy of this node.  */
       clone() {
-        const copy = Object.create(Object.getPrototypeOf(this), Object.getOwnPropertyDescriptors(this));
+        const copy2 = Object.create(Object.getPrototypeOf(this), Object.getOwnPropertyDescriptors(this));
         if (this.range)
-          copy.range = this.range.slice();
-        return copy;
+          copy2.range = this.range.slice();
+        return copy2;
       }
       /** A plain JavaScript representation of this node. */
       toJS(doc, { mapAsMap, maxAliasCount, onAnchor, reviver } = {}) {
@@ -785,9 +785,9 @@ var require_createNode = __commonJS({
       if (identity.isNode(value))
         return value;
       if (identity.isPair(value)) {
-        const map = ctx.schema[identity.MAP].createNode?.(ctx.schema, null, ctx);
-        map.items.push(value);
-        return map;
+        const map2 = ctx.schema[identity.MAP].createNode?.(ctx.schema, null, ctx);
+        map2.items.push(value);
+        return map2;
       }
       if (value instanceof String || value instanceof Number || value instanceof Boolean || typeof BigInt !== "undefined" && value instanceof BigInt) {
         value = value.valueOf();
@@ -882,13 +882,13 @@ var require_Collection = __commonJS({
        * @param schema - If defined, overwrites the original's schema
        */
       clone(schema) {
-        const copy = Object.create(Object.getPrototypeOf(this), Object.getOwnPropertyDescriptors(this));
+        const copy2 = Object.create(Object.getPrototypeOf(this), Object.getOwnPropertyDescriptors(this));
         if (schema)
-          copy.schema = schema;
-        copy.items = copy.items.map((it) => identity.isNode(it) || identity.isPair(it) ? it.clone(schema) : it);
+          copy2.schema = schema;
+        copy2.items = copy2.items.map((it) => identity.isNode(it) || identity.isPair(it) ? it.clone(schema) : it);
         if (this.range)
-          copy.range = this.range.slice();
-        return copy;
+          copy2.range = this.range.slice();
+        return copy2;
       }
       /**
        * Adds a value to the collection. For `!!map` and `!!omap` the value must
@@ -983,13 +983,13 @@ var require_Collection = __commonJS({
 var require_stringifyComment = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/stringify/stringifyComment.js"(exports) {
     "use strict";
-    var stringifyComment = (str2) => str2.replace(/^(?!$)(?: $)?/gm, "#");
+    var stringifyComment = (str3) => str3.replace(/^(?!$)(?: $)?/gm, "#");
     function indentComment(comment, indent) {
       if (/^\n+$/.test(comment))
         return comment.substring(1);
       return indent ? comment.replace(/^(?! *$)/gm, indent) : comment;
     }
-    var lineComment = (str2, indent, comment) => str2.endsWith("\n") ? indentComment(comment, indent) : comment.includes("\n") ? "\n" + indentComment(comment, indent) : (str2.endsWith(" ") ? "" : " ") + comment;
+    var lineComment = (str3, indent, comment) => str3.endsWith("\n") ? indentComment(comment, indent) : comment.includes("\n") ? "\n" + indentComment(comment, indent) : (str3.endsWith(" ") ? "" : " ") + comment;
     exports.indentComment = indentComment;
     exports.lineComment = lineComment;
     exports.stringifyComment = stringifyComment;
@@ -1003,14 +1003,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text2;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text2.length <= endStep)
+        return text2;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1027,14 +1027,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text2, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text2[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text2[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1051,12 +1051,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text2, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text2[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1068,12 +1068,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text2[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text2;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1088,39 +1088,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text2;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text2.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text2.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text2.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text2[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text2.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text2, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text2[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text2[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text2[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text2[start];
         }
       }
       return end;
@@ -1143,16 +1143,16 @@ var require_stringifyString = __commonJS({
       lineWidth: ctx.options.lineWidth,
       minContentWidth: ctx.options.minContentWidth
     });
-    var containsDocumentMarker = (str2) => /^(%|---|\.\.\.)/m.test(str2);
-    function lineLengthOverLimit(str2, lineWidth, indentLength) {
+    var containsDocumentMarker = (str3) => /^(%|---|\.\.\.)/m.test(str3);
+    function lineLengthOverLimit(str3, lineWidth, indentLength) {
       if (!lineWidth || lineWidth < 0)
         return false;
       const limit = lineWidth - indentLength;
-      const strLen = str2.length;
+      const strLen = str3.length;
       if (strLen <= limit)
         return false;
       for (let i = 0, start = 0; i < strLen; ++i) {
-        if (str2[i] === "\n") {
+        if (str3[i] === "\n") {
           if (i - start > limit)
             return true;
           start = i + 1;
@@ -1169,11 +1169,11 @@ var require_stringifyString = __commonJS({
       const { implicitKey } = ctx;
       const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
       const indent = ctx.indent || (containsDocumentMarker(value) ? "  " : "");
-      let str2 = "";
+      let str3 = "";
       let start = 0;
       for (let i = 0, ch = json[i]; ch; ch = json[++i]) {
         if (ch === " " && json[i + 1] === "\\" && json[i + 2] === "n") {
-          str2 += json.slice(start, i) + "\\ ";
+          str3 += json.slice(start, i) + "\\ ";
           i += 1;
           start = i;
           ch = "\\";
@@ -1182,38 +1182,38 @@ var require_stringifyString = __commonJS({
           switch (json[i + 1]) {
             case "u":
               {
-                str2 += json.slice(start, i);
+                str3 += json.slice(start, i);
                 const code = json.substr(i + 2, 4);
                 switch (code) {
                   case "0000":
-                    str2 += "\\0";
+                    str3 += "\\0";
                     break;
                   case "0007":
-                    str2 += "\\a";
+                    str3 += "\\a";
                     break;
                   case "000b":
-                    str2 += "\\v";
+                    str3 += "\\v";
                     break;
                   case "001b":
-                    str2 += "\\e";
+                    str3 += "\\e";
                     break;
                   case "0085":
-                    str2 += "\\N";
+                    str3 += "\\N";
                     break;
                   case "00a0":
-                    str2 += "\\_";
+                    str3 += "\\_";
                     break;
                   case "2028":
-                    str2 += "\\L";
+                    str3 += "\\L";
                     break;
                   case "2029":
-                    str2 += "\\P";
+                    str3 += "\\P";
                     break;
                   default:
                     if (code.substr(0, 2) === "00")
-                      str2 += "\\x" + code.substr(2);
+                      str3 += "\\x" + code.substr(2);
                     else
-                      str2 += json.substr(i, 6);
+                      str3 += json.substr(i, 6);
                 }
                 i += 5;
                 start = i + 1;
@@ -1223,14 +1223,14 @@ var require_stringifyString = __commonJS({
               if (implicitKey || json[i + 2] === '"' || json.length < minMultiLineLength) {
                 i += 1;
               } else {
-                str2 += json.slice(start, i) + "\n\n";
+                str3 += json.slice(start, i) + "\n\n";
                 while (json[i + 2] === "\\" && json[i + 3] === "n" && json[i + 4] !== '"') {
-                  str2 += "\n";
+                  str3 += "\n";
                   i += 2;
                 }
-                str2 += indent;
+                str3 += indent;
                 if (json[i + 2] === " ")
-                  str2 += "\\";
+                  str3 += "\\";
                 i += 1;
                 start = i + 1;
               }
@@ -1239,8 +1239,8 @@ var require_stringifyString = __commonJS({
               i += 1;
           }
       }
-      str2 = start ? str2 + json.slice(start) : json;
-      return implicitKey ? str2 : foldFlowLines.foldFlowLines(str2, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
+      str3 = start ? str3 + json.slice(start) : json;
+      return implicitKey ? str3 : foldFlowLines.foldFlowLines(str3, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
     }
     function singleQuotedString(value, ctx) {
       if (ctx.options.singleQuote === false || ctx.implicitKey && value.includes("\n") || /[ \t]\n|\n[ \t]/.test(value))
@@ -1368,15 +1368,15 @@ ${indent}${start}${value}${end}`;
           return quotedString(value, ctx);
         }
       }
-      const str2 = value.replace(/\n+/g, `$&
+      const str3 = value.replace(/\n+/g, `$&
 ${indent}`);
       if (actualString) {
-        const test = (tag) => tag.default && tag.tag !== "tag:yaml.org,2002:str" && tag.test?.test(str2);
+        const test = (tag) => tag.default && tag.tag !== "tag:yaml.org,2002:str" && tag.test?.test(str3);
         const { compat, tags } = ctx.doc.schema;
         if (tags.some(test) || compat?.some(test))
           return quotedString(value, ctx);
       }
-      return implicitKey ? str2 : foldFlowLines.foldFlowLines(str2, indent, foldFlowLines.FOLD_FLOW, getFoldOptions(ctx, false));
+      return implicitKey ? str3 : foldFlowLines.foldFlowLines(str3, indent, foldFlowLines.FOLD_FLOW, getFoldOptions(ctx, false));
     }
     function stringifyString(item, ctx, onComment, onChompKeep) {
       const { implicitKey, inFlow } = ctx;
@@ -1506,7 +1506,7 @@ var require_stringify = __commonJS({
         props.push(doc.directives.tagString(tag));
       return props.join(" ");
     }
-    function stringify(item, ctx, onComment, onChompKeep) {
+    function stringify2(item, ctx, onComment, onChompKeep) {
       if (identity.isPair(item))
         return item.toString(ctx, onComment, onChompKeep);
       if (identity.isAlias(item)) {
@@ -1528,14 +1528,14 @@ var require_stringify = __commonJS({
       const props = stringifyProps(node, tagObj, ctx);
       if (props.length > 0)
         ctx.indentAtStart = (ctx.indentAtStart ?? 0) + props.length + 1;
-      const str2 = typeof tagObj.stringify === "function" ? tagObj.stringify(node, ctx, onComment, onChompKeep) : identity.isScalar(node) ? stringifyString.stringifyString(node, ctx, onComment, onChompKeep) : node.toString(ctx, onComment, onChompKeep);
+      const str3 = typeof tagObj.stringify === "function" ? tagObj.stringify(node, ctx, onComment, onChompKeep) : identity.isScalar(node) ? stringifyString.stringifyString(node, ctx, onComment, onChompKeep) : node.toString(ctx, onComment, onChompKeep);
       if (!props)
-        return str2;
-      return identity.isScalar(node) || str2[0] === "{" || str2[0] === "[" ? `${props} ${str2}` : `${props}
-${ctx.indent}${str2}`;
+        return str3;
+      return identity.isScalar(node) || str3[0] === "{" || str3[0] === "[" ? `${props} ${str3}` : `${props}
+${ctx.indent}${str3}`;
     }
     exports.createStringifyContext = createStringifyContext;
-    exports.stringify = stringify;
+    exports.stringify = stringify2;
   }
 });
 
@@ -1545,7 +1545,7 @@ var require_stringifyPair = __commonJS({
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
@@ -1567,8 +1567,8 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str2 = stringify.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
-      if (!explicitKey && !ctx.inFlow && str2.length > 1024) {
+      let str3 = stringify2.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      if (!explicitKey && !ctx.inFlow && str3.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
         explicitKey = true;
@@ -1577,27 +1577,27 @@ var require_stringifyPair = __commonJS({
         if (allNullValues || value == null) {
           if (keyCommentDone && onComment)
             onComment();
-          return str2 === "" ? "?" : explicitKey ? `? ${str2}` : str2;
+          return str3 === "" ? "?" : explicitKey ? `? ${str3}` : str3;
         }
       } else if (allNullValues && !simpleKeys || value == null && explicitKey) {
-        str2 = `? ${str2}`;
+        str3 = `? ${str3}`;
         if (keyComment && !keyCommentDone) {
-          str2 += stringifyComment.lineComment(str2, ctx.indent, commentString(keyComment));
+          str3 += stringifyComment.lineComment(str3, ctx.indent, commentString(keyComment));
         } else if (chompKeep && onChompKeep)
           onChompKeep();
-        return str2;
+        return str3;
       }
       if (keyCommentDone)
         keyComment = null;
       if (explicitKey) {
         if (keyComment)
-          str2 += stringifyComment.lineComment(str2, ctx.indent, commentString(keyComment));
-        str2 = `? ${str2}
+          str3 += stringifyComment.lineComment(str3, ctx.indent, commentString(keyComment));
+        str3 = `? ${str3}
 ${indent}:`;
       } else {
-        str2 = `${str2}:`;
+        str3 = `${str3}:`;
         if (keyComment)
-          str2 += stringifyComment.lineComment(str2, ctx.indent, commentString(keyComment));
+          str3 += stringifyComment.lineComment(str3, ctx.indent, commentString(keyComment));
       }
       let vsb, vcb, valueComment;
       if (identity.isNode(value)) {
@@ -1613,13 +1613,13 @@ ${indent}:`;
       }
       ctx.implicitKey = false;
       if (!explicitKey && !keyComment && identity.isScalar(value))
-        ctx.indentAtStart = str2.length + 1;
+        ctx.indentAtStart = str3.length + 1;
       chompKeep = false;
       if (!indentSeq && indentStep.length >= 2 && !ctx.inFlow && !explicitKey && identity.isSeq(value) && !value.flow && !value.tag && !value.anchor) {
         ctx.indent = ctx.indent.substring(2);
       }
       let valueCommentDone = false;
-      const valueStr = stringify.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
+      const valueStr = stringify2.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
       let ws = " ";
       if (keyComment || vsb || vcb) {
         ws = vsb ? "\n" : "";
@@ -1657,16 +1657,16 @@ ${ctx.indent}`;
       } else if (valueStr === "" || valueStr[0] === "\n") {
         ws = "";
       }
-      str2 += ws + valueStr;
+      str3 += ws + valueStr;
       if (ctx.inFlow) {
         if (valueCommentDone && onComment)
           onComment();
       } else if (valueComment && !valueCommentDone) {
-        str2 += stringifyComment.lineComment(str2, ctx.indent, commentString(valueComment));
+        str3 += stringifyComment.lineComment(str3, ctx.indent, commentString(valueComment));
       } else if (chompKeep && onChompKeep) {
         onChompKeep();
       }
-      return str2;
+      return str3;
     }
     exports.stringifyPair = stringifyPair;
   }
@@ -1712,30 +1712,30 @@ var require_merge = __commonJS({
       stringify: () => MERGE_KEY
     };
     var isMergeKey = (ctx, key) => (merge.identify(key) || identity.isScalar(key) && (!key.type || key.type === Scalar.Scalar.PLAIN) && merge.identify(key.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge.tag && tag.default);
-    function addMergeToJSMap(ctx, map, value) {
+    function addMergeToJSMap(ctx, map2, value) {
       const source = resolveAliasValue(ctx, value);
       if (identity.isSeq(source))
         for (const it of source.items)
-          mergeValue(ctx, map, it);
+          mergeValue(ctx, map2, it);
       else if (Array.isArray(source))
         for (const it of source)
-          mergeValue(ctx, map, it);
+          mergeValue(ctx, map2, it);
       else
-        mergeValue(ctx, map, source);
+        mergeValue(ctx, map2, source);
     }
-    function mergeValue(ctx, map, value) {
+    function mergeValue(ctx, map2, value) {
       const source = resolveAliasValue(ctx, value);
       if (!identity.isMap(source))
         throw new Error("Merge sources must be maps or map aliases");
       const srcMap = source.toJSON(null, ctx, Map);
       for (const [key, value2] of srcMap) {
-        if (map instanceof Map) {
-          if (!map.has(key))
-            map.set(key, value2);
-        } else if (map instanceof Set) {
-          map.add(key);
-        } else if (!Object.prototype.hasOwnProperty.call(map, key)) {
-          Object.defineProperty(map, key, {
+        if (map2 instanceof Map) {
+          if (!map2.has(key))
+            map2.set(key, value2);
+        } else if (map2 instanceof Set) {
+          map2.add(key);
+        } else if (!Object.prototype.hasOwnProperty.call(map2, key)) {
+          Object.defineProperty(map2, key, {
             value: value2,
             writable: true,
             enumerable: true,
@@ -1743,7 +1743,7 @@ var require_merge = __commonJS({
           });
         }
       }
-      return map;
+      return map2;
     }
     function resolveAliasValue(ctx, value) {
       return ctx && identity.isAlias(value) ? value.resolve(ctx.doc, ctx) : value;
@@ -1760,35 +1760,35 @@ var require_addPairToJSMap = __commonJS({
     "use strict";
     var log = require_log();
     var merge = require_merge();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
-    function addPairToJSMap(ctx, map, { key, value }) {
+    function addPairToJSMap(ctx, map2, { key, value }) {
       if (identity.isNode(key) && key.addToJSMap)
-        key.addToJSMap(ctx, map, value);
+        key.addToJSMap(ctx, map2, value);
       else if (merge.isMergeKey(ctx, key))
-        merge.addMergeToJSMap(ctx, map, value);
+        merge.addMergeToJSMap(ctx, map2, value);
       else {
         const jsKey = toJS.toJS(key, "", ctx);
-        if (map instanceof Map) {
-          map.set(jsKey, toJS.toJS(value, jsKey, ctx));
-        } else if (map instanceof Set) {
-          map.add(jsKey);
+        if (map2 instanceof Map) {
+          map2.set(jsKey, toJS.toJS(value, jsKey, ctx));
+        } else if (map2 instanceof Set) {
+          map2.add(jsKey);
         } else {
           const stringKey = stringifyKey(key, jsKey, ctx);
           const jsValue = toJS.toJS(value, stringKey, ctx);
-          if (stringKey in map)
-            Object.defineProperty(map, stringKey, {
+          if (stringKey in map2)
+            Object.defineProperty(map2, stringKey, {
               value: jsValue,
               writable: true,
               enumerable: true,
               configurable: true
             });
           else
-            map[stringKey] = jsValue;
+            map2[stringKey] = jsValue;
         }
       }
-      return map;
+      return map2;
     }
     function stringifyKey(key, jsKey, ctx) {
       if (jsKey === null)
@@ -1796,7 +1796,7 @@ var require_addPairToJSMap = __commonJS({
       if (typeof jsKey !== "object")
         return String(jsKey);
       if (identity.isNode(key) && ctx?.doc) {
-        const strCtx = stringify.createStringifyContext(ctx.doc, {});
+        const strCtx = stringify2.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node of ctx.anchors.keys())
           strCtx.anchors.add(node.anchor);
@@ -1863,12 +1863,12 @@ var require_stringifyCollection = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/stringify/stringifyCollection.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyCollection(collection, ctx, options) {
       const flow = ctx.inFlow ?? collection.flow;
-      const stringify2 = flow ? stringifyFlowCollection : stringifyBlockCollection;
-      return stringify2(collection, ctx, options);
+      const stringify3 = flow ? stringifyFlowCollection : stringifyBlockCollection;
+      return stringify3(collection, ctx, options);
     }
     function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, flowChars, itemIndent, onChompKeep, onComment }) {
       const { indent, options: { commentString } } = ctx;
@@ -1893,31 +1893,31 @@ var require_stringifyCollection = __commonJS({
           }
         }
         chompKeep = false;
-        let str3 = stringify.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
+        let str4 = stringify2.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
         if (comment2)
-          str3 += stringifyComment.lineComment(str3, itemIndent, commentString(comment2));
+          str4 += stringifyComment.lineComment(str4, itemIndent, commentString(comment2));
         if (chompKeep && comment2)
           chompKeep = false;
-        lines.push(blockItemPrefix + str3);
+        lines.push(blockItemPrefix + str4);
       }
-      let str2;
+      let str3;
       if (lines.length === 0) {
-        str2 = flowChars.start + flowChars.end;
+        str3 = flowChars.start + flowChars.end;
       } else {
-        str2 = lines[0];
+        str3 = lines[0];
         for (let i = 1; i < lines.length; ++i) {
           const line = lines[i];
-          str2 += line ? `
+          str3 += line ? `
 ${indent}${line}` : "\n";
         }
       }
       if (comment) {
-        str2 += "\n" + stringifyComment.indentComment(commentString(comment), indent);
+        str3 += "\n" + stringifyComment.indentComment(commentString(comment), indent);
         if (onComment)
           onComment();
       } else if (chompKeep && onChompKeep)
         onChompKeep();
-      return str2;
+      return str3;
     }
     function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
       const { indent, indentStep, flowCollectionPadding: fcPadding, options: { commentString } } = ctx;
@@ -1960,21 +1960,21 @@ ${indent}${line}` : "\n";
         }
         if (comment)
           reqNewline = true;
-        let str2 = stringify.stringify(item, itemCtx, () => comment = null);
-        reqNewline || (reqNewline = lines.length > linesAtValue || str2.includes("\n"));
+        let str3 = stringify2.stringify(item, itemCtx, () => comment = null);
+        reqNewline || (reqNewline = lines.length > linesAtValue || str3.includes("\n"));
         if (i < items.length - 1) {
-          str2 += ",";
+          str3 += ",";
         } else if (ctx.options.trailingComma) {
           if (ctx.options.lineWidth > 0) {
-            reqNewline || (reqNewline = lines.reduce((sum, line) => sum + line.length + 2, 2) + (str2.length + 2) > ctx.options.lineWidth);
+            reqNewline || (reqNewline = lines.reduce((sum, line) => sum + line.length + 2, 2) + (str3.length + 2) > ctx.options.lineWidth);
           }
           if (reqNewline) {
-            str2 += ",";
+            str3 += ",";
           }
         }
         if (comment)
-          str2 += stringifyComment.lineComment(str2, itemIndent, commentString(comment));
-        lines.push(str2);
+          str3 += stringifyComment.lineComment(str3, itemIndent, commentString(comment));
+        lines.push(str3);
         linesAtValue = lines.length;
       }
       const { start, end } = flowChars;
@@ -1986,11 +1986,11 @@ ${indent}${line}` : "\n";
           reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
         }
         if (reqNewline) {
-          let str2 = start;
+          let str3 = start;
           for (const line of lines)
-            str2 += line ? `
+            str3 += line ? `
 ${indentStep}${indent}${line}` : "\n";
-          return `${str2}
+          return `${str3}
 ${indent}${end}`;
         } else {
           return `${start}${fcPadding}${lines.join(" ")}${fcPadding}${end}`;
@@ -2045,14 +2045,14 @@ var require_YAMLMap = __commonJS({
        */
       static from(schema, obj, ctx) {
         const { keepUndefined, replacer } = ctx;
-        const map = new this(schema);
+        const map2 = new this(schema);
         const add = (key, value) => {
           if (typeof replacer === "function")
             value = replacer.call(obj, key, value);
           else if (Array.isArray(replacer) && !replacer.includes(key))
             return;
           if (value !== void 0 || keepUndefined)
-            map.items.push(Pair.createPair(key, value, ctx));
+            map2.items.push(Pair.createPair(key, value, ctx));
         };
         if (obj instanceof Map) {
           for (const [key, value] of obj)
@@ -2062,9 +2062,9 @@ var require_YAMLMap = __commonJS({
             add(key, obj[key]);
         }
         if (typeof schema.sortMapEntries === "function") {
-          map.items.sort(schema.sortMapEntries);
+          map2.items.sort(schema.sortMapEntries);
         }
-        return map;
+        return map2;
       }
       /**
        * Adds a value to the collection.
@@ -2123,12 +2123,12 @@ var require_YAMLMap = __commonJS({
        * @returns Instance of Type, Map, or Object
        */
       toJSON(_, ctx, Type) {
-        const map = Type ? new Type() : ctx?.mapAsMap ? /* @__PURE__ */ new Map() : {};
+        const map2 = Type ? new Type() : ctx?.mapAsMap ? /* @__PURE__ */ new Map() : {};
         if (ctx?.onCreate)
-          ctx.onCreate(map);
+          ctx.onCreate(map2);
         for (const item of this.items)
-          addPairToJSMap.addPairToJSMap(ctx, map, item);
-        return map;
+          addPairToJSMap.addPairToJSMap(ctx, map2, item);
+        return map2;
       }
       toString(ctx, onComment, onChompKeep) {
         if (!ctx)
@@ -2159,19 +2159,19 @@ var require_map = __commonJS({
     "use strict";
     var identity = require_identity();
     var YAMLMap = require_YAMLMap();
-    var map = {
+    var map2 = {
       collection: "map",
       default: true,
       nodeClass: YAMLMap.YAMLMap,
       tag: "tag:yaml.org,2002:map",
-      resolve(map2, onError) {
-        if (!identity.isMap(map2))
+      resolve(map3, onError) {
+        if (!identity.isMap(map3))
           onError("Expected a mapping for this tag");
-        return map2;
+        return map3;
       },
       createNode: (schema, obj, ctx) => YAMLMap.YAMLMap.from(schema, obj, ctx)
     };
-    exports.map = map;
+    exports.map = map2;
   }
 });
 
@@ -2322,7 +2322,7 @@ var require_string = __commonJS({
       identify: (value) => typeof value === "string",
       default: true,
       tag: "tag:yaml.org,2002:str",
-      resolve: (str2) => str2,
+      resolve: (str3) => str3,
       stringify(item, ctx, onComment, onChompKeep) {
         ctx = Object.assign({ actualString: true }, ctx);
         return stringifyString.stringifyString(item, ctx, onComment, onChompKeep);
@@ -2360,7 +2360,7 @@ var require_bool = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:bool",
       test: /^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$/,
-      resolve: (str2) => new Scalar.Scalar(str2[0] === "t" || str2[0] === "T"),
+      resolve: (str3) => new Scalar.Scalar(str3[0] === "t" || str3[0] === "T"),
       stringify({ source, value }, ctx) {
         if (source && boolTag.test.test(source)) {
           const sv = source[0] === "t" || source[0] === "T";
@@ -2381,9 +2381,9 @@ var require_stringifyNumber = __commonJS({
     function stringifyNumber({ format, minFractionDigits, tag, value }) {
       if (typeof value === "bigint")
         return String(value);
-      const num = typeof value === "number" ? value : Number(value);
-      if (!isFinite(num))
-        return isNaN(num) ? ".nan" : num < 0 ? "-.inf" : ".inf";
+      const num2 = typeof value === "number" ? value : Number(value);
+      if (!isFinite(num2))
+        return isNaN(num2) ? ".nan" : num2 < 0 ? "-.inf" : ".inf";
       let n = Object.is(value, -0) ? "-0" : JSON.stringify(value);
       if (!format && minFractionDigits && (!tag || tag === "tag:yaml.org,2002:float") && /^-?\d/.test(n) && !n.includes("e")) {
         let i = n.indexOf(".");
@@ -2412,7 +2412,7 @@ var require_float = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:float",
       test: /^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN)$/,
-      resolve: (str2) => str2.slice(-3).toLowerCase() === "nan" ? NaN : str2[0] === "-" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
+      resolve: (str3) => str3.slice(-3).toLowerCase() === "nan" ? NaN : str3[0] === "-" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
       stringify: stringifyNumber.stringifyNumber
     };
     var floatExp = {
@@ -2421,10 +2421,10 @@ var require_float = __commonJS({
       tag: "tag:yaml.org,2002:float",
       format: "EXP",
       test: /^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$/,
-      resolve: (str2) => parseFloat(str2),
+      resolve: (str3) => parseFloat(str3),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -2432,11 +2432,11 @@ var require_float = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:float",
       test: /^[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)$/,
-      resolve(str2) {
-        const node = new Scalar.Scalar(parseFloat(str2));
-        const dot = str2.indexOf(".");
-        if (dot !== -1 && str2[str2.length - 1] === "0")
-          node.minFractionDigits = str2.length - dot - 1;
+      resolve(str3) {
+        const node = new Scalar.Scalar(parseFloat(str3));
+        const dot = str3.indexOf(".");
+        if (dot !== -1 && str3[str3.length - 1] === "0")
+          node.minFractionDigits = str3.length - dot - 1;
         return node;
       },
       stringify: stringifyNumber.stringifyNumber
@@ -2453,7 +2453,7 @@ var require_int = __commonJS({
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
-    var intResolve = (str2, offset, radix, { intAsBigInt }) => intAsBigInt ? BigInt(str2) : parseInt(str2.substring(offset), radix);
+    var intResolve = (str3, offset, radix, { intAsBigInt }) => intAsBigInt ? BigInt(str3) : parseInt(str3.substring(offset), radix);
     function intStringify(node, radix, prefix) {
       const { value } = node;
       if (intIdentify(value) && value >= 0)
@@ -2466,7 +2466,7 @@ var require_int = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "OCT",
       test: /^0o[0-7]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 2, 8, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 2, 8, opt),
       stringify: (node) => intStringify(node, 8, "0o")
     };
     var int = {
@@ -2474,7 +2474,7 @@ var require_int = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:int",
       test: /^[-+]?[0-9]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 0, 10, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 0, 10, opt),
       stringify: stringifyNumber.stringifyNumber
     };
     var intHex = {
@@ -2483,7 +2483,7 @@ var require_int = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "HEX",
       test: /^0x[0-9a-fA-F]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 2, 16, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 2, 16, opt),
       stringify: (node) => intStringify(node, 16, "0x")
     };
     exports.int = int;
@@ -2496,7 +2496,7 @@ var require_int = __commonJS({
 var require_schema = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/core/schema.js"(exports) {
     "use strict";
-    var map = require_map();
+    var map2 = require_map();
     var _null = require_null();
     var seq = require_seq();
     var string = require_string();
@@ -2504,7 +2504,7 @@ var require_schema = __commonJS({
     var float = require_float();
     var int = require_int();
     var schema = [
-      map.map,
+      map2.map,
       seq.seq,
       string.string,
       _null.nullTag,
@@ -2525,7 +2525,7 @@ var require_schema2 = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/json/schema.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
-    var map = require_map();
+    var map2 = require_map();
     var seq = require_seq();
     function intIdentify(value) {
       return typeof value === "bigint" || Number.isInteger(value);
@@ -2536,7 +2536,7 @@ var require_schema2 = __commonJS({
         identify: (value) => typeof value === "string",
         default: true,
         tag: "tag:yaml.org,2002:str",
-        resolve: (str2) => str2,
+        resolve: (str3) => str3,
         stringify: stringifyJSON
       },
       {
@@ -2553,7 +2553,7 @@ var require_schema2 = __commonJS({
         default: true,
         tag: "tag:yaml.org,2002:bool",
         test: /^true$|^false$/,
-        resolve: (str2) => str2 === "true",
+        resolve: (str3) => str3 === "true",
         stringify: stringifyJSON
       },
       {
@@ -2561,7 +2561,7 @@ var require_schema2 = __commonJS({
         default: true,
         tag: "tag:yaml.org,2002:int",
         test: /^-?(?:0|[1-9][0-9]*)$/,
-        resolve: (str2, _onError, { intAsBigInt }) => intAsBigInt ? BigInt(str2) : parseInt(str2, 10),
+        resolve: (str3, _onError, { intAsBigInt }) => intAsBigInt ? BigInt(str3) : parseInt(str3, 10),
         stringify: ({ value }) => intIdentify(value) ? value.toString() : JSON.stringify(value)
       },
       {
@@ -2569,7 +2569,7 @@ var require_schema2 = __commonJS({
         default: true,
         tag: "tag:yaml.org,2002:float",
         test: /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?$/,
-        resolve: (str2) => parseFloat(str2),
+        resolve: (str3) => parseFloat(str3),
         stringify: stringifyJSON
       }
     ];
@@ -2577,12 +2577,12 @@ var require_schema2 = __commonJS({
       default: true,
       tag: "",
       test: /^/,
-      resolve(str2, onError) {
-        onError(`Unresolved plain scalar ${JSON.stringify(str2)}`);
-        return str2;
+      resolve(str3, onError) {
+        onError(`Unresolved plain scalar ${JSON.stringify(str3)}`);
+        return str3;
       }
     };
-    var schema = [map.map, seq.seq].concat(jsonScalars, jsonError);
+    var schema = [map2.map, seq.seq].concat(jsonScalars, jsonError);
     exports.schema = schema;
   }
 });
@@ -2611,10 +2611,10 @@ var require_binary = __commonJS({
         if (typeof node_buffer.Buffer === "function") {
           return node_buffer.Buffer.from(src, "base64");
         } else if (typeof atob === "function") {
-          const str2 = atob(src.replace(/[\n\r]/g, ""));
-          const buffer = new Uint8Array(str2.length);
-          for (let i = 0; i < str2.length; ++i)
-            buffer[i] = str2.charCodeAt(i);
+          const str3 = atob(src.replace(/[\n\r]/g, ""));
+          const buffer = new Uint8Array(str3.length);
+          for (let i = 0; i < str3.length; ++i)
+            buffer[i] = str3.charCodeAt(i);
           return buffer;
         } else {
           onError("This environment does not support reading binary tags; either Buffer or atob is required");
@@ -2625,28 +2625,28 @@ var require_binary = __commonJS({
         if (!value)
           return "";
         const buf = value;
-        let str2;
+        let str3;
         if (typeof node_buffer.Buffer === "function") {
-          str2 = buf instanceof node_buffer.Buffer ? buf.toString("base64") : node_buffer.Buffer.from(buf.buffer).toString("base64");
+          str3 = buf instanceof node_buffer.Buffer ? buf.toString("base64") : node_buffer.Buffer.from(buf.buffer).toString("base64");
         } else if (typeof btoa === "function") {
           let s = "";
           for (let i = 0; i < buf.length; ++i)
             s += String.fromCharCode(buf[i]);
-          str2 = btoa(s);
+          str3 = btoa(s);
         } else {
           throw new Error("This environment does not support writing binary tags; either Buffer or btoa is required");
         }
         type ?? (type = Scalar.Scalar.BLOCK_LITERAL);
         if (type !== Scalar.Scalar.QUOTE_DOUBLE) {
           const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
-          const n = Math.ceil(str2.length / lineWidth);
+          const n = Math.ceil(str3.length / lineWidth);
           const lines = new Array(n);
           for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
-            lines[i] = str2.substr(o, lineWidth);
+            lines[i] = str3.substr(o, lineWidth);
           }
-          str2 = lines.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
+          str3 = lines.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
         }
-        return stringifyString.stringifyString({ comment, type, value: str2 }, ctx, onComment, onChompKeep);
+        return stringifyString.stringifyString({ comment, type, value: str3 }, ctx, onComment, onChompKeep);
       }
     };
     exports.binary = binary;
@@ -2757,9 +2757,9 @@ var require_omap = __commonJS({
       toJSON(_, ctx) {
         if (!ctx)
           return super.toJSON(_);
-        const map = /* @__PURE__ */ new Map();
+        const map2 = /* @__PURE__ */ new Map();
         if (ctx?.onCreate)
-          ctx.onCreate(map);
+          ctx.onCreate(map2);
         for (const pair of this.items) {
           let key, value;
           if (identity.isPair(pair)) {
@@ -2768,11 +2768,11 @@ var require_omap = __commonJS({
           } else {
             key = toJS.toJS(pair, "", ctx);
           }
-          if (map.has(key))
+          if (map2.has(key))
             throw new Error("Ordered maps must not include duplicate keys");
-          map.set(key, value);
+          map2.set(key, value);
         }
-        return map;
+        return map2;
       }
       static from(schema, iterable, ctx) {
         const pairs$1 = pairs.createPairs(schema, iterable, ctx);
@@ -2852,7 +2852,7 @@ var require_float2 = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:float",
       test: /^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN)$/,
-      resolve: (str2) => str2.slice(-3).toLowerCase() === "nan" ? NaN : str2[0] === "-" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
+      resolve: (str3) => str3.slice(-3).toLowerCase() === "nan" ? NaN : str3[0] === "-" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
       stringify: stringifyNumber.stringifyNumber
     };
     var floatExp = {
@@ -2861,10 +2861,10 @@ var require_float2 = __commonJS({
       tag: "tag:yaml.org,2002:float",
       format: "EXP",
       test: /^[-+]?(?:[0-9][0-9_]*)?(?:\.[0-9_]*)?[eE][-+]?[0-9]+$/,
-      resolve: (str2) => parseFloat(str2.replace(/_/g, "")),
+      resolve: (str3) => parseFloat(str3.replace(/_/g, "")),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -2872,11 +2872,11 @@ var require_float2 = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:float",
       test: /^[-+]?(?:[0-9][0-9_]*)?\.[0-9_]*$/,
-      resolve(str2) {
-        const node = new Scalar.Scalar(parseFloat(str2.replace(/_/g, "")));
-        const dot = str2.indexOf(".");
+      resolve(str3) {
+        const node = new Scalar.Scalar(parseFloat(str3.replace(/_/g, "")));
+        const dot = str3.indexOf(".");
         if (dot !== -1) {
-          const f = str2.substring(dot + 1).replace(/_/g, "");
+          const f = str3.substring(dot + 1).replace(/_/g, "");
           if (f[f.length - 1] === "0")
             node.minFractionDigits = f.length;
         }
@@ -2896,34 +2896,34 @@ var require_int2 = __commonJS({
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
-    function intResolve(str2, offset, radix, { intAsBigInt }) {
-      const sign = str2[0];
+    function intResolve(str3, offset, radix, { intAsBigInt }) {
+      const sign = str3[0];
       if (sign === "-" || sign === "+")
         offset += 1;
-      str2 = str2.substring(offset).replace(/_/g, "");
+      str3 = str3.substring(offset).replace(/_/g, "");
       if (intAsBigInt) {
         switch (radix) {
           case 2:
-            str2 = `0b${str2}`;
+            str3 = `0b${str3}`;
             break;
           case 8:
-            str2 = `0o${str2}`;
+            str3 = `0o${str3}`;
             break;
           case 16:
-            str2 = `0x${str2}`;
+            str3 = `0x${str3}`;
             break;
         }
-        const n2 = BigInt(str2);
+        const n2 = BigInt(str3);
         return sign === "-" ? BigInt(-1) * n2 : n2;
       }
-      const n = parseInt(str2, radix);
+      const n = parseInt(str3, radix);
       return sign === "-" ? -1 * n : n;
     }
     function intStringify(node, radix, prefix) {
       const { value } = node;
       if (intIdentify(value)) {
-        const str2 = value.toString(radix);
-        return value < 0 ? "-" + prefix + str2.substr(1) : prefix + str2;
+        const str3 = value.toString(radix);
+        return value < 0 ? "-" + prefix + str3.substr(1) : prefix + str3;
       }
       return stringifyNumber.stringifyNumber(node);
     }
@@ -2933,7 +2933,7 @@ var require_int2 = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "BIN",
       test: /^[-+]?0b[0-1_]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 2, 2, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 2, 2, opt),
       stringify: (node) => intStringify(node, 2, "0b")
     };
     var intOct = {
@@ -2942,7 +2942,7 @@ var require_int2 = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "OCT",
       test: /^[-+]?0[0-7_]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 1, 8, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 1, 8, opt),
       stringify: (node) => intStringify(node, 8, "0")
     };
     var int = {
@@ -2950,7 +2950,7 @@ var require_int2 = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:int",
       test: /^[-+]?[0-9][0-9_]*$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 0, 10, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 0, 10, opt),
       stringify: stringifyNumber.stringifyNumber
     };
     var intHex = {
@@ -2959,7 +2959,7 @@ var require_int2 = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "HEX",
       test: /^[-+]?0x[0-9a-fA-F_]+$/,
-      resolve: (str2, _onError, opt) => intResolve(str2, 2, 16, opt),
+      resolve: (str3, _onError, opt) => intResolve(str3, 2, 16, opt),
       stringify: (node) => intStringify(node, 16, "0x")
     };
     exports.int = int;
@@ -3042,15 +3042,15 @@ var require_set = __commonJS({
       default: false,
       tag: "tag:yaml.org,2002:set",
       createNode: (schema, iterable, ctx) => YAMLSet.from(schema, iterable, ctx),
-      resolve(map, onError) {
-        if (identity.isMap(map)) {
-          if (map.hasAllNullValues(true))
-            return Object.assign(new YAMLSet(), map);
+      resolve(map2, onError) {
+        if (identity.isMap(map2)) {
+          if (map2.hasAllNullValues(true))
+            return Object.assign(new YAMLSet(), map2);
           else
             onError("Set items must all have null values");
         } else
           onError("Expected a mapping for this tag");
-        return map;
+        return map2;
       }
     };
     exports.YAMLSet = YAMLSet;
@@ -3063,26 +3063,26 @@ var require_timestamp = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/yaml-1.1/timestamp.js"(exports) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
-    function parseSexagesimal(str2, asBigInt) {
-      const sign = str2[0];
-      const parts = sign === "-" || sign === "+" ? str2.substring(1) : str2;
-      const num = (n) => asBigInt ? BigInt(n) : Number(n);
-      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num(60) + num(p), num(0));
-      return sign === "-" ? num(-1) * res : res;
+    function parseSexagesimal(str3, asBigInt) {
+      const sign = str3[0];
+      const parts = sign === "-" || sign === "+" ? str3.substring(1) : str3;
+      const num2 = (n) => asBigInt ? BigInt(n) : Number(n);
+      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num2(60) + num2(p), num2(0));
+      return sign === "-" ? num2(-1) * res : res;
     }
     function stringifySexagesimal(node) {
       let { value } = node;
-      let num = (n) => n;
+      let num2 = (n) => n;
       if (typeof value === "bigint")
-        num = (n) => BigInt(n);
+        num2 = (n) => BigInt(n);
       else if (isNaN(value) || !isFinite(value))
         return stringifyNumber.stringifyNumber(node);
       let sign = "";
       if (value < 0) {
         sign = "-";
-        value *= num(-1);
+        value *= num2(-1);
       }
-      const _60 = num(60);
+      const _60 = num2(60);
       const parts = [value % _60];
       if (value < 60) {
         parts.unshift(0);
@@ -3102,7 +3102,7 @@ var require_timestamp = __commonJS({
       tag: "tag:yaml.org,2002:int",
       format: "TIME",
       test: /^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+$/,
-      resolve: (str2, _onError, { intAsBigInt }) => parseSexagesimal(str2, intAsBigInt),
+      resolve: (str3, _onError, { intAsBigInt }) => parseSexagesimal(str3, intAsBigInt),
       stringify: stringifySexagesimal
     };
     var floatTime = {
@@ -3111,7 +3111,7 @@ var require_timestamp = __commonJS({
       tag: "tag:yaml.org,2002:float",
       format: "TIME",
       test: /^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*$/,
-      resolve: (str2) => parseSexagesimal(str2, false),
+      resolve: (str3) => parseSexagesimal(str3, false),
       stringify: stringifySexagesimal
     };
     var timestamp = {
@@ -3122,8 +3122,8 @@ var require_timestamp = __commonJS({
       // may be omitted altogether, resulting in a date format. In such a case, the time part is
       // assumed to be 00:00:00Z (start of day, UTC).
       test: RegExp("^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:(?:t|T|[ \\t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2}(\\.[0-9]+)?)(?:[ \\t]*(Z|[-+][012]?[0-9](?::[0-9]{2})?))?)?$"),
-      resolve(str2) {
-        const match = str2.match(timestamp.test);
+      resolve(str3) {
+        const match = str3.match(timestamp.test);
         if (!match)
           throw new Error("!!timestamp expects a date, starting with yyyy-mm-dd");
         const [, year, month, day, hour, minute, second] = match.map(Number);
@@ -3150,7 +3150,7 @@ var require_timestamp = __commonJS({
 var require_schema3 = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/yaml-1.1/schema.js"(exports) {
     "use strict";
-    var map = require_map();
+    var map2 = require_map();
     var _null = require_null();
     var seq = require_seq();
     var string = require_string();
@@ -3164,7 +3164,7 @@ var require_schema3 = __commonJS({
     var set = require_set();
     var timestamp = require_timestamp();
     var schema = [
-      map.map,
+      map2.map,
       seq.seq,
       string.string,
       _null.nullTag,
@@ -3194,7 +3194,7 @@ var require_schema3 = __commonJS({
 var require_tags = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/tags.js"(exports) {
     "use strict";
-    var map = require_map();
+    var map2 = require_map();
     var _null = require_null();
     var seq = require_seq();
     var string = require_string();
@@ -3212,7 +3212,7 @@ var require_tags = __commonJS({
     var timestamp = require_timestamp();
     var schemas = /* @__PURE__ */ new Map([
       ["core", schema.schema],
-      ["failsafe", [map.map, seq.seq, string.string]],
+      ["failsafe", [map2.map, seq.seq, string.string]],
       ["json", schema$1.schema],
       ["yaml11", schema$2.schema],
       ["yaml-1.1", schema$2.schema]
@@ -3228,7 +3228,7 @@ var require_tags = __commonJS({
       intHex: int.intHex,
       intOct: int.intOct,
       intTime: timestamp.intTime,
-      map: map.map,
+      map: map2.map,
       merge: merge.merge,
       null: _null.nullTag,
       omap: omap.omap,
@@ -3289,7 +3289,7 @@ var require_Schema = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/schema/Schema.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var map = require_map();
+    var map2 = require_map();
     var seq = require_seq();
     var string = require_string();
     var tags = require_tags();
@@ -3301,15 +3301,15 @@ var require_Schema = __commonJS({
         this.knownTags = resolveKnownTags ? tags.coreKnownTags : {};
         this.tags = tags.getTags(customTags, this.name, merge);
         this.toStringOptions = toStringDefaults ?? null;
-        Object.defineProperty(this, identity.MAP, { value: map.map });
+        Object.defineProperty(this, identity.MAP, { value: map2.map });
         Object.defineProperty(this, identity.SCALAR, { value: string.string });
         Object.defineProperty(this, identity.SEQ, { value: seq.seq });
         this.sortMapEntries = typeof sortMapEntries === "function" ? sortMapEntries : sortMapEntries === true ? sortMapEntriesByKey : null;
       }
       clone() {
-        const copy = Object.create(_Schema.prototype, Object.getOwnPropertyDescriptors(this));
-        copy.tags = this.tags.slice();
-        return copy;
+        const copy2 = Object.create(_Schema.prototype, Object.getOwnPropertyDescriptors(this));
+        copy2.tags = this.tags.slice();
+        return copy2;
       }
     };
     exports.Schema = Schema;
@@ -3321,7 +3321,7 @@ var require_stringifyDocument = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/stringify/stringifyDocument.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
       const lines = [];
@@ -3336,7 +3336,7 @@ var require_stringifyDocument = __commonJS({
       }
       if (hasDirectives)
         lines.push("---");
-      const ctx = stringify.createStringifyContext(doc, options);
+      const ctx = stringify2.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
         if (lines.length !== 1)
@@ -3358,7 +3358,7 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body = stringify2.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
         if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
@@ -3366,7 +3366,7 @@ var require_stringifyDocument = __commonJS({
         } else
           lines.push(body);
       } else {
-        lines.push(stringify.stringify(doc.contents, ctx));
+        lines.push(stringify2.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
@@ -3452,21 +3452,21 @@ var require_Document = __commonJS({
        * Custom Node values that inherit from `Object` still refer to their original instances.
        */
       clone() {
-        const copy = Object.create(_Document.prototype, {
+        const copy2 = Object.create(_Document.prototype, {
           [identity.NODE_TYPE]: { value: identity.DOC }
         });
-        copy.commentBefore = this.commentBefore;
-        copy.comment = this.comment;
-        copy.errors = this.errors.slice();
-        copy.warnings = this.warnings.slice();
-        copy.options = Object.assign({}, this.options);
+        copy2.commentBefore = this.commentBefore;
+        copy2.comment = this.comment;
+        copy2.errors = this.errors.slice();
+        copy2.warnings = this.warnings.slice();
+        copy2.options = Object.assign({}, this.options);
         if (this.directives)
-          copy.directives = this.directives.clone();
-        copy.schema = this.schema.clone();
-        copy.contents = identity.isNode(this.contents) ? this.contents.clone(copy.schema) : this.contents;
+          copy2.directives = this.directives.clone();
+        copy2.schema = this.schema.clone();
+        copy2.contents = identity.isNode(this.contents) ? this.contents.clone(copy2.schema) : this.contents;
         if (this.range)
-          copy.range = this.range.slice();
-        return copy;
+          copy2.range = this.range.slice();
+        return copy2;
       }
       /** Adds a value to the document. */
       add(value) {
@@ -3993,7 +3993,7 @@ var require_resolve_block_map = __commonJS({
     var startColMsg = "All mapping items must start at the same column";
     function resolveBlockMap({ composeNode, composeEmptyNode }, ctx, bm, onError, tag) {
       const NodeClass = tag?.nodeClass ?? YAMLMap.YAMLMap;
-      const map = new NodeClass(ctx.schema);
+      const map2 = new NodeClass(ctx.schema);
       if (ctx.atRoot)
         ctx.atRoot = false;
       let offset = bm.offset;
@@ -4019,10 +4019,10 @@ var require_resolve_block_map = __commonJS({
           if (!keyProps.anchor && !keyProps.tag && !sep) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
-              if (map.comment)
-                map.comment += "\n" + keyProps.comment;
+              if (map2.comment)
+                map2.comment += "\n" + keyProps.comment;
               else
-                map.comment = keyProps.comment;
+                map2.comment = keyProps.comment;
             }
             continue;
           }
@@ -4038,7 +4038,7 @@ var require_resolve_block_map = __commonJS({
         if (ctx.schema.compat)
           utilFlowIndentCheck.flowIndentCheck(bm.indent, key, onError);
         ctx.atKey = false;
-        if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
+        if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
         const valueProps = resolveProps.resolveProps(sep ?? [], {
           indicator: "map-value-ind",
@@ -4063,7 +4063,7 @@ var require_resolve_block_map = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          map.items.push(pair);
+          map2.items.push(pair);
         } else {
           if (implicitKey)
             onError(keyNode.range, "MISSING_CHAR", "Implicit map keys need to be followed by map values");
@@ -4076,13 +4076,13 @@ var require_resolve_block_map = __commonJS({
           const pair = new Pair.Pair(keyNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          map.items.push(pair);
+          map2.items.push(pair);
         }
       }
       if (commentEnd && commentEnd < offset)
         onError(commentEnd, "IMPOSSIBLE", "Map comment with trailing content");
-      map.range = [bm.offset, offset, commentEnd ?? offset];
-      return map;
+      map2.range = [bm.offset, offset, commentEnd ?? offset];
+      return map2;
     }
     exports.resolveBlockMap = resolveBlockMap;
   }
@@ -4331,17 +4331,17 @@ var require_resolve_flow_collection = __commonJS({
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
           if (isMap2) {
-            const map = coll;
-            if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
+            const map2 = coll;
+            if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-            map.items.push(pair);
+            map2.items.push(pair);
           } else {
-            const map = new YAMLMap.YAMLMap(ctx.schema);
-            map.flow = true;
-            map.items.push(pair);
+            const map2 = new YAMLMap.YAMLMap(ctx.schema);
+            map2.flow = true;
+            map2.items.push(pair);
             const endRange = (valueNode ?? keyNode).range;
-            map.range = [keyNode.range[0], endRange[1], endRange[2]];
-            coll.items.push(map);
+            map2.range = [keyNode.range[0], endRange[1], endRange[2]];
+            coll.items.push(map2);
           }
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
@@ -5502,7 +5502,7 @@ var require_cst_scalar = __commonJS({
 var require_cst_stringify = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/parse/cst-stringify.js"(exports) {
     "use strict";
-    var stringify = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
+    var stringify2 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
       switch (token.type) {
         case "block-scalar": {
@@ -5555,7 +5555,7 @@ var require_cst_stringify = __commonJS({
         res += stringifyToken(value);
       return res;
     }
-    exports.stringify = stringify;
+    exports.stringify = stringify2;
   }
 });
 
@@ -5563,7 +5563,7 @@ var require_cst_stringify = __commonJS({
 var require_cst_visit = __commonJS({
   "../../node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/parse/cst-visit.js"(exports) {
     "use strict";
-    var BREAK = /* @__PURE__ */ Symbol("break visit");
+    var BREAK2 = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove item");
     function visit(cst, visitor) {
@@ -5571,7 +5571,7 @@ var require_cst_visit = __commonJS({
         cst = { start: cst.start, value: cst.value };
       _visit(Object.freeze([]), cst, visitor);
     }
-    visit.BREAK = BREAK;
+    visit.BREAK = BREAK2;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
     visit.itemAtPath = (cst, path) => {
@@ -5604,8 +5604,8 @@ var require_cst_visit = __commonJS({
             const ci = _visit(Object.freeze(path.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
-            else if (ci === BREAK)
-              return BREAK;
+            else if (ci === BREAK2)
+              return BREAK2;
             else if (ci === REMOVE) {
               token.items.splice(i, 1);
               i -= 1;
@@ -6723,14 +6723,14 @@ var require_parser = __commonJS({
             delete scalar2.end;
           } else
             sep = [this.sourceToken];
-          const map = {
+          const map2 = {
             type: "block-map",
             offset: scalar2.offset,
             indent: scalar2.indent,
             items: [{ start, key: scalar2, sep }]
           };
           this.onKeyLine = true;
-          this.stack[this.stack.length - 1] = map;
+          this.stack[this.stack.length - 1] = map2;
         } else
           yield* this.lineEnd(scalar2);
       }
@@ -6760,8 +6760,8 @@ var require_parser = __commonJS({
             yield* this.step();
         }
       }
-      *blockMap(map) {
-        const it = map.items[map.items.length - 1];
+      *blockMap(map2) {
+        const it = map2.items[map2.items.length - 1];
         switch (this.type) {
           case "newline":
             this.onKeyLine = false;
@@ -6771,7 +6771,7 @@ var require_parser = __commonJS({
               if (last?.type === "comment")
                 end?.push(this.sourceToken);
               else
-                map.items.push({ start: [this.sourceToken] });
+                map2.items.push({ start: [this.sourceToken] });
             } else if (it.sep) {
               it.sep.push(this.sourceToken);
             } else {
@@ -6781,17 +6781,17 @@ var require_parser = __commonJS({
           case "space":
           case "comment":
             if (it.value) {
-              map.items.push({ start: [this.sourceToken] });
+              map2.items.push({ start: [this.sourceToken] });
             } else if (it.sep) {
               it.sep.push(this.sourceToken);
             } else {
-              if (this.atIndentedComment(it.start, map.indent)) {
-                const prev = map.items[map.items.length - 2];
+              if (this.atIndentedComment(it.start, map2.indent)) {
+                const prev = map2.items[map2.items.length - 2];
                 const end = prev?.value?.end;
                 if (Array.isArray(end)) {
                   arrayPushArray(end, it.start);
                   end.push(this.sourceToken);
-                  map.items.pop();
+                  map2.items.pop();
                   return;
                 }
               }
@@ -6799,8 +6799,8 @@ var require_parser = __commonJS({
             }
             return;
         }
-        if (this.indent >= map.indent) {
-          const atMapIndent = !this.onKeyLine && this.indent === map.indent;
+        if (this.indent >= map2.indent) {
+          const atMapIndent = !this.onKeyLine && this.indent === map2.indent;
           const atNextItem = atMapIndent && (it.sep || it.explicitKey) && this.type !== "seq-item-ind";
           let start = [];
           if (atNextItem && it.sep && !it.value) {
@@ -6814,7 +6814,7 @@ var require_parser = __commonJS({
                 case "space":
                   break;
                 case "comment":
-                  if (st.indent > map.indent)
+                  if (st.indent > map2.indent)
                     nl.length = 0;
                   break;
                 default:
@@ -6829,7 +6829,7 @@ var require_parser = __commonJS({
             case "tag":
               if (atNextItem || it.value) {
                 start.push(this.sourceToken);
-                map.items.push({ start });
+                map2.items.push({ start });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 it.sep.push(this.sourceToken);
@@ -6843,7 +6843,7 @@ var require_parser = __commonJS({
                 it.explicitKey = true;
               } else if (atNextItem || it.value) {
                 start.push(this.sourceToken);
-                map.items.push({ start, explicitKey: true });
+                map2.items.push({ start, explicitKey: true });
               } else {
                 this.stack.push({
                   type: "block-map",
@@ -6869,7 +6869,7 @@ var require_parser = __commonJS({
                     });
                   }
                 } else if (it.value) {
-                  map.items.push({ start: [], key: null, sep: [this.sourceToken] });
+                  map2.items.push({ start: [], key: null, sep: [this.sourceToken] });
                 } else if (includesToken(it.sep, "map-value-ind")) {
                   this.stack.push({
                     type: "block-map",
@@ -6899,7 +6899,7 @@ var require_parser = __commonJS({
                 if (!it.sep) {
                   Object.assign(it, { key: null, sep: [this.sourceToken] });
                 } else if (it.value || atNextItem) {
-                  map.items.push({ start, key: null, sep: [this.sourceToken] });
+                  map2.items.push({ start, key: null, sep: [this.sourceToken] });
                 } else if (includesToken(it.sep, "map-value-ind")) {
                   this.stack.push({
                     type: "block-map",
@@ -6919,7 +6919,7 @@ var require_parser = __commonJS({
             case "double-quoted-scalar": {
               const fs = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs, sep: [] });
+                map2.items.push({ start, key: fs, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 this.stack.push(fs);
@@ -6930,7 +6930,7 @@ var require_parser = __commonJS({
               return;
             }
             default: {
-              const bv = this.startBlockValue(map);
+              const bv = this.startBlockValue(map2);
               if (bv) {
                 if (bv.type === "block-seq") {
                   if (!it.explicitKey && it.sep && !includesToken(it.sep, "newline")) {
@@ -6943,7 +6943,7 @@ var require_parser = __commonJS({
                     return;
                   }
                 } else if (atMapIndent) {
-                  map.items.push({ start });
+                  map2.items.push({ start });
                 }
                 this.stack.push(bv);
                 return;
@@ -7084,14 +7084,14 @@ var require_parser = __commonJS({
             fixFlowSeqItems(fc);
             const sep = fc.end.splice(1, fc.end.length);
             sep.push(this.sourceToken);
-            const map = {
+            const map2 = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
               items: [{ start, key: fc, sep }]
             };
             this.onKeyLine = true;
-            this.stack[this.stack.length - 1] = map;
+            this.stack[this.stack.length - 1] = map2;
           } else {
             yield* this.lineEnd(fc);
           }
@@ -7285,7 +7285,7 @@ var require_public_api = __commonJS({
       }
       return doc.toJS(Object.assign({ reviver: _reviver }, options));
     }
-    function stringify(value, replacer, options) {
+    function stringify2(value, replacer, options) {
       let _replacer = null;
       if (typeof replacer === "function" || Array.isArray(replacer)) {
         _replacer = replacer;
@@ -7310,7 +7310,7 @@ var require_public_api = __commonJS({
     exports.parse = parse3;
     exports.parseAllDocuments = parseAllDocuments2;
     exports.parseDocument = parseDocument2;
-    exports.stringify = stringify;
+    exports.stringify = stringify2;
   }
 });
 
@@ -7385,14 +7385,14 @@ function matchWildcard(pattern, value) {
   const last = parts[parts.length - 1];
   if (!v.startsWith(first)) return false;
   if (v.length < first.length + last.length || !v.endsWith(last)) return false;
-  let at = first.length;
+  let at2 = first.length;
   const end = v.length - last.length;
   for (let i = 1; i < parts.length - 1; i++) {
     const part = parts[i];
     if (!part) continue;
-    const found = v.indexOf(part, at);
+    const found = v.indexOf(part, at2);
     if (found < 0 || found + part.length > end) return false;
-    at = found + part.length;
+    at2 = found + part.length;
   }
   return true;
 }
@@ -7726,12 +7726,12 @@ var strings = (v) => {
   const out = v.map(str).filter((s) => !!s);
   return out.length ? out.slice(0, MAX_PATTERNS) : void 0;
 };
-function parseRules(text) {
+function parseRules(text2) {
   const problems = [];
   const rules = { technologies: [], components: [], ignore: [] };
   let doc;
   try {
-    doc = (0, import_yaml.parse)(text, { maxAliasCount: 20, prettyErrors: false });
+    doc = (0, import_yaml.parse)(text2, { maxAliasCount: 20, prettyErrors: false });
   } catch (err) {
     return { rules, problems: [`${RULES_FILE} isn't valid YAML: ${err.message}`] };
   }
@@ -7805,24 +7805,24 @@ var isIgnored = (rules, path) => matchesAny(rules.ignore, path);
 
 // src/repo/ecosystems.ts
 var MAX_LINE = 4e3;
-var linesOf = (text) => text.split("\n").filter((l) => l.length <= MAX_LINE);
+var linesOf = (text2) => text2.split("\n").filter((l) => l.length <= MAX_LINE);
 function isDependencyFile(base) {
   return /^requirements([-_.][\w.-]+)?\.txt$/.test(base) || base === "pyproject.toml" || base === "go.mod" || base === "pom.xml" || base === "build.gradle" || base === "build.gradle.kts" || base === "Cargo.toml" || base.endsWith(".csproj");
 }
-function dependenciesIn(base, text) {
-  if (base === "package.json") return packageJsonDeps(text);
-  if (/^requirements/.test(base)) return requirementsDeps(text);
-  if (base === "pyproject.toml") return pyprojectDeps(text);
-  if (base === "go.mod") return goModDeps(text);
-  if (base === "pom.xml") return pomDeps(text);
-  if (base.startsWith("build.gradle")) return gradleDeps(text);
-  if (base === "Cargo.toml") return cargoDeps(text);
-  if (base.endsWith(".csproj")) return csprojDeps(text);
+function dependenciesIn(base, text2) {
+  if (base === "package.json") return packageJsonDeps(text2);
+  if (/^requirements/.test(base)) return requirementsDeps(text2);
+  if (base === "pyproject.toml") return pyprojectDeps(text2);
+  if (base === "go.mod") return goModDeps(text2);
+  if (base === "pom.xml") return pomDeps(text2);
+  if (base.startsWith("build.gradle")) return gradleDeps(text2);
+  if (base === "Cargo.toml") return cargoDeps(text2);
+  if (base.endsWith(".csproj")) return csprojDeps(text2);
   return [];
 }
-function packageJsonDeps(text) {
+function packageJsonDeps(text2) {
   try {
-    const pkg = JSON.parse(text);
+    const pkg = JSON.parse(text2);
     return [
       ...Object.keys(pkg.dependencies ?? {}),
       ...Object.keys(pkg.peerDependencies ?? {}),
@@ -7832,9 +7832,9 @@ function packageJsonDeps(text) {
     return [];
   }
 }
-function requirementsDeps(text) {
+function requirementsDeps(text2) {
   const out = [];
-  for (const raw of linesOf(text)) {
+  for (const raw of linesOf(text2)) {
     const line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith("-")) continue;
     const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(line);
@@ -7842,11 +7842,11 @@ function requirementsDeps(text) {
   }
   return out;
 }
-function pyprojectDeps(text) {
+function pyprojectDeps(text2) {
   const out = [];
   let section = "";
   let inList = false;
-  for (const raw of linesOf(text)) {
+  for (const raw of linesOf(text2)) {
     const line = raw.trim();
     if (line.startsWith("[")) {
       section = line;
@@ -7867,10 +7867,10 @@ function pyprojectDeps(text) {
   }
   return out;
 }
-function goModDeps(text) {
+function goModDeps(text2) {
   const out = [];
   let inBlock = false;
-  for (const raw of linesOf(text)) {
+  for (const raw of linesOf(text2)) {
     const line = raw.trim();
     if (/^require\s*\($/.test(line)) {
       inBlock = true;
@@ -7885,9 +7885,9 @@ function goModDeps(text) {
   }
   return out;
 }
-function pomDeps(text) {
+function pomDeps(text2) {
   const out = [];
-  const blocks2 = text.split("<dependency>").slice(1, 500);
+  const blocks2 = text2.split("<dependency>").slice(1, 500);
   for (const block of blocks2) {
     const end = block.indexOf("</dependency>");
     const body = end >= 0 ? block.slice(0, end) : block.slice(0, 2e3);
@@ -7897,9 +7897,9 @@ function pomDeps(text) {
   }
   return out;
 }
-function gradleDeps(text) {
+function gradleDeps(text2) {
   const out = [];
-  for (const line of linesOf(text)) {
+  for (const line of linesOf(text2)) {
     for (const m of line.matchAll(/["']([\w.-]+):([\w.-]+)(:[^"']*)?["']/g)) {
       out.push(`${m[1]}:${m[2]}`.toLowerCase());
     }
@@ -7909,10 +7909,10 @@ function gradleDeps(text) {
   }
   return out;
 }
-function cargoDeps(text) {
+function cargoDeps(text2) {
   const out = [];
   let inDeps = false;
-  for (const raw of linesOf(text)) {
+  for (const raw of linesOf(text2)) {
     const line = raw.trim();
     if (line.startsWith("[")) {
       const table = /^\[(?:target\.[^\]]+\.)?dependencies(?:\.([\w-]+))?\]$/.exec(line);
@@ -7926,24 +7926,24 @@ function cargoDeps(text) {
   }
   return out;
 }
-function csprojDeps(text) {
+function csprojDeps(text2) {
   const out = [];
-  for (const line of linesOf(text)) {
+  for (const line of linesOf(text2)) {
     for (const m of line.matchAll(/<PackageReference\s+Include="([\w.-]+)"/g)) {
       out.push(m[1].toLowerCase());
     }
   }
   return out;
 }
-function groupIn(text) {
-  const parent = /<parent>([\s\S]{0,4000}?)<\/parent>/.exec(text);
-  const own = text.replace(/<parent>[\s\S]{0,4000}?<\/parent>/, "").split(/<(?:dependencies|dependencyManagement|build|profiles)>/)[0];
+function groupIn(text2) {
+  const parent = /<parent>([\s\S]{0,4000}?)<\/parent>/.exec(text2);
+  const own = text2.replace(/<parent>[\s\S]{0,4000}?<\/parent>/, "").split(/<(?:dependencies|dependencyManagement|build|profiles)>/)[0];
   const group = /<groupId>\s*([\w.-]+)\s*<\/groupId>/;
   return group.exec(own)?.[1] ?? (parent ? group.exec(parent[1])?.[1] : void 0);
 }
-function nameIn(base, text) {
+function nameIn(base, text2) {
   if (base === "pom.xml") {
-    const withoutParent = text.replace(/<parent>[\s\S]{0,4000}?<\/parent>/, "");
+    const withoutParent = text2.replace(/<parent>[\s\S]{0,4000}?<\/parent>/, "");
     return /<artifactId>\s*([\w.-]+)\s*<\/artifactId>/.exec(withoutParent)?.[1];
   }
   if (base.endsWith(".csproj")) return base.replace(/\.csproj$/, "");
@@ -8318,80 +8318,80 @@ var MAX_CONSTANTS = 500;
 var MAX_LOOKED_AT = 2e3;
 var MAX_ARGUMENTS = 6e3;
 var isWord = (c) => c !== void 0 && /[\w$]/.test(c);
-function withoutComments(text, lang) {
+function withoutComments(text2, lang) {
   const out = [];
   const blank = (from, to) => {
-    out.push(text.slice(from, to).replace(/[^\n]/g, " "));
+    out.push(text2.slice(from, to).replace(/[^\n]/g, " "));
   };
   let i = 0;
   let kept = 0;
   const skipTo = (end) => {
-    out.push(text.slice(kept, i));
+    out.push(text2.slice(kept, i));
     blank(i, end);
     i = kept = end;
   };
   const endOf = (mark, from) => {
-    const at = text.indexOf(mark, from);
-    return at < 0 ? text.length : at + mark.length;
+    const at2 = text2.indexOf(mark, from);
+    return at2 < 0 ? text2.length : at2 + mark.length;
   };
-  while (i < text.length) {
-    const c = text[i];
-    const next = text[i + 1];
+  while (i < text2.length) {
+    const c = text2[i];
+    const next = text2[i + 1];
     if (lang === "python") {
       if (c === "#") {
-        const end = text.indexOf("\n", i);
-        skipTo(end < 0 ? text.length : end);
+        const end = text2.indexOf("\n", i);
+        skipTo(end < 0 ? text2.length : end);
         continue;
       }
-      if ((c === '"' || c === "'") && next === c && text[i + 2] === c) {
+      if ((c === '"' || c === "'") && next === c && text2[i + 2] === c) {
         skipTo(endOf(c.repeat(3), i + 3));
         continue;
       }
     } else if (c === "/" && next === "/") {
-      const end = text.indexOf("\n", i);
-      skipTo(end < 0 ? text.length : end);
+      const end = text2.indexOf("\n", i);
+      skipTo(end < 0 ? text2.length : end);
       continue;
     } else if (c === "/" && next === "*") {
       skipTo(endOf("*/", i + 2));
       continue;
     }
-    if (c === '"' || c === "'" || c === "`") i = endOfString(text, i);
+    if (c === '"' || c === "'" || c === "`") i = endOfString(text2, i);
     else i++;
   }
-  out.push(text.slice(kept));
+  out.push(text2.slice(kept));
   return out.join("");
 }
-function endOfString(text, at) {
-  const quote = text[at];
-  for (let i = at + 1; i < text.length; i++) {
-    const c = text[i];
+function endOfString(text2, at2) {
+  const quote = text2[at2];
+  for (let i = at2 + 1; i < text2.length; i++) {
+    const c = text2[i];
     if (c === "\\") i++;
     else if (c === quote) return i + 1;
     else if (c === "\n" && quote !== "`") return i;
   }
-  return text.length;
+  return text2.length;
 }
 var CLOSES = { "(": ")", "[": "]", "{": "}" };
-function insideOf(text, open) {
+function insideOf(text2, open) {
   const parts = [];
-  const stack = [CLOSES[text[open]]];
+  const stack = [CLOSES[text2[open]]];
   let from = open + 1;
-  const limit = Math.min(text.length, open + MAX_ARGUMENTS);
+  const limit = Math.min(text2.length, open + MAX_ARGUMENTS);
   for (let i = open + 1; i < limit; ) {
-    const c = text[i];
+    const c = text2[i];
     if (c === '"' || c === "'" || c === "`") {
-      i = endOfString(text, i);
+      i = endOfString(text2, i);
       continue;
     }
     if (CLOSES[c]) stack.push(CLOSES[c]);
     else if (c === ")" || c === "]" || c === "}") {
       if (stack.pop() !== c) return null;
       if (stack.length === 0) {
-        parts.push(text.slice(from, i));
+        parts.push(text2.slice(from, i));
         return parts.map((p) => p.trim()).filter((p, n) => p || n < parts.length - 1);
       }
     } else if (c === "," && stack.length === 1) {
-      parts.push(text.slice(from, i));
+      parts.push(text2.slice(from, i));
       from = i + 1;
     }
     i++;
@@ -8430,15 +8430,15 @@ var CONFIG_CALL = /^[\w.]{0,80}(?:config|Config|settings|Settings|env|environmen
 var DEFAULT = /^\s*!?\s*(?:\?\?|\|\||\?:|or\b)\s*["'`]([^"'`\n]{1,200})["'`]/;
 var LIST = /^(?:(?:List|Set|Arrays|Collections|ImmutableList|ImmutableSet)\.(?:of|asList|singletonList|singleton)|listOf|setOf|arrayOf|mutableListOf)\s*(?=\()|^(?:&|new\s+(?:string\s*)?\[\s*\d*\s*\]\s*|new\s+List<string>\s*(?:\(\s*\))?\s*|\[\]string|vec!)?\s*(?=[[{])/;
 function expressions(raw, lang, depth = 0) {
-  const text = raw.trim().slice(0, MAX_ARGUMENTS);
-  const literal = /^(?:[bru]|@)?(["'`])/i.exec(text);
+  const text2 = raw.trim().slice(0, MAX_ARGUMENTS);
+  const literal = /^(?:[bru]|@)?(["'`])/i.exec(text2);
   if (literal) {
     const start = literal[0].length - 1;
-    const end = endOfString(text, start);
-    const after = text.slice(end).trim();
+    const end = endOfString(text2, start);
+    const after = text2.slice(end).trim();
     if (after && !/^(\.(to_string|to_owned|into|as_str)\(\)|as const\b|as string\b)/.test(after))
       return [];
-    const value = text.slice(start + 1, end - 1);
+    const value = text2.slice(start + 1, end - 1);
     const property = lang === "jvm" ? /^\\?\$\{([\w.-]+)(?::([^}]*))?\}$/.exec(value) : null;
     if (property) {
       return [{ setting: property[1], ...property[2] ? { or: property[2] } : {} }];
@@ -8446,28 +8446,28 @@ function expressions(raw, lang, depth = 0) {
     if (literal[1] === "`" && value.includes("${")) return [];
     return [{ is: value }];
   }
-  const list2 = LIST.exec(text);
+  const list2 = LIST.exec(text2);
   if (list2 && depth < 2) {
-    const inner = insideOf(text, list2[0].length);
+    const inner = insideOf(text2, list2[0].length);
     return (inner ?? []).slice(0, 50).flatMap((v) => expressions(v, lang, depth + 1));
   }
-  const env = ENV_CALL.exec(text) ?? ENV_READ.exec(text) ?? CONFIG_CALL.exec(text);
+  const env = ENV_CALL.exec(text2) ?? ENV_READ.exec(text2) ?? CONFIG_CALL.exec(text2);
   if (env) {
     const name = env[1] ?? env[2];
-    const inCall = ENV_CALL.test(text) ? env[2] : void 0;
-    const or = inCall ?? DEFAULT.exec(text.slice(closeAfter(text, env[0].length)))?.[1];
+    const inCall = ENV_CALL.test(text2) ? env[2] : void 0;
+    const or = inCall ?? DEFAULT.exec(text2.slice(closeAfter(text2, env[0].length)))?.[1];
     return [{ setting: name, ...or ? { or } : {} }];
   }
-  const ref = /^&?((?:[A-Za-z_$][\w$]*)(?:(?:\.|::|\?\.)[A-Za-z_$][\w$]*){0,5})!?$/.exec(text);
+  const ref = /^&?((?:[A-Za-z_$][\w$]*)(?:(?:\.|::|\?\.)[A-Za-z_$][\w$]*){0,5})!?$/.exec(text2);
   if (ref) {
     const path = ref[1].replace(/\?\.|::/g, ".").replace(/^(this|self)\./, "").replace(/\.(value|name\(\))$/, "");
     return path ? [{ ref: path }] : [];
   }
   return [];
 }
-function closeAfter(text, at) {
-  const m = /^[^()\n]{0,200}\)/.exec(text.slice(at));
-  return text[at - 1] === ")" || !m ? at : at + m[0].length;
+function closeAfter(text2, at2) {
+  const m = /^[^()\n]{0,200}\)/.exec(text2.slice(at2));
+  return text2[at2 - 1] === ")" || !m ? at2 : at2 + m[0].length;
 }
 var MODIFIERS = "(?:(?:export|public|private|protected|internal|static|final|const|let|var|val|readonly|override|String|string|pub)[ \\t]+){0,6}";
 var ASSIGNED = new RegExp(
@@ -8488,29 +8488,29 @@ function readSource(path, source) {
   const facts = { calls: [], constants: [] };
   const lang = sourceLanguage(path);
   if (!lang || source.length > MAX_SOURCE_CHARS) return facts;
-  const text = withoutComments(source, lang);
+  const text2 = withoutComments(source, lang);
   const constant = (name, value) => {
     if (facts.constants.length >= MAX_CONSTANTS) return;
     const [expr, ...more] = expressions(value.replace(/;\s*$/, ""), lang);
     if (expr && more.length === 0 && !("ref" in expr)) facts.constants.push([name, expr]);
   };
-  for (const m of text.matchAll(ASSIGNED)) constant(m[1], m[2]);
-  for (const m of text.matchAll(SPRING_VALUE)) constant(m[2], `"${m[1]}"`);
+  for (const m of text2.matchAll(ASSIGNED)) constant(m[1], m[2]);
+  for (const m of text2.matchAll(SPRING_VALUE)) constant(m[2], `"${m[1]}"`);
   let containers = 0;
-  for (const m of text.matchAll(CONTAINER)) {
+  for (const m of text2.matchAll(CONTAINER)) {
     if (facts.constants.length >= MAX_CONSTANTS || ++containers > MAX_CONTAINERS) break;
     const open = m.index + m[0].length - 1;
-    for (const e of bodyOf(text, open).matchAll(ENTRY)) constant(`${m[1] ?? m[2]}.${e[1]}`, e[2]);
+    for (const e of bodyOf(text2, open).matchAll(ENTRY)) constant(`${m[1] ?? m[2]}.${e[1]}`, e[2]);
   }
   let lookedAt = 0;
-  for (let i = 0; i < text.length && facts.calls.length < MAX_CALLS; i++) {
-    const c = text[i];
+  for (let i = 0; i < text2.length && facts.calls.length < MAX_CALLS; i++) {
+    const c = text2[i];
     if (c === '"' || c === "'" || c === "`") {
-      i = endOfString(text, i) - 1;
+      i = endOfString(text2, i) - 1;
       continue;
     }
     if (c !== "(" && !(c === "{" && lang === "go")) continue;
-    const callee = calleeBefore(text, i);
+    const callee = calleeBefore(text2, i);
     const calls = callee && BY_NAME.get(callee.name);
     if (!calls) continue;
     const fits = calls.filter(
@@ -8518,28 +8518,28 @@ function readSource(path, source) {
     );
     if (fits.length === 0) continue;
     if (++lookedAt > MAX_LOOKED_AT) break;
-    const args = insideOf(text, i);
+    const args = insideOf(text2, i);
     if (!args) continue;
     for (const call of fits) {
       const names = channelsOf(call, args, lang);
       if (names.length === 0) continue;
-      const at = callee.receiver ? `${callee.receiver}.${callee.name}` : callee.name;
-      facts.calls.push({ on: call.on, how: call.how, names, at });
+      const at2 = callee.receiver ? `${callee.receiver}.${callee.name}` : callee.name;
+      facts.calls.push({ on: call.on, how: call.how, names, at: at2 });
     }
   }
   return facts;
 }
-function bodyOf(text, open) {
+function bodyOf(text2, open) {
   let depth = 0;
-  const limit = Math.min(text.length, open + 2e4);
+  const limit = Math.min(text2.length, open + 2e4);
   for (let i = open; i < limit; ) {
-    const c = text[i];
+    const c = text2[i];
     if (c === '"' || c === "'" || c === "`") {
-      i = endOfString(text, i);
+      i = endOfString(text2, i);
       continue;
     }
     if (c === "{") depth++;
-    else if (c === "}" && --depth === 0) return text.slice(open, i);
+    else if (c === "}" && --depth === 0) return text2.slice(open, i);
     i++;
   }
   return "";
@@ -8562,24 +8562,24 @@ function channelsOf(call, args, lang) {
   }
   return first;
 }
-function calleeBefore(text, open) {
+function calleeBefore(text2, open) {
   let i = open - 1;
   const spaces = () => {
     const from = i;
-    while (i >= 0 && from - i < 40 && /\s/.test(text[i])) i--;
+    while (i >= 0 && from - i < 40 && /\s/.test(text2[i])) i--;
   };
   const word = () => {
     const end = i + 1;
-    while (i >= 0 && end - i < 100 && isWord(text[i])) i--;
-    return text.slice(i + 1, end);
+    while (i >= 0 && end - i < 100 && isWord(text2[i])) i--;
+    return text2.slice(i + 1, end);
   };
   const over = (close, opener) => {
-    if (text[i] !== close) return true;
+    if (text2[i] !== close) return true;
     let depth = 0;
     const from = i;
     for (; i >= 0 && from - i < 300; i--) {
-      if (text[i] === close) depth++;
-      else if (text[i] === opener && --depth === 0) {
+      if (text2[i] === close) depth++;
+      else if (text2[i] === opener && --depth === 0) {
         i--;
         return true;
       }
@@ -8593,9 +8593,9 @@ function calleeBefore(text, open) {
   const before = i;
   spaces();
   let receiver = "";
-  if (text[i] === "." || text[i] === ":" && text[i - 1] === ":") {
-    i -= text[i] === ":" ? 2 : 1;
-    if (text[i] === "?" || text[i] === "!") i--;
+  if (text2[i] === "." || text2[i] === ":" && text2[i - 1] === ":") {
+    i -= text2[i] === ":" ? 2 : 1;
+    if (text2[i] === "?" || text2[i] === "!") i--;
     spaces();
     if (!over(")", "(") || !over(">", "<")) return { name, receiver, isNew: false };
     receiver = word();
@@ -8615,10 +8615,10 @@ function shortName(value) {
   return path ? path[1] : value;
 }
 function channelsIn(files, settings, isOwn = () => true) {
-  const put = (map, name, value) => {
-    const known = map.get(name);
-    if (known === void 0) map.set(name, value);
-    else if (JSON.stringify(known) !== JSON.stringify(value)) map.set(name, null);
+  const put = (map2, name, value) => {
+    const known = map2.get(name);
+    if (known === void 0) map2.set(name, value);
+    else if (JSON.stringify(known) !== JSON.stringify(value)) map2.set(name, null);
   };
   const shared = /* @__PURE__ */ new Map();
   for (const { facts } of files) {
@@ -8655,8 +8655,1169 @@ function channelsIn(files, settings, isOwn = () => true) {
   return out;
 }
 
-// src/repo/describe.ts
+// src/repo/helm.ts
+var import_yaml4 = __toESM(require_dist(), 1);
+
+// src/repo/gotemplate.ts
 var import_yaml2 = __toESM(require_dist(), 1);
+var TemplateError = class extends Error {
+};
+var BudgetError = class extends TemplateError {
+};
+var MAX_TEXT = 1024 * 1024;
+var MAX_NESTING = 60;
+var MAX_ITEMS = 2e3;
+var dict = (entries = []) => {
+  const d = /* @__PURE__ */ Object.create(null);
+  for (const [k, v] of entries) d[k] = v;
+  return d;
+};
+var isDict = (v) => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
+function toData(v, budget, depth = 0) {
+  spend(budget, 1);
+  if (depth > MAX_NESTING) return void 0;
+  if (Array.isArray(v)) return v.map((x) => toData(x, budget, depth + 1));
+  if (v instanceof Date) return v.toISOString();
+  if (isDict(v))
+    return dict(
+      Object.entries(v).map(([k, x]) => [k, toData(x, budget, depth + 1)])
+    );
+  return v;
+}
+function mergeData(base, over, budget, depth = 0) {
+  spend(budget, 1);
+  if (over === void 0) return base;
+  if (!isDict(base) || !isDict(over) || depth > MAX_NESTING) return over;
+  const out = dict(Object.entries(base));
+  for (const [k, v] of Object.entries(over)) {
+    if (v === null) delete out[k];
+    else out[k] = mergeData(out[k], v, budget, depth + 1);
+  }
+  return out;
+}
+function spend(budget, cost) {
+  budget.left -= cost;
+  if (budget.left < 0) throw new BudgetError("Too much to render");
+}
+function tokensOf(source) {
+  const out = [];
+  let at2 = 0;
+  let trimNext = false;
+  const text2 = (s, trimEnd) => {
+    let t = s;
+    if (trimNext) t = t.trimStart();
+    if (trimEnd) t = t.trimEnd();
+    if (t) out.push({ text: t });
+  };
+  while (at2 < source.length) {
+    const open = source.indexOf("{{", at2);
+    if (open < 0) break;
+    let i = open + 2;
+    const trimBefore = source[i] === "-" && /\s/.test(source[i + 1] ?? "");
+    if (trimBefore) i++;
+    text2(source.slice(at2, open), trimBefore);
+    const start = i;
+    let end = -1;
+    while (i < source.length) {
+      const c = source[i];
+      if (c === '"') {
+        i++;
+        while (i < source.length && source[i] !== '"') i += source[i] === "\\" ? 2 : 1;
+      } else if (c === "`") {
+        const close = source.indexOf("`", i + 1);
+        i = close < 0 ? source.length : close;
+      } else if (c === "/" && source[i + 1] === "*") {
+        const close = source.indexOf("*/", i + 2);
+        i = close < 0 ? source.length : close + 1;
+      } else if (c === "}" && source[i + 1] === "}") {
+        end = i;
+        break;
+      }
+      i++;
+    }
+    if (end < 0) throw new TemplateError("An action is never closed");
+    trimNext = source[end - 1] === "-" && /\s/.test(source[end - 2] ?? "");
+    const action = source.slice(start, trimNext ? end - 1 : end).trim();
+    if (!action.startsWith("/*")) out.push({ action });
+    at2 = end + 2;
+  }
+  text2(source.slice(at2), false);
+  return out;
+}
+function parseTemplate(source, defines) {
+  if (source.length > MAX_TEXT) throw new TemplateError("Too long");
+  const tokens = tokensOf(source);
+  let at2 = 0;
+  const block = (depth, top = false) => {
+    if (depth > MAX_NESTING) throw new TemplateError("Nested too deeply");
+    const nodes = [];
+    while (at2 < tokens.length) {
+      const t = tokens[at2++];
+      if ("text" in t) {
+        nodes.push({ is: "text", text: t.text });
+        continue;
+      }
+      const word = /^[a-z]+(?![\w.])/.exec(t.action)?.[0] ?? "";
+      const rest = t.action.slice(word.length).trim();
+      if (word === "end" || word === "else") {
+        if (top) throw new TemplateError(`Unexpected ${word}`);
+        return { nodes, end: t.action };
+      }
+      if (word === "if" || word === "with" || word === "range") {
+        nodes.push(branch(word, rest, depth));
+      } else if (word === "define" || word === "block") {
+        const name = /^"([^"]*)"\s*/.exec(rest);
+        if (!name) throw new TemplateError("A template without a name");
+        const body = block(depth + 1);
+        if (word === "define" || !defines.has(name[1])) defines.set(name[1], body.nodes);
+        if (word === "block") {
+          const pipe = parsePipe(rest.slice(name[0].length));
+          nodes.push({ is: "template", name: name[1], pipe });
+        }
+      } else if (word === "template") {
+        const name = /^"([^"]*)"\s*/.exec(rest);
+        if (!name) throw new TemplateError("A template without a name");
+        const arg = rest.slice(name[0].length);
+        nodes.push({ is: "template", name: name[1], pipe: arg ? parsePipe(arg) : null });
+      } else if ((word === "break" || word === "continue") && !rest) {
+        nodes.push({ is: word });
+      } else if (t.action) {
+        nodes.push({ is: "out", pipe: parsePipe(t.action) });
+      }
+    }
+    if (!top) throw new TemplateError("A block is never ended");
+    return { nodes, end: "" };
+  };
+  const branch = (is, rest, depth) => {
+    const node = { is, pipe: parsePipe(rest), then: [], otherwise: [] };
+    const body = block(depth + 1);
+    node.then = body.nodes;
+    if (body.end.startsWith("else")) {
+      const more = /^else\s+(if|with)\b\s*/.exec(body.end);
+      if (more) {
+        const kind = more[1];
+        node.otherwise = [branch(kind, body.end.slice(more[0].length), depth + 1)];
+      } else {
+        node.otherwise = block(depth + 1).nodes;
+      }
+    }
+    return node;
+  };
+  return block(0, true).nodes;
+}
+function parsePipe(source) {
+  let i = 0;
+  const spaces = () => {
+    while (i < source.length && /\s/.test(source[i])) i++;
+  };
+  const ident = () => {
+    const from = i;
+    while (i < source.length && /\w/.test(source[i])) i++;
+    return source.slice(from, i);
+  };
+  const fields = () => {
+    const path = [];
+    while (source[i] === "." && /\w/.test(source[i + 1] ?? "")) {
+      i++;
+      path.push(ident());
+    }
+    return path;
+  };
+  const pipeline = (depth) => {
+    if (depth > MAX_NESTING) throw new TemplateError("Nested too deeply");
+    const pipe2 = { vars: [], declares: false, commands: [] };
+    spaces();
+    const assign = /^(\$\w*)(?:\s*,\s*(\$\w*))?\s*(:?=)(?!=)/.exec(source.slice(i, i + 200));
+    if (assign) {
+      pipe2.vars = [assign[1], ...assign[2] ? [assign[2]] : []];
+      pipe2.declares = assign[3] === ":=";
+      i += assign[0].length;
+    }
+    let command = [];
+    for (; ; ) {
+      spaces();
+      const c = source[i];
+      if (c === void 0 || c === ")") {
+        if (command.length) pipe2.commands.push(command);
+        else throw new TemplateError("An empty expression");
+        return pipe2;
+      }
+      if (c === "|") {
+        i++;
+        if (!command.length) throw new TemplateError("An empty expression");
+        pipe2.commands.push(command);
+        command = [];
+      } else command.push(operand(depth));
+    }
+  };
+  const operand = (depth) => {
+    const c = source[i];
+    if (c === "(") {
+      i++;
+      const pipe2 = pipeline(depth + 1);
+      if (source[i] !== ")") throw new TemplateError("A parenthesis is never closed");
+      i++;
+      return { is: "sub", pipe: pipe2, path: fields() };
+    }
+    if (c === '"') {
+      const from = i++;
+      while (i < source.length && source[i] !== '"') i += source[i] === "\\" ? 2 : 1;
+      i++;
+      try {
+        return { is: "value", value: JSON.parse(source.slice(from, i)) };
+      } catch {
+        return { is: "value", value: source.slice(from + 1, i - 1) };
+      }
+    }
+    if (c === "`") {
+      const close = source.indexOf("`", i + 1);
+      if (close < 0) throw new TemplateError("A string is never closed");
+      const value = source.slice(i + 1, close);
+      i = close + 1;
+      return { is: "value", value };
+    }
+    if (c === "$") {
+      i++;
+      const name2 = `$${ident()}`;
+      return { is: "var", name: name2, path: fields() };
+    }
+    if (c === ".") {
+      if (/\w/.test(source[i + 1] ?? "")) return { is: "dot", path: fields() };
+      i++;
+      return { is: "dot", path: [] };
+    }
+    const number = /^[-+]?\d[\d_]*(\.\d+)?/.exec(source.slice(i, i + 40));
+    if (number) {
+      i += number[0].length;
+      return { is: "value", value: Number(number[0].replace(/_/g, "")) };
+    }
+    const name = ident();
+    if (name === "true" || name === "false") return { is: "value", value: name === "true" };
+    if (name === "nil") return { is: "value", value: void 0 };
+    if (!name) throw new TemplateError(`Unexpected ${c}`);
+    return { is: "func", name };
+  };
+  const pipe = pipeline(0);
+  if (i < source.length) throw new TemplateError("Unexpected )");
+  return pipe;
+}
+var truthy = (v) => Array.isArray(v) ? v.length > 0 : isDict(v) ? Object.keys(v).length > 0 : !!v;
+function toText(v) {
+  if (v === void 0 || v === null || typeof v === "function") return "";
+  if (typeof v === "string") return v;
+  if (Array.isArray(v))
+    return `[${v.map((x) => typeof x === "object" ? "\u2026" : toText(x)).join(" ")}]`;
+  if (isDict(v)) return `map[${Object.keys(v).sort().join(" ")}]`;
+  return String(v);
+}
+var Scope = class {
+  constructor(parent) {
+    this.parent = parent;
+  }
+  vars = /* @__PURE__ */ new Map();
+  get(name) {
+    return this.vars.has(name) ? this.vars.get(name) : this.parent?.get(name);
+  }
+  declare(name, value) {
+    this.vars.set(name, value);
+  }
+  assign(name, value) {
+    if (this.vars.has(name) || !this.parent) this.vars.set(name, value);
+    else this.parent.assign(name, value);
+  }
+};
+var BREAK = /* @__PURE__ */ Symbol("break");
+var CONTINUE = /* @__PURE__ */ Symbol("continue");
+var Renderer = class {
+  constructor(defines, budget) {
+    this.defines = defines;
+    this.budget = budget;
+  }
+  depth = 0;
+  render(nodes, data) {
+    const scope = new Scope(null);
+    scope.declare("$", data);
+    const out = [];
+    this.run(nodes, data, scope, out);
+    return out.join("");
+  }
+  run(nodes, dot, scope, out) {
+    const print = (s) => {
+      spend(this.budget, s.length / 32);
+      out.push(s);
+    };
+    for (const node of nodes) {
+      spend(this.budget, 1);
+      switch (node.is) {
+        case "text":
+          print(node.text);
+          break;
+        case "out": {
+          const v = this.pipe(node.pipe, dot, scope);
+          if (node.pipe.vars.length === 0) print(toText(v));
+          else if (node.pipe.declares) scope.declare(node.pipe.vars[0], v);
+          else scope.assign(node.pipe.vars[0], v);
+          break;
+        }
+        case "if":
+        case "with": {
+          const inner = new Scope(scope);
+          const v = this.pipe(node.pipe, dot, scope);
+          if (node.pipe.vars[0]) inner.declare(node.pipe.vars[0], v);
+          const yes = truthy(v);
+          const stop = this.run(
+            yes ? node.then : node.otherwise,
+            yes && node.is === "with" ? v : dot,
+            inner,
+            out
+          );
+          if (stop) return stop;
+          break;
+        }
+        case "range": {
+          const v = this.pipe(node.pipe, dot, scope);
+          const items = Array.isArray(v) ? v.map((x, i) => [i, x]) : isDict(v) ? Object.keys(v).sort().map((k) => [k, v[k]]) : typeof v === "number" ? Array.from({ length: Math.min(Math.max(0, v), MAX_ITEMS) }, (_, i) => [i, i]) : [];
+          if (items.length === 0) {
+            const stop = this.run(node.otherwise, dot, new Scope(scope), out);
+            if (stop) return stop;
+          }
+          for (const [key, value] of items) {
+            const inner = new Scope(scope);
+            const { vars } = node.pipe;
+            if (vars.length === 2) inner.declare(vars[0], key);
+            if (vars.length > 0) inner.declare(vars[vars.length - 1], value);
+            if (this.run(node.then, value, inner, out) === BREAK) break;
+          }
+          break;
+        }
+        case "template":
+          print(this.include(node.name, node.pipe ? this.pipe(node.pipe, dot, scope) : void 0));
+          break;
+        case "break":
+          return BREAK;
+        case "continue":
+          return CONTINUE;
+      }
+    }
+  }
+  include(name, data) {
+    const nodes = this.defines.get(name);
+    if (!nodes) return "";
+    return this.nested(() => this.render(nodes, data));
+  }
+  nested(run) {
+    if (++this.depth > MAX_NESTING) throw new TemplateError("Templates include each other");
+    try {
+      return run();
+    } finally {
+      this.depth--;
+    }
+  }
+  pipe(pipe, dot, scope) {
+    let value;
+    pipe.commands.forEach((command, n) => {
+      value = this.command(command, dot, scope, n === 0 ? [] : [value]);
+    });
+    return value;
+  }
+  command(command, dot, scope, piped) {
+    spend(this.budget, 1);
+    const [first, ...rest] = command;
+    if (first.is === "func") {
+      if (first.name === "and" || first.name === "or") {
+        let v2;
+        for (const arg of rest) {
+          v2 = this.operand(arg, dot, scope);
+          if (truthy(v2) === (first.name === "or")) return v2;
+        }
+        return piped.length ? piped[0] : v2;
+      }
+      const args = [...rest.map((a) => this.operand(a, dot, scope)), ...piped];
+      return this.call(first.name, args);
+    }
+    const v = this.operand(first, dot, scope);
+    if (typeof v === "function") {
+      const args = [...rest.map((a) => this.operand(a, dot, scope)), ...piped];
+      return v(...args);
+    }
+    return v;
+  }
+  operand(e, dot, scope) {
+    switch (e.is) {
+      case "value":
+        return e.value;
+      case "dot":
+        return at(dot, e.path);
+      case "var":
+        return at(scope.get(e.name), e.path);
+      case "func":
+        return this.call(e.name, []);
+      case "sub":
+        return at(
+          this.nested(() => this.pipe(e.pipe, dot, scope)),
+          e.path
+        );
+    }
+  }
+  call(name, args) {
+    if (name === "include") return this.include(toText(args[0]), args[1]);
+    if (name === "tpl") {
+      const source = toText(args[0]);
+      if (!source.includes("{{")) return source;
+      spend(this.budget, source.length / 8);
+      return this.nested(() => this.render(parseTemplate(source, this.defines), args[1]));
+    }
+    const fn = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : null;
+    if (!fn) return void 0;
+    spend(
+      this.budget,
+      args.reduce((n, a) => n + sizeOf(a), 0)
+    );
+    const v = fn(...args);
+    if (typeof v === "string" && v.length > MAX_TEXT) throw new TemplateError("Too long");
+    spend(this.budget, sizeOf(v));
+    return v;
+  }
+};
+var sizeOf = (v) => typeof v === "string" ? v.length / 32 : Array.isArray(v) ? v.length / 4 : 1;
+function at(v, path) {
+  let value = v;
+  for (const key of path) {
+    if (!isDict(value) || !Object.hasOwn(value, key)) return void 0;
+    value = value[key];
+  }
+  return value;
+}
+var num = (v) => {
+  const n = typeof v === "number" ? v : typeof v === "boolean" ? Number(v) : parseFloat(toText(v));
+  return Number.isFinite(n) ? n : 0;
+};
+var arr = (v) => Array.isArray(v) ? v : [];
+var map = (v) => isDict(v) ? v : dict();
+var same = (a, b) => a === b || (a ?? void 0) === void 0 && (b ?? void 0) === void 0;
+var quoted = (v) => JSON.stringify(toText(v));
+var pad = (n, s) => {
+  const by = " ".repeat(Math.min(Math.max(0, num(n)), 200));
+  const lines = s.split("\n");
+  if (lines.length * by.length + s.length > MAX_TEXT) throw new TemplateError("Too long");
+  return lines.map((l) => by + l).join("\n");
+};
+function spelledOut(v, left = { left: 2e4 }, depth = 0) {
+  if (--left.left < 0 || depth > MAX_NESTING) throw new TemplateError("Too long");
+  if (Array.isArray(v)) return v.map((x) => spelledOut(x, left, depth + 1));
+  if (isDict(v)) {
+    return dict(
+      Object.keys(v).sort().map((k) => [k, spelledOut(v[k], left, depth + 1)])
+    );
+  }
+  if (typeof v === "string" && (left.left -= v.length / 64) < 0)
+    throw new TemplateError("Too long");
+  return v === void 0 || typeof v === "function" ? null : v;
+}
+var yamlOf = (v) => (0, import_yaml2.stringify)(spelledOut(v), { lineWidth: 0, aliasDuplicateObjects: false }).trimEnd();
+var jsonOf = (v) => JSON.stringify(spelledOut(v));
+function fromYaml(v) {
+  try {
+    const parsed = (0, import_yaml2.parse)(toText(v), { maxAliasCount: 20, prettyErrors: false });
+    return toData(parsed, { left: 2e4 }) ?? dict();
+  } catch {
+    return dict();
+  }
+}
+function copy(v) {
+  return toData(v, { left: 2e4 });
+}
+function filled(a, b) {
+  return mergeData(copy(b), a, { left: 2e4 });
+}
+function printf(format, ...args) {
+  let n = 0;
+  return toText(format).replace(
+    /%[-+# 0]{0,5}\d{0,3}(?:\.(\d{1,2}))?([a-zA-Z%])/g,
+    (_, p, verb) => {
+      if (verb === "%") return "%";
+      const v = args[n++];
+      if (verb === "q") return quoted(v);
+      if (verb === "d") return String(Math.trunc(num(v)));
+      if (verb === "f") return num(v).toFixed(p === void 0 ? 6 : Number(p));
+      return toText(v);
+    }
+  );
+}
+var compare = (a, b) => typeof a === "string" && typeof b === "string" ? a < b ? -1 : a > b ? 1 : 0 : num(a) - num(b);
+function semverCompare(constraint, version) {
+  const m = /^\s*([<>=^~!]*)\s*v?(\d+)(?:\.(\d+))?/.exec(toText(constraint));
+  const v = /v?(\d+)(?:\.(\d+))?/.exec(toText(version));
+  if (!m || !v) return true;
+  const d = Number(v[1]) - Number(m[2]) || Number(v[2] ?? 0) - Number(m[3] ?? 0);
+  if (m[1] === "<") return d < 0;
+  if (m[1] === "<=") return d <= 0;
+  if (m[1] === ">") return d > 0;
+  if (m[1] === "!=") return d !== 0;
+  return m[1] === "" || m[1] === "=" || m[1] === "~" ? d === 0 : d >= 0;
+}
+var until = (from, to, step) => {
+  const out = [];
+  if (step === 0) return out;
+  for (let i = from; step > 0 ? i < to : i > to; i += step) {
+    if (out.push(i) >= MAX_ITEMS) break;
+  }
+  return out;
+};
+var kindOf = (v) => v === void 0 || v === null ? "invalid" : Array.isArray(v) ? "slice" : isDict(v) ? "map" : typeof v === "boolean" ? "bool" : typeof v === "number" ? "float64" : "string";
+var words = (v) => toText(v).replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+var slice = (v, from, to) => {
+  const s = Array.isArray(v) ? v : toText(v);
+  return s.slice(num(from), to === void 0 ? void 0 : num(to));
+};
+var keep = (d, wanted) => dict(Object.entries(map(d)).filter(([k]) => wanted(k)));
+var text = (f) => (v) => f(toText(v));
+var either = (v, yes, no) => truthy(v) ? yes : no;
+var FUNCTIONS = {
+  // Text
+  quote: (...v) => v.filter((x) => (x ?? void 0) !== void 0).map(quoted).join(" "),
+  squote: (...v) => v.map((x) => `'${toText(x)}'`).join(" "),
+  toString: toText,
+  print: (...v) => v.map(toText).join(""),
+  println: (...v) => `${v.map(toText).join(" ")}
+`,
+  printf,
+  cat: (...v) => v.map(toText).join(" "),
+  trim: text((s) => s.trim()),
+  trimAll: (c, s) => {
+    const cut = toText(c);
+    let t = toText(s);
+    while (t && cut.includes(t[0])) t = t.slice(1);
+    while (t && cut.includes(t[t.length - 1])) t = t.slice(0, -1);
+    return t;
+  },
+  trimSuffix: (x, s) => {
+    const [cut, t] = [toText(x), toText(s)];
+    return cut && t.endsWith(cut) ? t.slice(0, -cut.length) : t;
+  },
+  trimPrefix: (x, s) => {
+    const [cut, t] = [toText(x), toText(s)];
+    return cut && t.startsWith(cut) ? t.slice(cut.length) : t;
+  },
+  trunc: (n, s) => num(n) < 0 ? toText(s).slice(num(n)) : toText(s).slice(0, num(n)),
+  upper: text((s) => s.toUpperCase()),
+  lower: text((s) => s.toLowerCase()),
+  title: text((s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase())),
+  nospace: text((s) => s.replace(/\s+/g, "")),
+  snakecase: (v) => words(v).join("_").toLowerCase(),
+  kebabcase: (v) => words(v).join("-").toLowerCase(),
+  camelcase: (v) => words(v).map((w) => w[0].toUpperCase() + w.slice(1)).join(""),
+  replace: (from, to, s) => {
+    const [a, b, t] = [toText(from), toText(to), toText(s)];
+    if (!a || t.length * Math.max(1, b.length) > MAX_TEXT * 4) return t;
+    return t.split(a).join(b);
+  },
+  contains: (x, s) => toText(s).includes(toText(x)),
+  hasPrefix: (x, s) => toText(s).startsWith(toText(x)),
+  hasSuffix: (x, s) => toText(s).endsWith(toText(x)),
+  substr: (from, to, s) => toText(s).slice(num(from), num(to) < 0 ? void 0 : num(to)),
+  indent: (n, s) => pad(n, toText(s)),
+  nindent: (n, s) => `
+${pad(n, toText(s))}`,
+  split: (sep, s) => dict(
+    toText(s).split(toText(sep)).map((p, i) => [`_${i}`, p])
+  ),
+  splitList: (sep, s) => toText(s).split(toText(sep)),
+  join: (sep, v) => Array.isArray(v) ? v.map(toText).join(toText(sep)) : toText(v),
+  // Patterns aren't run: they could be made to take forever
+  regexMatch: () => false,
+  regexReplaceAll: (_p, s) => toText(s),
+  regexReplaceAllLiteral: (_p, s) => toText(s),
+  b64enc: () => "",
+  b64dec: toText,
+  sha256sum: () => "checksum",
+  sha1sum: () => "checksum",
+  randAlphaNum: () => "random",
+  randAlpha: () => "random",
+  uuidv4: () => "random",
+  // Data
+  toYaml: yamlOf,
+  toYamlPretty: yamlOf,
+  toJson: jsonOf,
+  toRawJson: jsonOf,
+  toPrettyJson: jsonOf,
+  fromYaml,
+  fromYamlArray: (v) => arr(fromYaml(v)),
+  fromJson: fromYaml,
+  fromJsonArray: (v) => arr(fromYaml(v)),
+  dict: (...kv) => dict(until(0, kv.length, 2).map((i) => [toText(kv[i]), kv[i + 1]])),
+  get: (d, k) => at(d, [toText(k)]) ?? "",
+  set: (d, k, v) => {
+    if (isDict(d)) d[toText(k)] = v;
+    return d;
+  },
+  unset: (d, k) => {
+    if (isDict(d)) delete d[toText(k)];
+    return d;
+  },
+  hasKey: (d, k) => isDict(d) && Object.hasOwn(d, toText(k)),
+  keys: (...ds) => ds.flatMap((d) => Object.keys(map(d))),
+  values: (d) => Object.values(map(d)),
+  pick: (d, ...ks) => keep(d, (k) => ks.includes(k)),
+  omit: (d, ...ks) => keep(d, (k) => !ks.includes(k)),
+  pluck: (k, ...ds) => ds.map((d) => at(d, [toText(k)])).filter((v) => v !== void 0),
+  dig: (...args) => {
+    const from = args.pop();
+    const otherwise = args.pop();
+    return at(from, args.map(toText)) ?? otherwise;
+  },
+  merge: (...ds) => ds.reduce((a, b) => filled(a, b)),
+  mergeOverwrite: (...ds) => ds.reduce((a, b) => filled(b, a)),
+  deepCopy: copy,
+  list: (...v) => v,
+  tuple: (...v) => v,
+  first: (v) => arr(v)[0],
+  last: (v) => arr(v).at(-1),
+  rest: (v) => arr(v).slice(1),
+  initial: (v) => arr(v).slice(0, -1),
+  append: (v, x) => [...arr(v).slice(0, MAX_ITEMS), x],
+  prepend: (v, x) => [x, ...arr(v).slice(0, MAX_ITEMS)],
+  concat: (...vs) => vs.flatMap(arr).slice(0, MAX_ITEMS),
+  uniq: (v) => Array.from(new Set(arr(v))),
+  compact: (v) => arr(v).filter(truthy),
+  reverse: (v) => arr(v).slice().reverse(),
+  without: (v, ...xs) => arr(v).filter((x) => !xs.includes(x)),
+  has: (x, v) => arr(v).includes(x),
+  sortAlpha: (v) => arr(v).map(toText).sort(),
+  slice,
+  mustSlice: slice,
+  index: (v, ...keys) => keys.reduce(
+    (x, k) => Array.isArray(x) ? x[num(k)] : at(x, [toText(k)]),
+    v
+  ),
+  len: (v) => isDict(v) ? Object.keys(v).length : Array.isArray(v) ? v.length : toText(v).length,
+  until: (n) => until(0, num(n), 1),
+  untilStep: (a, b, s) => until(num(a), num(b), num(s)),
+  lookup: () => dict(),
+  // Logic and numbers
+  default: (d, v) => either(v, v, d),
+  required: (_message, v) => v,
+  fail: (message) => {
+    throw new TemplateError(toText(message));
+  },
+  coalesce: (...v) => v.find(truthy),
+  ternary: (yes, no, v) => either(v, yes, no),
+  empty: (v) => !truthy(v),
+  not: (v) => !truthy(v),
+  eq: (a, ...bs) => bs.some((b) => same(a, b)),
+  ne: (a, b) => !same(a, b),
+  lt: (a, b) => compare(a, b) < 0,
+  le: (a, b) => compare(a, b) <= 0,
+  gt: (a, b) => compare(a, b) > 0,
+  ge: (a, b) => compare(a, b) >= 0,
+  int: (v) => Math.trunc(num(v)),
+  int64: (v) => Math.trunc(num(v)),
+  float64: num,
+  atoi: (v) => Math.trunc(num(v)),
+  add: (...v) => v.reduce((a, b) => a + num(b), 0),
+  add1: (v) => num(v) + 1,
+  sub: (a, b) => num(a) - num(b),
+  mul: (...v) => v.reduce((a, b) => a * num(b), 1),
+  div: (a, b) => num(b) ? Math.trunc(num(a) / num(b)) : 0,
+  mod: (a, b) => num(b) ? num(a) % num(b) : 0,
+  max: (...v) => Math.max(...v.map(num)),
+  min: (...v) => Math.min(...v.map(num)),
+  floor: (v) => Math.floor(num(v)),
+  ceil: (v) => Math.ceil(num(v)),
+  round: (v) => Math.round(num(v)),
+  kindOf,
+  kindIs: (k, v) => kindOf(v) === toText(k) || k === "int" && typeof v === "number",
+  typeOf: kindOf,
+  typeIs: (k, v) => kindOf(v) === toText(k),
+  semverCompare,
+  now: () => "",
+  date: () => ""
+};
+for (const name of ["toYaml", "toJson", "fromYaml", "fromJson", "merge", "mergeOverwrite"]) {
+  FUNCTIONS[`must${name[0].toUpperCase()}${name.slice(1)}`] = FUNCTIONS[name];
+}
+
+// src/repo/wiring.ts
+var import_yaml3 = __toESM(require_dist(), 1);
+var MAX_ENTRIES = 500;
+var MAX_VALUE = 2e3;
+var yamlOptions = { maxAliasCount: 20, prettyErrors: false };
+var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
+var list = (v) => Array.isArray(v) ? v.slice(0, MAX_ENTRIES) : [];
+var scalar = (v) => typeof v === "string" ? v.slice(0, MAX_VALUE) : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
+function composeEnv(v) {
+  const out = [];
+  const map2 = record(v);
+  if (map2) {
+    for (const [name, value] of Object.entries(map2).slice(0, MAX_ENTRIES)) {
+      const s = scalar(value);
+      if (s !== null) out.push({ name, value: s });
+    }
+    return out;
+  }
+  for (const item of list(v)) {
+    const s = scalar(item);
+    const eq = s?.indexOf("=") ?? -1;
+    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: s.slice(eq + 1) });
+  }
+  return out;
+}
+function composeWorkloads(text2, file) {
+  let doc;
+  try {
+    doc = (0, import_yaml3.parse)(text2, yamlOptions);
+  } catch {
+    return [];
+  }
+  const services = record(record(doc)?.services);
+  if (!services) return [];
+  const out = [];
+  for (const [name, raw] of Object.entries(services).slice(0, MAX_ENTRIES)) {
+    const s = record(raw) ?? {};
+    const build = record(s.build);
+    const dependsOn = record(s.depends_on) ? Object.keys(record(s.depends_on)) : list(s.depends_on).map(scalar).filter((d) => !!d);
+    out.push({
+      name,
+      aliases: [],
+      image: scalar(s.image),
+      build: scalar(s.build) ?? (build ? scalar(build.context) ?? "." : null),
+      env: composeEnv(s.environment),
+      dependsOn,
+      file
+    });
+  }
+  return out;
+}
+function envPairsOf(v) {
+  if (Array.isArray(v)) return containerEnv(v, () => null);
+  const out = [];
+  for (const [name, value] of Object.entries(record(v) ?? {}).slice(0, MAX_ENTRIES)) {
+    const s = scalar(value) ?? scalar(record(value)?.value);
+    if (s !== null) out.push({ name, value: s });
+  }
+  return out;
+}
+function containerEnv(env, lookUp) {
+  const out = [];
+  for (const e of list(env)) {
+    const pair = record(e);
+    const name = scalar(pair?.name);
+    if (!name) continue;
+    const from = record(pair?.valueFrom);
+    const ref = record(from?.configMapKeyRef) ?? record(from?.secretKeyRef);
+    const value = scalar(pair?.value) ?? (ref ? lookUp(scalar(ref.name) ?? "", scalar(ref.key) ?? "") ?? "" : null);
+    if (value !== null) out.push({ name, value });
+  }
+  return out;
+}
+var WORKLOAD_KINDS = ["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Rollout"];
+function manifestWorkloads(files) {
+  const docs = [];
+  for (const { text: text2, file } of files) {
+    try {
+      for (const d of (0, import_yaml3.parseAllDocuments)(text2, yamlOptions).slice(0, MAX_ENTRIES)) {
+        const doc = d.errors.length ? null : record(d.toJS({ maxAliasCount: 20 }));
+        if (doc?.kind === "List")
+          for (const item of list(doc.items)) docs.push({ doc: record(item) ?? {}, file });
+        else if (doc) docs.push({ doc, file });
+      }
+    } catch {
+    }
+  }
+  const maps = /* @__PURE__ */ new Map();
+  const services = [];
+  const found = [];
+  for (const { doc: d, file } of docs) {
+    const kind = scalar(d.kind);
+    const name = scalar(record(d.metadata)?.name);
+    if (!kind || !name) continue;
+    if (kind === "ConfigMap" || kind === "Secret") {
+      const pairs = composeEnv(kind === "Secret" ? d.stringData : d.data);
+      maps.set(name, [...maps.get(name) ?? [], ...pairs]);
+      continue;
+    }
+    if (kind === "Service") {
+      services.push({ name, selector: record(record(d.spec)?.selector) ?? {} });
+      continue;
+    }
+    if (!WORKLOAD_KINDS.includes(kind)) continue;
+    const podSpec = kind === "CronJob" ? record(record(record(record(d.spec)?.jobTemplate)?.spec)?.template) : record(record(d.spec)?.template);
+    const labels = record(record(podSpec?.metadata)?.labels) ?? {};
+    const containers = list(record(podSpec?.spec)?.containers).map(record).filter((c) => !!c);
+    const image = containers.map((c) => scalar(c.image)).find((i) => i !== null) ?? null;
+    found.push({
+      workload: {
+        name,
+        aliases: [],
+        image,
+        build: null,
+        env: [],
+        dependsOn: [],
+        file,
+        deployed: true
+      },
+      labels,
+      pods: containers
+    });
+  }
+  const lookUp = (map2, key) => maps.get(map2)?.find((p) => p.name === key)?.value ?? null;
+  for (const { workload: workload2, labels, pods } of found) {
+    for (const c of pods.map(record)) {
+      workload2.env.push(...containerEnv(c?.env, lookUp));
+      for (const from of list(c?.envFrom).map(record)) {
+        const ref = scalar(record(from?.configMapRef ?? from?.secretRef)?.name);
+        workload2.env.push(...ref && maps.get(ref) || []);
+      }
+    }
+    for (const s of services) {
+      const keys = Object.keys(s.selector);
+      if (keys.length && keys.every((k) => labels[k] === s.selector[k]) && s.name !== workload2.name) {
+        workload2.aliases.push(s.name);
+      }
+    }
+  }
+  return found.map((f) => f.workload);
+}
+function dotenvPairs(text2) {
+  const out = [];
+  for (const raw of text2.split("\n").slice(0, 5e3)) {
+    if (raw.length > MAX_VALUE) continue;
+    const line = raw.trim().replace(/^export\s+/, "");
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const name = line.slice(0, eq).trim();
+    const value = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+    if (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(name)) out.push({ name, value });
+  }
+  return out.slice(0, MAX_ENTRIES);
+}
+function springPairs(base, text2) {
+  const flat = [];
+  const add = (key, value) => {
+    if (flat.length >= MAX_ENTRIES) return;
+    flat.push({
+      name: key.toUpperCase().replace(/[.\-[\]]+/g, "_").replace(/_+$/, ""),
+      value: resolvePlaceholder(value)
+    });
+  };
+  if (base.endsWith(".properties")) {
+    for (const raw of text2.split("\n").slice(0, 5e3)) {
+      if (raw.length > MAX_VALUE) continue;
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+      const m = /^([\w.\-[\]]+)\s*[=:]\s*(.*)$/.exec(line);
+      if (m) add(m[1], m[2]);
+    }
+    return flat;
+  }
+  let docs;
+  try {
+    docs = (0, import_yaml3.parseAllDocuments)(text2, yamlOptions).slice(0, 20).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
+  } catch {
+    return flat;
+  }
+  const walk2 = (prefix, v, depth) => {
+    if (depth > 12 || flat.length >= MAX_ENTRIES) return;
+    const map2 = record(v);
+    if (map2) {
+      for (const [k, child] of Object.entries(map2))
+        walk2(prefix ? `${prefix}.${k}` : k, child, depth + 1);
+      return;
+    }
+    if (Array.isArray(v)) {
+      v.slice(0, 50).forEach((child, i) => walk2(`${prefix}[${i}]`, child, depth + 1));
+      return;
+    }
+    const s = scalar(v);
+    if (s !== null && prefix) add(prefix, s);
+  };
+  for (const doc of docs) walk2("", doc, 0);
+  return flat;
+}
+function resolvePlaceholder(value) {
+  const m = /^\$\{([\w.-]+)(?::([^}]*))?\}$/.exec(value.trim());
+  if (!m) return value.trim();
+  return m[2] !== void 0 ? m[2] : m[1];
+}
+var inCluster = (host) => /^([a-z0-9-]+)\.[a-z0-9-]+\.svc(\.|$)/.exec(host)?.[1] ?? host;
+function hostsIn(value) {
+  const hosts = [];
+  for (const part of value.split(",").slice(0, 20)) {
+    const v = part.trim().replace(/^jdbc:/, "");
+    const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/\s]*@)?([A-Za-z0-9.-]+)/i.exec(v);
+    if (url) {
+      hosts.push(inCluster(url[1].toLowerCase()));
+      continue;
+    }
+    const hostPort = /^([A-Za-z][A-Za-z0-9.-]*):\d{2,5}$/.exec(v);
+    if (hostPort) hosts.push(inCluster(hostPort[1].toLowerCase()));
+  }
+  return hosts;
+}
+function databaseIn(value) {
+  const v = value.trim().replace(/^jdbc:/, "");
+  const m = /^[a-z][a-z0-9+.-]*:\/\/[^/\s?]+\/([A-Za-z0-9_-]{1,63})(?:[?#].*)?$/i.exec(v);
+  return m ? m[1] : null;
+}
+
+// src/repo/helm.ts
+var UNINTERESTING = /(hpa|autoscal|ingress|serviceaccount|pdb|disruption|networkpolic|servicemonitor|podmonitor|prometheus|grafana|role|rbac|certificate|issuer|virtualservice|destinationrule|gateway|httproute|pvc|persistentvolume|storageclass|namespace|podsecurity|psp|limitrange|quota|crd)[\w-]*\.ya?ml$/i;
+var PRODUCTION = /^values[-.](prod|production|live)\.ya?ml$/;
+var isChartFile = (path) => /(^|\/)Chart\.ya?ml$/.test(path);
+function isHelmFile(path) {
+  const base = path.split("/").pop() ?? "";
+  return isChartFile(path) || /^values\.ya?ml$/.test(base) || PRODUCTION.test(base) || /(^|\/)templates\//.test(path) && /\.(ya?ml|tpl)$/.test(base) && !/(^|\/)templates\/tests\//.test(path) && !UNINTERESTING.test(base);
+}
+var BUDGET = 3e6;
+var MAX_CHARTS = 100;
+var MAX_LEVELS = 5;
+var str2 = (v) => typeof v === "string" ? v : "";
+var dirOf = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+var inside = (dir, path) => dir === "." || path.startsWith(`${dir}/`);
+function resolvePath(dir, to) {
+  const parts = dir === "." ? [] : dir.split("/");
+  for (const p of to.split("/")) {
+    if (p === "..") parts.pop();
+    else if (p && p !== ".") parts.push(p);
+  }
+  return parts.join("/") || ".";
+}
+function helmWorkloads(files, read, isTechnology) {
+  const budget = { left: BUDGET };
+  const data = (path) => {
+    try {
+      const text2 = path && read(path);
+      if (!text2) return dict();
+      const parsed = (0, import_yaml4.parse)(text2, { maxAliasCount: 20, prettyErrors: false });
+      const v = toData(parsed, budget);
+      return isDict(v) ? v : dict();
+    } catch (err) {
+      if (err instanceof BudgetError) throw err;
+      return dict();
+    }
+  };
+  const out = [];
+  try {
+    const charts = /* @__PURE__ */ new Map();
+    for (const f of files.filter(isChartFile).slice(0, MAX_CHARTS)) {
+      const meta = data(f);
+      const dir = dirOf(f);
+      const own = data([`${dir}/requirements.yaml`].find((r) => files.includes(r)));
+      const listed = meta.dependencies ?? own.dependencies;
+      charts.set(dir, {
+        dir,
+        name: str2(meta.name) || dir.split("/").pop(),
+        library: meta.type === "library",
+        meta,
+        dependencies: (Array.isArray(listed) ? listed : []).filter(isDict).map((d) => ({
+          name: str2(d.name),
+          repository: str2(d.repository),
+          ...str2(d.alias) ? { alias: str2(d.alias) } : {},
+          ...str2(d.condition) ? { condition: str2(d.condition) } : {}
+        }))
+      });
+    }
+    const deepest = Array.from(charts.keys()).sort((a, b) => b.length - a.length);
+    const filesOf = /* @__PURE__ */ new Map();
+    for (const f of files) {
+      const dir = deepest.find((d) => inside(d, f));
+      if (dir !== void 0) filesOf.set(dir, [...filesOf.get(dir) ?? [], f]);
+    }
+    const localOf = (chart, d) => (d.repository.startsWith("file://") ? charts.get(resolvePath(chart.dir, d.repository.slice("file://".length))) : void 0) ?? charts.get(chart.dir === "." ? `charts/${d.name}` : `${chart.dir}/charts/${d.name}`);
+    const partsOf = (chart) => {
+      const parts = chart.dependencies.map((d) => ({ ...d, chart: localOf(chart, d) }));
+      const listed = new Set(parts.map((p) => p.chart?.dir));
+      const folder = chart.dir === "." ? "charts" : `${chart.dir}/charts`;
+      for (const c of charts.values()) {
+        if (dirOf(c.dir) === folder && !listed.has(c.dir))
+          parts.push({ name: c.dir.split("/").pop(), repository: "", chart: c });
+      }
+      return parts;
+    };
+    const brought = /* @__PURE__ */ new Set();
+    for (const c of charts.values())
+      for (const p of partsOf(c)) if (p.chart && p.chart !== c) brought.add(p.chart.dir);
+    const valuesOf = (chart) => {
+      const own = filesOf.get(chart.dir) ?? [];
+      const at2 = (test) => own.find((f) => dirOf(f) === chart.dir && test(f.split("/").pop()));
+      return mergeData(
+        data(at2((b) => /^values\.ya?ml$/.test(b))),
+        data(at2((b) => PRODUCTION.test(b))),
+        budget
+      );
+    };
+    const deploy = (chart, given, release, as, level) => {
+      const values = mergeData(valuesOf(chart), given, budget);
+      const parts = level < MAX_LEVELS ? partsOf(chart) : [];
+      const enabled = (p) => {
+        const key = p.alias ?? p.name;
+        const paths = (p.condition ?? `${key}.enabled`).split(",").map((c) => c.trim().split("."));
+        for (const path of paths) {
+          const v = path.reduce((x, k) => isDict(x) ? x[k] : void 0, values);
+          if (v !== void 0) return truthy(v);
+        }
+        return true;
+      };
+      const needs = [];
+      for (const p of parts) {
+        if (!enabled(p) || p.chart === chart) continue;
+        const key = p.alias ?? p.name;
+        const own = isDict(values[key]) ? values[key] : dict();
+        const passed = mergeData(own, dict([["global", values.global]]), budget);
+        if (p.chart) {
+          if (!p.chart.library) deploy(p.chart, passed, release, key, level + 1);
+          continue;
+        }
+        const kind = p.name.replace(/-(ha|cluster|replicaset)$/, "");
+        const image = [`bitnami/${kind}`, kind].find(isTechnology);
+        const name = key === release || release.includes(key) ? release : `${release}-${key}`;
+        const file = `${chart.dir === "." ? "" : `${chart.dir}/`}Chart.yaml`;
+        if (image) {
+          needs.push(name);
+          out.push({
+            ...workload(name, image, file),
+            aliases: [key, ...["master", "primary", "headless", "svc"].map((s) => `${name}-${s}`)]
+          });
+          continue;
+        }
+        const guess = fromValues(own, p.alias ?? as, file);
+        if (guess) out.push(guess);
+      }
+      const found = render(chart, values, release, as);
+      for (const w of found) {
+        w.dependsOn = needs;
+        w.chart = chart.dir;
+        const short = w.name.startsWith(`${release}-`) ? w.name.slice(release.length + 1) : w.name;
+        w.names = Array.from(/* @__PURE__ */ new Set([...found.length === 1 ? [as] : [], short]));
+        out.push(w);
+      }
+      if (found.length === 0) {
+        const file = `${chart.dir === "." ? "" : `${chart.dir}/`}values.yaml`;
+        const passed = new Set(parts.map((p) => p.alias ?? p.name));
+        const own = dict(Object.entries(values).filter(([k]) => !passed.has(k) && k !== "global"));
+        const guess = fromValues(own, as, file);
+        if (guess) out.push({ ...guess, dependsOn: needs, chart: chart.dir });
+      }
+    };
+    const render = (chart, values, release, as) => {
+      const defines = /* @__PURE__ */ new Map();
+      const templates = (c) => (filesOf.get(c.dir) ?? []).filter(
+        (f) => inside(c.dir === "." ? "templates" : `${c.dir}/templates`, f)
+      );
+      const main2 = [];
+      const load = (c, level) => {
+        if (level > MAX_LEVELS) return;
+        for (const p of partsOf(c)) if (p.chart && p.chart !== c) load(p.chart, level + 1);
+        for (const file of templates(c)) {
+          try {
+            const nodes = parseTemplate(read(file) ?? "", defines);
+            budget.left -= 100;
+            if (c === chart && !file.split("/").pop().startsWith("_")) main2.push({ file, nodes });
+          } catch {
+          }
+        }
+      };
+      load(chart, 0);
+      const renderer = new Renderer(defines, budget);
+      const context = dict([
+        ["Values", values],
+        [
+          "Chart",
+          dict([
+            ...Object.entries(chart.meta).map(
+              ([k, v]) => [k[0].toUpperCase() + k.slice(1), v]
+            ),
+            ["Name", as]
+          ])
+        ],
+        [
+          "Release",
+          dict([
+            ["Name", release],
+            ["Namespace", "default"],
+            ["Service", "Helm"],
+            ["Revision", 1],
+            ["IsInstall", true],
+            ["IsUpgrade", false]
+          ])
+        ],
+        [
+          "Capabilities",
+          dict([
+            [
+              "KubeVersion",
+              dict([
+                ["Version", "v1.30.0"],
+                ["GitVersion", "v1.30.0"],
+                ["Major", "1"],
+                ["Minor", "30"]
+              ])
+            ],
+            ["APIVersions", dict([["Has", () => true]])]
+          ])
+        ],
+        [
+          "Files",
+          dict([
+            ["Get", () => ""],
+            ["Glob", () => dict()],
+            ["Lines", () => []]
+          ])
+        ]
+      ]);
+      const rendered = [];
+      for (const { file, nodes } of main2) {
+        context.Template = dict([
+          ["Name", file],
+          ["BasePath", dirOf(file)]
+        ]);
+        try {
+          rendered.push({ file, text: renderer.render(nodes, context) });
+        } catch (err) {
+          if (err instanceof BudgetError) throw err;
+        }
+      }
+      return manifestWorkloads(rendered);
+    };
+    for (const chart of charts.values()) {
+      if (!chart.library && !brought.has(chart.dir))
+        deploy(chart, void 0, chart.name, chart.name, 0);
+    }
+  } catch (err) {
+    if (!(err instanceof BudgetError)) throw err;
+  }
+  return out;
+}
+var workload = (name, image, file) => ({
+  name,
+  aliases: [],
+  image,
+  build: null,
+  env: [],
+  dependsOn: [],
+  file,
+  deployed: true
+});
+var ENV_KEYS = /^(env|envs|envVars|extraEnv|extraEnvs|extraEnvVars|environment|environmentVariables|config|configMap|configmap|configData|secrets?|settings|variables)$/;
+function fromValues(values, name, file) {
+  const { image } = values;
+  const repository = isDict(image) ? [str2(image.registry), str2(image.repository) || str2(image.name)].filter(Boolean).join("/") : str2(image);
+  const env = [];
+  const look = (d, depth) => {
+    for (const [key, v] of Object.entries(d)) {
+      if (ENV_KEYS.test(key)) env.push(...envPairsOf(v));
+      if (isDict(v) && depth < 3) look(v, depth + 1);
+    }
+  };
+  look(values, 0);
+  const settings = env.filter((e) => /^[A-Z][A-Z0-9_]+$/.test(e.name));
+  if (!repository && settings.length === 0) return null;
+  return { ...workload(name, repository || null, file), env: settings.slice(0, 500) };
+}
+
+// src/repo/describe.ts
+var import_yaml5 = __toESM(require_dist(), 1);
 var MAX_OPERATIONS = 40;
 var MAX_SCHEMA_CHARS = 512 * 1024;
 var OPENAPI = /^(openapi|swagger)([.-][\w.-]*)?\.(ya?ml|json)$|\.(openapi|swagger)\.(ya?ml|json)$/i;
@@ -8667,18 +9828,18 @@ function isSchemaFile(path) {
   return OPENAPI.test(base) || /\.proto$/i.test(base) || GRAPHQL.test(path) || /\.sql$/i.test(base) && (SQL_DIR.test(path) || /^(schema|structure)\.sql$/i.test(base)) || /\.prisma$/i.test(base) || /(^|\/)db\/schema\.rb$/.test(path);
 }
 var METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
-function apisIn(path, text) {
-  if (text.length > MAX_SCHEMA_CHARS) return [];
+function apisIn(path, text2) {
+  if (text2.length > MAX_SCHEMA_CHARS) return [];
   const base = path.split("/").pop() ?? "";
-  if (OPENAPI.test(base)) return openApi(path, text);
-  if (/\.proto$/i.test(base)) return protoServices(path, text);
-  if (GRAPHQL.test(path)) return graphqlSchema(path, text);
+  if (OPENAPI.test(base)) return openApi(path, text2);
+  if (/\.proto$/i.test(base)) return protoServices(path, text2);
+  if (GRAPHQL.test(path)) return graphqlSchema(path, text2);
   return [];
 }
-function openApi(path, text) {
+function openApi(path, text2) {
   let doc;
   try {
-    doc = (0, import_yaml2.parse)(text, { maxAliasCount: 100 });
+    doc = (0, import_yaml5.parse)(text2, { maxAliasCount: 100 });
   } catch {
     return [];
   }
@@ -8705,26 +9866,26 @@ function openApi(path, text) {
     }
   ];
 }
-var withoutComments2 = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-function blocks(text, opener) {
+var withoutComments2 = (text2) => text2.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+function blocks(text2, opener) {
   const out = [];
-  for (const m of text.matchAll(opener)) {
+  for (const m of text2.matchAll(opener)) {
     let depth = 0;
     const start = (m.index ?? 0) + m[0].length;
     let end = start;
-    for (let i = start - 1; i < text.length; i++) {
-      if (text[i] === "{") depth++;
-      else if (text[i] === "}" && --depth === 0) {
+    for (let i = start - 1; i < text2.length; i++) {
+      if (text2[i] === "{") depth++;
+      else if (text2[i] === "}" && --depth === 0) {
         end = i;
         break;
       }
     }
-    out.push({ name: m[1], body: text.slice(start, end) });
+    out.push({ name: m[1], body: text2.slice(start, end) });
   }
   return out;
 }
-function protoServices(path, text) {
-  return blocks(withoutComments2(text), /\bservice\s+(\w+)\s*\{/g).map(({ name, body }) => {
+function protoServices(path, text2) {
+  return blocks(withoutComments2(text2), /\bservice\s+(\w+)\s*\{/g).map(({ name, body }) => {
     const rpcs = Array.from(body.matchAll(/\brpc\s+(\w+)\s*\(/g), (r) => r[1]);
     return {
       kind: "grpc",
@@ -8735,8 +9896,8 @@ function protoServices(path, text) {
     };
   });
 }
-function graphqlSchema(path, text) {
-  const clean = text.replace(/#[^\n]*/g, "").replace(/"""[\s\S]*?"""/g, "");
+function graphqlSchema(path, text2) {
+  const clean = text2.replace(/#[^\n]*/g, "").replace(/"""[\s\S]*?"""/g, "");
   const operations = [];
   for (const [root, word] of [
     ["Query", "query"],
@@ -8768,10 +9929,10 @@ function tablesIn(files) {
   const PART = '[`"\\[]?\\w+[`"\\]]?';
   const NAME = `((?:${PART}\\.)*${PART})`;
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path, "en", { numeric: true }));
-  for (const { path, text } of sorted) {
-    if (text.length > MAX_SCHEMA_CHARS) continue;
+  for (const { path, text: text2 } of sorted) {
+    if (text2.length > MAX_SCHEMA_CHARS) continue;
     if (/\.sql$/i.test(path)) {
-      const sql = text.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+      const sql = text2.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
       const statement = new RegExp(
         `\\b(?:create\\s+(?:temporary\\s+|temp\\s+|unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${NAME}|drop\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}|alter\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}\\s+rename\\s+to\\s+${NAME})`,
         "gi"
@@ -8786,12 +9947,12 @@ function tablesIn(files) {
         }
       }
     } else if (/\.prisma$/i.test(path)) {
-      for (const { name, body } of blocks(text, /^model\s+(\w+)\s*\{/gm)) {
+      for (const { name, body } of blocks(text2, /^model\s+(\w+)\s*\{/gm)) {
         const mapped = /@@map\(\s*"([^"]+)"\s*\)/.exec(body)?.[1];
         tables.add((mapped ?? name).toLowerCase());
       }
     } else if (/schema\.rb$/.test(path)) {
-      for (const m of text.matchAll(/\bcreate_table\s+"([\w.]+)"/g)) tables.add(unquote(m[1]));
+      for (const m of text2.matchAll(/\bcreate_table\s+"([\w.]+)"/g)) tables.add(unquote(m[1]));
     }
   }
   return Array.from(tables).sort();
@@ -8837,228 +9998,36 @@ function frameworkOf(dependencies) {
   return null;
 }
 
-// src/repo/wiring.ts
-var import_yaml3 = __toESM(require_dist(), 1);
-var MAX_ENTRIES = 500;
-var MAX_VALUE = 2e3;
-var yamlOptions = { maxAliasCount: 20, prettyErrors: false };
-var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
-var list = (v) => Array.isArray(v) ? v.slice(0, MAX_ENTRIES) : [];
-var scalar = (v) => typeof v === "string" ? v.slice(0, MAX_VALUE) : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
-function composeEnv(v) {
-  const out = [];
-  const map = record(v);
-  if (map) {
-    for (const [name, value] of Object.entries(map).slice(0, MAX_ENTRIES)) {
-      const s = scalar(value);
-      if (s !== null) out.push({ name, value: s });
-    }
-    return out;
-  }
-  for (const item of list(v)) {
-    const s = scalar(item);
-    const eq = s?.indexOf("=") ?? -1;
-    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: s.slice(eq + 1) });
-  }
-  return out;
-}
-function composeWorkloads(text, file) {
-  let doc;
-  try {
-    doc = (0, import_yaml3.parse)(text, yamlOptions);
-  } catch {
-    return [];
-  }
-  const services = record(record(doc)?.services);
-  if (!services) return [];
-  const out = [];
-  for (const [name, raw] of Object.entries(services).slice(0, MAX_ENTRIES)) {
-    const s = record(raw) ?? {};
-    const build = record(s.build);
-    const dependsOn = record(s.depends_on) ? Object.keys(record(s.depends_on)) : list(s.depends_on).map(scalar).filter((d) => !!d);
-    out.push({
-      name,
-      aliases: [],
-      image: scalar(s.image),
-      build: scalar(s.build) ?? (build ? scalar(build.context) ?? "." : null),
-      env: composeEnv(s.environment),
-      dependsOn,
-      file
-    });
-  }
-  return out;
-}
-function kubernetesWorkloads(text, file) {
-  let docs;
-  try {
-    docs = (0, import_yaml3.parseAllDocuments)(text, yamlOptions).slice(0, MAX_ENTRIES).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
-  } catch {
-    return [];
-  }
-  const configMaps = /* @__PURE__ */ new Map();
-  const services = [];
-  const found = [];
-  for (const doc of docs) {
-    const d = record(doc);
-    const kind = scalar(d?.kind);
-    const name = scalar(record(d?.metadata)?.name);
-    if (!d || !kind || !name) continue;
-    if (kind === "ConfigMap") {
-      configMaps.set(name, composeEnv(d.data));
-      continue;
-    }
-    if (kind === "Service") {
-      services.push({ name, selector: record(record(d.spec)?.selector) ?? {} });
-      continue;
-    }
-    if (!["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"].includes(kind)) continue;
-    const podSpec = kind === "CronJob" ? record(record(record(record(d.spec)?.jobTemplate)?.spec)?.template) : record(record(d.spec)?.template);
-    const labels = record(record(podSpec?.metadata)?.labels) ?? {};
-    const containers = list(record(podSpec?.spec)?.containers).map(record).filter((c) => !!c);
-    const env = [];
-    const fromMaps = [];
-    let image = null;
-    for (const c of containers) {
-      image ??= scalar(c.image);
-      for (const e of list(c.env)) {
-        const pair = record(e);
-        const n = scalar(pair?.name);
-        const v = scalar(pair?.value);
-        if (n && v !== null) env.push({ name: n, value: v });
-      }
-      for (const from of list(c.envFrom)) {
-        const ref = scalar(record(record(from)?.configMapRef)?.name);
-        if (ref) fromMaps.push(ref);
-      }
-    }
-    found.push({
-      workload: { name, aliases: [], image, build: null, env, dependsOn: [], file },
-      labels,
-      fromMaps
-    });
-  }
-  for (const { workload, labels, fromMaps } of found) {
-    for (const ref of fromMaps) workload.env.push(...configMaps.get(ref) ?? []);
-    for (const s of services) {
-      const keys = Object.keys(s.selector);
-      if (keys.length && keys.every((k) => labels[k] === s.selector[k]) && s.name !== workload.name) {
-        workload.aliases.push(s.name);
-      }
-    }
-  }
-  return found.map((f) => f.workload);
-}
-function dotenvPairs(text) {
-  const out = [];
-  for (const raw of text.split("\n").slice(0, 5e3)) {
-    if (raw.length > MAX_VALUE) continue;
-    const line = raw.trim().replace(/^export\s+/, "");
-    if (!line || line.startsWith("#")) continue;
-    const eq = line.indexOf("=");
-    if (eq <= 0) continue;
-    const name = line.slice(0, eq).trim();
-    const value = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(name)) out.push({ name, value });
-  }
-  return out.slice(0, MAX_ENTRIES);
-}
-function springPairs(base, text) {
-  const flat = [];
-  const add = (key, value) => {
-    if (flat.length >= MAX_ENTRIES) return;
-    flat.push({
-      name: key.toUpperCase().replace(/[.\-[\]]+/g, "_").replace(/_+$/, ""),
-      value: resolvePlaceholder(value)
-    });
-  };
-  if (base.endsWith(".properties")) {
-    for (const raw of text.split("\n").slice(0, 5e3)) {
-      if (raw.length > MAX_VALUE) continue;
-      const line = raw.trim();
-      if (!line || line.startsWith("#") || line.startsWith("!")) continue;
-      const m = /^([\w.\-[\]]+)\s*[=:]\s*(.*)$/.exec(line);
-      if (m) add(m[1], m[2]);
-    }
-    return flat;
-  }
-  let docs;
-  try {
-    docs = (0, import_yaml3.parseAllDocuments)(text, yamlOptions).slice(0, 20).map((d) => d.errors.length ? null : d.toJS({ maxAliasCount: 20 }));
-  } catch {
-    return flat;
-  }
-  const walk2 = (prefix, v, depth) => {
-    if (depth > 12 || flat.length >= MAX_ENTRIES) return;
-    const map = record(v);
-    if (map) {
-      for (const [k, child] of Object.entries(map))
-        walk2(prefix ? `${prefix}.${k}` : k, child, depth + 1);
-      return;
-    }
-    if (Array.isArray(v)) {
-      v.slice(0, 50).forEach((child, i) => walk2(`${prefix}[${i}]`, child, depth + 1));
-      return;
-    }
-    const s = scalar(v);
-    if (s !== null && prefix) add(prefix, s);
-  };
-  for (const doc of docs) walk2("", doc, 0);
-  return flat;
-}
-function resolvePlaceholder(value) {
-  const m = /^\$\{([\w.-]+)(?::([^}]*))?\}$/.exec(value.trim());
-  if (!m) return value.trim();
-  return m[2] !== void 0 ? m[2] : m[1];
-}
-function hostsIn(value) {
-  const hosts = [];
-  for (const part of value.split(",").slice(0, 20)) {
-    const v = part.trim().replace(/^jdbc:/, "");
-    const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/\s]*@)?([A-Za-z0-9.-]+)/i.exec(v);
-    if (url) {
-      hosts.push(url[1].toLowerCase());
-      continue;
-    }
-    const hostPort = /^([A-Za-z][A-Za-z0-9.-]*):\d{2,5}$/.exec(v);
-    if (hostPort) hosts.push(hostPort[1].toLowerCase());
-  }
-  return hosts;
-}
-function databaseIn(value) {
-  const v = value.trim().replace(/^jdbc:/, "");
-  const m = /^[a-z][a-z0-9+.-]*:\/\/[^/\s?]+\/([A-Za-z0-9_-]{1,63})(?:[?#].*)?$/i.exec(v);
-  return m ? m[1] : null;
-}
-
 // src/repo/analyze.ts
 var DOTENV_EXAMPLE = /^\.env\.(example|sample|template|dist|defaults)$/;
 var KUBERNETES_DIR = /(^|\/)(k8s|kubernetes|kube|deploy|deployment|deployments|manifests|kustomize|overlays|base)\//;
 var SPRING_CONFIG = /(^|\/)(src\/main\/resources|config)\/application([-.][\w-]+)?\.(ya?ml|properties)$/;
 var isCompose = (path) => /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(path.split("/").pop() ?? "");
-var isKubernetes = (path) => KUBERNETES_DIR.test(path) && /\.ya?ml$/.test(path) && !isCompose(path) && !/(^|\/)charts?\//.test(path);
+var isKubernetes = (path) => KUBERNETES_DIR.test(path) && /\.ya?ml$/.test(path) && !isCompose(path) && !isHelmFile(path) && !/(^|\/)charts?\//.test(path);
 var isSpringConfig = (path) => SPRING_CONFIG.test(path);
 function isManifest(path) {
   const base = path.split("/").pop() ?? "";
-  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isSpringConfig(path) || isRulesFile(path);
+  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isHelmFile(path) || isSpringConfig(path) || isRulesFile(path);
 }
 var IGNORED_DIR = /(^|\/)(node_modules|\.git|dist|build|out|coverage|vendor|target|\.next|\.turbo|__pycache__|\.venv)(\/|$)/;
 var TEST_DIR = /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|fixtures|examples?|docs?)(\/|$)/;
 function isRelevantPath(path) {
   return !IGNORED_DIR.test(path);
 }
-var dirOf = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+var dirOf2 = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+var inTests = (path) => path.includes("/") && TEST_DIR.test(`${dirOf2(path)}/`);
 var baseName = (path) => path === "." ? "" : path.split("/").pop();
-function parseJson(text) {
-  if (!text) return null;
+function parseJson(text2) {
+  if (!text2) return null;
   try {
-    return JSON.parse(text);
+    return JSON.parse(text2);
   } catch {
     return null;
   }
 }
-function cargoPackageName(text) {
+function cargoPackageName(text2) {
   let inPackage = false;
-  for (const raw of text.split("\n")) {
+  for (const raw of text2.split("\n")) {
     if (raw.length > MAX_LINE_CHARS) continue;
     const line = raw.trim();
     if (line.startsWith("[")) {
@@ -9073,13 +10042,13 @@ function cargoPackageName(text) {
 }
 function modulesOf(files, root) {
   const prefix = root === "." ? "" : `${root}/`;
-  const inside = files.filter(
+  const inside2 = files.filter(
     (f) => f.startsWith(prefix) && !TEST_DIR.test(f.slice(prefix.length))
   );
-  const hasSrc = inside.some((f) => f.startsWith(`${prefix}src/`));
+  const hasSrc = inside2.some((f) => f.startsWith(`${prefix}src/`));
   const base = hasSrc ? `${prefix}src/` : prefix;
   const counts = /* @__PURE__ */ new Map();
-  for (const f of inside) {
+  for (const f of inside2) {
     if (!f.startsWith(base)) continue;
     const rest = f.slice(base.length);
     const slash = rest.indexOf("/");
@@ -9094,7 +10063,7 @@ function displayName(pkgName, path, repoName) {
   if (pkgName) return pkgName.replace(/^@[^/]+\//, "");
   return path === "." ? repoName : baseName(path);
 }
-function kindOf(path, pkg, files) {
+function kindOf2(path, pkg, files) {
   if (/^(packages|libs?|shared|modules)\//.test(path)) return "library";
   if (/^(apps|services|servers?|web|api|cmd)\b/.test(path)) return "app";
   const prefix = path === "." ? "" : `${path}/`;
@@ -9106,8 +10075,8 @@ function kindOf(path, pkg, files) {
 var MAX_MANIFEST_CHARS = 256 * 1024;
 var MAX_LINE_CHARS = 4e3;
 function readManifest(snapshot, path) {
-  const text = snapshot.read(path);
-  return text !== void 0 && text.length <= MAX_MANIFEST_CHARS ? text : void 0;
+  const text2 = snapshot.read(path);
+  return text2 !== void 0 && text2.length <= MAX_MANIFEST_CHARS ? text2 : void 0;
 }
 var DEFAULT_HOW = {
   datastore: "reads-writes",
@@ -9148,9 +10117,9 @@ var CONSUMING = /* @__PURE__ */ new Set([
   "WORKER"
 ]);
 function directionOf(setting) {
-  const words = setting.toUpperCase().split(/[^A-Z]+/);
-  if (words.some((w) => PUBLISHING.has(w))) return "publishes";
-  if (words.some((w) => CONSUMING.has(w))) return "consumes";
+  const words2 = setting.toUpperCase().split(/[^A-Z]+/);
+  if (words2.some((w) => PUBLISHING.has(w))) return "publishes";
+  if (words2.some((w) => CONSUMING.has(w))) return "consumes";
   return "uses";
 }
 var isChannelName = (value) => /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes("://");
@@ -9186,17 +10155,17 @@ function analyzeRepoWithLeads(snapshot) {
   };
   for (const f of files) {
     const base = f.split("/").pop();
-    const dir = dirOf(f);
-    if (TEST_DIR.test(dir === "." ? "" : `${dir}/`)) continue;
+    const dir = dirOf2(f);
+    if (inTests(f)) continue;
     if (dir.split("/").length > 4) continue;
     if (base === "package.json") {
       const c = entry(dir);
       c.pkg = parseJson(readManifest(snapshot, f));
       c.buildFiles.push(f);
     } else if (base === "go.mod") {
-      const text = readManifest(snapshot, f) ?? "";
+      const text2 = readManifest(snapshot, f) ?? "";
       const c = entry(dir);
-      c.goModule = /^module[ \t]+(\S+)/m.exec(text)?.[1];
+      c.goModule = /^module[ \t]+(\S+)/m.exec(text2)?.[1];
       c.buildFiles.push(f);
     } else if (base === "Cargo.toml") {
       const name = cargoPackageName(readManifest(snapshot, f) ?? "");
@@ -9329,18 +10298,18 @@ function analyzeRepoWithLeads(snapshot) {
       }
     }
     if (c.goModule) {
-      const text = readManifest(snapshot, c.path === "." ? "go.mod" : `${c.path}/go.mod`) ?? "";
+      const text2 = readManifest(snapshot, c.path === "." ? "go.mod" : `${c.path}/go.mod`) ?? "";
       for (const [mod, path] of byPackageName) {
-        if (path !== c.path && new RegExp(`\\b${mod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text)) {
+        if (path !== c.path && new RegExp(`\\b${mod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text2)) {
           internal.add(path);
         }
       }
     }
     const published = new Set([pkg?.name, c.goModule, c.cargoName].filter((n) => !!n));
     for (const file of c.buildFiles.filter((f) => f.endsWith("pom.xml"))) {
-      const text = readManifest(snapshot, file) ?? "";
-      const group = groupIn(text);
-      const artifact = nameIn("pom.xml", text);
+      const text2 = readManifest(snapshot, file) ?? "";
+      const group = groupIn(text2);
+      const artifact = nameIn("pom.xml", text2);
       if (group && artifact) published.add(`${group}:${artifact}`.toLowerCase());
     }
     for (const name of published) provides.packages.push({ name, component: c.path });
@@ -9352,7 +10321,7 @@ function analyzeRepoWithLeads(snapshot) {
         snapshot.name
       ),
       path: c.path,
-      kind: c.declared?.kind ?? kindOf(c.path, pkg, fileSet),
+      kind: c.declared?.kind ?? kindOf2(c.path, pkg, fileSet),
       description: pkg?.description?.trim() || null,
       modules: modulesOf(files, c.path),
       dependsOn: [],
@@ -9360,15 +10329,28 @@ function analyzeRepoWithLeads(snapshot) {
     });
   }
   const workloads = [];
+  const manifestsIn = /* @__PURE__ */ new Map();
+  const chartDirs = files.filter(isChartFile).map(dirOf2);
+  const inChart = (f) => chartDirs.some((d) => d === "." || f.startsWith(`${d}/`));
   for (const f of files) {
+    if (inTests(f)) continue;
     if (isCompose(f)) {
       for (const w of composeWorkloads(readManifest(snapshot, f) ?? "", f)) {
-        workloads.push({ ...w, build: w.build ? normalizePath(dirOf(f), w.build) : null });
+        workloads.push({ ...w, build: w.build ? normalizePath(dirOf2(f), w.build) : null });
       }
-    } else if (isKubernetes(f)) {
-      workloads.push(...kubernetesWorkloads(readManifest(snapshot, f) ?? "", f));
+    } else if (isKubernetes(f) && !inChart(f)) {
+      const text2 = readManifest(snapshot, f) ?? "";
+      manifestsIn.set(dirOf2(f), [...manifestsIn.get(dirOf2(f)) ?? [], { text: text2, file: f }]);
     }
   }
+  for (const manifests of manifestsIn.values()) workloads.push(...manifestWorkloads(manifests));
+  workloads.push(
+    ...helmWorkloads(
+      files.filter((f) => isHelmFile(f) && !inTests(f)),
+      (f) => readManifest(snapshot, f),
+      (image) => technologyForImage(rules, image) !== null
+    )
+  );
   const componentOf = (w) => {
     if (w.build) {
       const ctx = w.build;
@@ -9377,10 +10359,11 @@ function analyzeRepoWithLeads(snapshot) {
       );
     }
     const imageName = w.image?.replace(/[:@].*$/, "").split("/").pop()?.toLowerCase();
-    const names = [w.name.toLowerCase(), imageName].filter(Boolean);
+    const names = [w.name, ...w.names ?? [], imageName].map((n) => n?.toLowerCase());
     return components.find(
       (c) => names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase())
-    );
+    ) ?? // Its chart is in the component's own folder
+    components.find((c) => w.chart && c.path !== "." && w.chart.startsWith(`${c.path}/`));
   };
   const hostToComponent = /* @__PURE__ */ new Map();
   const hostToTech = /* @__PURE__ */ new Map();
@@ -9396,10 +10379,10 @@ function analyzeRepoWithLeads(snapshot) {
     }
     let comp = componentOf(w);
     const unexplained = !comp && !!w.image && !w.build && privateImage(w.image);
-    if (!comp && !w.build && isKubernetes(w.file)) {
+    if (!comp && !w.build && w.deployed) {
       comp = {
         id: `${w.file}#${w.name}`,
-        name: w.name,
+        name: w.names?.[0] ?? w.name,
         path: w.file,
         kind: "app",
         description: w.image ? `Runs ${w.image}` : null,
@@ -9446,6 +10429,11 @@ function analyzeRepoWithLeads(snapshot) {
       }
     }
     const tech = technologyForScheme(rules, value) ?? hosts.map((h) => hostToTech.get(h)).find((t) => !!t) ?? technologyForEnv(rules, name);
+    const guess = !value.trim() && tech?.kind === "datastore";
+    const hasDatabase = () => Array.from(links.get(comp.id)?.values() ?? []).some(
+      (l) => resources.get(l.to)?.kind === "datastore"
+    );
+    if (tech && guess && hasDatabase()) return;
     if (tech) {
       const db = tech.kind === "datastore" ? databaseIn(value) : null;
       if (db) link(comp.id, channel(tech, db, "database"), "reads-writes", evidence);
@@ -9490,6 +10478,7 @@ function analyzeRepoWithLeads(snapshot) {
     }
   }
   for (const f of files) {
+    if (inTests(f)) continue;
     const base = f.split("/").pop();
     const settings = DOTENV_EXAMPLE.test(base) ? dotenvPairs(readManifest(snapshot, f) ?? "") : isSpringConfig(f) ? springPairs(base, readManifest(snapshot, f) ?? "") : null;
     if (!settings) continue;
@@ -9517,8 +10506,8 @@ function analyzeRepoWithLeads(snapshot) {
       if (!isServiceSource(f)) continue;
       const owner2 = ownerOf(f);
       if (!owner2) continue;
-      const inside = owner2.path === "." ? f : f.slice(owner2.path.length + 1);
-      const readers = brokersOf.has(owner2) ? [owner2] : /topic|queue|event|channel|messag|constant/i.test(inside) ? sharedBy.get(owner2.id) ?? [] : [];
+      const inside2 = owner2.path === "." ? f : f.slice(owner2.path.length + 1);
+      const readers = brokersOf.has(owner2) ? [owner2] : /topic|queue|event|channel|messag|constant/i.test(inside2) ? sharedBy.get(owner2.id) ?? [] : [];
       for (const c of readers) {
         const mine = readFor.get(c);
         if (mine) mine.push(f);
@@ -9546,8 +10535,8 @@ function analyzeRepoWithLeads(snapshot) {
   }
   const facts = /* @__PURE__ */ new Map();
   for (const f of sources) {
-    const text = snapshot.read(f);
-    if (text !== void 0 && text.length <= MAX_SOURCE_CHARS) facts.set(f, readSource(f, text));
+    const text2 = snapshot.read(f);
+    if (text2 !== void 0 && text2.length <= MAX_SOURCE_CHARS) facts.set(f, readSource(f, text2));
   }
   for (const [comp, mine] of readFor) {
     const read = mine.flatMap((path) => {
@@ -9580,11 +10569,11 @@ function analyzeRepoWithLeads(snapshot) {
   }
   const described = /* @__PURE__ */ new Map();
   for (const f of files) {
-    if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === "." ? "" : `${dirOf(f)}/`)) continue;
+    if (!isSchemaFile(f) || inTests(f)) continue;
     const owner2 = ownerOf(f);
-    const text = owner2 ? snapshot.read(f) : void 0;
-    if (!owner2 || text === void 0) continue;
-    described.set(owner2, [...described.get(owner2) ?? [], { path: f, text }]);
+    const text2 = owner2 ? snapshot.read(f) : void 0;
+    if (!owner2 || text2 === void 0) continue;
+    described.set(owner2, [...described.get(owner2) ?? [], { path: f, text: text2 }]);
   }
   for (const comp of components) {
     const framework = frameworkOf(libraries.get(comp.path) ?? []);

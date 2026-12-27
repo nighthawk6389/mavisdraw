@@ -3,13 +3,13 @@
  *
  * Works from a file list plus the contents of manifests and configuration
  * (build files in every common ecosystem, docker-compose, Kubernetes
- * manifests, example .env files, Spring configuration, and the repo's own
- * topology rules), so it can run on a GitHub tree or a local folder. Source
- * code is read only in services that use a message broker, and only for the
- * names of their topics and queues (`sources.ts`). It finds the deployable services and shared
- * libraries, and what each talks to: the databases it opens, the caches it
- * uses, the topics and queues it publishes to or consumes, and the other
- * services it calls. What counts as a database, cache or broker comes from
+ * manifests, Helm charts, example .env files, Spring configuration, and the
+ * repo's own topology rules), so it can run on a GitHub tree or a local
+ * folder. Source code is read only in services that use a message broker, and
+ * only for the names of their topics and queues (`sources.ts`). It finds the
+ * deployable services and shared libraries, and what each talks to: the
+ * databases it opens, the caches it uses, the topics and queues it publishes
+ * to or consumes, and the other services it calls. What counts as a database, cache or broker comes from
  * topology rules (`rules.ts`): a built-in pack, plus the repository's own in
  * `.mavisdraw/topology.yml` for in-house technology.
  */
@@ -39,13 +39,14 @@ import {
   SOURCE_BROKERS,
   type SourceFacts,
 } from './sources.js';
+import { helmWorkloads, isChartFile, isHelmFile } from './helm.js';
 import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
 import {
   composeWorkloads,
   databaseIn,
   dotenvPairs,
   hostsIn,
-  kubernetesWorkloads,
+  manifestWorkloads,
   springPairs,
   type EnvPairs,
   type Workload,
@@ -181,6 +182,7 @@ const isKubernetes = (path: string) =>
   KUBERNETES_DIR.test(path) &&
   /\.ya?ml$/.test(path) &&
   !isCompose(path) &&
+  !isHelmFile(path) &&
   !/(^|\/)charts?\//.test(path);
 const isSpringConfig = (path: string) => SPRING_CONFIG.test(path);
 
@@ -194,9 +196,27 @@ export function isManifest(path: string): boolean {
     isCompose(path) ||
     DOTENV_EXAMPLE.test(base) ||
     isKubernetes(path) ||
+    isHelmFile(path) ||
     isSpringConfig(path) ||
     isRulesFile(path)
   );
+}
+
+/**
+ * Manifests in the order to read them when there are too many: what says
+ * which services there are first, shallow before deep (a repository's many
+ * chart templates don't crowd out its build files).
+ */
+export function manifestsInOrder(paths: string[]): string[] {
+  return paths
+    .filter(isManifest)
+    .map((path) => ({
+      path,
+      late: isHelmFile(path) && !isChartFile(path) ? 1 : 0,
+      depth: path.split('/').length,
+    }))
+    .sort((a, b) => a.late - b.late || a.depth - b.depth)
+    .map((m) => m.path);
 }
 
 const IGNORED_DIR =
@@ -209,6 +229,8 @@ export function isRelevantPath(path: string): boolean {
 }
 
 const dirOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.');
+/** In a folder of tests, fixtures or examples (its name aside): not part of what runs. */
+const inTests = (path: string) => path.includes('/') && TEST_DIR.test(`${dirOf(path)}/`);
 const baseName = (path: string) => (path === '.' ? '' : path.split('/').pop()!);
 
 // ── Manifest readers ───────────────────────────────────────────────────
@@ -459,7 +481,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   for (const f of files) {
     const base = f.split('/').pop()!;
     const dir = dirOf(f);
-    if (TEST_DIR.test(dir === '.' ? '' : `${dir}/`)) continue;
+    if (inTests(f)) continue;
     if (dir.split('/').length > 4) continue;
     if (base === 'package.json') {
       const c = entry(dir);
@@ -669,15 +691,29 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
 
   // ── Running services: docker-compose and Kubernetes, and which component each is
   const workloads: Workload[] = [];
+  /** Kubernetes manifests by folder: they're applied together. */
+  const manifestsIn = new Map<string, Array<{ text: string; file: string }>>();
+  const chartDirs = files.filter(isChartFile).map(dirOf);
+  const inChart = (f: string) => chartDirs.some((d) => d === '.' || f.startsWith(`${d}/`));
   for (const f of files) {
+    if (inTests(f)) continue;
     if (isCompose(f)) {
       for (const w of composeWorkloads(readManifest(snapshot, f) ?? '', f)) {
         workloads.push({ ...w, build: w.build ? normalizePath(dirOf(f), w.build) : null });
       }
-    } else if (isKubernetes(f)) {
-      workloads.push(...kubernetesWorkloads(readManifest(snapshot, f) ?? '', f));
+    } else if (isKubernetes(f) && !inChart(f)) {
+      const text = readManifest(snapshot, f) ?? '';
+      manifestsIn.set(dirOf(f), [...(manifestsIn.get(dirOf(f)) ?? []), { text, file: f }]);
     }
   }
+  for (const manifests of manifestsIn.values()) workloads.push(...manifestWorkloads(manifests));
+  workloads.push(
+    ...helmWorkloads(
+      files.filter((f) => isHelmFile(f) && !inTests(f)),
+      (f) => readManifest(snapshot, f),
+      (image) => technologyForImage(rules, image) !== null,
+    ),
+  );
   const componentOf = (w: Workload): RepoComponent | undefined => {
     if (w.build) {
       const ctx = w.build;
@@ -694,9 +730,14 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       .split('/')
       .pop()
       ?.toLowerCase();
-    const names = [w.name.toLowerCase(), imageName].filter(Boolean);
-    return components.find(
-      (c) => names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase()),
+    const names = [w.name, ...(w.names ?? []), imageName].map((n) => n?.toLowerCase());
+    return (
+      components.find(
+        (c) =>
+          names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase()),
+      ) ??
+      // Its chart is in the component's own folder
+      components.find((c) => w.chart && c.path !== '.' && w.chart.startsWith(`${c.path}/`))
     );
   };
   const hostToComponent = new Map<string, string>();
@@ -715,10 +756,10 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     let comp = componentOf(w);
     const unexplained = !comp && !!w.image && !w.build && privateImage(w.image);
     // A Kubernetes workload with no source here (an infra repository): a service of its own
-    if (!comp && !w.build && isKubernetes(w.file)) {
+    if (!comp && !w.build && w.deployed) {
       comp = {
         id: `${w.file}#${w.name}`,
-        name: w.name,
+        name: w.names?.[0] ?? w.name,
         path: w.file,
         kind: 'app',
         description: w.image ? `Runs ${w.image}` : null,
@@ -777,6 +818,13 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       technologyForScheme(rules, value) ??
       hosts.map((h) => hostToTech.get(h)).find((t): t is TechnologyRule => !!t) ??
       technologyForEnv(rules, name);
+    // DATABASE_URL with no value could be any database: not a second one
+    const guess = !value.trim() && tech?.kind === 'datastore';
+    const hasDatabase = () =>
+      Array.from(links.get(comp.id)?.values() ?? []).some(
+        (l) => resources.get(l.to)?.kind === 'datastore',
+      );
+    if (tech && guess && hasDatabase()) return;
     if (tech) {
       const db = tech.kind === 'datastore' ? databaseIn(value) : null;
       if (db) link(comp.id, channel(tech, db, 'database'), 'reads-writes', evidence);
@@ -826,6 +874,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     }
   }
   for (const f of files) {
+    if (inTests(f)) continue;
     const base = f.split('/').pop()!;
     const settings = DOTENV_EXAMPLE.test(base)
       ? dotenvPairs(readManifest(snapshot, f) ?? '')
@@ -949,7 +998,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   // a file), and the framework it's built on
   const described = new Map<RepoComponent, Array<{ path: string; text: string }>>();
   for (const f of files) {
-    if (!isSchemaFile(f) || TEST_DIR.test(dirOf(f) === '.' ? '' : `${dirOf(f)}/`)) continue;
+    if (!isSchemaFile(f) || inTests(f)) continue;
     const owner = ownerOf(f);
     const text = owner ? snapshot.read(f) : undefined;
     if (!owner || text === undefined) continue;

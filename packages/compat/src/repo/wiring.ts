@@ -22,6 +22,12 @@ export interface Workload {
   dependsOn: string[];
   /** The file that describes it. */
   file: string;
+  /** Deployed to a cluster (not only run on a developer's computer). */
+  deployed?: boolean;
+  /** Other names it could be a component under (its chart's, without the release's). */
+  names?: string[];
+  /** The Helm chart it's from (its folder). */
+  chart?: string;
 }
 
 const MAX_ENTRIES = 500;
@@ -90,34 +96,75 @@ export function composeWorkloads(text: string, file: string): Workload[] {
   return out;
 }
 
-/** Workloads (Deployments, StatefulSets, Jobs...) in Kubernetes manifests. */
-export function kubernetesWorkloads(text: string, file: string): Workload[] {
-  let docs: unknown[];
-  try {
-    docs = parseAllDocuments(text, yamlOptions)
-      .slice(0, MAX_ENTRIES)
-      .map((d) => (d.errors.length ? null : d.toJS({ maxAliasCount: 20 })));
-  } catch {
-    return [];
+/** Settings as a chart's values give them: `NAME: value`, `- name/value` pairs, `NAME: {value}`. */
+export function envPairsOf(v: unknown): EnvPairs {
+  if (Array.isArray(v)) return containerEnv(v, () => null);
+  const out: EnvPairs = [];
+  for (const [name, value] of Object.entries(record(v) ?? {}).slice(0, MAX_ENTRIES)) {
+    const s = scalar(value) ?? scalar(record(value)?.value);
+    if (s !== null) out.push({ name, value: s });
   }
-  const configMaps = new Map<string, EnvPairs>();
+  return out;
+}
+
+/** A container's `env`; `lookUp` finds what a ConfigMap or Secret says ('' when it isn't here). */
+function containerEnv(env: unknown, lookUp: (map: string, key: string) => string | null): EnvPairs {
+  const out: EnvPairs = [];
+  for (const e of list(env)) {
+    const pair = record(e);
+    const name = scalar(pair?.name);
+    if (!name) continue;
+    const from = record(pair?.valueFrom);
+    const ref = record(from?.configMapKeyRef) ?? record(from?.secretKeyRef);
+    const value =
+      scalar(pair?.value) ??
+      (ref ? (lookUp(scalar(ref.name) ?? '', scalar(ref.key) ?? '') ?? '') : null);
+    if (value !== null) out.push({ name, value });
+  }
+  return out;
+}
+
+const WORKLOAD_KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'Rollout'];
+
+/**
+ * Workloads (Deployments, StatefulSets, Jobs...) in Kubernetes manifests
+ * applied together: what one file says of a Service or ConfigMap holds for
+ * the Deployment in another.
+ */
+export function manifestWorkloads(files: Array<{ text: string; file: string }>): Workload[] {
+  const docs: Array<{ doc: Record<string, unknown>; file: string }> = [];
+  for (const { text, file } of files) {
+    try {
+      for (const d of parseAllDocuments(text, yamlOptions).slice(0, MAX_ENTRIES)) {
+        const doc = d.errors.length ? null : record(d.toJS({ maxAliasCount: 20 }));
+        // `kind: List` holds others
+        if (doc?.kind === 'List')
+          for (const item of list(doc.items)) docs.push({ doc: record(item) ?? {}, file });
+        else if (doc) docs.push({ doc, file });
+      }
+    } catch {
+      // Not YAML
+    }
+  }
+  /** ConfigMaps and Secrets, by name. */
+  const maps = new Map<string, EnvPairs>();
   const services: Array<{ name: string; selector: Record<string, unknown> }> = [];
-  const found: Array<{ workload: Workload; labels: Record<string, unknown>; fromMaps: string[] }> =
-    [];
-  for (const doc of docs) {
-    const d = record(doc);
-    const kind = scalar(d?.kind);
-    const name = scalar(record(d?.metadata)?.name);
-    if (!d || !kind || !name) continue;
-    if (kind === 'ConfigMap') {
-      configMaps.set(name, composeEnv(d.data));
+  const found: Array<{ workload: Workload; labels: Record<string, unknown>; pods: unknown[] }> = [];
+  for (const { doc: d, file } of docs) {
+    const kind = scalar(d.kind);
+    const name = scalar(record(d.metadata)?.name);
+    if (!kind || !name) continue;
+    if (kind === 'ConfigMap' || kind === 'Secret') {
+      // (a Secret's `data` is encoded: only what's written plainly counts)
+      const pairs = composeEnv(kind === 'Secret' ? d.stringData : d.data);
+      maps.set(name, [...(maps.get(name) ?? []), ...pairs]);
       continue;
     }
     if (kind === 'Service') {
       services.push({ name, selector: record(record(d.spec)?.selector) ?? {} });
       continue;
     }
-    if (!['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'].includes(kind)) continue;
+    if (!WORKLOAD_KINDS.includes(kind)) continue;
     const podSpec =
       kind === 'CronJob'
         ? record(record(record(record(d.spec)?.jobTemplate)?.spec)?.template)
@@ -126,30 +173,32 @@ export function kubernetesWorkloads(text: string, file: string): Workload[] {
     const containers = list(record(podSpec?.spec)?.containers)
       .map(record)
       .filter((c): c is Record<string, unknown> => !!c);
-    const env: EnvPairs = [];
-    const fromMaps: string[] = [];
-    let image: string | null = null;
-    for (const c of containers) {
-      image ??= scalar(c.image);
-      for (const e of list(c.env)) {
-        const pair = record(e);
-        const n = scalar(pair?.name);
-        const v = scalar(pair?.value);
-        if (n && v !== null) env.push({ name: n, value: v });
-      }
-      for (const from of list(c.envFrom)) {
-        const ref = scalar(record(record(from)?.configMapRef)?.name);
-        if (ref) fromMaps.push(ref);
-      }
-    }
+    const image = containers.map((c) => scalar(c.image)).find((i) => i !== null) ?? null;
     found.push({
-      workload: { name, aliases: [], image, build: null, env, dependsOn: [], file },
+      workload: {
+        name,
+        aliases: [],
+        image,
+        build: null,
+        env: [],
+        dependsOn: [],
+        file,
+        deployed: true,
+      },
       labels,
-      fromMaps,
+      pods: containers,
     });
   }
-  for (const { workload, labels, fromMaps } of found) {
-    for (const ref of fromMaps) workload.env.push(...(configMaps.get(ref) ?? []));
+  const lookUp = (map: string, key: string) =>
+    maps.get(map)?.find((p) => p.name === key)?.value ?? null;
+  for (const { workload, labels, pods } of found) {
+    for (const c of pods.map(record)) {
+      workload.env.push(...containerEnv(c?.env, lookUp));
+      for (const from of list(c?.envFrom).map(record)) {
+        const ref = scalar(record(from?.configMapRef ?? from?.secretRef)?.name);
+        workload.env.push(...((ref && maps.get(ref)) || []));
+      }
+    }
     // A Service selecting its pods makes its name a host name for them
     for (const s of services) {
       const keys = Object.keys(s.selector);
@@ -164,6 +213,10 @@ export function kubernetesWorkloads(text: string, file: string): Workload[] {
   }
   return found.map((f) => f.workload);
 }
+
+/** Workloads in one Kubernetes manifest. */
+export const kubernetesWorkloads = (text: string, file: string): Workload[] =>
+  manifestWorkloads([{ text, file }]);
 
 /** `KEY=value` lines of an example .env file. */
 export function dotenvPairs(text: string): EnvPairs {
@@ -245,6 +298,9 @@ function resolvePlaceholder(value: string): string {
   return m[2] !== undefined ? m[2] : m[1];
 }
 
+/** `orders.shop.svc.cluster.local` → "orders", as another service in the cluster calls it. */
+const inCluster = (host: string) => /^([a-z0-9-]+)\.[a-z0-9-]+\.svc(\.|$)/.exec(host)?.[1] ?? host;
+
 /** Host names a setting's value points at: URLs, `host:port` lists, bare hosts. */
 export function hostsIn(value: string): string[] {
   const hosts: string[] = [];
@@ -252,11 +308,11 @@ export function hostsIn(value: string): string[] {
     const v = part.trim().replace(/^jdbc:/, '');
     const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/\s]*@)?([A-Za-z0-9.-]+)/i.exec(v);
     if (url) {
-      hosts.push(url[1].toLowerCase());
+      hosts.push(inCluster(url[1].toLowerCase()));
       continue;
     }
     const hostPort = /^([A-Za-z][A-Za-z0-9.-]*):\d{2,5}$/.exec(v);
-    if (hostPort) hosts.push(hostPort[1].toLowerCase());
+    if (hostPort) hosts.push(inCluster(hostPort[1].toLowerCase()));
   }
   return hosts;
 }
