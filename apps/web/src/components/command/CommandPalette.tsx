@@ -20,6 +20,8 @@ import {
   pathTitle,
   shapeName,
 } from '../../editor/findShape';
+import { isTable, writtenCells } from '@mavisdraw/math';
+import { useToolStore } from '../../stores/toolStore';
 import { toggleFormat, toggleListFormat } from '../../editor/textFormat';
 import { shortcut } from '../../utils/platform';
 import { useThemeStore } from '../../stores/themeStore';
@@ -39,6 +41,7 @@ interface Result {
 /** Commands that change the diagram: not offered to viewers. */
 const EDITING_COMMANDS = new Set([
   'cmd-tidy',
+  'cmd-table',
   'cmd-mermaid',
   'cmd-repo',
   'cmd-template',
@@ -106,6 +109,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         title: 'Tidy up layout',
         hint: shortcut('Shift+Alt+T'),
         run: actions.tidyUp,
+      },
+      {
+        id: 'cmd-table',
+        kind: 'command',
+        title: 'Table',
+        subtitle: 'Click or drag where it goes',
+        hint: shortcut('Shift+T'),
+        run: () => useToolStore.getState().setTool('table'),
       },
       {
         id: 'cmd-mermaid',
@@ -439,6 +450,24 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     if (q) {
       for (const el of elements.values()) {
         if (el.isDeleted || el.type === 'portal') continue;
+        if (isTable(el)) {
+          // The cells that say it, the best first (a few of one table's)
+          const found = writtenCells(el).flatMap(({ text }) => {
+            const s = matchScore(text.text, q);
+            return s > 0 ? [{ text, s }] : [];
+          });
+          for (const { text, s } of found.sort((a, b) => b.s - a.s).slice(0, 5)) {
+            out.push({
+              id: `e-${text.id}`,
+              kind: 'element',
+              title: text.text.replace(/\s+/g, ' ').trim(),
+              subtitle: 'Table in ' + pathTitle(diagrams, el.diagramId),
+              score: s,
+              run: () => goToShape(el.diagramId, text.id),
+            });
+          }
+          continue;
+        }
         const label = labelOf(el, elements);
         if (!label) continue;
         // By its name; else by a word in the list under it

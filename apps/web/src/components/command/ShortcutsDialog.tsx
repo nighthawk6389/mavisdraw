@@ -22,6 +22,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['T', 'Text: click, or drag a box to wrap in (or double-click the canvas)'],
       ['N', 'Sticky note (Tab while writing: another beside it)'],
       ['F', 'Frame: a named area whose contents move with it'],
+      [k('Shift+T'), 'Table'],
       ['O', 'Portal: a nested diagram'],
       ['C', 'Comment'],
       ['Q', 'Keep the tool after drawing'],
@@ -64,6 +65,20 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     ],
   },
   {
+    title: 'Tables',
+    rows: [
+      ['Enter', 'Into the cells · write in the one picked'],
+      ['Type', 'Replace what a cell says'],
+      ['Tab · Enter', 'While writing: the next cell, the one below'],
+      [k('Shift+Enter'), 'A new line in the cell'],
+      ['Arrows', 'From cell to cell (Shift: pick more)'],
+      [`${k('Shift+Space')} · ${k('Ctrl+Space')}`, 'The whole row, the whole column'],
+      [k('Alt+Arrow'), 'Move the row or column picked'],
+      ['Delete', 'Empty the cells · remove the row or column'],
+      ['Esc', 'Back to the table'],
+    ],
+  },
+  {
     title: 'View',
     rows: [
       [`${k('Mod+=')} · ${k('Mod+-')} · ${k('Mod+0')}`, 'Zoom in, out, 100%'],
@@ -88,9 +103,11 @@ const GROUPS: { title: string; rows: Row[] }[] = [
 ];
 
 /** Side by side, about as long as each other. */
-const COLUMNS = [['Tools', 'View'], ['Edit', 'Files'], ['Arrange']].map((titles) =>
-  titles.map((title) => GROUPS.find((g) => g.title === title)!),
-);
+const COLUMNS = [
+  ['Tools', 'View'],
+  ['Edit', 'Files'],
+  ['Arrange', 'Tables'],
+].map((titles) => titles.map((title) => GROUPS.find((g) => g.title === title)!));
 
 /** The keys of a shortcut, one by one: "Ctrl+Shift+Z" or "⌘⇧Z". */
 export function keysOf(combo: string): string[] {

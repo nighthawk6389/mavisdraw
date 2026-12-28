@@ -79,3 +79,26 @@ export type CameraMotion = ReturnType<typeof createCameraMotion>;
 /** Glide times: a step of zoom, and framing something. */
 export const ZOOM_MS = 140;
 export const FRAME_MS = 260;
+
+/** A little room around what's brought into view. */
+const PAN_MARGIN = 24;
+
+/**
+ * The view moved just as far as it takes for `box` (on the canvas) to be in
+ * `area` (on the screen): the same view if it is. What doesn't fit shows its
+ * top left, where its words begin.
+ */
+export function panInto(
+  view: Viewport,
+  box: { x: number; y: number; width: number; height: number },
+  area: { left: number; top: number; right: number; bottom: number },
+): Viewport {
+  const by = (start: number, size: number, from: number, to: number) => {
+    const [low, high] = [from + PAN_MARGIN - start, to - PAN_MARGIN - (start + size)];
+    return low > 0 ? low : Math.max(low, Math.min(0, high));
+  };
+  const { zoom, scrollX, scrollY } = view;
+  const x = by(box.x * zoom + scrollX, box.width * zoom, area.left, area.right);
+  const y = by(box.y * zoom + scrollY, box.height * zoom, area.top, area.bottom);
+  return x || y ? { ...view, scrollX: scrollX + x, scrollY: scrollY + y } : view;
+}

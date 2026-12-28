@@ -1,12 +1,31 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import type { LinearElement, MavisElement, Point, PortalElement, RoutingMode } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  Point,
+  PortalElement,
+  RoutingMode,
+  TableElement,
+} from '@mavisdraw/types';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { isFrame } from '@mavisdraw/math';
+import { hasHeader, isFrame, isTable } from '@mavisdraw/math';
+import { useCellStore } from '../../stores/cellStore';
+import {
+  addBeside,
+  canAddTrack,
+  clearPicked,
+  evenTracks,
+  fitTracks,
+  pickedIn,
+  removePicked,
+  toggleHeader,
+  type PickedCells,
+} from '../../editor/cells';
 import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
@@ -39,6 +58,70 @@ const ROUTING: { mode: RoutingMode; label: string }[] = [
 ];
 
 const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27)}…` : name);
+
+/** What a right-click on a table's cells offers: first what's about them, then about the table. */
+function cellItems(picked: PickedCells, canvasPoint: Point): MenuItem[] {
+  const { table, rows, columns, whole } = picked;
+  const items: MenuItem[] = [];
+  const add = (
+    id: string,
+    label: string,
+    run: () => void,
+    more: { hint?: string; checked?: boolean; danger?: boolean } = {},
+  ) => items.push({ kind: 'item', id, label, run, ...more });
+  const sep = (id: string) => items.push({ kind: 'separator', id });
+
+  if (whole !== 'column' && canAddTrack(table, 'row')) {
+    add('row-above', 'Insert row above', () => addBeside(picked, 'row', 'before'));
+    add('row-below', 'Insert row below', () => addBeside(picked, 'row', 'after'));
+  }
+  if (whole !== 'row' && canAddTrack(table, 'column')) {
+    add('column-left', 'Insert column left', () => addBeside(picked, 'column', 'before'));
+    add('column-right', 'Insert column right', () => addBeside(picked, 'column', 'after'));
+  }
+  sep('s-insert');
+  headerItems(picked.table).forEach((item) => items.push(item));
+  if (whole !== 'row') {
+    const many = columns.length > 1;
+    add('fit-columns', many ? 'Fit columns to their words' : 'Fit column to its words', () =>
+      fitTracks(table, 'column', columns),
+    );
+    if (many) {
+      add('even-columns', 'Make columns the same width', () => evenTracks(table, 'column', columns));
+    }
+  }
+  if (whole !== 'column' && rows.length > 1) {
+    add('even-rows', 'Make rows the same height', () => evenTracks(table, 'row', rows));
+  }
+  sep('s-size');
+  const remove = (axis: 'row' | 'column', count: number) =>
+    add(
+      `delete-${axis}`,
+      count > 1 ? `Delete ${count} ${axis}s` : `Delete ${axis}`,
+      () => removePicked(picked, axis),
+      { danger: true, ...(whole === axis ? { hint: shortcut('Delete') } : {}) },
+    );
+  add('cut', 'Cut', () => void actions.cut(), { hint: shortcut('Mod+X') });
+  add('copy', 'Copy', () => void actions.copy(), { hint: shortcut('Mod+C') });
+  add('paste', 'Paste', () => void actions.paste(canvasPoint), { hint: shortcut('Mod+V') });
+  if (!whole) add('clear-cells', 'Clear', () => clearPicked(picked), { hint: shortcut('Delete') });
+  sep('s-delete-cells');
+  if (whole !== 'column') remove('row', rows.length);
+  if (whole !== 'row') remove('column', columns.length);
+  add('delete', 'Delete table', actions.deleteSelection, { danger: true });
+  return items;
+}
+
+/** Whether a table's first row, or column, holds titles. */
+function headerItems(table: TableElement): MenuItem[] {
+  return (['row', 'column'] as const).map((axis) => ({
+    kind: 'item',
+    id: `header-${axis}`,
+    label: `First ${axis} is titles`,
+    checked: hasHeader(table, axis),
+    run: () => toggleHeader(table, axis),
+  }));
+}
 
 function buildItems(
   selected: MavisElement[],
@@ -109,6 +192,11 @@ function buildItems(
         run: () => getCanvasController()?.editLabel?.(single.id),
       });
       sep('s-frame');
+    }
+
+    if (isTable(single ?? undefined) && !single!.isLocked) {
+      headerItems(single as TableElement).forEach((item) => items.push(item));
+      sep('s-table');
     }
 
     const labelable =
@@ -244,7 +332,8 @@ function buildItems(
     }
 
     sep('s-structure');
-    items.push(
+    // (A table reads one way only)
+    if (!selected.every(isTable)) items.push(
       {
         kind: 'item',
         id: 'flip-h',
@@ -397,11 +486,18 @@ export default function ContextMenu({
   const snapToGrid = useUIStore((s) => s.snapToGrid);
   const snapToObjects = useUIStore((s) => s.snapToObjects);
 
+  const pickedCells = useCellStore((s) => s.picked);
   const editable = usePermissionStore((s) => s.canEdit);
   const items = useMemo(() => {
     const selected = Array.from(selectedIds)
       .map((id) => elements.get(id))
       .filter((el): el is MavisElement => !!el && !el.isDeleted);
+    const [only] = selected;
+    const cells =
+      editable && selected.length === 1 && isTable(only) && !only.isLocked
+        ? pickedIn(only, pickedCells)
+        : null;
+    if (cells) return cellItems(cells, state.canvasPoint);
     const all = buildItems(selected, state.canvasPoint, renderMode, showGrid, {
       grid: snapToGrid,
       objects: snapToObjects,
@@ -410,7 +506,17 @@ export default function ContextMenu({
     // Viewers: look, copy and navigate only
     const allowed = new Set(['open-portal', 'copy', 'copy-png', 'select-all', 'fit', 'grid', 'sketchy']);
     return all.filter((item) => item.kind === 'separator' || allowed.has(item.id));
-  }, [selectedIds, elements, state.canvasPoint, renderMode, showGrid, snapToGrid, snapToObjects, editable]);
+  }, [
+    selectedIds,
+    elements,
+    pickedCells,
+    state.canvasPoint,
+    renderMode,
+    showGrid,
+    snapToGrid,
+    snapToObjects,
+    editable,
+  ]);
 
   // Keep the menu inside the canvas area
   useLayoutEffect(() => {

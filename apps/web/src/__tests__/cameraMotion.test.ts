@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '@mavisdraw/types';
-import { createCameraMotion } from '../components/canvas/cameraMotion';
+import { createCameraMotion, panInto } from '../components/canvas/cameraMotion';
 import { wasAllInView } from '../components/canvas/keepInView';
 import { shiftClearOf } from '../layout/placement';
 import type { MavisElement } from '@mavisdraw/types';
@@ -61,6 +61,19 @@ describe('camera motion', () => {
     tick(200);
     await second;
     expect(view.zoom).toBe(3);
+  });
+});
+
+describe('bringing a cell into view', () => {
+  const view = { zoom: 2, scrollX: 0, scrollY: 0 };
+  const area = { left: 60, top: 0, right: 800, bottom: 600 };
+  const box = (x: number, y: number, width = 100) => ({ x, y, width, height: 40 });
+  it('pans just as far as it takes', () => {
+    expect(panInto(view, box(100, 100), area)).toBe(view);
+    expect(panInto(view, box(10, 100), area)).toEqual({ ...view, scrollX: 64 });
+    expect(panInto(view, box(350, 290), area)).toEqual({ ...view, scrollX: -124, scrollY: -84 });
+    // Wider than the screen: where its words begin
+    expect(panInto(view, box(100, 100, 900), area)).toEqual({ ...view, scrollX: -116 });
   });
 });
 

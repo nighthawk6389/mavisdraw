@@ -1,4 +1,4 @@
-import { formatOf } from '@mavisdraw/math';
+import { formatOf, TABLE } from '@mavisdraw/math';
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isStickyNote, PATTERN_TONES } from './stencils.js';
 
@@ -145,6 +145,11 @@ export function dressElement<T extends MavisElement>(
         };
       });
     }
+  } else if (el.type === 'table') {
+    // (Its cells' own colours are for whoever draws them: `styleColor`)
+    if (stroke === INK || stroke === TABLE.stroke) changes.strokeColor = BOARD_INK.outline;
+    else if (BOARD_STROKES[stroke]) changes.strokeColor = BOARD_STROKES[stroke];
+    if (BOARD_FILLS[fill]) changes.backgroundColor = BOARD_FILLS[fill];
   } else if (LINES.has(el.type)) {
     const plain = theme === 'dark' ? DARK_CONNECTOR : BOARD_INK.connector;
     const color = stroke === INK ? plain : BOARD_STROKES[stroke];
@@ -176,7 +181,7 @@ export function dressElement<T extends MavisElement>(
 export function castsShadow(el: MavisElement, style: CanvasStyle): boolean {
   if (el.backgroundColor === 'transparent' || el.fillStyle === 'none') return false;
   return (
-    (style === 'board' && (CARDS.has(el.type) || el.type === 'portal')) ||
+    (style === 'board' && (CARDS.has(el.type) || el.type === 'portal' || el.type === 'table')) ||
     isStickyNote(el as RectangleElement)
   );
 }

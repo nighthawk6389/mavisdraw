@@ -70,6 +70,13 @@ export const FrameIcon = () => (
   </Icon>
 );
 
+export const TableIcon = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9.5h18M3 14.75h18M12 9.5V20" />
+  </Icon>
+);
+
 export const DatastoreIcon = () => (
   <Icon>
     <ellipse cx="12" cy="5" rx="9" ry="3" />

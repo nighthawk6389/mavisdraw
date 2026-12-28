@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useToolStore, type Tool } from '../../stores/toolStore';
-import { describeSelection } from './keyboardSelection';
+import { useCellStore } from '../../stores/cellStore';
+import { pickedCells } from '../../editor/cells';
+import { describeCells, describeSelection } from './keyboardSelection';
 
 const TOOL_NAMES: Record<Tool, string> = {
   select: 'Select',
@@ -21,6 +23,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   portal: 'Nested diagram',
   note: 'Sticky note',
   frame: 'Frame',
+  table: 'Table',
   comment: 'Comment',
 };
 
@@ -45,7 +48,12 @@ export default function CanvasAnnouncer() {
     const offTool = useToolStore.subscribe((s, prev) => {
       if (s.activeTool !== prev.activeTool) say(`${TOOL_NAMES[s.activeTool]} tool`);
     });
+    const offCells = useCellStore.subscribe((s, prev) => {
+      const cells = s.picked && s.picked !== prev.picked ? pickedCells() : null;
+      if (cells) say(describeCells(cells));
+    });
     return () => {
+      offCells();
       offSelection();
       offTool();
       if (timer) clearTimeout(timer);

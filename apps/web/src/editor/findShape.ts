@@ -1,6 +1,8 @@
 import type { Diagram, MavisElement } from '@mavisdraw/types';
 import { nameIn } from '@mavisdraw/llm';
+import { isTable, parseCellTextId, tableWords } from '@mavisdraw/math';
 import { getCanvasController } from '../components/canvas/canvasController';
+import { pickCell } from './cells';
 import { loadDiagramElements } from '../services/diagramSync';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
@@ -14,6 +16,8 @@ export function labelOf(
   if (el.type === 'portal') return el.label || null;
   if (el.type === 'frame') return el.name?.trim() || null;
   if (el.type === 'text') return el.containerId ? null : el.text;
+  // (By its titles; the palette looks in every cell)
+  if (isTable(el)) return (tableWords(el)[0] ?? []).filter((w) => w.trim()).join(', ') || null;
   for (const b of el.boundElements) {
     if (b.type !== 'text') continue;
     const t = elements.get(b.id);
@@ -61,7 +65,7 @@ export function loadEveryLevel(): void {
   }
 }
 
-/** Open a diagram on one of its shapes, selected. Just the diagram, if the shape is gone. */
+/** Open a diagram on one of its shapes (or a table's cell), selected. Just the diagram, if it's gone. */
 export async function goToShape(diagramId: string, shapeId: string): Promise<void> {
   const diagrams = useDiagramStore.getState();
   if (!diagrams.diagrams.has(diagramId)) return;
@@ -70,12 +74,14 @@ export async function goToShape(diagramId: string, shapeId: string): Promise<voi
   // Someone who went on elsewhere while it loaded isn't brought back
   if (useDiagramStore.getState().activeDiagramId !== diagramId) return;
   const { elements } = useElementsStore.getState();
-  const found = elements.get(shapeId);
+  const inTable = parseCellTextId(shapeId);
+  const found = elements.get(inTable?.tableId ?? shapeId);
   if (!found || found.isDeleted || found.diagramId !== diagramId) return;
   // Labels are found by text, but the shape is what gets selected
   const holder =
     found.type === 'text' && found.containerId ? elements.get(found.containerId) : null;
   useSelectionStore.getState().select((holder ?? found).id);
+  if (inTable && isTable(found)) pickCell(found, inTable.cell);
   // Let the canvas pick up the new diagram before zooming
   await new Promise((r) => requestAnimationFrame(r));
   getCanvasController()?.zoomToSelection();

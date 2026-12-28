@@ -17,7 +17,13 @@ import { useToolStore } from '../../stores/toolStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { getVisualBounds, unionVisualBounds } from './HitTesting';
 import { shiftToKeepInView, wasAllInView } from './keepInView';
-import { createCameraMotion, FRAME_MS, ZOOM_MS, type CameraMotion } from './cameraMotion';
+import {
+  createCameraMotion,
+  FRAME_MS,
+  panInto,
+  ZOOM_MS,
+  type CameraMotion,
+} from './cameraMotion';
 import { useUIStore } from '../../stores/uiStore';
 import { useLayerStore } from '../../stores/layerStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -36,7 +42,18 @@ import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
 import { cssFont, onFontsLoaded, whenFontsReady } from '../../utils/fonts';
 import { listLines } from '../../utils/textLayout';
-import { CONNECTOR_LABEL_WIDTH, linkInk } from '@mavisdraw/math';
+import {
+  cellAt,
+  cellBeside,
+  cellKey,
+  cellText,
+  changeCells,
+  CONNECTOR_LABEL_WIDTH,
+  isTable,
+  linkInk,
+  parseCellTextId,
+  type CellRef,
+} from '@mavisdraw/math';
 import { isLinear } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
@@ -74,6 +91,7 @@ import type {
   Viewport,
   LinearElement,
   MavisElement,
+  TableElement,
   TextElement,
   PortalElement,
   RenderMode,
@@ -87,6 +105,20 @@ import CanvasAnnouncer from './CanvasAnnouncer';
 import TextFormatBar from '../toolbar/TextFormatBar';
 import { RichTextField } from '../../editor/richTextField';
 import { fittedText, isBlank, writtenChange } from '../../editor/textFormat';
+import {
+  cellAfter,
+  fitTracks,
+  isTitle,
+  openTable,
+  pickCell,
+  pickedBoxes,
+  pickedCells,
+  pickedIn,
+  showCell,
+} from '../../editor/cells';
+import { forgetMeasuredCells } from '../../utils/tableFit';
+import { useCellStore } from '../../stores/cellStore';
+import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
 
@@ -178,7 +210,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // a drag doesn't re-render this component on every pointer move. Only the
   // element being text-edited is watched (its editor overlay follows it).
   const editingElement = useElementsStore((s) =>
-    textEditState ? s.elements.get(textEditState.elementId) : undefined,
+    textEditState ? s.getElementById(textEditState.elementId) : undefined,
   );
   const addElement = useElementsStore((s) => s.addElement);
   const updateElement = useElementsStore((s) => s.updateElement);
@@ -364,6 +396,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const hidden = new Set(layers.filter((l) => !l.isVisible).map((l) => l.id));
     const locked = new Set(layers.filter((l) => l.isLocked).map((l) => l.id));
     const diagramId = activeDiagramIdRef.current;
+    const editingCell = editingId ? parseCellTextId(editingId) : null;
     const els: MavisElement[] = [];
     for (const el of useElementsStore.getState().elements.values()) {
       if (el.isDeleted || el.diagramId !== diagramId) continue;
@@ -371,7 +404,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (known.has(el.layerId) && hidden.has(el.layerId)) continue;
       if (excludeLockedLayers && locked.has(el.layerId)) continue;
       if (el.id === editingId) continue;
-      const shown = el.id === namingId && el.type === 'frame' ? { ...el, name: '' } : el;
+      const shown =
+        el.id === namingId && el.type === 'frame'
+          ? { ...el, name: '' }
+          : el.id === editingCell?.tableId && isTable(el)
+            ? withoutWords(el, editingCell.cell)
+            : el;
       els.push(erasing?.ids.has(el.id) ? fadedForEraser(shown) : shown);
     }
     const result = sortByStacking(els);
@@ -474,6 +512,15 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       );
       editorOpenedByPressRef.current = true;
 
+      // A table's cell: it's picked too, and stays so once it's written
+      const inTable = parseCellTextId(element.id);
+      if (inTable && isTable(container ?? undefined)) {
+        const { selectedIds: selection, select: selectOnly } = useSelectionStore.getState();
+        if (selection.size !== 1 || !selection.has(container!.id)) selectOnly(container!.id);
+        pickCell(container as TableElement, inTable.cell);
+        showCell(container as TableElement, inTable.cell);
+      }
+
       // Connectors: edit the existing label or start a new one at the midpoint
       if (element.type === 'arrow' || element.type === 'line') {
         const existing = element.boundElements
@@ -534,7 +581,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (!id || !field) return;
       const value = field.value();
       const store = useElementsStore.getState();
-      const el = store.elements.get(id);
+      const el = store.getElementById(id);
       if (!el || el.isDeleted || el.type !== 'text') return;
       const same = el.text === value.text && JSON.stringify(el.runs) === JSON.stringify(value.runs);
       if (!same) store.updateElementSilent(id, writtenChange(el, value) as Partial<MavisElement>);
@@ -570,7 +617,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       streamTimerRef.current = null;
     }
 
-    if (blank && textEditState.isNew) {
+    const inTable = parseCellTextId(textEditState.elementId);
+    if (blank && inTable) {
+      // A cell is there with or without words
+      const empty = { text: '', runs: undefined } as Partial<MavisElement>;
+      commit(() => store.updateElementSilent(textEditState.elementId, empty));
+    } else if (blank && textEditState.isNew) {
       // Nothing typed: the draft never existed
       commit(() => store.discardElements([textEditState.elementId]));
     } else if (blank) {
@@ -591,7 +643,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const shapeId =
         (edited?.type === 'text' ? (edited as TextElement).containerId : null) ??
         textEditState.shapeId;
-      if (shapeId) renameEverywhere(shapeId);
+      if (shapeId && !inTable) renameEverywhere(shapeId);
     }
 
     setTextEditState(null);
@@ -969,6 +1021,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     // Repaint once the bundled hand-drawn font has loaded
     const redrawText = () => {
       renderer.clearTextLayoutCache();
+      forgetMeasuredCells();
       renderer.invalidateStatic(true);
     };
     whenFontsReady().then(redrawText);
@@ -994,6 +1047,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.frameTarget = mgr?.getFrameTarget() ?? null;
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
+        state.pickedCells = pickedNow();
         return state;
       },
     );
@@ -1110,6 +1164,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         probe.zoomToFit(bounds, w, h, margin, { ...frame, maxZoom: Math.min(1.5, vp.zoom) });
         void motion.glideTo(probe.getViewport(), FRAME_MS);
       },
+      panInto: (bounds) => {
+        const { width: w, height: h } = containerSize();
+        const { left = 0, right = 0 } = fitFrame(container, w);
+        const from = motion.destination();
+        const to = panInto(from, bounds, { left, top: 0, right: w - right, bottom: h });
+        if (to !== from) void motion.glideTo(to, ZOOM_MS);
+      },
       centerOn: (point: Point) => {
         const { width: w, height: h } = containerSize();
         const vp = renderer.getViewport().getViewport();
@@ -1122,12 +1183,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           FRAME_MS,
         );
       },
+      grab: (id, press) => grabRef.current(id, press),
       openPortal: (portalId: string) => {
         const portal = useElementsStore.getState().elements.get(portalId);
         if (portal) handlePortalDrillDownRef.current(portal);
       },
       editLabel: (elementId: string, typed?: string) => {
-        const el = useElementsStore.getState().elements.get(elementId);
+        const el = useElementsStore.getState().getElementById(elementId);
         if (!el || el.isDeleted || el.isLocked) return;
         // Typed onto the selection: the words replace what was there
         replaceOnOpenRef.current = typed !== undefined;
@@ -1307,6 +1369,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           const { presenting, following } = usePresentStore.getState();
           return presenting || following || !usePermissionStore.getState().canEdit;
         },
+        pickedCell: (table) => pickedIn(table)?.from ?? null,
+        pickCells: (table, from, to) => pickCell(table, from, to),
+        fitTrack: (table, axis, id) => fitTracks(table, axis, [id]),
         notify: (message) => toast(message, 'info'),
         offerShapeAtEnd: (connectorId, at) => {
           const screen = renderer.getViewport().canvasToScreen(at.x, at.y);
@@ -1494,7 +1559,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // Teammates see who is typing into what
   useEffect(() => {
     if (!textEditState) return;
-    const el = useElementsStore.getState().elements.get(textEditState.elementId);
+    const el = useElementsStore.getState().getElementById(textEditState.elementId);
     const target =
       (el?.type === 'text' ? (el as TextElement).containerId : null) ?? textEditState.elementId;
     const collab = useCollaborationStore.getState();
@@ -1506,7 +1571,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // rather than floating over nothing, and what was typed can be put back
   const editingContainerGone = useElementsStore((s) => {
     if (!textEditState) return false;
-    const label = s.elements.get(textEditState.elementId);
+    const label = s.getElementById(textEditState.elementId);
     if (!label || label.isDeleted) return true;
     const containerId = label.type === 'text' ? (label as TextElement).containerId : null;
     const container = containerId ? s.elements.get(containerId) : undefined;
@@ -1524,7 +1589,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       streamTimerRef.current = null;
     }
     const labelId = textEditState.elementId;
-    const label = useElementsStore.getState().elements.get(labelId) as TextElement | undefined;
+    // (A cell whose row or column is gone has nowhere to go back to)
+    const label = useElementsStore.getState().getElementById(labelId) as TextElement | undefined;
     const containerId = label?.containerId ?? null;
     setTextEditState(null);
     toast(
@@ -1583,6 +1649,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     if (isNew || replaceOnOpenRef.current) field.selectAll();
     else field.toEnd();
     replaceOnOpenRef.current = false;
+    // An empty title starts in bold, as the others are
+    const inTable = parseCellTextId(elementId);
+    const table = inTable && useElementsStore.getState().elements.get(inTable.tableId);
+    if (label && !label.text && isTable(table ?? undefined)) {
+      if (isTitle(table as TableElement, inTable!.cell)) field.setLook({ bold: true });
+    }
     // What was typed while the editor was opening
     if (typedAhead) field.insertText(typedAhead);
     return () => {
@@ -1732,6 +1804,23 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     [getCanvasOffset, textEditState, finalizeTextEdit, startEdgeScroll, applyCursor],
   );
 
+  // A press on something of an element's outside the canvas (a table's
+  // corner): the canvas takes the pointer from there, and it's a drag
+  const grabRef = useRef<(id: string, press: PointerEvent) => void>(() => undefined);
+  grabRef.current = (id, press) => {
+    const canvas = interactiveCanvasRef.current;
+    const mgr = interactionRef.current;
+    if (!canvas || !mgr || activePointersRef.current.size > 0) return;
+    if (textEditState) finalizeTextEdit();
+    const pos = getCanvasOffset(press);
+    canvas.setPointerCapture(press.pointerId);
+    canvas.focus({ preventScroll: true });
+    activePointersRef.current.set(press.pointerId, pos);
+    useElementsStore.getState().beginHistoryBatch();
+    mgr.grab(id, pos.x, pos.y, press.pointerType);
+    startEdgeScroll();
+  };
+
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       const mgr = interactionRef.current;
@@ -1805,6 +1894,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           useSelectionStore.getState().clearSelection();
         }
         const canvasPoint = rendererRef.current!.getViewport().screenToCanvas(pos.x, pos.y);
+        pickCellForMenu(hit, canvasPoint);
         lastPointerCanvasRef.current = canvasPoint;
         setContextMenu({ x: pos.x, y: pos.y, canvasPoint, onElement: !!hit });
       }
@@ -1975,6 +2065,29 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           return;
         }
       }
+      // In a table: Tab goes on to the next cell (Shift: back), Enter to the
+      // one below; Shift+Enter, or Enter in a list, is a new line
+      const inTable = textEditState && parseCellTextId(textEditState.elementId);
+      const onwards =
+        (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) ||
+        (e.key === 'Enter' && !e.shiftKey && !textFieldRef.current?.format().list);
+      if (inTable && onwards) {
+        e.preventDefault();
+        e.stopPropagation();
+        finalizeTextEdit();
+        const table = openTable();
+        if (!table) return;
+        const next =
+          e.key === 'Tab'
+            ? cellAfter(table, inTable.cell, e.shiftKey)
+            : cellBeside(table, inTable.cell, 1, 0);
+        // (Nothing further that way: it stays picked)
+        if (!next || (next.row === inTable.cell.row && next.column === inTable.cell.column)) return;
+        // (After the last cell, in a row that wasn't there a moment ago)
+        const text = cellText(openTable() ?? table, next);
+        if (text) startTextEditing(text, false);
+        return;
+      }
       // Tab on a sticky note: another beside it, ready to write on (Miro)
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && textEditState) {
         const { elements } = useElementsStore.getState();
@@ -2006,6 +2119,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
     if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+    // (From cell to cell while a table's are picked: hooks/useKeyboard.ts)
+    if (pickedCells()) return;
     const shapes = tabbableShapes(computeElementList(true));
     const next = nextTabStop(shapes, useSelectionStore.getState().selectedIds, e.shiftKey);
     if (!next) {
@@ -2061,6 +2176,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const onConnector = !!container && isLinear(container);
     const vertical = textEl.verticalAlign ?? 'top';
     const ink = shownInk(textEl.strokeColor, 'stroke', isNote(container));
+    // Written on it as it is, not on a form: a note's paper, a table's cell
+    const onPaper = isNote(container) || isTable(container);
 
     return {
       frame: {
@@ -2099,10 +2216,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         outline: 'none',
         // An edge that takes no room: the text wraps at exactly the label's width
         border: 'none',
-        boxShadow: isNote(container) ? 'none' : '0 0 0 1px rgba(37, 99, 235, 0.4)',
+        boxShadow: onPaper ? 'none' : '0 0 0 1px rgba(37, 99, 235, 0.4)',
         borderRadius: '2px',
-        // A note's paper shows through: writing on it, not on a form
-        background: isNote(container) ? 'transparent' : 'rgba(255, 255, 255, 0.8)',
+        background: onPaper ? 'transparent' : 'rgba(255, 255, 255, 0.8)',
         padding: '0',
         margin: '0',
         // Wrapped at the label's width like the canvas (long words kept whole)
@@ -2177,6 +2293,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       <CanvasAnnouncer />
       <LinkLayer editingId={textEditState?.elementId ?? null} />
       <CommentLayer />
+      {!presenting && !comparing && canEdit && !contextMenu && (
+        <TableControls canvasRef={containerRef} onMenu={openSelectionMenu} />
+      )}
       <CursorOverlay />
       {/* Editing controls; a presentation shows the map alone */}
       {!presenting && (
@@ -2241,6 +2360,40 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 }
 
 // ─── Utility ──────────────────────────────────────────────────
+
+/** A table as it's drawn while one of its cells is written in: the editor shows those words. */
+function withoutWords(table: TableElement, cell: CellRef): TableElement {
+  const key = cellKey(cell.row, cell.column);
+  if (!table.cells[key]?.text) return table;
+  return { ...table, ...changeCells(table, { [key]: { text: '', runs: undefined } }) };
+}
+
+/** A right-click on a table is on the cell there, unless it's one of those picked. */
+function pickCellForMenu(hit: MavisElement | null, at: Point): void {
+  const table = openTable();
+  if (!table || hit?.id !== table.id) return;
+  const cell = cellAt(table, at.x - table.x, at.y - table.y);
+  const picked = pickedIn(table);
+  if (!cell || (picked?.rows.includes(cell.row) && picked.columns.includes(cell.column))) return;
+  pickCell(table, cell);
+}
+
+/** The picked cells' boxes: the same object until they, or their table, change. */
+const pickedNow = (() => {
+  let from: { table: TableElement; picked: unknown } | null = null;
+  let boxes: ReturnType<typeof pickedBoxes> = null;
+  return () => {
+    const { picked } = useCellStore.getState();
+    const table = picked ? openTable() : null;
+    if (!table) return (from = null);
+    if (from?.table !== table || from.picked !== picked) {
+      from = { table, picked };
+      const cells = pickedIn(table);
+      boxes = cells && pickedBoxes(cells);
+    }
+    return boxes;
+  };
+})();
 
 /** A colour of the text being written, as the canvas draws it for this person now. */
 function shownInk(color: string, role: 'stroke' | 'fill', onNote: boolean): string {

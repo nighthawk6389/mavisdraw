@@ -1,4 +1,5 @@
 import type { Bounds, Point } from '@mavisdraw/types';
+import { TABLE } from '@mavisdraw/math';
 import { STICKY_NOTE } from '@mavisdraw/export/library';
 
 /**
@@ -187,6 +188,8 @@ export function defaultShapeSize(type: string): { width: number; height: number 
       return { ...STICKY_NOTE.size };
     case 'frame':
       return { width: 480, height: 320 };
+    case 'table':
+      return { width: 3 * TABLE.column, height: 3 * TABLE.row };
     default:
       // A service / component box: wider than tall, room for a two-word label
       return { width: 160, height: 80 };

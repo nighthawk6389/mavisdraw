@@ -550,7 +550,7 @@ export function hitTestElement(canvasPoint: Point, element: MavisElement, elemen
 }
 
 /** Shapes whose inside is part of them even without a fill (cards, pictures). */
-const SOLID_TYPES = new Set(['image', 'portal', 'text']);
+const SOLID_TYPES = new Set(['image', 'portal', 'text', 'table']);
 
 /**
  * Does the eraser, at `point` with `radius` (canvas units), touch this
@@ -834,7 +834,7 @@ export interface SelectionFrame {
   /** Unrotated box; drawn rotated by `angle` around its centre. */
   bounds: Bounds;
   angle: number;
-  /** Can't be turned (a frame is among it): no rotation handle. */
+  /** Can't be turned (a frame or a table is among it): no rotation handle. */
   upright?: boolean;
 }
 
@@ -849,7 +849,7 @@ export function selectionFrame(selected: MavisElement[]): SelectionFrame | null 
   }
   const bounds = selectionFrameBounds(live);
   if (!bounds) return null;
-  return live.some((el) => el.type === 'frame')
+  return live.some((el) => el.type === 'frame' || el.type === 'table')
     ? { bounds, angle: 0, upright: true }
     : { bounds, angle: 0 };
 }
@@ -1076,6 +1076,7 @@ const BINDABLE_TYPES = new Set([
   'queue',
   'portal',
   'image',
+  'table',
 ]);
 
 /** Can connectors attach to it (shapes and pictures, not lines or text)? */

@@ -574,5 +574,13 @@ export function cellFill(table: TableElement, cell: CellRef): string {
   const own = table.cells?.[cellKey(cell.row, cell.column)]?.backgroundColor;
   if (own) return own;
   const titles = table.rows[cell.row]?.header || table.columns[cell.column]?.header;
-  return titles ? TABLE.header : table.backgroundColor;
+  return titles ? titleFill(table.backgroundColor) : table.backgroundColor;
+}
+
+/** Titles stand out from the rest: grey on white, a deeper shade of a coloured table. */
+function titleFill(background: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(background) || /^#f{6}$/i.test(background)) return TABLE.header;
+  const n = parseInt(background.slice(1), 16);
+  const shade = [16, 8, 0].map((bits) => Math.round(((n >> bits) & 255) * 0.88));
+  return `#${shade.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }

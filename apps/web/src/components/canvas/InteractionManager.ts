@@ -1,9 +1,30 @@
-import type { MavisElement, Point, Bounds, LinearElement, TextElement } from '@mavisdraw/types';
+import type {
+  MavisElement,
+  Point,
+  Bounds,
+  LinearElement,
+  TableElement,
+  TextElement,
+} from '@mavisdraw/types';
 import type { Tool } from '../../stores/toolStore';
 import { anchoredPoint, labelledShapeMinHeight } from '../../stores/elementBindings';
 import { outlineSpot } from '../../stores/shapeOutline';
 import { wrappedTextHeight } from '../../utils/textLayout';
-import { isFrame, withFrameContents, withoutFrameContents } from '@mavisdraw/math';
+import { fitTable } from '../../utils/tableFit';
+import {
+  cellAt,
+  cellText,
+  dividerAt,
+  isFrame,
+  isTable,
+  resizeTracks,
+  scaleTable,
+  tableLayout,
+  withFrameContents,
+  withoutFrameContents,
+  type Axis,
+  type CellRef,
+} from '@mavisdraw/math';
 import type { ViewportManager } from './ViewportManager';
 import {
   hitTestElements,
@@ -92,6 +113,10 @@ export type InteractionMode =
   | 'dragging-elbow-segment'
   /** A connector's label slid along it. */
   | 'sliding-label'
+  /** A line between two of a table's rows or columns, dragged. */
+  | 'sizing-track'
+  /** Dragging over a table's cells picks them. */
+  | 'picking-cells'
   | 'erasing'
   | 'lasso'
   /** A connector drawn point by point: click, click…; double-click, Enter or Escape ends it. */
@@ -209,6 +234,12 @@ export interface InteractionCallbacks {
    * to put at its loose end (Lucidchart, Miro). `at`: the end, canvas units.
    */
   offerShapeAtEnd?: (connectorId: string, at: Point) => void;
+  /** The cell typing goes into in this table, if cells are picked in it. */
+  pickedCell?: (table: TableElement) => CellRef | null;
+  /** Pick a table's cells, from one to another. */
+  pickCells?: (table: TableElement, from: CellRef, to: CellRef) => void;
+  /** A double-click on the line after a row or column: as large as its words. */
+  fitTrack?: (table: TableElement, axis: Axis, id: string) => void;
   /** A click on one of a shape's add-next arrows: the next shape that way, joined to it. */
   addConnectedShape?: (sourceId: string, direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }) => void;
   onPortalCreated?: (portalElement: MavisElement) => void;
@@ -223,6 +254,7 @@ const SHAPE_TOOLS = new Set<Tool>([
   'shape',
   'note',
   'frame',
+  'table',
   'line',
   'arrow',
   'freedraw',
@@ -241,6 +273,8 @@ const sizeLabel = (width: number, height: number) =>
 
 /** Shapes that take a label inside them. */
 const LABELLED_TYPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+/** How near the line between two rows or columns takes hold of it (screen px). */
+const DIVIDER_PX = 4;
 /** Connection dots: where they answer a press, and how near a shape shows them (screen px). */
 const ANCHOR_HIT_PX = 10;
 const ANCHOR_PROXIMITY_PX = 30;
@@ -258,6 +292,7 @@ const BOX_TOOLS = new Set<Tool>([
   'portal',
   'note',
   'frame',
+  'table',
 ]);
 
 /** Direction each handle pulls in, degrees clockwise from "right" (y points down). */
@@ -366,6 +401,12 @@ export class InteractionManager {
   private pendingSelectOnly: string[] | null = null;
   /** The press landed on empty space inside the selection frame. */
   private pressedOnFrame = false;
+  /** The selected table's cell under this press: a click picks it (or, picked, writes in it). */
+  private pressedCell: CellRef | null = null;
+  /** Where the cells being picked by dragging start. */
+  private pickingFrom: CellRef | null = null;
+  /** The row or column being sized, and its table as the press found it. */
+  private sizing: { table: TableElement; axis: Axis; id: string } | null = null;
   /** Where a shape being drawn started (snapped). */
   private creationOrigin: Point = { x: 0, y: 0 };
   /** When a point-by-point connector was finished (its closing double-click isn't a new one). */
@@ -560,6 +601,8 @@ export class InteractionManager {
     const target = this.connectTarget();
     const selected = this.callbacks.getSelectedIds();
     if (target && selected.has(target.id) && selected.size > 1) return null;
+    // (A selected table has its rows' and columns' controls there)
+    if (target && selected.has(target.id) && isTable(target)) return null;
     const zoom = this.callbacks.getViewport().getViewport().zoom;
     return target && offersQuickAdd(target, zoom) ? target : null;
   }
@@ -660,6 +703,8 @@ export class InteractionManager {
       case 'creating':
         return this.dragActive;
       case 'resizing':
+      case 'sizing-track':
+      case 'picking-cells':
       case 'selecting':
       case 'placing-text':
       case 'lasso':
@@ -713,13 +758,27 @@ export class InteractionManager {
 
   // ─── Mouse Events ─────────────────────────────────────────
 
-  onPointerDown(screenX: number, screenY: number, event: PointerDownInfo): void {
-    this.setModifiers(event);
-    this.pointerType = event.pointerType ?? 'mouse';
+  /** A press on something of an element's beside the canvas: a drag from there moves it. */
+  grab(id: string, screenX: number, screenY: number, pointerType: string): void {
+    const canvasPoint = this.pressAt(screenX, screenY, pointerType);
+    this.resetClickTracking();
+    this.selectionAtPress = [id];
+    this.callbacks.select(id);
+    this.mode = 'dragging';
+    const elements = this.callbacks.getElements();
+    this.captureElementPositions(elements, this.callbacks.getSelectedIds(), true);
+    this.startCanvasPoint = canvasPoint;
+    this.callbacks.pushHistory();
+  }
+
+  /** Whatever the last gesture left behind goes; where this one starts, on the canvas. */
+  private pressAt(screenX: number, screenY: number, pointerType = 'mouse'): Point {
+    this.pointerType = pointerType;
     this.dragActive = false;
     this.pendingDeselect = null;
     this.pendingSelectOnly = null;
     this.pressedOnFrame = false;
+    this.pressedCell = null;
     this.duplicateIds = [];
     this.gestureOriginals = new Map();
     this.snapContext = null;
@@ -732,6 +791,13 @@ export class InteractionManager {
     this.startCanvasPoint = canvasPoint;
     this.startScreenPoint = { x: screenX, y: screenY };
     this.lastScreenPoint = { x: screenX, y: screenY };
+    return canvasPoint;
+  }
+
+  onPointerDown(screenX: number, screenY: number, event: PointerDownInfo): void {
+    this.setModifiers(event);
+    const canvasPoint = this.pressAt(screenX, screenY, event.pointerType);
+    const viewport = this.callbacks.getViewport();
 
     if (this.mode === 'polyline') {
       if (event.button === 0 && !this.isSpacePressed) {
@@ -1003,6 +1069,7 @@ export class InteractionManager {
         this.lastClickId = hitElement.id;
         this.lastClickPoint = { x: screenX, y: screenY };
 
+        if (!deep && this.pressTable(hitElement, canvasPoint, zoom, isDoubleClick)) return;
         if (isDoubleClick) {
           this.handleDoubleClick(hitElement, canvasPoint);
           return;
@@ -1098,7 +1165,7 @@ export class InteractionManager {
       if (hitElement && hitElement.type === 'text') {
         this.callbacks.select(hitElement.id);
         this.callbacks.startTextEditing(hitElement, false);
-      } else if (hitElement && this.editLabelOf(hitElement, elements)) {
+      } else if (hitElement && this.editLabelOf(hitElement, elements, canvasPoint)) {
         // editing its label
       } else {
         this.mode = 'placing-text';
@@ -1155,7 +1222,8 @@ export class InteractionManager {
           const selectedIds = this.callbacks.getSelectedIds();
           // Several selected: their handles are there. One on its own shows
           // its arrows like any other, so the next step can follow at once
-          const skip = selectedIds.size > 1 ? selectedIds : new Set<string>();
+          const skip =
+            selectedIds.size > 1 || this.openTable() ? selectedIds : new Set<string>();
           // Anywhere over a shape (or its label) shows its dots and arrows
           // (Miro), not only near its edge; else the shape whose edge is near
           const over =
@@ -1232,6 +1300,28 @@ export class InteractionManager {
           }
         }
         this.applyDrag(canvasPoint);
+        break;
+      }
+
+      case 'sizing-track': {
+        if (!this.dragActive) {
+          const now = { x: screenX, y: screenY };
+          if (!exceedsDragThreshold(this.startScreenPoint, now, this.pointerType)) break;
+          this.dragActive = true;
+          this.callbacks.pushHistory();
+        }
+        this.sizeTrack(canvasPoint);
+        break;
+      }
+
+      case 'picking-cells': {
+        const table = this.openTable();
+        if (!table || !this.pickingFrom) break;
+        const to = cellAt(table, canvasPoint.x - table.x, canvasPoint.y - table.y);
+        if (!to) break;
+        const { row, column } = this.pickingFrom;
+        if (to.row !== row || to.column !== column) this.pressedCell = null;
+        this.callbacks.pickCells?.(table, this.pickingFrom, to);
         break;
       }
 
@@ -1558,10 +1648,32 @@ export class InteractionManager {
             this.callbacks.selectMultiple(this.pendingSelectOnly);
           } else if (this.pressedOnFrame) {
             this.callbacks.clearSelection();
+          } else if (this.pressedCell) {
+            const table = this.openTable();
+            if (table) this.callbacks.pickCells?.(table, this.pressedCell, this.pressedCell);
           }
         }
+        this.pressedCell = null;
         this.endTransformGesture();
         break;
+      }
+
+      case 'sizing-track': {
+        this.sizing = null;
+        this.mode = 'idle';
+        this.callbacks.invalidateStatic();
+        break;
+      }
+
+      case 'picking-cells': {
+        const table = this.openTable();
+        const cell = this.pressedCell;
+        this.pressedCell = null;
+        this.pickingFrom = null;
+        this.mode = 'idle';
+        const text = table && cell && cellText(table, cell);
+        if (text) this.callbacks.startTextEditing(text, false);
+        return;
       }
 
       case 'resizing': {
@@ -1908,6 +2020,12 @@ export class InteractionManager {
       this.callbacks.updateElementSilent(id, back as Partial<LinearElement>);
       this.rebindingOriginal = null;
     }
+    if (mode === 'sizing-track' && this.sizing && this.dragActive) {
+      const { id, rows, columns } = this.sizing.table;
+      this.callbacks.updateElementSilent(id, { rows, columns } as Partial<MavisElement>);
+    }
+    this.sizing = null;
+    this.pickingFrom = null;
     if (mode === 'moving-waypoint') restorePoints(this.movingWaypointArrowId, this.waypointOriginalPoints);
     if (mode === 'resizing' && this.resizeLabelFonts) {
       // Labels scaled with the shapes go back to their size of type
@@ -1958,6 +2076,7 @@ export class InteractionManager {
     this.pendingDeselect = null;
     this.pendingSelectOnly = null;
     this.pressedOnFrame = false;
+    this.pressedCell = null;
     this.callbacks.endSelectionBox();
     this.callbacks.invalidateStatic();
   }
@@ -2074,7 +2193,7 @@ export class InteractionManager {
     }
 
     // For shapes without groups (or already entered groups), edit the label
-    this.editLabelOf(element, this.callbacks.getElements());
+    this.editLabelOf(element, this.callbacks.getElements(), canvasPoint);
   }
 
   /**
@@ -2108,8 +2227,16 @@ export class InteractionManager {
    * shape stays selected, so Delete or the arrow keys act on it, not on its
    * label. False if the element doesn't take a label.
    */
-  private editLabelOf(element: MavisElement, elements: MavisElement[]): boolean {
+  private editLabelOf(element: MavisElement, elements: MavisElement[], at?: Point): boolean {
     if (element.isLocked) return false;
+    if (isTable(element)) {
+      const cell = at && cellAt(element, at.x - element.x, at.y - element.y);
+      const text = cell && cellText(element, cell);
+      if (!text) return false;
+      this.callbacks.select(element.id);
+      this.callbacks.startTextEditing(text, false);
+      return true;
+    }
     if (element.type === 'arrow' || element.type === 'line') {
       this.callbacks.select(element.id);
       this.callbacks.startTextEditing(element, false);
@@ -2132,6 +2259,80 @@ export class InteractionManager {
     }
     this.callbacks.startTextEditing(element, true);
     return true;
+  }
+
+  // ─── Tables ────────────────────────────────────────────────
+
+  /** The one table selected, when it can be changed. */
+  private openTable(): TableElement | null {
+    const selected = this.callbacks.getSelectedIds();
+    if (selected.size !== 1 || this.callbacks.isReadOnly?.()) return null;
+    const [id] = Array.from(selected);
+    const table = this.callbacks.getElements().find((e) => e.id === id);
+    return isTable(table) && !table.isLocked ? table : null;
+  }
+
+  /** The line between two rows or columns of it under a point. */
+  private dividerUnder(table: TableElement, point: Point, zoom: number) {
+    const reach = DIVIDER_PX / Math.max(0.1, zoom);
+    return dividerAt(table, point.x - table.x, point.y - table.y, reach);
+  }
+
+  /**
+   * A press on the selected table: on a line between rows or columns, to
+   * size them (twice: to fit their words); in a cell, once cells are being
+   * picked, to pick from there. False when it's for the table as a whole.
+   */
+  private pressTable(
+    hit: MavisElement,
+    point: Point,
+    zoom: number,
+    isDoubleClick: boolean,
+  ): boolean {
+    const table = this.openTable();
+    if (!table || hit.id !== table.id) return false;
+    const divider = this.dividerUnder(table, point, zoom);
+    if (divider) {
+      this.sizing = { table, ...divider };
+      if (isDoubleClick) {
+        this.resetClickTracking();
+        this.callbacks.fitTrack?.(table, divider.axis, divider.id);
+        return true;
+      }
+      this.mode = 'sizing-track';
+      return true;
+    }
+    if (isDoubleClick) return false;
+    const cell = cellAt(table, point.x - table.x, point.y - table.y);
+    const picked = this.callbacks.pickedCell?.(table);
+    if (!cell || (!picked && this.mods.shiftKey)) return false;
+    if (!picked) {
+      // The first click picks the table, the next a cell in it (unless it's dragged)
+      this.pressedCell = cell;
+      return false;
+    }
+    this.mode = 'picking-cells';
+    // Pressed again, the one picked is written in
+    this.pressedCell =
+      !this.mods.shiftKey && picked.row === cell.row && picked.column === cell.column ? cell : null;
+    this.pickingFrom = this.mods.shiftKey ? picked : cell;
+    this.callbacks.pickCells?.(table, this.pickingFrom, cell);
+    return true;
+  }
+
+  /** Make the pressed row or column as large as the pointer says. */
+  private sizeTrack(point: Point): void {
+    const { table, axis, id } = this.sizing!;
+    const now = this.openTable();
+    const field = axis === 'row' ? 'rows' : 'columns';
+    if (!now?.[field][id]) return;
+    const track = tableLayout(table)[field].find((t) => t.id === id)!;
+    const edge = axis === 'row' ? point.y - table.y : point.x - table.x;
+    const grabbed =
+      axis === 'row' ? this.startCanvasPoint.y - table.y : this.startCanvasPoint.x - table.x;
+    const size = Math.round(track.size + edge - grabbed);
+    this.callbacks.updateElementSilent(table.id, resizeTracks(now, axis, [id], size));
+    this.callbacks.invalidateStatic();
   }
 
   // ─── Creating ──────────────────────────────────────────────
@@ -2375,6 +2576,12 @@ export class InteractionManager {
     }
     if (!keepTool && !locked) {
       this.callbacks.resetToSelect();
+    }
+    // …and a table for filling in, from its first cell
+    if (!locked && isTable(element)) {
+      const first = cellAt(element, 0, 0);
+      const text = first && cellText(element, first);
+      if (text) this.callbacks.startTextEditing(text, false);
     }
   }
 
@@ -2634,6 +2841,7 @@ export class InteractionManager {
     this.pendingDeselect = null;
     this.pendingSelectOnly = null;
     this.pressedOnFrame = false;
+    this.pressedCell = null;
     this.callbacks.invalidateStatic();
   }
 
@@ -2892,6 +3100,12 @@ export class InteractionManager {
       const handle = hitTestTransformHandle(canvasPoint, frame, zoom);
       if (handle?.kind === 'rotate') return 'grab';
       if (handle) return resizeCursor(handle.handle, frame.angle);
+      const table = isTable(hit) ? this.openTable() : null;
+      if (table && table.id === hit?.id) {
+        const divider = this.dividerUnder(table, canvasPoint, zoom);
+        if (divider) return divider.axis === 'row' ? 'row-resize' : 'col-resize';
+        if (this.callbacks.pickedCell?.(table)) return 'cell';
+      }
     }
     if (hit) return hit.isLocked ? 'not-allowed' : 'move';
     if (frame && !hasLocked && this.frameContains(frame, canvasPoint, zoom)) return 'move';
@@ -3021,7 +3235,7 @@ export class InteractionManager {
     const isFreeText = (el: MavisElement) => el.type === 'text' && !(el as TextElement).containerId;
     const allImages = originals.length > 0 && originals.every((el) => el.type === 'image');
     const allText = originals.length > 0 && originals.every(isFreeText);
-    const noFlip = originals.some((el) => el.type === 'image' || isFreeText(el));
+    const noFlip = originals.some((el) => el.type === 'image' || isTable(el) || isFreeText(el));
     // A turned shape among several can only be scaled exactly the same both
     // ways (any other scale would shear it): such selections keep proportions
     const anyTurned = originals.length > 1 && originals.some((el) => el.angle);
@@ -3170,6 +3384,16 @@ export class InteractionManager {
           id,
           changes: { x: next.x, y: next.y, ...scaledText(original as TextElement, scale) },
         });
+        continue;
+      }
+      if (isTable(original)) {
+        // Its rows and columns share the change, none too small for its words;
+        // the edge that isn't dragged stays where it is
+        const fitted = fitTable({ ...original, ...scaleTable(original, next.width, next.height) });
+        const { rows, columns, width, height } = fitted;
+        const x = !together && handle.includes('left') ? next.x + next.width - width : next.x;
+        const y = !together && handle.includes('top') ? next.y + next.height - height : next.y;
+        updates.push({ id, changes: { x, y, rows, columns } as Partial<MavisElement> });
         continue;
       }
       if (original && labels.has(id) && !together) {

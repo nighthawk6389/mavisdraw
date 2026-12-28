@@ -10,13 +10,23 @@ import type {
   FrameElement,
   RectangleElement,
   LinearElement,
+  TableElement,
   TextElement,
   TextRun,
   ImageElement,
   PortalElement,
   Point,
 } from '@mavisdraw/types';
-import { FRAME_TITLE, frameInk, frameLinkRoom } from '@mavisdraw/math';
+import {
+  cellBox,
+  cellFill,
+  FRAME_TITLE,
+  frameInk,
+  frameLinkRoom,
+  TABLE,
+  tableLayout,
+  writtenCells,
+} from '@mavisdraw/math';
 import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
@@ -77,6 +87,7 @@ import {
   CARD_SHADOW,
   castsShadow,
   dressElement,
+  styleColor,
   type CanvasStyle,
 } from '../../editor/canvasStyle';
 
@@ -156,6 +167,8 @@ export interface RenderState {
   dotsOnOutline?: boolean;
   /** The frame what's being dragged would go into. */
   frameTarget?: MavisElement | null;
+  /** The cells picked in the selected table, and the one typing goes into. */
+  pickedCells?: { range: Bounds; active: Bounds } | null;
   /** The eraser's recent path, canvas coordinates. */
   eraserTrail?: Point[];
   /** The lasso being drawn, canvas coordinates. */
@@ -454,6 +467,7 @@ export class CanvasRenderer {
         state.selectionLook?.handles,
         state.selectionLook?.measure,
         state.dotsOnOutline,
+        state.pickedCells,
         state.renderMode,
         vp.zoom,
         vp.scrollX,
@@ -849,6 +863,8 @@ export class CanvasRenderer {
       }
     }
 
+    if (state.pickedCells) this.renderPickedCells(ctx, state.pickedCells, vp.zoom);
+
     // Remote user selections (soft-lock borders)
     if (state.remoteSelections && state.remoteSelections.length > 0) {
       for (const remote of state.remoteSelections) {
@@ -1050,6 +1066,9 @@ export class CanvasRenderer {
       case 'frame':
         this.renderFrame(ctx, element, zoom);
         break;
+      case 'table':
+        this.renderTable(ctx, element, renderMode, style);
+        break;
       default:
         this.renderRectangle(ctx, element as unknown as RectangleElement, renderMode);
         break;
@@ -1096,6 +1115,116 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     const shown = fitName(name, width * zoom - frameLinkRoom(frame), (s) => ctx.measureText(s).width);
     if (shown) ctx.fillText(shown, 0, -gap - line / 2);
+    ctx.restore();
+  }
+
+  /**
+   * A table: what's behind its cells, the lines between them and its edge,
+   * then its words. Hand-drawn, only its lines are.
+   */
+  private renderTable(
+    ctx: CanvasRenderingContext2D,
+    table: TableElement,
+    renderMode: RenderMode,
+    style: CanvasStyle,
+  ): void {
+    const { strokeColor, strokeStyle, strokeWidth } = table;
+    const { rows, columns, width, height } = tableLayout(table);
+    const sketchy = renderMode === 'sketchy';
+    const outline = () => {
+      ctx.beginPath();
+      ctx.roundRect(0, 0, width, height, sketchy ? 2 : TABLE.corner);
+    };
+    if (table.backgroundColor !== 'transparent') {
+      // (Where the board's card casts its shadow from: the rest is clipped)
+      outline();
+      ctx.fillStyle = table.backgroundColor;
+      ctx.fill();
+    }
+    ctx.shadowColor = 'transparent';
+    ctx.save();
+    outline();
+    ctx.clip();
+    // Cells next to each other in one colour as one, so no seams show between them
+    for (const row of rows) {
+      let from = 0;
+      columns.forEach((column, i) => {
+        const fill = cellFill(table, { row: row.id, column: column.id });
+        const after = columns[i + 1];
+        if (after && cellFill(table, { row: row.id, column: after.id }) === fill) return;
+        const to = column.start + column.size;
+        if (fill !== 'transparent' && fill !== table.backgroundColor) {
+          ctx.fillStyle = styleColor(fill, 'fill', style);
+          ctx.fillRect(from, row.start, to - from, row.size);
+        }
+        from = to;
+      });
+    }
+    ctx.restore();
+
+    if (strokeWidth > 0) {
+      const lines = [
+        ...columns.slice(1).map((c) => [c.start, 0, c.start, height] as const),
+        ...rows.slice(1).map((r) => [0, r.start, width, r.start] as const),
+      ];
+      if (sketchy) {
+        const options = (line = 0) => ({
+          ...this.buildRoughOptions({ ...table, backgroundColor: 'transparent' }),
+          seed: table.seed + line,
+          // (A long straight line wanders far at a shape's roughness)
+          roughness: Math.min(1, table.roughness),
+          bowing: 0.5,
+        });
+        this.drawRoughShape(ctx, () =>
+          this.roughCanvas.generator.rectangle(0, 0, width, height, options()),
+        );
+        lines.forEach(([x1, y1, x2, y2], i) =>
+          this.drawRoughShape(ctx, () =>
+            this.roughCanvas.generator.line(x1, y1, x2, y2, options(i + 1)),
+          ),
+        );
+      } else {
+        this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
+        ctx.beginPath();
+        for (const [x1, y1, x2, y2] of lines) {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+        }
+        ctx.stroke();
+        outline();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    for (const { cell, text } of writtenCells(table)) {
+      const box = cellBox(table, cell);
+      if (!box) continue;
+      ctx.save();
+      ctx.translate(box.x + TABLE.padX, box.y + TABLE.padY);
+      this.renderText(ctx, this.dress(text, style));
+      ctx.restore();
+    }
+  }
+
+  /** The cells picked in the selected table, and the one that typing goes into. */
+  private renderPickedCells(
+    ctx: CanvasRenderingContext2D,
+    { range, active }: { range: Bounds; active: Bounds },
+    zoom: number,
+  ): void {
+    ctx.save();
+    ctx.fillStyle = CanvasRenderer.ACCENT;
+    ctx.globalAlpha = 0.1;
+    if (range.width > active.width || range.height > active.height) {
+      ctx.fillRect(range.x, range.y, range.width, range.height);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = CanvasRenderer.ACCENT;
+    ctx.lineWidth = 1 / zoom;
+    ctx.strokeRect(range.x, range.y, range.width, range.height);
+    ctx.lineWidth = 2 / zoom;
+    ctx.strokeRect(active.x, active.y, active.width, active.height);
     ctx.restore();
   }
 

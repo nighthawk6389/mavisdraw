@@ -189,6 +189,56 @@ canvas:focus-visible {
   .ui-link-badge {
     @apply pointer-events-auto absolute left-0 top-0 flex size-5 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-accent shadow-sm outline-none transition-colors hover:border-ui-accent hover:bg-ui-accent hover:text-ui-accent-fg focus-visible:ring-2 focus-visible:ring-ui-accent;
   }
+  /* ── Around a selected table (components/table/TableControls.tsx) ── */
+  /* The handle of a row or a column: a bar beside it, easier to hit than it looks */
+  .ui-table-grip {
+    @apply pointer-events-auto absolute touch-none cursor-grab outline-none active:cursor-grabbing;
+  }
+  .ui-table-grip[data-axis='column'] {
+    @apply -top-6 h-[18px];
+  }
+  .ui-table-grip[data-axis='row'] {
+    @apply -left-6 w-[18px];
+  }
+  .ui-table-grip::before {
+    content: '';
+    @apply absolute rounded-full bg-ui-border-strong transition-[background-color,inset] duration-100;
+  }
+  .ui-table-grip[data-axis='column']::before {
+    inset: 7px 6px;
+  }
+  .ui-table-grip[data-axis='row']::before {
+    inset: 6px 7px;
+  }
+  .ui-table-grip[data-in]::before {
+    @apply bg-ui-accent/50;
+  }
+  .ui-table-grip:hover::before,
+  .ui-table-grip[aria-pressed='true']::before {
+    @apply bg-ui-accent;
+  }
+  .ui-table-grip[data-axis='column']:is(:hover, [aria-pressed='true'])::before {
+    inset: 5px 5px;
+  }
+  .ui-table-grip[data-axis='row']:is(:hover, [aria-pressed='true'])::before {
+    inset: 5px 5px;
+  }
+  /* A + in the gap between two of them, there when it's pointed at */
+  .ui-table-between {
+    @apply pointer-events-auto absolute flex size-4 scale-50 items-center justify-center rounded-full bg-ui-accent text-ui-accent-fg opacity-0 outline-none transition-[opacity,transform] duration-100 hover:scale-100 hover:opacity-100;
+  }
+  .ui-table-between[data-axis='column'] {
+    top: -23px;
+  }
+  .ui-table-between[data-axis='row'] {
+    left: -23px;
+  }
+  .ui-table-add {
+    @apply pointer-events-auto absolute flex items-center justify-center rounded-md bg-ui-hover text-ui-muted opacity-70 outline-none transition-[background-color,color,opacity] duration-100 hover:bg-ui-accent-soft hover:text-ui-accent hover:opacity-100;
+  }
+  .ui-table-corner {
+    @apply pointer-events-auto absolute -left-[26px] -top-[26px] flex size-5 touch-none cursor-move items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted shadow-sm outline-none transition-colors hover:border-ui-accent hover:text-ui-accent;
+  }
   .ui-menu-separator {
     @apply my-1 h-px bg-ui-border;
   }

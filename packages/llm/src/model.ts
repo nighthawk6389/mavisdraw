@@ -35,7 +35,7 @@ export const MODEL_COMPONENT_KINDS: ModelComponentKind[] = [
 export const relationshipId = (sourceId: string, targetId: string) => `${sourceId}->${targetId}`;
 
 /** Shapes that can show a component (not wiring, text or doodles). */
-const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
+const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'frame', 'table']);
 
 export { isNote };
 

@@ -11,6 +11,7 @@ import {
   Bold,
   ChevronDown,
   Ellipsis,
+  Eraser,
   Link2,
   LockOpen,
   SlidersHorizontal,
@@ -23,7 +24,7 @@ import type {
   RoutingMode,
   TextElement,
 } from '@mavisdraw/types';
-import { LINK_BADGE } from '@mavisdraw/math';
+import { isTable, LINK_BADGE } from '@mavisdraw/math';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useToolStore } from '../../stores/toolStore';
@@ -51,6 +52,16 @@ import {
   HIGHLIGHT_COLORS,
   STROKE_COLORS,
 } from '../../editor/styleChanges';
+import {
+  cellTargets,
+  clearPicked,
+  pickedIn,
+  pickedTexts,
+  removePicked,
+  sharedFill,
+  type PickedCells,
+} from '../../editor/cells';
+import { useCellStore } from '../../stores/cellStore';
 import LinkPicker from '../links/LinkPicker';
 import { connectorSpot, setLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
@@ -122,6 +133,13 @@ function withBadges(
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** What the bin does while cells are picked: their row or column goes, or just their words. */
+function clearing({ whole, rows, columns }: PickedCells): string {
+  if (!whole) return rows.length * columns.length > 1 ? 'Clear cells' : 'Clear cell';
+  const count = whole === 'row' ? rows.length : columns.length;
+  return count > 1 ? `Delete ${count} ${whole}s` : `Delete ${whole}`;
+}
+
 /**
  * The few changes people make most, right by what's selected (Miro,
  * FigJam): what it's drawn as, colours, lines, a connector's route and heads,
@@ -143,6 +161,7 @@ export default function SelectionToolbar({
   const styleKey = useElementsStore((s) => selectionStyleKey(s.elements, selectedIds));
   const panelOpen = useUIStore((s) => s.showStylePanel);
   const canvasStyle = useCanvasStyleStore((s) => s.style);
+  const pickedInTable = useCellStore((s) => s.picked);
   const [picking, setPicking] = useState<Opens | null>(null);
   const [pressing, setPressing] = useState(false);
   const linkEditorFor = useUIStore((s) => s.linkEditorFor);
@@ -285,16 +304,27 @@ export default function SelectionToolbar({
 
   if (!shown) return null;
 
-  const undoKey = (what: string) => `${what}:${Array.from(selectedIds).sort().join(',')}`;
+  // A table's cells are picked: what's changed is them, not the table
+  const [only] = selected;
+  const cells = selected.length === 1 && isTable(only) ? pickedIn(only, pickedInTable) : null;
+  const undoKey = (what: string) =>
+    [
+      what,
+      Array.from(selectedIds).sort().join(','),
+      ...(cells ? [cells.rows.join(), cells.columns.join()] : []),
+    ].join(':');
   const locked = selected.every((el) => el.isLocked);
   const { elements } = useElementsStore.getState();
-  const fillable = selected.filter((el) => FILLABLE.has(el.type));
+  const fillable: MavisElement[] = cells
+    ? pickedTexts(cells)
+    : selected.filter((el) => FILLABLE.has(el.type));
   // A sticky note has no outline to colour, and sizes its words itself
   const inked = selected.filter((el) => el.type !== 'image' && !isNote(el));
   const connectors = selected.filter(isConnector);
   const texts = selected.flatMap((el): TextElement[] => {
     if (el.type === 'text') return [el];
     if (isNote(el)) return [];
+    if (isTable(el)) return cellTargets(el);
     return el.boundElements
       .map((b) => elements.get(b.id))
       .filter((t): t is TextElement => t?.type === 'text' && !t.isDeleted);
@@ -302,9 +332,11 @@ export default function SelectionToolbar({
   const linkable = selected.length === 1 ? selected[0] : null;
   const onlyText = selected.every((el) => el.type === 'text');
   const onlyNotes = selected.every(isNote);
-  const fillName = onlyNotes ? 'Note colour' : 'Fill colour';
+  const fillName = onlyNotes ? 'Note colour' : cells ? 'Cell colour' : 'Fill colour';
   const strokeName = onlyText ? 'Text colour' : 'Line colour';
-  const fill = common(fillable, (el) => (el.fillStyle === 'none' ? 'none' : el.backgroundColor));
+  const fill = cells
+    ? sharedFill(cells)
+    : common(fillable, (el) => (el.fillStyle === 'none' ? 'none' : el.backgroundColor));
   const stroke = common(inked, (el) => el.strokeColor);
   const route = common(connectors, (el) => (el.autoRoute ? 'auto' : el.routingMode));
   const size = common(texts, (t) => t.fontSize);
@@ -318,6 +350,8 @@ export default function SelectionToolbar({
   // (A note's words too: their size is its own, not how they're written)
   const written = textsOf(selected);
   const look = commonFormat(written);
+  // (Cells can be lined up before anything's in them)
+  const styled = cells ? texts : written;
 
   const togglePalette = (which: Opens) => {
     useUIStore.getState().setLinkEditorFor(null);
@@ -369,7 +403,7 @@ export default function SelectionToolbar({
   const setSize = (fontSize: number) => applyFont(texts, { fontSize }, undoKey('fontSize'));
   const setText = (change: Partial<TextElement>, remembered: Record<string, unknown>) =>
     applyStyle(
-      written,
+      styled,
       () => change as Partial<MavisElement>,
       remembered,
       undoKey(`text-${Object.keys(change).join()}`),
@@ -481,7 +515,7 @@ export default function SelectionToolbar({
           )}
         </>
       )}
-      {!locked && written.length > 0 && (
+      {!locked && styled.length > 0 && (
         <IconButton
           label="Text format"
           icon={Bold}
@@ -517,10 +551,14 @@ export default function SelectionToolbar({
       )}
       {!locked && (
         <IconButton
-          label="Delete"
-          icon={Trash2}
+          label={cells ? clearing(cells) : 'Delete'}
+          icon={cells && !cells.whole ? Eraser : Trash2}
           tipSide="top"
-          onClick={() => actions.deleteSelection()}
+          onClick={() => {
+            if (!cells) actions.deleteSelection();
+            else if (cells.whole) removePicked(cells, cells.whole);
+            else clearPicked(cells);
+          }}
         />
       )}
       <IconButton
@@ -619,17 +657,19 @@ export default function SelectionToolbar({
           ))}
         </Popover>
       )}
-      {picking === 'text' && written.length > 0 && !locked && (
+      {picking === 'text' && styled.length > 0 && !locked && (
         <Popover className="w-64 p-2" testId="text-format-popover">
-          <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
+          {written.length > 0 && (
+            <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
+          )}
           <div className="mt-1.5 flex flex-wrap gap-2">
             <TextAligns
-              value={common(written, (t) => t.textAlign)}
+              value={common(styled, (t) => t.textAlign)}
               onPick={(textAlign) => setText({ textAlign }, { textAlign })}
             />
             {labels.length > 0 && labels.length === texts.length && connectors.length === 0 && (
               <VerticalAligns
-                value={common(written, (t) => t.verticalAlign)}
+                value={common(styled, (t) => t.verticalAlign)}
                 onPick={(verticalAlign) => setText({ verticalAlign }, { verticalAlign })}
               />
             )}
@@ -661,39 +701,41 @@ export default function SelectionToolbar({
                 label="Text colour"
                 colors={STROKE_COLORS}
                 role="stroke"
-                value={common(written, (t) => t.strokeColor)}
+                value={common(styled, (t) => t.strokeColor)}
                 onPaper={onlyNotes}
                 // Not the next shape's outline: only these words change
                 onChange={(color) =>
-                  applyStyle(written, (el) => inkChange(el, color), {}, undoKey('text-strokeColor'))
+                  applyStyle(styled, (el) => inkChange(el, color), {}, undoKey('text-strokeColor'))
                 }
               />
             </Field>
           )}
-          <Field label="Highlight">
-            <Swatches
-              label="Highlight"
-              colors={HIGHLIGHT_COLORS}
-              role="fill"
-              value={look.highlight}
-              onPaper={onlyNotes}
-              none={{
-                name: 'None',
-                current: !look.highlight,
-                onPick: () => highlightTexts(null, written),
-              }}
-              onPick={(color) => highlightTexts(color, written)}
-            />
-          </Field>
+          {written.length > 0 && (
+            <Field label="Highlight">
+              <Swatches
+                label="Highlight"
+                colors={HIGHLIGHT_COLORS}
+                role="fill"
+                value={look.highlight}
+                onPaper={onlyNotes}
+                none={{
+                  name: 'None',
+                  current: !look.highlight,
+                  onPick: () => highlightTexts(null, written),
+                }}
+                onPick={(color) => highlightTexts(color, written)}
+              />
+            </Field>
+          )}
           <Field label="Font">
             <Select
               label="Font"
               size="sm"
-              value={common(written, (t) => t.fontFamily) ?? ('' as FontFamily)}
+              value={common(styled, (t) => t.fontFamily) ?? ('' as FontFamily)}
               placeholder="Mixed"
               options={FONT_FAMILIES}
               onChange={(fontFamily: FontFamily) =>
-                applyFont(written, { fontFamily }, undoKey('fontFamily'))
+                applyFont(styled, { fontFamily }, undoKey('fontFamily'))
               }
             />
           </Field>

@@ -26,6 +26,9 @@ import {
   type TextFormat,
 } from '@mavisdraw/math';
 import { writtenChange } from './textFormat';
+import { clearPicked, pasteCells, pickedCells, removePicked, type PickedCells } from './cells';
+import { copiedCells, readCells } from './cellClipboard';
+import { pastedText } from './pastedText';
 import { deleteFramesWithContents } from './frames';
 
 export { deleteFramesWithContents, frameSelection } from './frames';
@@ -69,11 +72,39 @@ async function writeEnvelopeToSystemClipboard(envelope: ClipboardEnvelope | null
   }
 }
 
+/** The cells picked in a table, as a spreadsheet or a document takes them too. */
+async function writeCellsToSystemClipboard(picked: PickedCells): Promise<void> {
+  const { text, html } = copiedCells(picked);
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }),
+      }),
+    ]);
+  } catch {
+    // (No rich clipboard here: the words at least)
+    await navigator.clipboard?.writeText(text).catch(() => undefined);
+  }
+}
+
 export function copy(): void {
+  const cells = pickedCells();
+  if (cells) {
+    void writeCellsToSystemClipboard(cells);
+    return;
+  }
   void writeEnvelopeToSystemClipboard(copySelection());
 }
 
 export function cut(): void {
+  const cells = pickedCells();
+  if (cells) {
+    void writeCellsToSystemClipboard(cells);
+    if (cells.whole) removePicked(cells, cells.whole);
+    else clearPicked(cells);
+    return;
+  }
   const envelope = copySelection();
   if (!envelope) return;
   void writeEnvelopeToSystemClipboard(envelope);
@@ -118,14 +149,34 @@ export function pasteInPlace(): MavisElement[] {
   return pasted;
 }
 
+/** What's on the clipboard, with its HTML when that's of use. */
+async function readSystemClipboard(rich: boolean): Promise<{ text: string; html: string }> {
+  const text = (await navigator.clipboard?.readText()) ?? '';
+  if (!rich) return { text, html: '' };
+  try {
+    const [item] = await navigator.clipboard.read();
+    const html = item?.types.includes('text/html') ? await item.getType('text/html') : null;
+    return { text, html: html ? await html.text() : '' };
+  } catch {
+    return { text, html: '' };
+  }
+}
+
 /** Paste from the system clipboard when allowed, falling back to the in-app clipboard. */
 export async function paste(at: Point | undefined = pasteAnchor()): Promise<void> {
   try {
-    const text = await navigator.clipboard?.readText();
+    const picked = pickedCells();
+    const { text, html } = await readSystemClipboard(!!picked);
     const envelope = text ? parseClipboardEnvelope(text) : null;
+    if (picked && !envelope) {
+      if (text.trim()) pasteCells(picked, readCells(text, html) ?? [[pastedText(text, html)]]);
+      return;
+    }
     if (envelope) useElementsStore.getState().setClipboardFromEnvelope(envelope);
   } catch {
     // Reading the clipboard needs permission; the in-app clipboard is fine
+    // (but has only shapes: nothing for a table's cells)
+    if (pickedCells()) return;
   }
   pasteInternal(at);
 }

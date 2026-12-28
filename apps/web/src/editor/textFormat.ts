@@ -5,6 +5,8 @@ import {
   formatted,
   listKind,
   listMarker,
+  isTable,
+  parseCellTextId,
   rangeFormat,
   TEXT_MARKS,
   textRuns,
@@ -21,6 +23,7 @@ import { fontLoaded, measureText, whenFontsReady } from '../utils/fonts';
 import { wrappedTextHeight, wrappedTextSize } from '../utils/textLayout';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 import { isLockedIn } from './styleChanges';
+import { pickedIn, tableTexts } from './cells';
 
 /** A change to one element, for `updateElementsSilent`. */
 interface Update {
@@ -62,7 +65,8 @@ export function fittedText(el: TextElement, change: Partial<TextElement>): Updat
       }),
     ];
   }
-  if (!container) return [own()];
+  // (A table's rows grow by themselves)
+  if (!container || isTable(container)) return [own()];
   const { width, height } = sizeToFitLabel(container, next);
   if (height <= container.height + 0.5 && width <= container.width + 0.5) return [own()];
   return [
@@ -89,7 +93,10 @@ export function isBlank(text: string): boolean {
   return text.split('\n').every((line) => !line.slice(listMarker(line)?.length ?? 0).trim());
 }
 
-/** What's written: text itself, and the labels in shapes and on connectors. */
+/**
+ * What's written: text itself, the labels in shapes and on connectors, and a
+ * table's words (those in the cells picked, if any are).
+ */
 export function textsOf(targets: Iterable<MavisElement>): TextElement[] {
   const { elements } = useElementsStore.getState();
   const found = new Map<string, TextElement>();
@@ -98,6 +105,7 @@ export function textsOf(targets: Iterable<MavisElement>): TextElement[] {
   };
   for (const el of targets) {
     if (el.type === 'text') add(el);
+    else if (isTable(el)) tableTexts(el).forEach(add);
     else if (!el.isDeleted) el.boundElements.forEach((b) => add(elements.get(b.id)));
   }
   return [...found.values()];
@@ -133,9 +141,9 @@ export function commonFormat(texts: readonly TextElement[]): Record<TextMark, bo
 
 /** These texts as they are now (what a panel holds may be a moment old), but for locked ones. */
 function editableNow(texts: readonly TextElement[]): TextElement[] {
-  const { elements } = useElementsStore.getState();
+  const { elements, getElementById } = useElementsStore.getState();
   return texts.flatMap((t) => {
-    const el = elements.get(t.id);
+    const el = getElementById(t.id);
     return el?.type === 'text' && !el.isDeleted && !isLockedIn(elements, el) ? [el] : [];
   });
 }
@@ -217,17 +225,36 @@ export function applyFont(
   font: Partial<Pick<TextElement, 'fontSize' | 'fontFamily'>>,
   undoKey: string,
 ): void {
-  useStylePrefs.getState().remember(font);
+  // (A table's size of type is its own; its font is one like any other's)
+  const inTables = texts.every((t) => parseCellTextId(t.id));
+  useStylePrefs.getState().remember(inTables ? { fontFamily: font.fontFamily } : font);
   const change = () => {
     const open = editableNow(texts);
-    if (open.length > 0)
-      refit(
-        open.map((el) => ({ el, change: font })),
-        undoKey,
-      );
+    if (open.length === 0) return;
+    refit(
+      open.map((el) => ({ el, change: font })),
+      undoKey,
+    );
+    setTableFonts(open, font);
   };
   // Measured in its own glyphs: a face nothing here used yet has to load first
   if (font.fontFamily && !fontLoaded(font.fontFamily)) {
     void whenFontsReady([font.fontFamily]).then(change);
   } else change();
+}
+
+/** A whole table's font is also what's written in it next. */
+function setTableFonts(
+  texts: readonly TextElement[],
+  font: Partial<Pick<TextElement, 'fontSize' | 'fontFamily'>>,
+): void {
+  const { elements, updateElementsSilent } = useElementsStore.getState();
+  const ids = new Set(texts.map((t) => parseCellTextId(t.id)?.tableId));
+  updateElementsSilent(
+    [...ids].flatMap((id) => {
+      const table = id ? elements.get(id) : undefined;
+      const whole = isTable(table) && !pickedIn(table);
+      return whole ? [{ id: table.id, changes: font as Partial<MavisElement> }] : [];
+    }),
+  );
 }

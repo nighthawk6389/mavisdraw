@@ -19,6 +19,10 @@ import IconPicker from './IconPicker';
 import PatternPicker from './PatternPicker';
 import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
 import { commonShape } from '../../editor/shapeChoice';
+import { cellTargets, pickedIn, pickedTexts, toggleHeader } from '../../editor/cells';
+import { useCellStore } from '../../stores/cellStore';
+import { hasHeader, isTable } from '@mavisdraw/math';
+import { Choice } from './styleControls';
 import { isNote } from '../../editor/notes';
 import { applyFont, commonFormat, formatTexts, inkChange } from '../../editor/textFormat';
 import { FormatButtons } from './TextFormatBar';
@@ -158,6 +162,7 @@ export default function StylePanel({
   const activeTool = useToolStore((s) => s.activeTool);
   const renderMode = useUIStore((s) => s.renderMode);
   const prefs = useStylePrefs((s) => s.prefs);
+  const pickedInTable = useCellStore((s) => s.picked);
 
   // Get selected elements (read again whenever what the panel shows changes)
   const selectedElements = useMemo(() => {
@@ -193,6 +198,14 @@ export default function StylePanel({
     [preview, selectedElements],
   );
 
+  const table = targets.length === 1 && isTable(targets[0]) ? targets[0] : null;
+  // Cells picked in a table: colours and text are theirs
+  const cells = useMemo(() => table && pickedIn(table, pickedInTable), [table, pickedInTable]);
+  const fillTargets = useMemo(
+    (): MavisElement[] => (cells ? pickedTexts(cells) : targets),
+    [cells, targets],
+  );
+
   // What the selection has in common: null when it differs (shown as mixed,
   // no option picked, rather than a default that isn't true of any of them)
   const getCommonValue = useCallback(
@@ -211,8 +224,14 @@ export default function StylePanel({
 
   // One undo step per change; continuous edits (sliders, colour drags)
   // with the same key merge into a single step.
-  const selectionKey = useMemo(() => Array.from(selectedIds).sort().join(','), [selectedIds]);
-
+  const selectionKey = useMemo(
+    () =>
+      [
+        Array.from(selectedIds).sort().join(','),
+        ...(cells ? [cells.rows.join(), cells.columns.join()] : []),
+      ].join(':'),
+    [selectedIds, cells],
+  );
 
   /**
    * Apply a change, element by element (`changesFor`), in one store update
@@ -250,9 +269,9 @@ export default function StylePanel({
   const setBackground = useCallback(
     (color: string) => {
       const { changesFor, remembered } = fillChange(color);
-      applyEach(targets, changesFor, remembered, 'backgroundColor');
+      applyEach(fillTargets, changesFor, remembered, 'backgroundColor');
     },
-    [applyEach, targets],
+    [applyEach, fillTargets],
   );
 
   // ...and a fill style on a shape with no colour gives it one
@@ -275,8 +294,9 @@ export default function StylePanel({
     const result: TextElement[] = [];
     const seen = new Set<string>();
     for (const el of targets) {
-      const candidates: (MavisElement | undefined)[] =
-        el.type === 'text'
+      const candidates: (MavisElement | undefined)[] = isTable(el)
+        ? cellTargets(el)
+        : el.type === 'text'
           ? [el]
           : el.boundElements.filter((b) => b.type === 'text').map((b) => elements.get(b.id));
       for (const c of candidates) {
@@ -287,8 +307,8 @@ export default function StylePanel({
       }
     }
     return result;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- styleKey covers the labels too
-  }, [targets, styleKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- styleKey covers the labels too, `cells` a table's
+  }, [targets, styleKey, cells]);
 
   const applyToText = useCallback(
     (updates: Partial<TextElement>, coalesce?: string) =>
@@ -457,7 +477,10 @@ export default function StylePanel({
   const valueOf = <K extends keyof MavisElement>(key: K, fallback: NonNullable<MavisElement[K]>) =>
     isMixed(key) ? null : (getCommonValue(key) ?? fallback);
   const strokeColor = valueOf('strokeColor', '#1e1e1e');
-  const backgroundColor = valueOf('backgroundColor', 'transparent');
+  const [firstFill] = fillTargets;
+  const backgroundColor = fillTargets.some((el) => el.backgroundColor !== firstFill.backgroundColor)
+    ? null
+    : (firstFill?.backgroundColor ?? 'transparent');
   const fillStyle = valueOf('fillStyle', 'none');
   const strokeWidth = valueOf('strokeWidth', 2);
   const strokeStyle = valueOf('strokeStyle', 'solid');
@@ -508,6 +531,23 @@ export default function StylePanel({
       {canPattern && (
         <Section label="Drawn as">
           <PatternPicker value={commonShape(targets)} onChange={(choice) => drawAs(targets, choice)} />
+        </Section>
+      )}
+
+      {table && (
+        <Section label="Titles">
+          <div className="flex gap-1">
+            {(['row', 'column'] as const).map((axis) => (
+              <Choice
+                key={axis}
+                label={`First ${axis} is titles`}
+                pressed={hasHeader(table, axis)}
+                onClick={() => toggleHeader(table, axis)}
+              >
+                First {axis}
+              </Choice>
+            ))}
+          </div>
         </Section>
       )}
 
@@ -573,7 +613,7 @@ export default function StylePanel({
       {canFill && (
         <>
       {/* Background Color */}
-      <Section label="Background">
+      <Section label={cells ? 'Cell background' : 'Background'}>
         <ColorPicker
           label="Background colour"
           colors={BACKGROUND_COLORS}
@@ -584,7 +624,8 @@ export default function StylePanel({
         />
       </Section>
 
-      {/* Fill Style */}
+      {/* Fill Style (a table's cells are always filled flat) */}
+      {!targets.every(isTable) && (
       <Section label="Fill style">
         <div className="grid grid-cols-4 gap-1">
           {FILL_STYLES.map((fs) => (
@@ -603,6 +644,7 @@ export default function StylePanel({
           ))}
         </div>
       </Section>
+      )}
         </>
       )}
 

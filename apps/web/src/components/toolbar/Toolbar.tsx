@@ -18,6 +18,7 @@ import {
   LineIcon,
   NoteIcon,
   FrameIcon,
+  TableIcon,
   PencilIcon,
   PortalIcon,
   QueueIcon,
@@ -49,6 +50,7 @@ const TOOLS: ToolConfig[] = [
   { tool: 'text', icon: <TextIcon />, label: 'Text', shortcut: 'T' },
   { tool: 'note', icon: <NoteIcon />, label: 'Sticky note', shortcut: 'N' },
   { tool: 'frame', icon: <FrameIcon />, label: 'Frame', shortcut: 'F' },
+  { tool: 'table', icon: <TableIcon />, label: 'Table', shortcut: shortcut('Shift+T') },
   { tool: 'portal', icon: <PortalIcon />, label: 'Portal (a nested diagram)', shortcut: 'O' },
   { tool: 'comment', icon: <CommentIcon />, label: 'Comment', shortcut: 'C' },
 ];
@@ -109,7 +111,8 @@ export default function Toolbar() {
             icon={config.icon}
             label={config.label}
             shortcut={config.shortcut}
-            showKey
+            // (Only a letter fits in the corner)
+            showKey={config.shortcut.length === 1}
             isActive={activeTool === config.tool}
             tabIndex={activeTool === config.tool ? 0 : -1}
             onClick={() => setTool(config.tool)}

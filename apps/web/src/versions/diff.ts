@@ -1,5 +1,12 @@
-import type { LinearElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  TableElement,
+  TextElement,
+} from '@mavisdraw/types';
 import { labelDetails, nameIn } from '@mavisdraw/llm';
+import { isTable } from '@mavisdraw/math';
 import { isNote } from '../editor/notes';
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
@@ -49,6 +56,49 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 const quote = (s: string) => `“${s.length > 40 ? `${s.slice(0, 39)}…` : s}”`;
+
+/** What happened to a table's rows, columns and words. */
+function tableDetails(before: TableElement, after: TableElement): string[] {
+  const details: string[] = [];
+  for (const [What, was, now] of [
+    ['Row', before.rows, after.rows],
+    ['Column', before.columns, after.columns],
+  ] as const) {
+    const added = Object.keys(now).filter((id) => !was[id]).length;
+    const removed = Object.keys(was).filter((id) => !now[id]).length;
+    const count = (n: number) => `${n} ${What.toLowerCase()}${n === 1 ? '' : 's'}`;
+    if (added) details.push(`${count(added)} added`);
+    if (removed) details.push(`${count(removed)} removed`);
+    const order = (tracks: TableElement['rows'], among: TableElement['rows']) =>
+      Object.keys(tracks)
+        .filter((id) => among[id])
+        .sort((a, b) => tracks[a].at - tracks[b].at || (a < b ? -1 : 1))
+        .join();
+    if (order(was, now) !== order(now, was)) details.push(`${What}s reordered`);
+    else if (!added && !removed && !same(was, now)) details.push(`${What}s resized`);
+  }
+  // Words in cells that are there in both
+  const keys = new Set([...Object.keys(before.cells), ...Object.keys(after.cells)]);
+  const words: [string, string][] = [];
+  let restyled = false;
+  for (const key of keys) {
+    const [row, column] = key.split(':');
+    if (![before, after].every((t) => t.rows[row] && t.columns[column])) continue;
+    const [b, a] = [before.cells[key], after.cells[key]];
+    if ((b?.text ?? '') !== (a?.text ?? '')) words.push([b?.text ?? '', a?.text ?? '']);
+    else if (!same(b, a)) restyled = true;
+  }
+  if (words.length > 2) details.push(`${words.length} cells changed`);
+  else {
+    for (const [was, now] of words) {
+      if (!was) details.push(`Cell ${quote(now)} filled in`);
+      else if (!now) details.push(`Cell ${quote(was)} emptied`);
+      else details.push(`Cell ${quote(was)} → ${quote(now)}`);
+    }
+  }
+  if (restyled) details.push('Cells restyled');
+  return details;
+}
 
 /** Bound labels by container id. */
 function labelsOf(elements: MavisElement[]): Map<string, TextElement> {
@@ -128,6 +178,12 @@ function describe(
   changed.delete('endBinding');
   if (followsItsShapes) {
     for (const key of ['x', 'y', 'width', 'height', 'points']) changed.delete(key);
+  }
+
+  if (isTable(before) && isTable(after)) {
+    details.push(...tableDetails(before, after));
+    // (It's as large as its rows and columns)
+    for (const key of ['columns', 'rows', 'cells', 'width', 'height']) changed.delete(key);
   }
 
   if (changed.has('x') || changed.has('y')) details.push('Moved');

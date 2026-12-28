@@ -15,6 +15,8 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { insertImageFile } from '../utils/imageInsert';
 import { measureText } from '../utils/fonts';
 import { canEdit } from '../stores/permissionStore';
+import { clearPicked, pasteCells, pickedCells, removePicked, tableOf } from '../editor/cells';
+import { copiedCells, readCells } from '../editor/cellClipboard';
 
 /**
  * Text pasted onto the canvas that isn't MavisDraw data. Returns true when
@@ -44,8 +46,17 @@ function pasteText(text: string, html = ''): void {
     if (handler(text, at)) return;
   }
 
-  // Default: drop the text on the canvas as a text element
   const store = useElementsStore.getState();
+  // From a spreadsheet, or a table in a document: a table
+  const cells = readCells(text, html);
+  if (cells) {
+    const table = tableOf(cells, at);
+    store.addElement(table);
+    useSelectionStore.getState().select(table.id);
+    return;
+  }
+
+  // Default: drop the text on the canvas as a text element
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const base = store.createElement('text', diagramId, at.x, at.y, 200, 30) as TextElement;
   const read = pastedText(text, html);
@@ -90,15 +101,33 @@ export function useClipboard(enabled = true): void {
     const onCopy = (e: ClipboardEvent) => {
       if (isEditableTarget(e.target)) return;
       cancelFallback();
+      if (copyCells(e)) return;
       const envelope = copySelection();
       if (!envelope) return;
       e.clipboardData?.setData('text/plain', JSON.stringify(envelope));
       e.preventDefault();
     };
 
+    /** The cells picked in a table, for here, a spreadsheet or a document. */
+    const copyCells = (e: ClipboardEvent) => {
+      const picked = pickedCells();
+      if (!picked) return null;
+      const { text, html } = copiedCells(picked);
+      e.clipboardData?.setData('text/plain', text);
+      e.clipboardData?.setData('text/html', html);
+      e.preventDefault();
+      return picked;
+    };
+
     const onCut = (e: ClipboardEvent) => {
       if (isEditableTarget(e.target) || !canEdit()) return;
       cancelFallback();
+      const cells = copyCells(e);
+      if (cells) {
+        if (cells.whole) removePicked(cells, cells.whole);
+        else clearPicked(cells);
+        return;
+      }
       const envelope = copySelection();
       if (!envelope) return;
       e.clipboardData?.setData('text/plain', JSON.stringify(envelope));
@@ -131,7 +160,10 @@ export function useClipboard(enabled = true): void {
         return;
       }
       if (text.trim()) {
-        pasteText(text, data?.getData('text/html'));
+        const html = data?.getData('text/html');
+        const picked = pickedCells();
+        if (picked) pasteCells(picked, readCells(text, html) ?? [[pastedText(text, html ?? '')]]);
+        else pasteText(text, html);
         return;
       }
       if (inPlace) pasteInPlace();
@@ -142,6 +174,8 @@ export function useClipboard(enabled = true): void {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
+      // (A table's cells go only by the clipboard itself)
+      if (pickedCells() && ['c', 'x', 'v'].includes(key)) return;
       // Ctrl/Cmd+Shift+V: paste in place (Figma); the paste event that
       // follows carries the clipboard, else the in-app one is used
       if (e.shiftKey) {

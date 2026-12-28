@@ -14,6 +14,7 @@ import * as actions from '../editor/actions';
 import { editSelectionLink } from '../editor/links';
 import { toggleFormat, toggleListFormat } from '../editor/textFormat';
 import { canEdit } from '../stores/permissionStore';
+import { cellKeyDown } from '../editor/cellKeys';
 import { readTypedKey, type TypedWord } from '../editor/typedWord';
 
 const KEY_TO_TOOL: Record<string, Tool> = {
@@ -169,6 +170,14 @@ export function useKeyboard(
       const mod = event.ctrlKey || event.metaKey;
       const selectedIds = useSelectionStore.getState().selectedIds;
       const editable = canEdit();
+
+      // A table's cells are picked: keys are theirs, as in a spreadsheet
+      // (mid-gesture, Escape puts that back first)
+      const busy = interactionManagerRef.current as { isGestureActive?: () => boolean } | null;
+      if (editable && !busy?.isGestureActive?.() && cellKeyDown(event)) {
+        event.preventDefault();
+        return;
+      }
 
       // ?: every shortcut on one page
       if (event.key === '?' && !mod && !event.altKey) {
@@ -538,6 +547,12 @@ export function useKeyboard(
           };
           typingBurst = { word: read.word, undo: [...earlier, undo] };
         }
+      }
+
+      // Shift+T: a table (FigJam)
+      if (event.shiftKey && !mod && !event.altKey && code === 'KeyT') {
+        useToolStore.getState().setTool('table');
+        return;
       }
 
       // Tool shortcuts (only without modifiers)

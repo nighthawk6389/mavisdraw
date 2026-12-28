@@ -4,17 +4,20 @@ import type {
   MavisElement,
   ModelLink,
   ProjectModel,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
 import {
   CONNECTOR_LABEL_WIDTH,
   connectorBadge,
   diagramLink,
+  isTable,
   LINK_BADGE,
   linkName,
   parseLink,
   webAddress,
   webLink,
+  writtenCells,
 } from '@mavisdraw/math';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
@@ -282,6 +285,24 @@ export interface WordSpot {
   angle: number;
 }
 
+/** A table's cells with links in them, looked for once per version of it. */
+const linkedCells = new WeakMap<TableElement, TextElement[]>();
+const NO_TEXTS: readonly TextElement[] = [];
+
+const hasLink = (text: TextElement) => !!text.runs?.some?.((r) => r?.link);
+
+/** The texts an element is on the canvas, those with links in them. */
+function linkedTexts(el: MavisElement): readonly TextElement[] {
+  if (el.type === 'text') return hasLink(el) ? [el] : NO_TEXTS;
+  if (!isTable(el)) return NO_TEXTS;
+  let cells = linkedCells.get(el);
+  if (!cells) {
+    cells = writtenCells(el).flatMap(({ text }) => (hasLink(text) ? [text] : []));
+    linkedCells.set(el, cells);
+  }
+  return cells;
+}
+
 /** Where a text's linked words are in it: worked out once per version of it. */
 const wordsIn = new WeakMap<TextElement, LinkedWords[]>();
 
@@ -295,9 +316,12 @@ export function wordSpotsKey(
   hiddenLayers: ReadonlySet<string>,
 ): string {
   const spots: WordSpot[] = [];
-  for (const el of elements.values()) {
-    if (el.type !== 'text' || !el.runs || el.isDeleted || el.diagramId !== diagramId) continue;
-    if (hiddenLayers.has(el.layerId) || !el.runs.some?.((r) => r?.link)) continue;
+  const texts = Array.from(elements.values()).flatMap((el) =>
+    el.isDeleted || el.diagramId !== diagramId || hiddenLayers.has(el.layerId)
+      ? NO_TEXTS
+      : linkedTexts(el),
+  );
+  for (const el of texts) {
     const holder = el.containerId ? elements.get(el.containerId) : undefined;
     const connector = holder && isLinear(holder) ? (holder as LinearElement) : null;
     let words = wordsIn.get(el);

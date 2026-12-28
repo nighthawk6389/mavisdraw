@@ -12,6 +12,7 @@ export type Tool =
   | 'shape'
   | 'note'
   | 'frame'
+  | 'table'
   | 'line'
   | 'arrow'
   | 'freedraw'

@@ -18,14 +18,17 @@ export interface CanvasController {
   invalidate: () => void;
   /** Drill into the nested diagram behind a portal element. */
   openPortal?: (portalId: string) => void;
-  /** Start editing the label of a shape/connector (or a text element itself). */
   /** Edit a shape's (or connector's) label; with `typed`, it's replaced by what's typed. */
   editLabel?: (elementId: string, typed?: string) => void;
+  /** Take hold of an element with a press on something beside the canvas: a drag moves it. */
+  grab?: (elementId: string, press: PointerEvent) => void;
   /** Pan so a canvas point is in the middle of the screen (zoom unchanged). */
   centerOn?: (point: Point) => void;
   getViewport?: () => Viewport;
   /** Bring a canvas area into view if it isn't (panning, zooming out only if it must). */
   reveal?: (bounds: { x: number; y: number; width: number; height: number }) => void;
+  /** Pan just as far as a canvas area needs to be in view, as a spreadsheet does with a cell. */
+  panInto?: (bounds: { x: number; y: number; width: number; height: number }) => void;
   /** Animate the camera to a viewport (null: frame the diagram's content). */
   flyTo?: (target: Viewport | null, durationMs?: number) => Promise<void>;
   /** Animate the camera until this box fills the canvas. */

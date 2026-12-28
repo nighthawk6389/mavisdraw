@@ -1,5 +1,7 @@
 import type { MavisElement, RectangleElement } from '@mavisdraw/types';
 import { isStickyNote } from '@mavisdraw/export/library';
+import { cellKey, isTable, tableLayout } from '@mavisdraw/math';
+import type { PickedCells } from '../../editor/cells';
 import { labelFor } from '../../services/modelSync';
 
 /** Shapes Tab moves between: everything on the diagram except labels (they go with their shape). */
@@ -38,6 +40,7 @@ const TYPE_NAMES: Record<string, string> = {
   image: 'Image',
   triangle: 'Triangle',
   frame: 'Frame',
+  table: 'Table',
 };
 
 /** What a screen reader says about the selection ("Rectangle “API” selected"). */
@@ -50,10 +53,32 @@ export function describeSelection(
   const [id] = Array.from(selected);
   const el = elements.get(id);
   if (!el) return '';
+  if (isTable(el)) {
+    const { rows, columns } = tableLayout(el);
+    return `Table, ${rows.length} rows and ${columns.length} columns, selected`;
+  }
   const kind = isStickyNote(el as RectangleElement)
     ? 'Sticky note'
     : (TYPE_NAMES[el.type] ?? 'Shape');
   const label = el.type === 'text' ? (el as { text?: string }).text : labelFor(elements, id);
   const short = label ? label.trim().slice(0, 80) : '';
   return short ? `${kind} “${short}” selected` : `${kind} selected`;
+}
+
+/** What a screen reader says as cells are picked ("Row 2, column 1: Checkout"). */
+export function describeCells({ table, rows, columns, whole, from }: PickedCells): string {
+  const layout = tableLayout(table);
+  const place = (tracks: { id: string }[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
+  const text = table.cells[cellKey(from.row, from.column)]?.text.trim();
+  if (whole) {
+    const [ids, tracks] = whole === 'row' ? [rows, layout.rows] : [columns, layout.columns];
+    return ids.length > 1
+      ? `${ids.length} ${whole}s selected`
+      : `${whole === 'row' ? 'Row' : 'Column'} ${place(tracks, ids[0])} selected`;
+  }
+  if (rows.length * columns.length > 1) {
+    return `${rows.length} by ${columns.length} cells selected`;
+  }
+  const where = `Row ${place(layout.rows, from.row)}, column ${place(layout.columns, from.column)}`;
+  return text ? `${where}: ${text.slice(0, 80)}` : `${where}, empty`;
 }
