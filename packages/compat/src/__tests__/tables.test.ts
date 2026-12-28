@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Diagram, LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
 import {
+  cellBox,
   cellFill,
-  cellKey,
   hasHeader,
   tableLayout,
   tableWords,
@@ -16,6 +16,7 @@ import { exportToExcalidraw } from '../excalidraw/export';
 import { exportToMermaid } from '../mermaid/export';
 import { parseMermaidFlowchart } from '../mermaid/parse';
 import { exportToMiro } from '../miro/export';
+import { tableAsBoxes } from '../tables';
 
 const base = {
   diagramId: 'd',
@@ -154,7 +155,7 @@ describe('tables in draw.io files', () => {
     );
     const [orders, customers] = got.filter((el) => el.type === 'table') as TableElement[];
     expect(tableWords(orders)).toEqual([
-      ['', 'Orders'],
+      ['Orders', ''],
       ['PK', 'id'],
       ['FK', 'customer_id'],
     ]);
@@ -162,17 +163,55 @@ describe('tables in draw.io files', () => {
     expect(hasHeader(orders, 'row')).toBe(true);
     const { rows, columns } = tableLayout(orders);
     expect(cellFill(orders, { row: rows[0].id, column: columns[0].id })).toBe('#dae8fc');
-    // (An empty cell says no more than its colour)
-    expect(Object.keys(orders.cells[cellKey(rows[0].id, columns[0].id)])).toEqual([
-      'text',
-      'backgroundColor',
-    ]);
+    // Its name is one cell, all the way across
+    expect(cellBox(orders, { row: rows[0].id, column: columns[1].id })?.width).toBe(180);
     expect(cellFill(orders, { row: rows[1].id, column: columns[0].id })).toBe('#ffffff');
     expect(textRuns(writtenCells(orders)[0].text)).toEqual([{ text: 'Orders', bold: true }]);
     const edge = got.find((el) => el.type === 'arrow') as LinearElement;
     expect(edge.startBinding).toMatchObject({ elementId: orders.id, anchor: [1, 0.8333] });
     expect(edge.endBinding).toMatchObject({ elementId: customers.id, anchor: [0, 0.5] });
     expect(got).toHaveLength(3);
+  });
+
+  it('keep merged cells, both ways, as draw.io has them', () => {
+    // "Checkout" over two rows; a note under both columns
+    const cells = {
+      'x:a': { text: 'Service' },
+      'x:b': { text: 'Owner' },
+      'y:a': { text: 'Checkout', to: 'z:a' },
+      'y:b': { text: 'Payments' },
+      'z:b': { text: 'Risk' },
+      'w:a': { text: 'On call: ask in the channel', to: 'w:b' },
+    };
+    const rows = { ...table.rows, w: { at: 3, size: 40 } };
+    const merged = { ...table, rows, cells, height: 164 } as unknown as TableElement;
+    const xml = exportToDrawio([diagram], new Map([['d', [merged]]]));
+    const cellIn = (id: string) => new RegExp(`<mxCell id="t-${id}"[^>]*>`).exec(xml)![0];
+    expect(cellIn('y-a')).toContain('rowspan=2');
+    expect(cellIn('w-a')).toContain('colspan=2');
+    expect(cellIn('z-a')).toContain('visible="0"');
+    expect(cellIn('w-b')).toContain('visible="0"');
+    expect(xml).toContain('<mxRectangle width="120" height="40" as="alternateBounds" />');
+
+    const back = tableIn(importFromDrawio(xml).elements)!;
+    expect(tableWords(back)).toEqual(tableWords(merged));
+    expect([back.width, back.height]).toEqual([300, 164]);
+    const tracks = tableLayout(back);
+    const at = (r: number, c: number) => ({ row: tracks.rows[r].id, column: tracks.columns[c].id });
+    expect(cellBox(back, at(2, 0))).toEqual({ x: 0, y: 40, width: 120, height: 84 });
+    expect(cellBox(back, at(3, 1))).toEqual({ x: 0, y: 124, width: 300, height: 40 });
+  });
+
+  it('are one box in Excalidraw and Miro, and once in Mermaid, when merged', () => {
+    const cells = { 'x:a': { text: 'Who does what', to: 'x:b' }, 'y:a': { text: 'Checkout' } };
+    const merged = { ...table, cells } as unknown as TableElement;
+    const boxes = tableAsBoxes(merged).filter((el) => el.type === 'rectangle');
+    // The table itself, one title, and four cells
+    expect(boxes).toHaveLength(6);
+    expect(boxes[1]).toMatchObject({ x: 400, y: 100, width: 300, height: 40 });
+    expect(exportToMermaid('d', new Map([['d', [merged]]]))).toContain(
+      '"Who does what<br>Checkout | <br> | "',
+    );
   });
 
   it('leave a flowchart drawn in lanes as shapes', () => {

@@ -15,6 +15,8 @@ import {
   Link2,
   LockOpen,
   SlidersHorizontal,
+  TableCellsMerge,
+  TableCellsSplit,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -54,13 +56,13 @@ import {
 } from '../../editor/styleChanges';
 import {
   cellTargets,
-  clearPicked,
+  mergedAmong,
   pickedIn,
   pickedTexts,
-  removePicked,
   sharedFill,
   type PickedCells,
 } from '../../editor/cells';
+import { clearPicked, mergePicked, removePicked, splitPicked } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
 import LinkPicker from '../links/LinkPicker';
 import { connectorSpot, setLink } from '../../editor/links';
@@ -134,10 +136,23 @@ function withBadges(
 }
 
 /** What the bin does while cells are picked: their row or column goes, or just their words. */
-function clearing({ whole, rows, columns }: PickedCells): string {
-  if (!whole) return rows.length * columns.length > 1 ? 'Clear cells' : 'Clear cell';
+function clearing({ whole, rows, columns, cells }: PickedCells): string {
+  if (!whole) return cells.length > 1 ? 'Clear cells' : 'Clear cell';
   const count = whole === 'row' ? rows.length : columns.length;
   return count > 1 ? `Delete ${count} ${whole}s` : `Delete ${whole}`;
+}
+
+/** One cell of those picked; or, for one that is merged, its cells apart again. */
+function MergeButton({ cells }: { cells: PickedCells }) {
+  const merge = cells.cells.length > 1;
+  return (
+    <IconButton
+      label={merge ? 'Merge cells' : 'Split merged cells'}
+      icon={merge ? TableCellsMerge : TableCellsSplit}
+      tipSide="top"
+      onClick={() => (merge ? mergePicked(cells) : splitPicked(cells))}
+    />
+  );
 }
 
 /**
@@ -524,6 +539,9 @@ export default function SelectionToolbar({
           className={Object.values(look).some(Boolean) ? 'text-ui-accent' : ''}
           onClick={() => togglePalette('text')}
         />
+      )}
+      {!locked && cells && (cells.cells.length > 1 || mergedAmong(cells)) && (
+        <MergeButton cells={cells} />
       )}
       {!locked && linkable && (
         <IconButton

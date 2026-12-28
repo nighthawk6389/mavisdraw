@@ -25,6 +25,8 @@ export interface DrawioGeometry {
   /** Where an edge's end is when no shape holds it. */
   sourcePoint?: { x: number; y: number };
   targetPoint?: { x: number; y: number };
+  /** The size of a merged cell of a table on its own (its `alternateBounds`). */
+  own?: { width: number; height: number };
   /** How far a label is moved from its place on its edge, in pixels. */
   offset?: { x: number; y: number };
 }

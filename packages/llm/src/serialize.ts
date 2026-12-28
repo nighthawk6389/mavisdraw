@@ -1,11 +1,17 @@
 import type { Diagram } from '@mavisdraw/types';
 import {
   frameContents,
+  cellKey,
   hasHeader,
+  isCovered,
   isFrame,
   isTable,
+  mergedCells,
+  MERGED_LEFT,
+  MERGED_UP,
   parseLink,
   plainMarkdown,
+  tableLayout,
   tableWords,
   toMarkdownTable,
 } from '@mavisdraw/math';
@@ -253,17 +259,26 @@ function serializeDiagram(
 
 /**
  * A table's rows as a Markdown table's. Its first is its titles, as Markdown
- * has it: empty when the table has none. A first column of titles is in bold.
+ * has it: empty when the table has none. A first column of titles is in bold,
+ * and a cell merged into another says which way that one is.
  */
 function tableRows(table: TableElement): string[] {
-  const words = tableWords(table).map((row) => row.map(plainMarkdown));
+  const { rows: tracks, columns } = tableLayout(table);
+  const merged = mergedCells(table);
+  const words = tableWords(table).map((row, r) =>
+    row.map((said, c) => {
+      const area = merged.get(cellKey(tracks[r].id, columns[c].id));
+      if (!area || !isCovered(table, tracks[r].id, columns[c].id)) return plainMarkdown(said);
+      return area.cell.column === columns[c].id ? MERGED_UP : MERGED_LEFT;
+    }),
+  );
   const headed = hasHeader(table, 'row');
   const body = headed ? words.slice(1) : words;
   const titled = hasHeader(table, 'column');
   const rows = [
     headed ? words[0] : words[0].map(() => ''),
     ...body.map(([first, ...rest]) => [
-      titled && first.trim() ? `**${first.trim()}**` : first,
+      titled && first.trim() && first !== MERGED_UP ? `**${first.trim()}**` : first,
       ...rest,
     ]),
   ];

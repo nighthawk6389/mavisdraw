@@ -335,6 +335,12 @@ export interface TableCell {
   /** Its words, and their format, as in a text (`TextElement`). */
   text: string;
   runs?: TextRun[];
+  /**
+   * Merged: this cell reaches to that one (its row's id and its column's, as
+   * in `cells`), over all those between. They're in the order the table has
+   * now, so a row added among them is in it too.
+   */
+  to?: string;
   /** Behind the words; the table's when absent. */
   backgroundColor?: string;
   /** Of the words. */
@@ -349,7 +355,7 @@ export interface TableCell {
  * A table. Rows, columns and cells are kept by id, not by position, and are
  * shared one by one in a live room (collab/ydocElements.ts): two people can
  * write in different cells, or each add a row, and both stay. Read it with
- * `tableLayout` (@mavisdraw/math, tables.ts), which puts them in order.
+ * `tableLayout` (@mavisdraw/math, tableLayout.ts), which puts them in order.
  */
 export interface TableElement extends BaseElement {
   type: 'table';

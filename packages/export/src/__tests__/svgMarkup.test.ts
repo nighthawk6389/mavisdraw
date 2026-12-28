@@ -682,6 +682,13 @@ describe('tables', () => {
     expect(svg).toMatch(/<svg [^>]*viewBox="[-\d. ]*(3[2-9]\d|[4-9]\d\d)/);
   });
 
+  it('have merged cells in one piece', () => {
+    const cells = { 'x:a': { text: 'Owners', to: 'x:b', backgroundColor: '#d0ebff' } };
+    const svg = renderSvgMarkup([{ ...table, cells } as unknown as MavisElement]);
+    expect(svg).toContain('<rect x="0" y="0" width="300" height="40" fill="#d0ebff" />');
+    expect(svg).toContain('d="M120 40L120 80M0 40L300 40"');
+  });
+
   it('are hand-drawn with the rest', () => {
     const svg = renderSvgMarkup([table], { renderMode: 'sketchy' });
     expect(svg).not.toContain('d="M120 0L120 80');

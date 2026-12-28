@@ -200,11 +200,15 @@ function tableToMxCells(el: TableElement, parent: string): string[] {
     within: string,
     style: Record<string, string | number>,
     [x, y, width, height]: [number, number, number, number],
+    more: { hidden?: boolean; own?: { width: number; height: number } } = {},
   ) =>
     `        <mxCell id="${id}" value="${value}" ` +
     `style="${buildDrawioStyle(new Map(Object.entries(style).map(([k, v]) => [k, String(v)])))}" ` +
-    `vertex="1" parent="${within}">\n` +
-    `          <mxGeometry x="${x}" y="${y}" width="${width}" height="${height}" as="geometry" />\n` +
+    `vertex="1" ${more.hidden ? 'visible="0" ' : ''}parent="${within}">\n` +
+    `          <mxGeometry x="${x}" y="${y}" width="${width}" height="${height}" as="geometry"` +
+    (more.own
+      ? `>\n            <mxRectangle width="${more.own.width}" height="${more.own.height}" as="alternateBounds" />\n          </mxGeometry>\n`
+      : ` />\n`) +
     `        </mxCell>`;
   const filled = el.fillStyle !== 'none' && el.backgroundColor !== 'transparent';
   const look = new Map<string, string>([
@@ -241,7 +245,7 @@ function tableToMxCells(el: TableElement, parent: string): string[] {
       portConstraint: 'eastwest',
     };
     out.push(cell(row.id, '', el.id, rowStyle, [0, row.y, el.width, row.height]));
-    for (const { id, x, width, text, fill } of row.cells) {
+    for (const { id, x, own, whole, text, fill } of row.cells) {
       const words = new Map<string, string>();
       labelLook(words, text);
       const cellStyle = {
@@ -258,9 +262,16 @@ function tableToMxCells(el: TableElement, parent: string): string[] {
         verticalAlign: text.verticalAlign,
         spacingLeft: TABLE.padX,
         spacingRight: TABLE.padX,
+        ...(whole && whole.rows > 1 ? { rowspan: whole.rows } : {}),
+        ...(whole && whole.columns > 1 ? { colspan: whole.columns } : {}),
         ...opacity,
       };
-      out.push(cell(id, htmlValue(text), row.id, cellStyle, [x, 0, width, row.height]));
+      // (draw.io keeps the cells a merged one covers, out of sight)
+      const { width, height } = whole ?? own;
+      const merged = !whole || whole.rows * whole.columns > 1;
+      const more = merged ? { hidden: !whole, own } : {};
+      const said = whole ? htmlValue(text) : '';
+      out.push(cell(id, said, row.id, cellStyle, [x, 0, width, height], more));
     }
   }
   return out;

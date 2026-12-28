@@ -9,6 +9,7 @@ import {
   textRuns,
   toMarkdownTable,
   toTsv,
+  writtenAreas,
 } from '../index';
 
 describe('cells as a spreadsheet copies them', () => {
@@ -113,5 +114,26 @@ describe('words in a Markdown table', () => {
       markdownWords(part.repeat(20_000));
     }
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('merged cells in Markdown', () => {
+  it('are marked left and up, and only when they make a rectangle', () => {
+    expect(
+      writtenAreas([
+        ['a', '<', 'b'],
+        ['^', '<', 'c'],
+        ['^', 'd', '<'],
+      ]),
+    ).toEqual([
+      // (An L is no cell: they're apart)
+      [{ words: 'a' }, { words: '' }, { words: 'b' }],
+      [{ words: '' }, { words: '' }, { words: 'c' }],
+      [{ words: '' }, { words: 'd', over: [1, 2] }, { words: '' }],
+    ]);
+    expect(writtenAreas([['<', '^']])).toEqual([[{ words: '' }, { words: '' }]]);
+    expect(plainMarkdown('<')).toBe('&#60;');
+    expect(markdownWords('&#94;').text).toBe('^');
+    expect(plainMarkdown('a < b')).toBe('a < b');
   });
 });

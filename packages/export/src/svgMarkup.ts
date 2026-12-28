@@ -30,7 +30,9 @@ import {
   plainText,
   sliceRuns,
   TABLE,
+  tableFills,
   tableLayout,
+  tableLines,
   textRuns,
   writtenCells,
   linkInk,
@@ -841,30 +843,16 @@ function table(given: TableElement, ctx: Ctx): string {
   const plain = safeColor(given.backgroundColor, 'transparent').toLowerCase() === TABLE.background;
   const el =
     ctx.theme === 'dark' && plain ? { ...given, backgroundColor: ctx.pal.portalFill } : given;
-  const { rows, columns, ...size } = tableLayout(el);
+  const size = tableLayout(el);
   const [w, h] = [num(size.width), num(size.height)];
   const radius = ctx.sketchy ? 2 : TABLE.corner;
   const paper = safeColor(el.backgroundColor, 'transparent');
-  const fillIn = (row: string, column: string) =>
-    safeColor(styleColor(cellFill(el, { row, column }), 'fill', ctx.look), 'transparent');
-
-  // Cells next to each other in one colour as one, so no seams show between them
-  const fills: string[] = [];
-  for (const row of rows) {
-    let from = 0;
-    columns.forEach((column, i) => {
-      const fill = fillIn(row.id, column.id);
-      const after = columns[i + 1];
-      if (after && fillIn(row.id, after.id) === fill) return;
-      const to = column.start + column.size;
-      if (fill !== 'transparent' && fill !== paper) {
-        fills.push(
-          `<rect x="${num(from)}" y="${num(row.start)}" width="${num(to - from)}" height="${num(row.size)}" fill="${fill}" />`,
-        );
-      }
-      from = to;
-    });
-  }
+  const shown = (fill: string) => safeColor(styleColor(fill, 'fill', ctx.look), 'transparent');
+  const fills = tableFills(el).flatMap(({ fill, ...cell }) => {
+    const color = shown(fill);
+    if (color === 'transparent' || color === paper) return [];
+    return `<rect x="${num(cell.x)}" y="${num(cell.y)}" width="${num(cell.width)}" height="${num(cell.height)}" fill="${color}" />`;
+  });
   const parts: string[] = [];
   if (paper !== 'transparent') {
     parts.push(`<rect width="${w}" height="${h}" rx="${radius}" fill="${paper}" />`);
@@ -878,10 +866,9 @@ function table(given: TableElement, ctx: Ctx): string {
   }
 
   if (num(el.strokeWidth) > 0) {
-    const lines = [
-      ...columns.slice(1).map((c) => [num(c.start), 0, num(c.start), h] as const),
-      ...rows.slice(1).map((r) => [0, num(r.start), w, num(r.start)] as const),
-    ];
+    const lines = tableLines(el).map(
+      ({ x1, y1, x2, y2, nth }) => [num(x1), num(y1), num(x2), num(y2), nth] as const,
+    );
     if (ctx.sketchy) {
       const line = (n: number) =>
         ({
@@ -893,8 +880,8 @@ function table(given: TableElement, ctx: Ctx): string {
         }) as MavisElement;
       parts.push(
         roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, { ...o, bowing: 0.5 }), line(0)),
-        ...lines.map(([x1, y1, x2, y2], i) =>
-          roughPaths(ctx, (g, o) => g.line(x1, y1, x2, y2, { ...o, bowing: 0.5 }), line(i + 1)),
+        ...lines.map(([x1, y1, x2, y2, nth]) =>
+          roughPaths(ctx, (g, o) => g.line(x1, y1, x2, y2, { ...o, bowing: 0.5 }), line(nth + 1)),
         ),
       );
     } else {
@@ -909,11 +896,7 @@ function table(given: TableElement, ctx: Ctx): string {
   for (const { cell, text: words } of writtenCells(el)) {
     const box = cellBox(el, cell);
     if (!box) continue;
-    const drawn = text(
-      dressElement(words, ctx.look, ctx.theme),
-      ctx,
-      fillIn(cell.row, cell.column),
-    );
+    const drawn = text(dressElement(words, ctx.look, ctx.theme), ctx, shown(cellFill(el, cell)));
     parts.push(
       `<g transform="translate(${num(box.x + TABLE.padX)} ${num(box.y + TABLE.padY)})">${drawn}</g>`,
     );

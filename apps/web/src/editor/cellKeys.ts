@@ -2,17 +2,15 @@ import { cellText, nextCell, tableLayout, type CellRef } from '@mavisdraw/math';
 import type { TableElement } from '@mavisdraw/types';
 import { getCanvasController } from '../components/canvas/canvasController';
 import {
-  clearPicked,
-  movePicked,
   openTable,
   pickAll,
   pickCell,
   pickedCells,
   pickTracks,
-  removePicked,
   stepCell,
   unpickCells,
 } from './cells';
+import { clearPicked, movePicked, removePicked } from './tableEdits';
 import { useToolStore } from '../stores/toolStore';
 
 const ARROWS: Record<string, [number, number]> = {

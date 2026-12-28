@@ -66,7 +66,8 @@ export function describeSelection(
 }
 
 /** What a screen reader says as cells are picked ("Row 2, column 1: Checkout"). */
-export function describeCells({ table, rows, columns, whole, from }: PickedCells): string {
+export function describeCells(picked: PickedCells): string {
+  const { table, rows, columns, cells, whole, from } = picked;
   const layout = tableLayout(table);
   const place = (tracks: { id: string }[], id: string) => tracks.findIndex((t) => t.id === id) + 1;
   const text = table.cells[cellKey(from.row, from.column)]?.text.trim();
@@ -76,9 +77,12 @@ export function describeCells({ table, rows, columns, whole, from }: PickedCells
       ? `${ids.length} ${whole}s selected`
       : `${whole === 'row' ? 'Row' : 'Column'} ${place(tracks, ids[0])} selected`;
   }
-  if (rows.length * columns.length > 1) {
+  if (cells.length > 1) {
     return `${rows.length} by ${columns.length} cells selected`;
   }
-  const where = `Row ${place(layout.rows, from.row)}, column ${place(layout.columns, from.column)}`;
+  const over = rows.length * columns.length > 1;
+  const merged = over ? `, merged over ${rows.length} by ${columns.length} cells` : '';
+  const at = `Row ${place(layout.rows, from.row)}, column ${place(layout.columns, from.column)}`;
+  const where = `${at}${merged}`;
   return text ? `${where}: ${text.slice(0, 80)}` : `${where}, empty`;
 }

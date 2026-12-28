@@ -4,9 +4,10 @@ import type {
   PortalElement,
   RectangleElement,
   StencilId,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
-import { isTable, tableWords, webLink } from '@mavisdraw/math';
+import { isCovered, isTable, tableLayout, tableWords, webLink } from '@mavisdraw/math';
 import { isGeneralShape } from '@mavisdraw/export/library';
 
 export interface MermaidExportOptions {
@@ -25,12 +26,22 @@ const SHAPES = new Set([
 ]);
 
 /** A table's rows, a line each: Mermaid has no tables. MavisDraw reads them back (`:::table`). */
-const tableLines = (el: MavisElement) =>
-  isTable(el)
-    ? tableWords(el)
-        .map((row) => row.map((w) => w.replace(/\s+/g, ' ').replace(/\|/g, '/').trim()).join(' | '))
-        .join('\n')
-    : null;
+function tableLines(el: MavisElement): string | null {
+  if (!isTable(el)) return null;
+  const { rows, columns } = tableLayout(el);
+  const said = tableWords(el).map((row, r) =>
+    row
+      // (Merged into another: said there, once)
+      .filter((_, c) => !isCovered(el, rows[r].id, columns[c].id))
+      .map((w) => w.replace(/\s+/g, ' ').replace(/\|/g, '/').trim())
+      .join(' | '),
+  );
+  return said.filter((row, r) => row || !rowCovered(el, rows[r].id)).join('\n');
+}
+
+/** Whether all of a row is part of cells merged from above it. */
+const rowCovered = (el: TableElement, row: string) =>
+  tableLayout(el).columns.every(({ id }) => isCovered(el, row, id));
 
 const isNote = (el: MavisElement) =>
   el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';

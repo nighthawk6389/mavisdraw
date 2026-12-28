@@ -26,7 +26,9 @@ import {
   type TextFormat,
 } from '@mavisdraw/math';
 import { writtenChange } from './textFormat';
-import { clearPicked, pasteCells, pickedCells, removePicked, type PickedCells } from './cells';
+import { pasteCells } from './cellPaste';
+import { pickedCells, type PickedCells } from './cells';
+import { clearPicked, removePicked } from './tableEdits';
 import { copiedCells, readCells } from './cellClipboard';
 import { pastedText } from './pastedText';
 import { deleteFramesWithContents } from './frames';

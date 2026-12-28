@@ -131,11 +131,58 @@ export function fromMarkdownTable(text: string): string[][] | null {
   return found && found.lines === lines.length ? found.rows : null;
 }
 
+/** In a Markdown table, for a cell that's part of the one to its left, or above it (Markdown has none). */
+export const MERGED_LEFT = '<';
+export const MERGED_UP = '^';
+
+export interface WrittenCell {
+  words: string;
+  /** How many rows and columns it's over, when it's merged. */
+  over?: [number, number];
+}
+
+/** A Markdown table's cells, with those marked as part of another merged into it. */
+export function writtenAreas(rows: readonly (readonly string[])[]): WrittenCell[][] {
+  const marks = new Set([MERGED_LEFT, MERGED_UP]);
+  if (!rows.some((row) => row.some((w) => marks.has(w)))) {
+    return rows.map((row) => row.map((words) => ({ words })));
+  }
+  // Whose each cell is: its own, or the one it says it's part of
+  const owners: string[][] = [];
+  const areas = new Map<string, { bottom: number; right: number; cells: number }>();
+  rows.forEach((row, r) => {
+    owners.push([]);
+    row.forEach((words, c) => {
+      const left = words === MERGED_LEFT && c > 0 ? owners[r][c - 1] : undefined;
+      const up = words === MERGED_UP && r > 0 ? owners[r - 1][c] : undefined;
+      const owner = left ?? up ?? `${r}:${c}`;
+      owners[r][c] = owner;
+      const area = areas.get(owner) ?? { bottom: r, right: c, cells: 0 };
+      areas.set(owner, {
+        bottom: Math.max(area.bottom, r),
+        right: Math.max(area.right, c),
+        cells: area.cells + 1,
+      });
+    });
+  });
+  return rows.map((row, r) =>
+    row.map((words, c): WrittenCell => {
+      if (marks.has(words)) return { words: '' };
+      const area = areas.get(`${r}:${c}`)!;
+      const [down, across] = [area.bottom - r + 1, area.right - c + 1];
+      // (Not a rectangle: nothing merged can be that)
+      return area.cells > 1 && down * across === area.cells
+        ? { words, over: [down, across] }
+        : { words };
+    }),
+  );
+}
+
 // (Every part ends at the first mark that can't be in it, so a long line takes no longer to read)
 const INLINE =
   /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
 const MARKS = /[*`~[]/g;
-const WRITTEN_MARKS = /&#(42|96|126|91);/g;
+const WRITTEN_MARKS = /&#(42|96|126|91|60|94);/g;
 
 /** What a cell of a Markdown table says, with its bold, italic, code and links as formats. */
 export function markdownWords(written: string): FormattedText {
@@ -167,6 +214,9 @@ export function markdownWords(written: string): FormattedText {
 
 /** Plain words for a cell of a Markdown table: any that would be read as a format, as they are. */
 export function plainMarkdown(words: string): string {
+  if ([MERGED_LEFT, MERGED_UP].includes(words.trim())) {
+    return words.replace(/[<^]/, (mark) => `&#${mark.charCodeAt(0)};`);
+  }
   const read = markdownWords(words);
   return read.runs || read.text !== words
     ? words.replace(MARKS, (mark) => `&#${mark.charCodeAt(0)};`)

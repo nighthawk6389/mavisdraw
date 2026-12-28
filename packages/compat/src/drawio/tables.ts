@@ -1,5 +1,16 @@
 import type { TableCell, TableElement, TableTrack } from '@mavisdraw/types';
-import { cellFill, cellKey, cellText, TABLE, tableLayout, textRuns } from '@mavisdraw/math';
+import {
+  cellBox,
+  cellFill,
+  cellKey,
+  cellText,
+  isCovered,
+  mergeAreas,
+  mergedCells,
+  TABLE,
+  tableLayout,
+  textRuns,
+} from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioCell } from './types';
 import { parseDrawioStyle } from './mapping';
@@ -71,6 +82,9 @@ export interface ReadCell extends TableCell {
   fill: string | null;
 }
 
+/** A cell as it's put in our table: `over` how many rows and columns, when it's merged. */
+type Line = ReadCell & { over?: [number, number] };
+
 const hex = (color: string | undefined) =>
   color && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
 
@@ -99,32 +113,62 @@ export function readDrawioTable(
   base: Omit<TableElement, 'type' | 'rows' | 'columns' | 'cells' | 'fontSize' | 'fontFamily'>,
   read: (cell: DrawioCell) => ReadCell,
 ): TableElement {
-  const widths = rows[0].cells.map((c) => c.geometry?.width || TABLE.column);
   // (A row can have more cells than the first: later rows of a table edited by hand)
   const columnCount = Math.max(...rows.map((r) => r.cells.length));
-  while (widths.length < columnCount) widths.push(TABLE.column);
+  const spans = (cell: DrawioCell): [number, number] => {
+    const style = parseDrawioStyle(cell.style);
+    const span = (key: string) => Math.max(1, parseInt(style.get(key) ?? '1', 10) || 1);
+    return [span('rowspan'), span('colspan')];
+  };
+  // How wide each is on its own: a merged cell is as wide as all it's over
+  const widths = Array.from({ length: columnCount }, (_, i) => {
+    const own = rows.flatMap(({ cells }) => {
+      const cell = cells[i];
+      if (!cell) return [];
+      return cell.geometry?.own?.width ?? (spans(cell)[1] === 1 ? cell.geometry?.width : 0) ?? 0;
+    });
+    return own.find((w) => w > 0) ?? TABLE.column;
+  });
   const blank: ReadCell = { text: '', fill: null };
-  const lines = rows.map(({ row, cells }) => {
+  const lines: { height: number; cells: Line[] }[] = rows.map(({ row, cells }) => {
     // (A cell with no colour shows its row's)
     const behind = hex(parseDrawioStyle(row.style).get('fillColor')) ?? null;
-    const own = cells.map(read).map((cell) => ({ ...cell, fill: cell.fill ?? behind }));
+    const own = cells.map((cell): Line => {
+      const said = read(cell);
+      const over = spans(cell);
+      const merged = over[0] * over[1] > 1 ? { over } : {};
+      return { ...said, fill: said.fill ?? behind, ...merged };
+    });
     return {
       height: row.geometry?.height || TABLE.row,
       cells: [...own, ...widths.slice(own.length).map(() => blank)],
     };
   });
-  // Its title, along the top: a row of its own, over the widest column
+  // Its title, along the top: a row of its own, all of it one cell
   const title = read(table);
   const titled = title.text.trim() !== '';
   if (titled) {
-    const at = widths.indexOf(Math.max(...widths));
     const fill = hex(parseDrawioStyle(table.style).get('fillColor')) ?? null;
     const height = Number(parseDrawioStyle(table.style).get('startSize')) || TABLE.row;
     lines.unshift({
       height,
-      cells: widths.map((_, i) => ({ ...(i === at ? title : blank), fill })),
+      cells: widths.map((_, i): Line =>
+        i === 0
+          ? { ...title, fill, ...(columnCount > 1 ? { over: [1, columnCount] } : {}) }
+          : blank,
+      ),
     });
   }
+  // What a merged cell is over is only it (draw.io keeps what those said before)
+  lines.forEach((line, r) =>
+    line.cells.forEach(({ over: [down, across] = [1, 1], fill }, c) => {
+      for (let i = r; i < Math.min(lines.length, r + down); i++) {
+        for (let j = c; j < Math.min(columnCount, c + across); j++) {
+          if (i > r || j > c) lines[i].cells[j] = { text: '', fill };
+        }
+      }
+    }),
+  );
 
   const usual = commonest(lines.flatMap((l) => l.cells.filter((c) => c.text.trim())));
   const isBold = (c: ReadCell) => textRuns(c).every((run) => run.bold);
@@ -177,7 +221,7 @@ export function readDrawioTable(
     cells: {},
   };
   lines.forEach((line, r) =>
-    line.cells.forEach(({ fill, ...cell }, c) => {
+    line.cells.forEach(({ fill, over: _over, ...cell }, c) => {
       const at = { row: rowId(r), column: columnId(c) };
       const kept: TableCell = { text: cell.text };
       if (cell.runs) kept.runs = cell.runs;
@@ -193,6 +237,13 @@ export function readDrawioTable(
       if (fill && fill !== cellFill(made, at)) kept.backgroundColor = fill;
       if (kept.text || kept.backgroundColor) made.cells[cellKey(at.row, at.column)] = kept;
     }),
+  );
+  Object.assign(
+    made,
+    mergeAreas(
+      made,
+      lines.map((l) => l.cells),
+    ),
   );
   const { width, height } = tableLayout(made);
   return { ...made, width, height };
@@ -212,18 +263,25 @@ function commonest(cells: ReadCell[]): Look {
 /** A table's rows and cells, for the cells of its file: what's in each, how, and where. */
 export function tableParts(table: TableElement) {
   const { rows, columns } = tableLayout(table);
+  const merged = mergedCells(table);
   return rows.map((row) => ({
     id: `${table.id}-${row.id}`,
     y: row.start,
     height: row.size,
     cells: columns.map((column) => {
       const cell = { row: row.id, column: column.id };
-      const text = cellText(table, cell)!;
+      const area = merged.get(cellKey(row.id, column.id));
+      const { width, height } = cellBox(table, cell)!;
       return {
         id: `${table.id}-${row.id}-${column.id}`,
         x: column.start,
-        width: column.size,
-        text,
+        /** As it would be on its own: what it goes back to when it's split there. */
+        own: { width: column.size, height: row.size },
+        /** With those it's merged with; null for one that's merged into another. */
+        whole: isCovered(table, row.id, column.id)
+          ? null
+          : { width, height, rows: area?.rows.length ?? 1, columns: area?.columns.length ?? 1 },
+        text: cellText(table, cell)!,
         fill: cellFill(table, cell),
       };
     }),

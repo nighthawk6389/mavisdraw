@@ -152,6 +152,11 @@ function parseMxCell(cellNode: Element): DrawioCell {
       targetPoint: named('targetPoint'),
       offset: named('offset'),
     };
+    const own = Array.from(geoNode.children).find(
+      (c) => c.tagName === 'mxRectangle' && c.getAttribute('as') === 'alternateBounds',
+    );
+    const [width, height] = ['width', 'height'].map((k) => parseFloat(own?.getAttribute(k) ?? ''));
+    if (width > 0 && height > 0) geometry.own = { width, height };
   }
 
   return { id, value, style, vertex, edge, source, target, parent, geometry };

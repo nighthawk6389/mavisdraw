@@ -151,7 +151,8 @@ test.describe('Tables', () => {
     // Enter: the cell below
     await page.keyboard.press('Enter');
     await expect(editor(page)).toHaveText('Lin');
-    // Shift+Enter: another line in this one
+    // What's there is picked, to type over; Shift+Enter: another line after it
+    await page.keyboard.press('End');
     await page.keyboard.press('Shift+Enter');
     await page.keyboard.type('Lead');
     await page.keyboard.press('Escape');
@@ -285,6 +286,47 @@ test.describe('Tables', () => {
     await open(0, 0);
     await menuItem(page, 'Delete table').click();
     expect(await tables(page)).toEqual([]);
+  });
+
+  test('cells merge into one, are written in as one, and come apart', async ({ page }) => {
+    await filled(page);
+    // "Payments" to "Tue": two rows by two columns
+    await drag(page, await middle(page, 1, 1), await middle(page, 2, 2));
+    await page.getByRole('button', { name: 'Merge cells' }).click();
+    expect(await words(page)).toEqual([
+      ['Name', 'Team', 'On call'],
+      ['Ada', 'Payments\nMon\nSearch\nTue', ''],
+      ['Lin', '', ''],
+    ]);
+    // Its middle, where four cells met, is it: pressed again, it's written in
+    const [x, y] = await middle(page, 1, 1);
+    const [x2, y2] = await middle(page, 2, 2);
+    await page.waitForTimeout(500);
+    await page.mouse.click((x + x2) / 2, (y + y2) / 2);
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Everyone');
+    // On to the next cell that isn't part of it
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Bo');
+    await page.keyboard.press('Escape');
+    expect((await words(page)).slice(1)).toEqual([
+      ['Ada', 'Everyone', ''],
+      ['Bo', '', ''],
+    ]);
+    // Arrows step over it, and it's picked whole
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('button', { name: 'Split merged cells' })).toBeVisible();
+    // A column it's over is still that column
+    await grip(page, 'Column 3').click();
+    await page.keyboard.press('Delete');
+    expect((await words(page))[1]).toEqual(['Ada', 'Everyone']);
+    await page.mouse.click(...(await middle(page, 2, 1)), { button: 'right' });
+    await menuItem(page, 'Split merged cells').click();
+    await expect(page.getByRole('button', { name: 'Merge cells' })).toBeVisible();
+    // Undone one by one: split, the column, "Bo", "Everyone"
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ControlOrMeta+z');
+    expect((await words(page))[1]).toEqual(['Ada', 'Payments\nMon\nSearch\nTue', '']);
   });
 
   test('moves as one, resizes with its cells, and never turns', async ({ page }) => {

@@ -5,6 +5,7 @@ import {
   cellText,
   changeCells,
   isTable,
+  mergedCells,
   parseCellTextId,
   scaleTable,
   settledTable,
@@ -51,23 +52,43 @@ function heightNeeded(table: TableElement, cell: CellRef): number {
  */
 export function fitTable(table: TableElement, growOnly = false): TableElement {
   const { rows, columns } = tableLayout(table);
+  const merged = mergedCells(table);
+  const sizes = new Map<string, number>();
+  for (const { id, size } of rows) {
+    const { min } = table.rows[id];
+    let need = typeof min === 'number' ? min : TABLE.minRow;
+    for (const { id: column } of columns) {
+      const over = merged.get(cellKey(id, column))?.rows.length ?? 1;
+      if (over === 1) need = Math.max(need, heightNeeded(table, { row: id, column }));
+    }
+    sizes.set(id, growOnly && need <= size + 1 ? size : need);
+  }
+  // A cell over several rows has all of their height; what it still lacks, its last row gets
+  const over = Array.from(new Set(merged.values())).filter((m) => m.rows.length > 1);
+  const places = new Map(rows.map((row, i) => [row.id, i]));
+  const last = (ids: string[]) => ids[ids.length - 1];
+  over.sort((a, b) => places.get(last(a.rows))! - places.get(last(b.rows))!);
+  for (const { cell, rows: ids } of over) {
+    const have = ids.reduce((sum, id) => sum + sizes.get(id)!, 0);
+    const lacks = heightNeeded(table, cell) - have;
+    if (lacks > (growOnly ? 1 : 0)) sizes.set(last(ids), sizes.get(last(ids))! + lacks);
+  }
+
   let fitted = table.rows;
   for (const { id, size } of rows) {
-    const track = table.rows[id];
-    let need = typeof track.min === 'number' ? track.min : TABLE.minRow;
-    for (const { id: column } of columns) {
-      need = Math.max(need, heightNeeded(table, { row: id, column }));
+    const need = sizes.get(id)!;
+    if (Math.abs(need - size) > 0.01) {
+      fitted = { ...fitted, [id]: { ...table.rows[id], size: need } };
     }
-    if (growOnly ? need > size + 1 : Math.abs(need - size) > 0.01)
-      fitted = { ...fitted, [id]: { ...track, size: need } };
   }
   return settledTable(fitted === table.rows ? table : { ...table, rows: fitted });
 }
 
-/** How wide a column has to be for its longest line, within reason. */
+/** How wide a column has to be for its longest line, within reason (not one it shares with others). */
 export function widthNeeded(table: TableElement, column: string): number {
   let width = 0;
   for (const { id: row } of tableLayout(table).rows) {
+    if ((mergedCells(table).get(cellKey(row, column))?.columns.length ?? 1) > 1) continue;
     const text = cellText(table, { row, column });
     if (!text?.text) continue;
     const { fontSize, fontFamily, lineHeight, runs } = text;

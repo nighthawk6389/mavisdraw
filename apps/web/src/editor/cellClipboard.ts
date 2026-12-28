@@ -5,31 +5,59 @@ import {
   formatted,
   fromMarkdownTable,
   fromTsv,
+  isCovered,
   looksLikeCells,
   markdownWords,
+  mergedCells,
   TABLE,
   textRuns,
   toTsv,
+  writtenAreas,
 } from '@mavisdraw/math';
 import { labelHtml } from '@mavisdraw/compat/html';
 import { toast } from '../stores/toastStore';
 import type { PickedCells } from './cells';
 import { pastedText } from './pastedText';
 
-type Cells = TableCell[][];
+/** A cell from the clipboard: `over` how many rows and columns, when it was merged. */
+export type PastedCell = TableCell & { over?: [number, number] };
+
+type Cells = PastedCell[][];
 
 const TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's', code: 'code' };
 
 /** Picked cells for the clipboard, as spreadsheets and documents put theirs on it. */
 export function copiedCells({ table, rows, columns }: PickedCells): { text: string; html: string } {
+  const merged = mergedCells(table);
   const cells = rows.map((row) =>
-    columns.map((column): TableCell => table.cells[cellKey(row, column)] ?? { text: '' }),
+    columns.map((column): TableCell | null =>
+      isCovered(table, row, column) ? null : (table.cells[cellKey(row, column)] ?? { text: '' }),
+    ),
   );
+  /** How many of the picked rows and columns a cell is over, as HTML says it. */
+  const spans = (r: number, c: number) => {
+    const area = merged.get(cellKey(rows[r], columns[c]));
+    if (!area) return '';
+    const down = area.rows.filter((id) => rows.includes(id)).length;
+    const across = area.columns.filter((id) => columns.includes(id)).length;
+    return `${down > 1 ? ` rowspan="${down}"` : ''}${across > 1 ? ` colspan="${across}"` : ''}`;
+  };
+  // (One merged from outside what's picked is an empty cell here)
+  const elsewhere = (r: number, c: number) => {
+    const from = merged.get(cellKey(rows[r], columns[c]))!.cell;
+    return !rows.includes(from.row) || !columns.includes(from.column);
+  };
   const html = cells
-    .map((row) => `<tr>${row.map((cell) => `<td>${labelHtml(cell, TAGS)}</td>`).join('')}</tr>`)
+    .map((row, r) => {
+      const tds = row.map((cell, c) => {
+        if (cell) return `<td${spans(r, c)}>${labelHtml(cell, TAGS)}</td>`;
+        return elsewhere(r, c) ? '<td></td>' : '';
+      });
+      return `<tr>${tds.join('')}</tr>`;
+    })
     .join('');
   return {
-    text: toTsv(cells.map((row) => row.map((cell) => cell.text))),
+    text: toTsv(cells.map((row) => row.map((cell) => cell?.text ?? ''))),
     html: `<table>${html}</table>`,
   };
 }
@@ -60,7 +88,14 @@ export function readCells(text: string, html = ''): Cells | null {
     return squared(fromTsv(text).map((row) => row.map((words) => ({ text: words }))));
   }
   const rows = fromMarkdownTable(text);
-  return rows && squared(rows.map((row) => row.map(markdownWords)));
+  return (
+    rows &&
+    squared(
+      writtenAreas(rows).map((row) =>
+        row.map(({ words, over }) => ({ ...markdownWords(words), ...(over ? { over } : {}) })),
+      ),
+    )
+  );
 }
 
 function tableIn(html: string): Cells | null {
@@ -75,23 +110,23 @@ function tableIn(html: string): Cells | null {
   Array.from(table.rows).forEach((tr, r) => {
     const row = (rows[r] ??= []);
     for (const td of Array.from(tr.cells)) {
-      // A cell over several: its words in the first, the others empty
+      // A cell over several: its words in the first, the others are part of it
       let c = 0;
       while (row[c]) c += 1;
       const cell = pastedCell(td);
       const [down, across] = [Math.min(td.rowSpan, 200), Math.min(td.colSpan, 200)];
       for (let i = 0; i < Math.max(1, down); i++) {
         for (let j = 0; j < Math.max(1, across); j++) {
-          (rows[r + i] ??= [])[c + j] = i === 0 && j === 0 ? cell : { text: '' };
+          const first = i === 0 && j === 0;
+          const over = first && down * across > 1 ? { over: [down, across] as const } : {};
+          (rows[r + i] ??= [])[c + j] = first ? ({ ...cell, ...over } as PastedCell) : { text: '' };
         }
       }
     }
   });
-  const cells = rows
-    .slice(0, table.rows.length)
-    .map((row) => Array.from(row, (c) => c ?? { text: '' }));
   // (One cell is a page's way of laying itself out, or just words)
-  return cells.length * Math.max(0, ...cells.map((row) => row.length)) > 1 ? cells : null;
+  if (table.querySelectorAll('td, th').length < 2) return null;
+  return rows.slice(0, table.rows.length).map((row) => Array.from(row, (c) => c ?? { text: '' }));
 }
 
 function pastedCell(td: HTMLTableCellElement): TableCell {

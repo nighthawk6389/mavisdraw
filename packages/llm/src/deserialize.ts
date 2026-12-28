@@ -17,11 +17,13 @@ import {
   formatted,
   markdownTableAt,
   markdownWords,
+  mergeAreas,
   newGrid,
   setHeader,
   TABLE,
   textRuns,
   webAddress,
+  writtenAreas,
 } from '@mavisdraw/math';
 import { labelName } from './labels.js';
 import { readWrittenLink } from './serialize.js';
@@ -194,9 +196,8 @@ function labelText({ label, details }: ParsedShape): string {
 
 /** A table's rows, columns and words; one with nothing under it has its name for titles. */
 function tableGrid({ label, rows }: ParsedShape) {
-  const written = (rows ?? [label.split(' · '), label.split(' · ').map(() => '')]).map((row) =>
-    row.map((said): TableCell => markdownWords(said)),
-  );
+  const areas = writtenAreas(rows ?? [label.split(' · '), label.split(' · ').map(() => '')]);
+  const written = areas.map((row) => row.map(({ words }): TableCell => markdownWords(words)));
   const bold = (cell: TableCell) => textRuns(cell).every((run) => run.bold);
   // Markdown's first row is titles: an empty one says there are none
   const [titles, ...body] = written;
@@ -207,8 +208,11 @@ function tableGrid({ label, rows }: ParsedShape) {
   const grid = newGrid(
     genId,
     { rows: Math.max(1, lines.length), columns: titles.length },
-    { header, words: lines },
+    { header: false, words: lines },
   );
+  const merged = header ? areas : areas.slice(1);
+  Object.assign(grid, mergeAreas(grid, merged));
+  if (header) Object.assign(grid, setHeader(grid, 'row', true));
   // …and a first column that's all in bold (and isn't all there is), its rows'
   const first = body.map((row) => row[0]).filter((c) => c.text.trim());
   const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());

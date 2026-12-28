@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { MavisDrawScene, TableElement } from '@mavisdraw/types';
-import { hasHeader, setHeader, tableWords, textRuns, writtenCells } from '@mavisdraw/math';
+import {
+  hasHeader,
+  mergedCells,
+  setHeader,
+  tableWords,
+  textRuns,
+  writtenCells,
+} from '@mavisdraw/math';
 import { checkMarkdown } from '../check';
 import { indexComponents } from '../components';
 import { deserializeScene } from '../deserialize';
@@ -55,6 +62,38 @@ describe('tables in Markdown', () => {
     expect(written).toContain('  | Search | Discovery<br>(two people) |');
     expect(written).toContain('- "API" -->[listed in] "Service · Owner"');
     expect(serializeScene(deserializeScene(written))).toBe(written);
+  });
+
+  it('say which cells are merged, and read them back', () => {
+    const map = `# Architecture: Shop
+
+### Elements
+
+- [table] "Team · Q1"
+  | Team | Q1 | < | < |
+  | --- | --- | --- | --- |
+  | ^ | Jan | Feb | Mar |
+  | Search | 4 | &#60; | 6 |
+`;
+    const scene = deserializeScene(map);
+    const table = tableIn(scene);
+    expect(tableWords(table)).toEqual([
+      ['Team', 'Q1', '', ''],
+      ['', 'Jan', 'Feb', 'Mar'],
+      ['Search', '4', '<', '6'],
+    ]);
+    const merged = new Set(mergedCells(table).values());
+    expect(Array.from(merged, (m) => [m.rows.length, m.columns.length])).toEqual([
+      [2, 1],
+      [1, 3],
+    ]);
+    // Two rows of titles: "Team" is over both
+    expect(Object.values(table.rows).filter((r) => r.header)).toHaveLength(2);
+    const written = serializeScene(scene);
+    expect(written).toContain('  | Team | Q1 | < | < |');
+    expect(written).toContain('  | ^ | Jan | Feb | Mar |');
+    expect(written).toContain('  | Search | 4 | &#60; | 6 |');
+    expect(checkMarkdown(map)).toEqual([]);
   });
 
   it('keep which of their titles they have', () => {

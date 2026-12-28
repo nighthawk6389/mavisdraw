@@ -15,7 +15,9 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { insertImageFile } from '../utils/imageInsert';
 import { measureText } from '../utils/fonts';
 import { canEdit } from '../stores/permissionStore';
-import { clearPicked, pasteCells, pickedCells, removePicked, tableOf } from '../editor/cells';
+import { pasteCells, tableOf } from '../editor/cellPaste';
+import { pickedCells } from '../editor/cells';
+import { clearPicked, removePicked } from '../editor/tableEdits';
 import { copiedCells, readCells } from '../editor/cellClipboard';
 
 /**

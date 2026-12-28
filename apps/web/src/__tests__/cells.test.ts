@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TableElement } from '@mavisdraw/types';
-import { tableLayout, tableWords, type Axis } from '@mavisdraw/math';
+import { cellBox, mergedCells, tableLayout, tableWords, type Axis } from '@mavisdraw/math';
+import { pasteCells, tableOf } from '../editor/cellPaste';
+import {
+  openTable,
+  pickAll,
+  pickCell,
+  pickedCells,
+  pickTracks,
+  stepCell,
+  tableTexts,
+} from '../editor/cells';
 import {
   addBeside,
   addTrack,
@@ -8,19 +18,12 @@ import {
   clearPicked,
   evenTracks,
   fitTracks,
+  mergePicked,
   movePicked,
-  openTable,
-  pasteCells,
-  pickAll,
-  pickCell,
-  pickedCells,
-  pickTracks,
   removePicked,
-  stepCell,
-  tableOf,
-  tableTexts,
+  splitPicked,
   toggleHeader,
-} from '../editor/cells';
+} from '../editor/tableEdits';
 import { cellKeyDown } from '../editor/cellKeys';
 import { copiedCells, readCells } from '../editor/cellClipboard';
 import { describeCells, describeSelection } from '../components/canvas/keyboardSelection';
@@ -378,5 +381,145 @@ describe('what changed between versions', () => {
       '1 row removed',
       'Rows reordered',
     ]);
+  });
+});
+
+describe('merged cells', () => {
+  /** "Payments" and "Search" as one cell. */
+  function merged() {
+    pickCell(table(), cell(1, 1), cell(2, 1));
+    mergePicked(pickedCells()!);
+  }
+
+  it('have the words of all of them, and are picked as one', () => {
+    merged();
+    expect(words()).toEqual([
+      ['Name', 'Team'],
+      ['Ada', 'Payments\nSearch'],
+      ['Lin', ''],
+    ]);
+    const picked = pickedCells()!;
+    expect(picked.cells).toEqual([cell(1, 1)]);
+    expect(picked.rows).toHaveLength(2);
+    expect(describeCells(picked)).toBe(
+      'Row 2, column 2, merged over 2 by 1 cells: Payments\nSearch',
+    );
+    // One undo for all of it
+    store().undo();
+    expect(words()[2]).toEqual(['Lin', 'Search']);
+  });
+
+  it('come apart where they are, all of them picked', () => {
+    merged();
+    splitPicked(pickedCells()!);
+    expect(words()[1]).toEqual(['Ada', 'Payments\nSearch']);
+    expect(pickedCells()?.cells).toHaveLength(2);
+  });
+
+  it('are one step for the arrows, and picked whole with Shift', () => {
+    merged();
+    pickCell(table(), cell(2, 0));
+    press('ArrowRight');
+    expect(pickedCells()?.from).toEqual(cell(1, 1));
+    press('ArrowUp');
+    expect(pickedCells()?.from).toEqual(cell(0, 1));
+    press('ArrowDown', { shiftKey: true });
+    expect(pickedCells()?.rows).toHaveLength(3);
+    press('ArrowUp', { shiftKey: true });
+    expect(pickedCells()?.rows).toHaveLength(1);
+  });
+
+  it('don’t widen a whole row or column that’s picked', () => {
+    pickCell(table(), cell(0, 0), cell(0, 1));
+    mergePicked(pickedCells()!);
+    pickTracks(table(), 'column', id('column', 1));
+    expect(pickedCells()?.columns).toEqual([id('column', 1)]);
+    // Its title is another column's too: not coloured or cleared with it
+    expect(pickedCells()?.cells).toEqual([cell(1, 1), cell(2, 1)]);
+    removePicked(pickedCells()!, 'column');
+    expect(words()).toEqual([['Name\nTeam'], ['Ada'], ['Lin']]);
+  });
+
+  it('are as high as their rows together, or their last row grows', () => {
+    store().deleteElements([table().id]);
+    given([
+      ['a', 'one'],
+      ['b', 'two'],
+      ['c', 'three'],
+    ]);
+    const before = sizes('row');
+    pickCell(table(), cell(0, 1), cell(1, 1));
+    mergePicked(pickedCells()!);
+    // Two lines fit in two rows
+    expect(sizes('row')).toEqual(before);
+    const key = `${id('row', 0)}:${id('column', 1)}`;
+    const long = Array.from({ length: 8 }, (_, i) => `line ${i}`).join('\n');
+    const { cells } = table();
+    store().updateElement(table().id, {
+      cells: { ...cells, [key]: { ...cells[key], text: long } },
+    });
+    const after = sizes('row');
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBeGreaterThan(before[1]);
+    expect(after[2]).toBe(before[2]);
+    expect(after[0] + after[1]).toBe(8 * 20 + 16);
+  });
+
+  it('go to a spreadsheet and come back merged', () => {
+    merged();
+    pickAll(table());
+    const { html, text } = copiedCells(pickedCells()!);
+    expect(html).toContain('<td rowspan="2">Payments<br>Search</td>');
+    expect(html.match(/<td/g)).toHaveLength(5);
+    const back = readCells(text, html)!;
+    expect(back[1][1]).toMatchObject({ text: 'Payments\nSearch', over: [2, 1] });
+    expect(back[2][1]).toEqual({ text: '' });
+
+    // Into another table, over a merged cell of its own, which comes apart
+    given([
+      ['a', 'b', 'c'],
+      ['d', 'e', 'f'],
+      ['g', 'h', 'i'],
+    ]);
+    const all = Array.from(store().elements.values()).filter((e) => e.type === 'table');
+    const other = () => store().elements.get(all[1].id) as TableElement;
+    const at = (r: number, c: number) => ({
+      row: tableLayout(other()).rows[r].id,
+      column: tableLayout(other()).columns[c].id,
+    });
+    pickCell(other(), at(2, 1), at(2, 2));
+    mergePicked(pickedCells()!);
+    pickCell(other(), at(0, 1));
+    pasteCells(pickedCells()!, back);
+    expect(tableWords(other())).toEqual([
+      ['a', 'Name', 'Team'],
+      ['d', 'Ada', 'Payments\nSearch'],
+      ['g', 'Lin', ''],
+    ]);
+    expect(cellBox(other(), at(2, 2))).toEqual(cellBox(other(), at(1, 2)));
+    expect(cellBox(other(), at(2, 1))?.width).toBe(tableLayout(other()).columns[1].size);
+  });
+
+  it('come with a spreadsheet’s table, and from Markdown', () => {
+    const html = '<table><tr><td colspan="2">Q1</td></tr><tr><td>Jan</td><td>Feb</td></tr></table>';
+    const made = tableOf(readCells('Q1\t\nJan\tFeb', html)!, { x: 0, y: 0 });
+    expect(new Set(mergedCells(made).values()).size).toBe(1);
+    const md = readCells('| Q1 | < |\n| --- | --- |\n| Jan | Feb |')!;
+    expect(md[0][0]).toMatchObject({ text: 'Q1', over: [1, 2] });
+    const two = readCells(
+      '| Team | Q1 | < |\n| --- | --- | --- |\n| ^ | Jan | Feb |\n| a | 1 | 2 |',
+    )!;
+    const { rows } = tableOf(two, { x: 0, y: 0 });
+    expect(Object.values(rows).filter((r) => r.header)).toHaveLength(2);
+  });
+
+  it('make titles of all the rows the first one reaches', () => {
+    toggleHeader(table(), 'row');
+    pickCell(table(), cell(0, 0), cell(1, 0));
+    mergePicked(pickedCells()!);
+    toggleHeader(table(), 'row');
+    expect(Object.values(table().rows).filter((r) => r.header)).toHaveLength(2);
+    const bold = Object.values(table().cells).filter((c) => c.runs?.every((r) => r.bold));
+    expect(bold.map((c) => c.text).sort()).toEqual(['Name\nAda', 'Payments', 'Team']);
   });
 });

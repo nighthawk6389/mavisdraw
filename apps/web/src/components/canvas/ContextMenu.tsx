@@ -15,17 +15,18 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { hasHeader, isFrame, isTable } from '@mavisdraw/math';
 import { useCellStore } from '../../stores/cellStore';
+import { mergedAmong, pickedIn, type PickedCells } from '../../editor/cells';
 import {
   addBeside,
   canAddTrack,
   clearPicked,
   evenTracks,
   fitTracks,
-  pickedIn,
+  mergePicked,
   removePicked,
+  splitPicked,
   toggleHeader,
-  type PickedCells,
-} from '../../editor/cells';
+} from '../../editor/tableEdits';
 import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
@@ -80,6 +81,8 @@ function cellItems(picked: PickedCells, canvasPoint: Point): MenuItem[] {
     add('column-right', 'Insert column right', () => addBeside(picked, 'column', 'after'));
   }
   sep('s-insert');
+  if (picked.cells.length > 1) add('merge-cells', 'Merge cells', () => mergePicked(picked));
+  if (mergedAmong(picked)) add('split-cells', 'Split merged cells', () => splitPicked(picked));
   headerItems(picked.table).forEach((item) => items.push(item));
   if (whole !== 'row') {
     const many = columns.length > 1;

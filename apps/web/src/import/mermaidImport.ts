@@ -24,7 +24,7 @@ import { measureText } from '../utils/fonts';
 import { labelInsets, reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourNewShape } from '../editor/patternStyle';
-import { tableOf } from '../editor/cells';
+import { tableOf } from '../editor/cellPaste';
 
 /**
  * Turn a Mermaid flowchart into MavisDraw content inside the active diagram.

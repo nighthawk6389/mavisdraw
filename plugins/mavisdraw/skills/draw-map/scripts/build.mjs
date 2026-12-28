@@ -4090,7 +4090,7 @@ function formatRange(runs, change, from = 0, to = Infinity) {
   ]);
 }
 
-// ../math/dist/tables.js
+// ../math/dist/tableLayout.js
 var TABLE = {
   /** A new column and row. */
   column: 140,
@@ -4113,17 +4113,17 @@ var TABLE = {
   maxCells: 2e3
 };
 var cellKey = (row, column) => `${row}:${column}`;
-var fieldOf = (axis) => axis === "row" ? "rows" : "columns";
-var finite = (n, fallback) => typeof n === "number" && Number.isFinite(n) ? n : fallback;
-function ordered(tracks) {
+var trackField = (axis) => axis === "row" ? "rows" : "columns";
+var finiteOr = (n, fallback) => typeof n === "number" && Number.isFinite(n) ? n : fallback;
+function trackOrder(tracks) {
   const entries = Object.entries(tracks ?? {}).filter(([, t]) => !!t && typeof t === "object");
-  entries.sort(([a, x], [b, y]) => finite(x.at, 0) - finite(y.at, 0) || (a < b ? -1 : 1));
+  entries.sort(([a, x], [b, y]) => finiteOr(x.at, 0) - finiteOr(y.at, 0) || (a < b ? -1 : 1));
   return entries.map(([id]) => id);
 }
 function place(tracks, fallback) {
   let start = 0;
-  const placed = ordered(tracks).map((id) => {
-    const size = Math.max(1, finite(tracks[id].size, fallback));
+  const placed = trackOrder(tracks).map((id) => {
+    const size = Math.max(1, finiteOr(tracks[id].size, fallback));
     const track = { id, start, size, header: tracks[id].header === true };
     start += size;
     return track;
@@ -4141,12 +4141,108 @@ function tableLayout(table) {
   layouts.set(table.columns, { rows: table.rows, columns: table.columns, layout });
   return layout;
 }
+var NO_MERGES = /* @__PURE__ */ new Map();
+var merges = /* @__PURE__ */ new WeakMap();
+function mergedCells(table) {
+  const { cells } = table;
+  if (!cells)
+    return NO_MERGES;
+  const known = merges.get(cells);
+  if (known && known.rows === table.rows && known.columns === table.columns)
+    return known.found;
+  const reaching = Object.entries(cells).filter(([, cell]) => typeof cell?.to === "string");
+  const found = reaching.length > 0 ? findMerges(table, reaching) : NO_MERGES;
+  merges.set(cells, { rows: table.rows, columns: table.columns, found });
+  return found;
+}
+function findMerges(table, reaching) {
+  const layout = tableLayout(table);
+  const places = (tracks) => new Map(tracks.map((t, i) => [t.id, i]));
+  const [rowAt, columnAt] = [places(layout.rows), places(layout.columns)];
+  const areas = reaching.flatMap(([key, { to }]) => {
+    const [row, column] = key.split(":");
+    const [lastRow, lastColumn] = to.split(":");
+    const top = rowAt.get(row);
+    const left = columnAt.get(column);
+    if (top === void 0 || left === void 0)
+      return [];
+    const bottom = Math.max(top, rowAt.get(lastRow) ?? top);
+    const right = Math.max(left, columnAt.get(lastColumn) ?? left);
+    return bottom > top || right > left ? [{ top, left, bottom, right }] : [];
+  });
+  areas.sort((a, b) => a.top - b.top || a.left - b.left);
+  const found = /* @__PURE__ */ new Map();
+  for (const { top, left, bottom, right } of areas) {
+    const rows = layout.rows.slice(top, bottom + 1).map((t) => t.id);
+    const columns = layout.columns.slice(left, right + 1).map((t) => t.id);
+    const keys = rows.flatMap((r) => columns.map((c) => cellKey(r, c)));
+    if (keys.some((key) => found.has(key)))
+      continue;
+    const merged2 = { cell: { row: rows[0], column: columns[0] }, rows, columns };
+    for (const key of keys)
+      found.set(key, merged2);
+  }
+  return found;
+}
+var firstCell = (table, cell) => mergedCells(table).get(cellKey(cell.row, cell.column))?.cell ?? cell;
+function isCovered(table, row, column) {
+  const merged2 = mergedCells(table).get(cellKey(row, column));
+  return !!merged2 && (merged2.cell.row !== row || merged2.cell.column !== column);
+}
 function cellBox(table, { row, column }) {
   const layout = tableLayout(table);
-  const r = layout.rows.find((t) => t.id === row);
-  const c = layout.columns.find((t) => t.id === column);
+  const merged2 = mergedCells(table).get(cellKey(row, column));
+  const { rows, columns } = merged2 ?? { rows: [row], columns: [column] };
+  const span = (tracks, ids) => {
+    const first = tracks.find((t) => t.id === ids[0]);
+    const last = ids.length > 1 ? tracks.find((t) => t.id === ids[ids.length - 1]) : first;
+    return first && last && { start: first.start, size: last.start + last.size - first.start };
+  };
+  const r = span(layout.rows, rows);
+  const c = span(layout.columns, columns);
   return r && c ? { x: c.start, y: r.start, width: c.size, height: r.size } : null;
 }
+function cellRange(table, from, to) {
+  const range = trackRange(table, from, to);
+  const found = mergedCells(table);
+  if (found.size === 0)
+    return range;
+  let { rows, columns } = range;
+  for (; ; ) {
+    const ends = rows.flatMap((r) => columns.flatMap((c) => {
+      const merged2 = found.get(cellKey(r, c));
+      return merged2 ? [merged2] : [];
+    }));
+    const { rows: order, columns: across } = tableLayout(table);
+    const wider = (tracks, now, more) => {
+      const all = /* @__PURE__ */ new Set([...now, ...more]);
+      return tracks.filter((t) => all.has(t.id)).map((t) => t.id);
+    };
+    const next = {
+      rows: wider(order, rows, ends.flatMap((m) => m.rows)),
+      columns: wider(across, columns, ends.flatMap((m) => m.columns))
+    };
+    if (next.rows.length === rows.length && next.columns.length === columns.length)
+      return next;
+    ({ rows, columns } = next);
+  }
+}
+function trackRange(table, from, to) {
+  const layout = tableLayout(table);
+  const between = (tracks, a, b) => {
+    const i = tracks.findIndex((t) => t.id === a);
+    const j = tracks.findIndex((t) => t.id === b);
+    if (i < 0 || j < 0)
+      return tracks.filter((t) => t.id === a || t.id === b).map((t) => t.id);
+    return tracks.slice(Math.min(i, j), Math.max(i, j) + 1).map((t) => t.id);
+  };
+  return {
+    rows: between(layout.rows, from.row, to.row),
+    columns: between(layout.columns, from.column, to.column)
+  };
+}
+
+// ../math/dist/tableChanges.js
 function newGrid(id, size, options = {}) {
   const count = (n, most) => Math.min(most, Math.max(1, Math.round(n)));
   const columnCount = count(size.columns, 200);
@@ -4175,19 +4271,84 @@ function newGrid(id, size, options = {}) {
 function isPlainCell(cell) {
   return Object.entries(cell).every(([k, v]) => v === void 0 || k === "text" && !v);
 }
-function setHeader(table, axis, on) {
-  const field = fieldOf(axis);
-  const [first] = ordered(table[field]);
+function reach({ rows, columns }) {
+  if (rows.length * columns.length < 2)
+    return void 0;
+  return cellKey(rows[rows.length - 1], columns[columns.length - 1]);
+}
+function mergeCells(table, among) {
+  if (among.rows.length === 0 || among.columns.length === 0)
+    return null;
+  const ends = (i) => ({ row: among.rows.at(i), column: among.columns.at(i) });
+  const area = cellRange(table, ends(0), ends(-1));
+  const to = reach(area);
+  if (!to)
+    return null;
+  const all = area.rows.flatMap((row) => area.columns.map((column) => ({ row, column })));
+  const [first] = all.map((c) => cellKey(c.row, c.column));
+  const written = all.flatMap(({ row, column }) => {
+    const cell = table.cells[cellKey(row, column)];
+    return cell?.text && !isCovered(table, row, column) ? [cell] : [];
+  });
+  const runs = written.flatMap((cell, i) => [
+    ...i > 0 ? [{ text: "\n" }] : [],
+    ...textRuns(cell)
+  ]);
+  const { text: _text, runs: _runs, ...wrote } = written[0] ?? { text: "" };
+  const cells = { ...table.cells };
+  for (const { row, column } of all)
+    delete cells[cellKey(row, column)];
+  const own = table.cells[first];
+  const backgroundColor = own?.backgroundColor ?? wrote.backgroundColor;
+  cells[first] = {
+    ...wrote,
+    ...own?.text ? own : {},
+    runs: void 0,
+    ...formatted(runs),
+    ...backgroundColor ? { backgroundColor } : {},
+    to
+  };
+  if (!cells[first].runs)
+    delete cells[first].runs;
+  return { cells };
+}
+function mergeAreas(table, areas) {
+  const { rows, columns } = tableLayout(table);
+  let { cells } = table;
+  areas.forEach((row, r) => row.forEach(({ over }, c) => {
+    if (!over || !rows[r] || !columns[c])
+      return;
+    const among = {
+      rows: rows.slice(r, r + over[0]).map((t) => t.id),
+      columns: columns.slice(c, c + over[1]).map((t) => t.id)
+    };
+    cells = mergeCells({ ...table, cells }, among)?.cells ?? cells;
+  }));
+  return { cells };
+}
+function setHeader(table, axis, on, count = 1) {
+  const field = trackField(axis);
+  const order = trackOrder(table[field]);
+  let titles = Math.min(order.length, Math.max(1, count));
+  for (const merged2 of mergedCells(table).values()) {
+    const over = axis === "row" ? merged2.rows : merged2.columns;
+    if (over[0] === order[0])
+      titles = Math.max(titles, over.length);
+  }
+  const isTitle = new Set(on ? order.slice(0, titles) : []);
   return {
     [field]: Object.fromEntries(Object.entries(table[field]).map(([id, track]) => {
       const { header: _header, ...plain } = track;
-      return [id, on && id === first ? { ...plain, header: true } : plain];
+      return [id, isTitle.has(id) ? { ...plain, header: true } : plain];
     }))
   };
 }
+
+// ../math/dist/tableCells.js
 var cellTextId = (tableId, { row, column }) => `${tableId}#${cellKey(row, column)}`;
 var cellTexts = /* @__PURE__ */ new WeakMap();
-function cellText(table, cell) {
+function cellText(table, at) {
+  const cell = firstCell(table, at);
   const id = cellTextId(table.id, cell);
   let known = cellTexts.get(table);
   if (!known)
@@ -4226,7 +4387,7 @@ function cellText(table, cell) {
     updatedAt: table.updatedAt,
     text: typeof content.text === "string" ? content.text : "",
     ...content.runs ? { runs: content.runs } : {},
-    fontSize: finite(content.fontSize ?? table.fontSize, TABLE.fontSize),
+    fontSize: finiteOr(content.fontSize ?? table.fontSize, TABLE.fontSize),
     fontFamily: content.fontFamily ?? table.fontFamily ?? "sans-serif",
     textAlign: content.textAlign ?? "left",
     verticalAlign: content.verticalAlign ?? "middle",
@@ -4240,7 +4401,8 @@ function cellText(table, cell) {
 function writtenCells(table) {
   const { rows, columns } = tableLayout(table);
   return rows.flatMap(({ id: row }) => columns.flatMap(({ id: column }) => {
-    const text = table.cells?.[cellKey(row, column)]?.text ? cellText(table, { row, column }) : null;
+    const said = table.cells?.[cellKey(row, column)]?.text && !isCovered(table, row, column);
+    const text = said ? cellText(table, { row, column }) : null;
     return text?.text.trim() ? [{ cell: { row, column }, text }] : [];
   }));
 }
@@ -4330,8 +4492,40 @@ function markdownTableAt(lines, at) {
   const width = rows[0].length;
   return { rows: evened(rows.map((r) => r.slice(0, width))), lines: end - at };
 }
+var MERGED_LEFT = "<";
+var MERGED_UP = "^";
+function writtenAreas(rows) {
+  const marks = /* @__PURE__ */ new Set([MERGED_LEFT, MERGED_UP]);
+  if (!rows.some((row) => row.some((w) => marks.has(w)))) {
+    return rows.map((row) => row.map((words) => ({ words })));
+  }
+  const owners = [];
+  const areas = /* @__PURE__ */ new Map();
+  rows.forEach((row, r) => {
+    owners.push([]);
+    row.forEach((words, c) => {
+      const left = words === MERGED_LEFT && c > 0 ? owners[r][c - 1] : void 0;
+      const up = words === MERGED_UP && r > 0 ? owners[r - 1][c] : void 0;
+      const owner = left ?? up ?? `${r}:${c}`;
+      owners[r][c] = owner;
+      const area = areas.get(owner) ?? { bottom: r, right: c, cells: 0 };
+      areas.set(owner, {
+        bottom: Math.max(area.bottom, r),
+        right: Math.max(area.right, c),
+        cells: area.cells + 1
+      });
+    });
+  });
+  return rows.map((row, r) => row.map((words, c) => {
+    if (marks.has(words))
+      return { words: "" };
+    const area = areas.get(`${r}:${c}`);
+    const [down, across] = [area.bottom - r + 1, area.right - c + 1];
+    return area.cells > 1 && down * across === area.cells ? { words, over: [down, across] } : { words };
+  }));
+}
 var INLINE = /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
-var WRITTEN_MARKS = /&#(42|96|126|91);/g;
+var WRITTEN_MARKS = /&#(42|96|126|91|60|94);/g;
 function markdownWords(written) {
   const runs = [];
   const read = (text, look) => {
@@ -4542,9 +4736,8 @@ function labelText({ label, details }) {
 ${under}`;
 }
 function tableGrid({ label, rows }) {
-  const written = (rows ?? [label.split(" \xB7 "), label.split(" \xB7 ").map(() => "")]).map(
-    (row) => row.map((said) => markdownWords(said))
-  );
+  const areas = writtenAreas(rows ?? [label.split(" \xB7 "), label.split(" \xB7 ").map(() => "")]);
+  const written = areas.map((row) => row.map(({ words }) => markdownWords(words)));
   const bold = (cell) => textRuns(cell).every((run2) => run2.bold);
   const [titles, ...body] = written;
   const header = titles.some((cell) => cell.text.trim());
@@ -4552,8 +4745,11 @@ function tableGrid({ label, rows }) {
   const grid = newGrid(
     genId,
     { rows: Math.max(1, lines.length), columns: titles.length },
-    { header, words: lines }
+    { header: false, words: lines }
   );
+  const merged2 = header ? areas : areas.slice(1);
+  Object.assign(grid, mergeAreas(grid, merged2));
+  if (header) Object.assign(grid, setHeader(grid, "row", true));
   const first = body.map((row) => row[0]).filter((c) => c.text.trim());
   const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
   const titled = first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
@@ -6624,23 +6820,31 @@ function labelBox(el) {
 function fittedTable(table) {
   const { rows, columns } = tableLayout(table);
   const texts = writtenCells({ ...table });
+  const merged2 = mergedCells(table);
+  const over = (cell) => merged2.get(cellKey(cell.row, cell.column)) ?? { rows: [cell.row], columns: [cell.column] };
   const widths = new Map(
     columns.map(({ id }) => {
-      const longest = texts.filter(({ cell }) => cell.column === id).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
+      const longest = texts.filter(({ cell }) => cell.column === id && over(cell).columns.length === 1).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
       const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
       return [id, Math.min(320, Math.max(80, wide))];
     })
   );
-  const heights = new Map(
-    rows.map(({ id }) => {
-      const highest = texts.filter(({ cell }) => cell.row === id).map(({ cell, text }) => {
-        const room = widths.get(cell.column) - TABLE.padX * 2;
-        const lines = wrappedLines(text.text, room, text.fontSize);
-        return lines * text.fontSize * text.lineHeight + TABLE.padY * 2;
-      });
-      return [id, Math.ceil(Math.max(TABLE.row, ...highest))];
-    })
-  );
+  const sum = (ids, sizes) => ids.reduce((all, id) => all + sizes.get(id), 0);
+  const heights = new Map(rows.map(({ id }) => [id, TABLE.row]));
+  const needs = texts.map(({ cell, text }) => {
+    const area = over(cell);
+    const lines = wrappedLines(
+      text.text,
+      sum(area.columns, widths) - TABLE.padX * 2,
+      text.fontSize
+    );
+    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + TABLE.padY * 2 };
+  });
+  for (const { rows: ids, height: height2 } of needs.sort((a, b) => a.rows.length - b.rows.length)) {
+    const last = ids[ids.length - 1];
+    const lacks = Math.ceil(height2) - sum(ids, heights);
+    if (lacks > 0) heights.set(last, heights.get(last) + lacks);
+  }
   const sized = {
     columns: Object.fromEntries(
       columns.map(({ id }) => [id, { ...table.columns[id], size: widths.get(id) }])

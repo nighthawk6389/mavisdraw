@@ -11,11 +11,14 @@ import type {
 } from '@mavisdraw/types';
 import {
   anchorPoint,
+  cellKey,
+  mergedCells,
   routeElbow,
   sideMidpoint,
   TABLE,
   tableLayout,
   writtenCells,
+  type CellRef,
 } from '@mavisdraw/math';
 import { rightAngleEnds } from './rightAngle.js';
 import { cylinderPaths, queuePaths } from './library.js';
@@ -128,28 +131,37 @@ function fittedTable(table: TableElement): Partial<TableElement> {
   const { rows, columns } = tableLayout(table);
   // (A copy's: where a table's words go is remembered, and it's about to change)
   const texts = writtenCells({ ...table });
+  // (A merged cell takes what the columns and rows it's over have, and its last row what it lacks)
+  const merged = mergedCells(table);
+  const over = (cell: CellRef) =>
+    merged.get(cellKey(cell.row, cell.column)) ?? { rows: [cell.row], columns: [cell.column] };
   const widths = new Map(
     columns.map(({ id }) => {
       const longest = texts
-        .filter(({ cell }) => cell.column === id)
+        .filter(({ cell }) => cell.column === id && over(cell).columns.length === 1)
         .map(({ text }) => estimateTextWidth(text.text, text.fontSize));
       // (Titles are bold, a little wider)
       const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
       return [id, Math.min(320, Math.max(80, wide))] as const;
     }),
   );
-  const heights = new Map(
-    rows.map(({ id }) => {
-      const highest = texts
-        .filter(({ cell }) => cell.row === id)
-        .map(({ cell, text }) => {
-          const room = widths.get(cell.column)! - TABLE.padX * 2;
-          const lines = wrappedLines(text.text, room, text.fontSize);
-          return lines * text.fontSize * text.lineHeight + TABLE.padY * 2;
-        });
-      return [id, Math.ceil(Math.max(TABLE.row, ...highest))] as const;
-    }),
-  );
+  const sum = (ids: string[], sizes: Map<string, number>) =>
+    ids.reduce((all, id) => all + sizes.get(id)!, 0);
+  const heights = new Map(rows.map(({ id }) => [id, TABLE.row as number]));
+  const needs = texts.map(({ cell, text }) => {
+    const area = over(cell);
+    const lines = wrappedLines(
+      text.text,
+      sum(area.columns, widths) - TABLE.padX * 2,
+      text.fontSize,
+    );
+    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + TABLE.padY * 2 };
+  });
+  for (const { rows: ids, height } of needs.sort((a, b) => a.rows.length - b.rows.length)) {
+    const last = ids[ids.length - 1];
+    const lacks = Math.ceil(height) - sum(ids, heights);
+    if (lacks > 0) heights.set(last, heights.get(last)! + lacks);
+  }
   const sized = {
     columns: Object.fromEntries(
       columns.map(({ id }) => [id, { ...table.columns[id], size: widths.get(id)! }]),

@@ -1,5 +1,5 @@
 import type { MavisElement, RectangleElement, TableElement, TextElement } from '@mavisdraw/types';
-import { cellBox, cellFill, cellText, isTable, tableLayout } from '@mavisdraw/math';
+import { cellBox, cellFill, cellText, isCovered, isTable, tableLayout } from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
 
 /**
@@ -47,6 +47,7 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
   ];
   for (const { id: row } of rows) {
     for (const { id: column } of columns) {
+      if (isCovered(table, row, column)) continue;
       const cell = { row, column };
       const at = cellBox(table, cell);
       const text = cellText(table, cell);

@@ -105,17 +105,8 @@ import CanvasAnnouncer from './CanvasAnnouncer';
 import TextFormatBar from '../toolbar/TextFormatBar';
 import { RichTextField } from '../../editor/richTextField';
 import { fittedText, isBlank, writtenChange } from '../../editor/textFormat';
-import {
-  cellAfter,
-  fitTracks,
-  isTitle,
-  openTable,
-  pickCell,
-  pickedBoxes,
-  pickedCells,
-  pickedIn,
-  showCell,
-} from '../../editor/cells';
+import { openTable, pickCell, pickedBoxes, pickedCells, pickedIn, showCell } from '../../editor/cells';
+import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
 import { forgetMeasuredCells } from '../../utils/tableFit';
 import { useCellStore } from '../../stores/cellStore';
 import TableControls from '../table/TableControls';
@@ -2085,6 +2076,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         if (!next || (next.row === inTable.cell.row && next.column === inTable.cell.column)) return;
         // (After the last cell, in a row that wasn't there a moment ago)
         const text = cellText(openTable() ?? table, next);
+        // (What's in it already is selected: typing goes over it, as in a document's tables)
+        replaceOnOpenRef.current = true;
         if (text) startTextEditing(text, false);
         return;
       }
@@ -2381,7 +2374,7 @@ function pickCellForMenu(hit: MavisElement | null, at: Point): void {
 /** The picked cells' boxes: the same object until they, or their table, change. */
 const pickedNow = (() => {
   let from: { table: TableElement; picked: unknown } | null = null;
-  let boxes: ReturnType<typeof pickedBoxes> = null;
+  let boxes: ReturnType<typeof pickedBoxes> | null = null;
   return () => {
     const { picked } = useCellStore.getState();
     const table = picked ? openTable() : null;

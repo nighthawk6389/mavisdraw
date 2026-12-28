@@ -10,16 +10,8 @@ import {
 import { GripVertical, Plus } from 'lucide-react';
 import type { TableElement } from '@mavisdraw/types';
 import { isTable, tableLayout, type Axis, type PlacedTrack } from '@mavisdraw/math';
-import {
-  addTrack,
-  canAddTrack,
-  openTable,
-  pickedCells,
-  pickedIn,
-  pickTracks,
-  placeTracks,
-  unpickCells,
-} from '../../editor/cells';
+import { openTable, pickedCells, pickedIn, pickTracks, unpickCells } from '../../editor/cells';
+import { addTrack, canAddTrack, placeTracks } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';

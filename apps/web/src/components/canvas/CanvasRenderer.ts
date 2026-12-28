@@ -19,12 +19,13 @@ import type {
 } from '@mavisdraw/types';
 import {
   cellBox,
-  cellFill,
+  tableFills,
   FRAME_TITLE,
   frameInk,
   frameLinkRoom,
   TABLE,
   tableLayout,
+  tableLines,
   writtenCells,
 } from '@mavisdraw/math';
 import { fitName, frameTitleFont } from './frameTitle';
@@ -1129,7 +1130,7 @@ export class CanvasRenderer {
     style: CanvasStyle,
   ): void {
     const { strokeColor, strokeStyle, strokeWidth } = table;
-    const { rows, columns, width, height } = tableLayout(table);
+    const { width, height } = tableLayout(table);
     const sketchy = renderMode === 'sketchy';
     const outline = () => {
       ctx.beginPath();
@@ -1145,28 +1146,15 @@ export class CanvasRenderer {
     ctx.save();
     outline();
     ctx.clip();
-    // Cells next to each other in one colour as one, so no seams show between them
-    for (const row of rows) {
-      let from = 0;
-      columns.forEach((column, i) => {
-        const fill = cellFill(table, { row: row.id, column: column.id });
-        const after = columns[i + 1];
-        if (after && cellFill(table, { row: row.id, column: after.id }) === fill) return;
-        const to = column.start + column.size;
-        if (fill !== 'transparent' && fill !== table.backgroundColor) {
-          ctx.fillStyle = styleColor(fill, 'fill', style);
-          ctx.fillRect(from, row.start, to - from, row.size);
-        }
-        from = to;
-      });
+    for (const { fill, ...cell } of tableFills(table)) {
+      if (fill === 'transparent' || fill === table.backgroundColor) continue;
+      ctx.fillStyle = styleColor(fill, 'fill', style);
+      ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
     }
     ctx.restore();
 
     if (strokeWidth > 0) {
-      const lines = [
-        ...columns.slice(1).map((c) => [c.start, 0, c.start, height] as const),
-        ...rows.slice(1).map((r) => [0, r.start, width, r.start] as const),
-      ];
+      const lines = tableLines(table);
       if (sketchy) {
         const options = (line = 0) => ({
           ...this.buildRoughOptions({ ...table, backgroundColor: 'transparent' }),
@@ -1178,15 +1166,15 @@ export class CanvasRenderer {
         this.drawRoughShape(ctx, () =>
           this.roughCanvas.generator.rectangle(0, 0, width, height, options()),
         );
-        lines.forEach(([x1, y1, x2, y2], i) =>
+        for (const { x1, y1, x2, y2, nth } of lines) {
           this.drawRoughShape(ctx, () =>
-            this.roughCanvas.generator.line(x1, y1, x2, y2, options(i + 1)),
-          ),
-        );
+            this.roughCanvas.generator.line(x1, y1, x2, y2, options(nth + 1)),
+          );
+        }
       } else {
         this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
         ctx.beginPath();
-        for (const [x1, y1, x2, y2] of lines) {
+        for (const { x1, y1, x2, y2 } of lines) {
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
         }
