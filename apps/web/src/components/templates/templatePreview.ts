@@ -18,18 +18,14 @@ export function templatePreview(
   if (!made) {
     made = (async () => {
       try {
-        const [{ parseMermaidFlowchart }, { previewMermaidGraph }, { renderSvgMarkup }] =
-          await Promise.all([
-            import('@mavisdraw/compat'),
-            import('../../import/mermaidImport'),
-            import('@mavisdraw/export/svg-markup'),
-          ]);
-        const { elements, contentsOf } = await previewMermaidGraph(
-          parseMermaidFlowchart(template.mermaid),
-          {
-            nodeExtras: (id) => template.looks?.[id],
-          },
-        );
+        const [{ parseMermaid }, { previewMermaidGraph }, { renderSvgMarkup }] = await Promise.all([
+          import('@mavisdraw/compat'),
+          import('../../import/mermaidImport'),
+          import('@mavisdraw/export/svg-markup'),
+        ]);
+        const { elements, contentsOf } = await previewMermaidGraph(parseMermaid(template.mermaid), {
+          nodeExtras: (id) => template.looks?.[id],
+        });
         const svg = renderSvgMarkup(elements, {
           theme,
           padding: 16,

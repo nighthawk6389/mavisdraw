@@ -4,9 +4,11 @@ import { toast } from '../stores/toastStore';
 import { undoAction } from '../editor/undoAction';
 import { getCanvasController } from '../components/canvas/canvasController';
 
-/** Cheap check (no parser loaded) for Mermaid flowchart text. */
+/** Cheap check (no parser loaded) for a Mermaid flowchart or entity relationship diagram. */
 export function looksLikeMermaid(text: string): boolean {
-  return /^\s*(?:```\s*mermaid\s*\n)?(?:\s*%%[^\n]*\n)*\s*(?:graph|flowchart)\b/i.test(text);
+  return /^\s*(?:```\s*mermaid\s*\n\s*)?(?:---\s*\n[\s\S]*?\n\s*---\s*\n)?(?:\s*%%[^\n]*\n)*\s*(?:graph|flowchart|erDiagram)\b/i.test(
+    text,
+  );
 }
 
 function plural(n: number, word: string): string {
@@ -16,19 +18,19 @@ function plural(n: number, word: string): string {
 /** Import Mermaid text into the active diagram, reporting the outcome. */
 export async function importMermaidText(text: string, at: Point): Promise<boolean> {
   try {
-    const [{ parseMermaidFlowchart }, { importMermaidGraph }] = await Promise.all([
+    const [compat, { importMermaidGraph }] = await Promise.all([
       import('@mavisdraw/compat'),
       import('./mermaidImport'),
     ]);
-    const graph = parseMermaidFlowchart(text);
+    const graph = compat.parseMermaid(text);
     const result = await importMermaidGraph(graph, at);
     getCanvasController()?.invalidate();
-    const shapes = graph.nodes.size;
+    const shapes = plural(graph.nodes.size, compat.isMermaidEr(text) ? 'table' : 'shape');
     const nested = result.diagrams;
     toast(
       nested > 0
-        ? `Imported ${plural(shapes, 'shape')} and ${plural(nested, 'nested diagram')} from Mermaid`
-        : `Imported ${plural(shapes, 'shape')} from Mermaid`,
+        ? `Imported ${shapes} and ${plural(nested, 'nested diagram')} from Mermaid`
+        : `Imported ${shapes} from Mermaid`,
       'success',
       undoAction(),
     );

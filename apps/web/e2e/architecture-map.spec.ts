@@ -205,7 +205,7 @@ test.describe('Living architecture map', () => {
     await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+Shift+E');
-    await choose(page.getByTestId('export-format'), 'Mermaid flowchart (.mmd)');
+    await choose(page.getByTestId('export-format'), 'Mermaid (.mmd)');
     const downloading = page.waitForEvent('download');
     await page
       .getByRole('dialog', { name: 'Export' })

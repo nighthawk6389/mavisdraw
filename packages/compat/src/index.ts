@@ -5,6 +5,9 @@ export { exportToMiro } from './miro';
 export {
   parseMermaidFlowchart,
   isMermaidFlowchart,
+  parseMermaid,
+  parseMermaidEr,
+  isMermaidEr,
   MermaidParseError,
   exportToMermaid,
 } from './mermaid';
@@ -15,6 +18,7 @@ export type {
   MermaidSubgraph,
   MermaidShape,
   MermaidDirection,
+  ErField,
 } from './mermaid';
 export {
   analyzeRepo,

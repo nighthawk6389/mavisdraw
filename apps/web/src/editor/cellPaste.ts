@@ -8,6 +8,7 @@ import {
   newGrid,
   resizeTracks,
   setHeader,
+  spacedTable,
   splitCells,
   TABLE,
   tableLayout,
@@ -51,8 +52,12 @@ function placed(
   return out;
 }
 
-/** A new table with these words, about a point, as wide as they need. */
-export function tableOf(cells: readonly (readonly PastedCell[])[], at: { x: number; y: number }) {
+/** A new table with these words, about a point, as wide as they need. `compact`: with less room around them. */
+export function tableOf(
+  cells: readonly (readonly PastedCell[])[],
+  at: { x: number; y: number },
+  compact = false,
+) {
   const store = useElementsStore.getState();
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const base = store.createElement('table', diagramId, 0, 0, TABLE.column, TABLE.row);
@@ -61,6 +66,7 @@ export function tableOf(cells: readonly (readonly PastedCell[])[], at: { x: numb
     ...(base as TableElement),
     ...newGrid(() => nanoid(6), size),
   } as TableElement;
+  table = { ...table, ...spacedTable(table, compact) };
   const { rows, columns } = tableLayout(table);
   table = { ...table, ...changeCells(table, placed(cells, rows, columns)) };
   // Titles as far as one merged from the first row reaches
@@ -69,11 +75,15 @@ export function tableOf(cells: readonly (readonly PastedCell[])[], at: { x: numb
   return { ...table, x: at.x - table.width / 2, y: at.y - table.height / 2 };
 }
 
+/** The narrowest a column is fitted to; in a compact table, room for `PK`. */
+const NARROWEST = { usual: 80, compact: 36 };
+
 /** Columns as wide as their words, but not so wide that nobody reads across. `only`: these. */
 export function fitColumns(table: TableElement, only?: readonly string[]): TableElement {
   let fitted = table;
+  const least = table.compact ? NARROWEST.compact : NARROWEST.usual;
   for (const id of only ?? tableLayout(table).columns.map((c) => c.id)) {
-    const width = Math.min(320, Math.max(80, widthNeeded(table, id)));
+    const width = Math.min(320, Math.max(least, widthNeeded(table, id)));
     fitted = { ...fitted, ...resizeTracks(fitted, 'column', [id], width) } as TableElement;
   }
   return fitted;

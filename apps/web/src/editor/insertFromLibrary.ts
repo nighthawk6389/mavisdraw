@@ -14,6 +14,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
+import { newDatabaseTable } from './databaseTable';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
 import { settle } from './settle';
@@ -97,19 +98,48 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
   });
   settle([shape.id]);
   useSelectionStore.getState().select(shape.id);
+  getCanvasController()?.reveal?.({ x: spot.x, y: spot.y, width, height });
   return shape.id;
 }
 
+/** Put a database table to fill in on the canvas (where a library entry would go). Returns its id. */
+export function insertDatabaseTable(at?: { x: number; y: number }): string {
+  const table = newDatabaseTable();
+  const { width, height, diagramId } = table;
+  const middle = at ?? getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
+  const corner = { x: Math.round(middle.x - width / 2), y: Math.round(middle.y - height / 2) };
+  const placed = { ...table, ...freeSpot(diagramId, corner, width, height, true) };
+  useElementsStore.getState().pushHistory();
+  useElementsStore.setState((prev) => ({
+    elements: new Map(prev.elements).set(placed.id, placed),
+  }));
+  settle([placed.id]);
+  useSelectionStore.getState().select(placed.id);
+  getCanvasController()?.reveal?.({ x: placed.x, y: placed.y, width, height });
+  return placed.id;
+}
+
+/** Steps aside from a spot, the nearest first: to the right, then below, then the other ways. */
+const STEPS = Array.from({ length: 17 * 17 }, (_, i) => ({
+  col: (i % 17) - 8,
+  row: Math.floor(i / 17) - 8,
+})).sort((a, b) => {
+  const [ringA, ringB] = [a, b].map(({ col, row }) => Math.max(Math.abs(col), Math.abs(row)));
+  const back = ({ col, row }: { col: number; row: number }) => Number(col < 0) + Number(row < 0);
+  return ringA - ringB || back(a) - back(b) || Math.abs(a.row) - Math.abs(b.row);
+});
+
 /**
- * Where a new shape of this size goes: the first spot from `start` that
- * overlaps nothing on the diagram, stepping right, then down a row (so
- * several picks in a row don't land on top of each other).
+ * Where a new shape of this size goes: the spot nearest `start` that
+ * overlaps nothing on the diagram (so several picks in a row don't land on
+ * top of each other). `besideTables`: nor a table, which it could be put in.
  */
 export function freeSpot(
   diagramId: string,
   start: { x: number; y: number },
   width: number,
   height: number,
+  besideTables = false,
 ): { x: number; y: number } {
   const gap = 40;
   // Boxes (lines can have negative sizes); labels sit inside their shapes,
@@ -122,7 +152,7 @@ export function freeSpot(
         !e.isDeleted &&
         e.type !== 'text' &&
         e.type !== 'frame' &&
-        !(isTable(e) && cellUnder(e, middle.x, middle.y)),
+        !(isTable(e) && !besideTables && cellUnder(e, middle.x, middle.y)),
     )
     .map((e) => ({
       x: Math.min(e.x, e.x + e.width),
@@ -138,12 +168,10 @@ export function freeSpot(
         y < e.y + e.h + gap / 2 &&
         y + height + gap / 2 > e.y,
     );
-  for (let row = 0; row < 8; row++) {
-    for (let col = 0; col < 6; col++) {
-      const x = start.x + col * (width + gap);
-      const y = start.y + row * (height + gap);
-      if (!overlaps(x, y)) return { x, y };
-    }
+  for (const { col, row } of STEPS) {
+    const x = start.x + col * (width + gap);
+    const y = start.y + row * (height + gap);
+    if (!overlaps(x, y)) return { x, y };
   }
   return start;
 }
@@ -152,7 +180,10 @@ export function freeSpot(
 export const LIBRARY_DRAG_TYPE = 'application/x-mavisdraw-library';
 
 /** A library item, as dragged: which kind and which one. */
-export function libraryDragData(item: { kind: 'entry' | 'pattern' | 'shape'; id: string }): string {
+export function libraryDragData(item: {
+  kind: 'entry' | 'pattern' | 'shape' | 'table';
+  id: string;
+}): string {
   return JSON.stringify(item);
 }
 
@@ -166,6 +197,10 @@ export function dropFromLibrary(data: string, at: { x: number; y: number }): boo
     item = JSON.parse(data) as typeof item;
   } catch {
     return false;
+  }
+  if (item.kind === 'table') {
+    insertDatabaseTable(at);
+    return true;
   }
   if (item.kind === 'pattern') {
     const stencil = stencilById(item.id);

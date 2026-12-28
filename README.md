@@ -316,9 +316,14 @@ and a README image that stays current, with a dark-theme variant. See [docs/embe
 ### Diagram as code
 
 Paste a Mermaid flowchart (from a README, PR or design doc) straight onto the canvas, or use
-**Search → Import from Mermaid…**, or import a `.mmd` file. Every `subgraph` becomes a portal you can
+**Search → Import…**, or import a `.mmd` file. Every `subgraph` becomes a portal you can
 drill into, links that cross subgraphs are drawn between the right portals, and every level is
 auto-laid out — a flat README diagram becomes a navigable, multi-level map.
+
+A Mermaid `erDiagram` becomes a table for each entity, with its keys, types and comments. Each
+relationship is a crow's-foot connector between the rows it's about: from `customers.id` to
+`orders.customer_id`, not just from one table to the other. **Export → Mermaid** writes a diagram of
+database tables as an `erDiagram`, and any other as a flowchart.
 
 ### Working together
 

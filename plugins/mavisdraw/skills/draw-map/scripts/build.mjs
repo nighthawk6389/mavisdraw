@@ -3697,12 +3697,33 @@ var DIRS = [
 var DIR_OF_SIDE = { right: 0, bottom: 1, left: 2, top: 3 };
 var ELBOW_OBSTACLE_REACH = 160;
 var OBSTACLE_REACH = ELBOW_OBSTACLE_REACH;
+var overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+var LABEL_GAP = 20;
+var sideOf = ([x, y], box) => getConnectionSide(x, y, box.x, box.y, box.width, box.height);
 var MAX_OBSTACLES = 24;
-function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0) {
+function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, label = 0) {
+  const aside = startBox && endBox && label / 2 + LABEL_GAP - MARGIN;
+  if (aside && aside > 0) {
+    const side = sideOf(start, startBox);
+    const by = side === "left" ? -aside : aside;
+    const reaching = ({ x, y, width, height }) => ({
+      x: x + Math.min(0, by),
+      y,
+      width: width + aside,
+      height
+    });
+    const boxes = [reaching(startBox), reaching(endBox)];
+    const room = !obstacles.some((o) => boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o));
+    if (room && !isVertical(side) && side === sideOf(end, endBox)) {
+      const [from2, to2] = [start, end].map(([x, y]) => [x + by, y]);
+      const route = routeElbow(from2, to2, boxes[0], boxes[1], obstacles, lane);
+      return [start, ...route.slice(1, -1), end];
+    }
+  }
   if (lane && startBox && endBox)
     return laneRoute(start, end, startBox, endBox, obstacles, lane);
-  const startDir = startBox ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height) : null;
-  const endDir = endBox ? getConnectionSide(end[0], end[1], endBox.x, endBox.y, endBox.width, endBox.height) : null;
+  const startDir = startBox ? sideOf(start, startBox) : null;
+  const endDir = endBox ? sideOf(end, endBox) : null;
   const joined = [startBox, endBox].filter((b) => !!b);
   const from = startDir ? departPoint(start, startDir) : start;
   const to = endDir ? departPoint(end, endDir) : end;
@@ -3720,7 +3741,7 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0) {
   return calculateElbowRoute(start, end, startDir, endDir);
 }
 function laneRoute(start, end, startBox, endBox, obstacles, lane) {
-  const side = getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height);
+  const side = sideOf(start, startBox);
   const along = isVertical(side) ? [1, 0] : [0, 1];
   const middle = (p) => [
     p[0] - lane * along[0],
@@ -3768,7 +3789,6 @@ function obstaclesInTheWay(from, to, joined, obstacles) {
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
   const pad = MARGIN - 1;
   const holds = (b, x, y, by = pad) => x > b.x - by && x < b.x + b.width + by && y > b.y - by && y < b.y + b.height + by;
-  const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near = [];
@@ -7519,7 +7539,8 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding.track);
     const around = /* @__PURE__ */ new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
     const others = nodes.filter((n) => !around.has(n.id));
-    return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
+    const label = labelOf(a.id)?.width;
+    return routeElbow(start, end, from, to, others, 0, label).map(([x, y]) => ({ x, y }));
   });
   arrows.forEach((a, i) => {
     const path = paths[i];

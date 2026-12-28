@@ -44,7 +44,7 @@ const FORMAT_OPTIONS: { value: ExportFormat; label: string; ext: string }[] = [
   { value: 'miro', label: 'Miro JSON', ext: '.json' },
   { value: 'llm-text', label: 'LLM-Readable Text (.md)', ext: '.md' },
   { value: 'structurizr', label: 'Structurizr DSL — C4 model (.dsl)', ext: '.dsl' },
-  { value: 'mermaid', label: 'Mermaid flowchart (.mmd)', ext: '.mmd' },
+  { value: 'mermaid', label: 'Mermaid (.mmd)', ext: '.mmd' },
 ];
 
 const SCALES = [

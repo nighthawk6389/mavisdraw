@@ -3,7 +3,7 @@ import type { Diagram, LinearElement, PortalElement, TextElement } from '@mavisd
 import { segmentCrossesRect } from '@mavisdraw/math';
 import { iconById } from '@mavisdraw/export/library';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
-import { parseMermaidFlowchart } from '@mavisdraw/compat';
+import { parseMermaid } from '@mavisdraw/compat';
 import { TEMPLATES, SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
 import {
   activeDiagramIsEmpty,
@@ -57,10 +57,13 @@ describe('templates', () => {
   });
 
   for (const template of TEMPLATES) {
-    it(`“${template.name}” is a nested, connected map`, () => {
-      const graph = parseMermaidFlowchart(template.mermaid);
+    const model = template.mermaid.startsWith('erDiagram');
+    it(`“${template.name}” is a ${model ? '' : 'nested, '}connected map`, () => {
+      const graph = parseMermaid(template.mermaid);
       expect(graph.nodes.size).toBeGreaterThanOrEqual(6);
-      expect(graph.subgraphs.size).toBeGreaterThanOrEqual(1);
+      if (!model) expect(graph.subgraphs.size).toBeGreaterThanOrEqual(1);
+      // Tables joined at their rows, every one
+      else expect(graph.edges.filter((e) => !e.rows)).toEqual([]);
       expect(graph.edges.length).toBeGreaterThanOrEqual(5);
       // Every link joins things that exist (a typo would silently add a box)
       for (const edge of graph.edges) {
@@ -71,7 +74,8 @@ describe('templates', () => {
         }
       }
       for (const node of graph.nodes.values()) {
-        expect(node.label, `${template.id}: ${node.id} has a real label`).not.toBe(node.id);
+        if (model) expect(node.fields!.length, node.id).toBeGreaterThan(0);
+        else expect(node.label, `${template.id}: ${node.id} has a real label`).not.toBe(node.id);
       }
     });
   }
@@ -170,7 +174,7 @@ describe('templates draw things as what they are', () => {
   it('each look names a node of its template, a pattern there is, an icon there is', async () => {
     const { stencilById, iconById } = await import('@mavisdraw/export/library');
     for (const t of TEMPLATES) {
-      const graph = parseMermaidFlowchart(t.mermaid);
+      const graph = parseMermaid(t.mermaid);
       for (const [id, look] of Object.entries(t.looks ?? {})) {
         expect(graph.nodes.has(id), `${t.id}: ${id}`).toBe(true);
         if (look.stencil)

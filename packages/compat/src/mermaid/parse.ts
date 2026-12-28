@@ -8,7 +8,10 @@
  * ignored; `click` keeps the address a node opens, and `a:::name` its class.
  */
 
+import type { Arrowhead } from '@mavisdraw/types';
 import { webLink } from '@mavisdraw/math';
+import type { ErField } from './er';
+import { readRows, type JoinedRows } from './joins';
 
 export type MermaidDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -35,6 +38,8 @@ export interface MermaidNode {
   className?: string;
   /** The web page it opens (`click id href "…"`). */
   link?: string;
+  /** An entity's fields (`erDiagram`): it's a table. */
+  fields?: ErField[];
 }
 
 export interface MermaidEdge {
@@ -46,6 +51,10 @@ export interface MermaidEdge {
   arrowEnd: boolean;
   /** Kept for the layout only, not drawn: a note placed beside what it's about. */
   layoutOnly?: boolean;
+  /** Between entities: how many of each there are, as the ends are drawn. */
+  heads?: [Arrowhead, Arrowhead];
+  /** The rows of the tables at its ends that it joins, by what they say. */
+  rows?: JoinedRows;
 }
 
 export interface MermaidSubgraph {
@@ -77,10 +86,13 @@ const HEADER_RE = /^(?:graph|flowchart)(?:\s+(TB|TD|BT|LR|RL))?\s*;?\s*$/i;
 const CLICK_RE = /^click\s+(\S+)\s+(?:href\s+)?"([^"]*)"/;
 const IGNORED_RE = /^(classDef|class|style|linkStyle|click|accTitle|accDescr|%%)\b/;
 
-/** Strip a ```mermaid fence and leading blank lines, if present. */
-function unfence(text: string): string {
+/** Strip a ```mermaid fence, its settings (`---`) and leading blank lines, if present. */
+export function unfence(text: string): string {
   const fenced = /```\s*mermaid\s*\n([\s\S]*?)```/i.exec(text);
-  return (fenced ? fenced[1] : text).replace(/^\s*\n/, '');
+  // (As many lines as before: an error says which it's on)
+  return (fenced ? fenced[1] : text).replace(/^\s*---\s*\n[\s\S]*?\n\s*---\s*(?=\n)/, (settings) =>
+    settings.replace(/[^\n]/g, ''),
+  );
 }
 
 /** Quick check used to decide whether pasted text should be imported as Mermaid. */
@@ -93,12 +105,12 @@ export function isMermaidFlowchart(text: string): boolean {
   return !!first && HEADER_RE.test(first);
 }
 
-function normalizeDirection(dir: string | undefined): MermaidDirection {
+export function normalizeDirection(dir: string | undefined): MermaidDirection {
   const d = (dir ?? 'TB').toUpperCase();
   return d === 'TD' ? 'TB' : (d as MermaidDirection);
 }
 
-function cleanLabel(raw: string): string {
+export function cleanLabel(raw: string): string {
   let label = raw.trim();
   if (label.startsWith('"') && label.endsWith('"') && label.length >= 2) {
     label = label.slice(1, -1);
@@ -263,8 +275,20 @@ function splitStatements(line: string): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-function slug(title: string): string {
+export function slug(title: string): string {
   return title.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'subgraph';
+}
+
+/** The rows an edge's label says it joins, when what's at its ends are tables that have them. */
+function joinedRows(graph: MermaidGraph, { from, to, label }: MermaidEdge): Partial<MermaidEdge> {
+  if (!label?.includes('→')) return {};
+  const has = (id: string, name: string | null) => {
+    const node = graph.nodes.get(id);
+    if (!name) return true;
+    if (node?.className !== 'table') return false;
+    return node.label.split(/[|\n]/).some((cell) => cell.trim() === name);
+  };
+  return readRows(label).find(({ rows }) => has(from, rows[0]) && has(to, rows[1])) ?? {};
 }
 
 export function parseMermaidFlowchart(text: string): MermaidGraph {
@@ -397,6 +421,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
 
   if (!sawHeader) throw new MermaidParseError('Empty diagram', 1);
   if (stack.length > 0) throw new MermaidParseError(`Unclosed subgraph "${stack[stack.length - 1]}"`, lines.length);
+  for (const edge of graph.edges) Object.assign(edge, joinedRows(graph, edge));
   // (They can come before the node they're about)
   for (const { id, url } of clicks) {
     const node = graph.nodes.get(id);

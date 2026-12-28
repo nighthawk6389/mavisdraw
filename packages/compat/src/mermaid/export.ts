@@ -7,8 +7,10 @@ import type {
   TableElement,
   TextElement,
 } from '@mavisdraw/types';
-import { isCovered, isTable, tableLayout, tableWords, webLink } from '@mavisdraw/math';
+import { isCovered, isTable, tableLayout, tableWords, trackName, webLink } from '@mavisdraw/math';
 import { isGeneralShape } from '@mavisdraw/export/library';
+import { exportEr } from './erExport';
+import { withRows, type JoinedRows } from './joins';
 
 export interface MermaidExportOptions {
   /** Flow direction; by default, the way the top level's connectors mostly run. */
@@ -140,12 +142,25 @@ function link(a: LinearElement, label: string | null): string {
   return label ? `${op}|${edgeLabel(label)}|` : op;
 }
 
+/** The rows (or columns) of tables a connector joins, by what they say; null when it's none. */
+function rowsAt(arrow: LinearElement, byId: ReadonlyMap<string, MavisElement>): JoinedRows | null {
+  const rows = [arrow.startBinding, arrow.endBinding].map((binding) => {
+    const table = binding?.track && byId.get(binding.elementId);
+    return isTable(table) ? trackName(table, binding!.track!) : null;
+  });
+  return rows.some(Boolean) ? (rows as JoinedRows) : null;
+}
+
+/** What's part of the diagram: sticky notes are about it. */
+const isPart = (el: MavisElement) => (SHAPES.has(el.type) && !isNote(el)) || el.type === 'portal';
+
 /**
  * A map as a Mermaid flowchart, to keep in a README or a pull request: its
  * shapes as nodes, its connectors as edges, and each nested system a
  * subgraph holding its own level (and theirs, all the way down). Pasted back
  * into MavisDraw, it's the same map. Free text, drawings and images aren't
- * part of it.
+ * part of it. One of nothing but a database's tables is what Mermaid has
+ * for those (`exportEr`).
  */
 export function exportToMermaid(
   rootDiagramId: string,
@@ -154,6 +169,10 @@ export function exportToMermaid(
 ): string {
   const live = (diagramId: string) =>
     (elementsByDiagram.get(diagramId) ?? []).filter((el) => !el.isDeleted);
+
+  const direction = options.direction ?? directionOf(live(rootDiagramId));
+  const er = exportEr(rootDiagramId, live, isPart, direction);
+  if (er) return er;
 
   // Readable ids from names, unique across the whole file
   const used = new Set<string>();
@@ -191,10 +210,8 @@ export function exportToMermaid(
       }
     }
     // Top to bottom, left to right: the order a reader would list them
-    const shapes = elements
-      // Sticky notes are about the diagram, not in the flow
-      .filter((el) => (SHAPES.has(el.type) && !isNote(el)) || el.type === 'portal')
-      .sort((a, b) => a.y - b.y || a.x - b.x);
+    const shapes = elements.filter(isPart).sort((a, b) => a.y - b.y || a.x - b.x);
+    const byId = new Map(elements.map((el) => [el.id, el]));
     for (const el of shapes) {
       if (el.type === 'portal') {
         const portal = el as PortalElement;
@@ -219,13 +236,14 @@ export function exportToMermaid(
       const a = el as LinearElement;
       const from = a.startBinding && idOf.get(a.startBinding.elementId);
       const to = a.endBinding && idOf.get(a.endBinding.elementId);
-      if (!from || !to || from === to) continue;
-      edges.push(`  ${from} ${link(a, labels.get(a.id) || null)} ${to}`);
+      if (!from || !to) continue;
+      const rows = rowsAt(a, byId);
+      const label = labels.get(a.id) || null;
+      edges.push(`  ${from} ${link(a, rows ? withRows(label, rows) : label)} ${to}`);
     }
   };
 
   writeLevel(rootDiagramId, '  ');
-  const direction = options.direction ?? directionOf(live(rootDiagramId));
   return [`flowchart ${direction}`, ...lines, ...edges, ''].join('\n');
 }
 

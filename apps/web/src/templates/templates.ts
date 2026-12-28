@@ -1,7 +1,8 @@
 /**
  * Starting points for a new map. Each is a Mermaid flowchart: subgraphs
  * become nested diagrams you can drill into, so a template opens as a real
- * multi-level architecture map, laid out, labelled and ready to edit.
+ * multi-level architecture map, laid out, labelled and ready to edit. (Or
+ * one of its data models, `erDiagram`: tables joined at their rows.)
  */
 
 import type { StencilId } from '@mavisdraw/types';
@@ -25,6 +26,7 @@ export interface Template {
 }
 
 const flow = (...lines: string[]) => ['flowchart LR', ...lines].join('\n');
+const model = (...lines: string[]) => ['erDiagram', ...lines].join('\n');
 const pattern = (stencil: StencilId, icon?: string): NodeLook => ({
   type: 'rectangle',
   stencil,
@@ -284,6 +286,58 @@ export const TEMPLATES: Template[] = [
       sendgrid: outside('mail'),
       sentry: outside('activity'),
     },
+  },
+  {
+    id: 'data-model',
+    name: 'Data model',
+    description:
+      'A shop’s database: customers, orders, what’s in them and the products, each a table with its keys, joined at the rows that refer to each other.',
+    tags: ['Database', 'Tables'],
+    mermaid: model(
+      '  customers {',
+      '    uuid id PK',
+      '    text email UK',
+      '    text name',
+      '    timestamp created_at',
+      '  }',
+      '  addresses {',
+      '    uuid id PK',
+      '    uuid customer_id FK',
+      '    text city',
+      '    text country',
+      '  }',
+      '  orders {',
+      '    uuid id PK',
+      '    uuid customer_id FK',
+      '    uuid address_id FK',
+      '    text status',
+      '    timestamp placed_at',
+      '  }',
+      '  order_items {',
+      '    uuid order_id PK, FK',
+      '    uuid product_id PK, FK',
+      '    int quantity',
+      '    numeric unit_price',
+      '  }',
+      '  products {',
+      '    uuid id PK',
+      '    uuid category_id FK',
+      '    text name',
+      '    numeric price',
+      '  }',
+      '  categories {',
+      '    uuid id PK',
+      '    uuid parent_id FK',
+      '    text name',
+      '  }',
+      '  customers ||--o{ orders : places',
+      '  customers ||--o{ addresses : has',
+      '  addresses ||--o{ orders : "sent to"',
+      '  orders ||--|{ order_items : contains',
+      '  products ||--o{ order_items : in',
+      '  categories |o--o{ products : groups',
+      '  categories |o--o{ categories : under',
+    ),
   },
 ];
 

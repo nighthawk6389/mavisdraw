@@ -11,6 +11,7 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { loadDiagramElements } from '../../services/diagramSync';
 import { getCanvasController } from '../canvas/canvasController';
 import * as actions from '../../editor/actions';
+import { insertDatabaseTable } from '../../editor/insertFromLibrary';
 import { copyShapeLink, editSelectionLink } from '../../editor/links';
 import {
   goToShape,
@@ -42,6 +43,7 @@ interface Result {
 const EDITING_COMMANDS = new Set([
   'cmd-tidy',
   'cmd-table',
+  'cmd-db-table',
   'cmd-mermaid',
   'cmd-repo',
   'cmd-template',
@@ -117,6 +119,13 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         subtitle: 'Click or drag where it goes',
         hint: shortcut('Shift+T'),
         run: () => useToolStore.getState().setTool('table'),
+      },
+      {
+        id: 'cmd-db-table',
+        kind: 'command',
+        title: 'Database table',
+        subtitle: 'Its name over its columns, with their keys and types',
+        run: () => void insertDatabaseTable(),
       },
       {
         id: 'cmd-mermaid',

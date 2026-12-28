@@ -74,12 +74,12 @@ export async function insertTemplate(
   at: Point = { x: 0, y: 0 },
   options: { select?: boolean } = {},
 ) {
-  const [{ parseMermaidFlowchart }, { importMermaidGraph }] = await Promise.all([
+  const [{ parseMermaid }, { importMermaidGraph }] = await Promise.all([
     import('@mavisdraw/compat'),
     import('../import/mermaidImport'),
   ]);
   // People, topics and outside systems drawn as what they are
-  const result = await importMermaidGraph(parseMermaidFlowchart(template.mermaid), at, {
+  const result = await importMermaidGraph(parseMermaid(template.mermaid), at, {
     nodeExtras: (id) => template.looks?.[id],
   });
   // A fresh map is for looking at: nothing selected (and no style panel

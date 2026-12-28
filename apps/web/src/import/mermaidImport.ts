@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   Diagram,
   LinearElement,
   MavisElement,
@@ -10,7 +11,13 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { stencilById } from '@mavisdraw/export/library';
-import type { MermaidGraph, MermaidNode, MermaidShape } from '@mavisdraw/compat';
+import type {
+  MermaidEdge,
+  MermaidGraph,
+  MermaidNode,
+  MermaidShape,
+} from '@mavisdraw/compat';
+import { isTable, trackNamed, type ConnectionSide } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -25,9 +32,11 @@ import { labelInsets, reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
+import { databaseTable } from '../editor/databaseTable';
 
 /**
- * Turn a Mermaid flowchart into MavisDraw content inside the active diagram.
+ * Turn a Mermaid flowchart (or a data model, whose entities are tables) into
+ * MavisDraw content inside the active diagram.
  *
  * The twist that makes this more than a format converter: every `subgraph`
  * becomes a portal you can drill into, so a flat README diagram becomes a
@@ -55,6 +64,9 @@ interface LevelEdge {
   labels: string[];
   /** For the layout only (a note beside what it's about): not drawn. */
   layoutOnly?: boolean;
+  /** Between two tables of a data model: how its ends are drawn, and the rows they're at. */
+  heads?: MermaidEdge['heads'];
+  rows?: MermaidEdge['rows'];
   style: 'solid' | 'dotted' | 'thick';
   arrowStart: boolean;
   arrowEnd: boolean;
@@ -219,6 +231,12 @@ function collectLevels(
   }
   for (const node of graph.nodes.values()) {
     const extras = extrasOf(node, options);
+    if (node.fields) {
+      const table = databaseTable(node.label, node.fields);
+      const { width, height } = table;
+      add(node.subgraph, { key: node.id, label: node.label, kind: 'node', table, width, height });
+      continue;
+    }
     if (node.className === 'table') {
       const cells = node.label.split('\n').map((row) => row.split('|'));
       const wide = Math.max(...cells.map((row) => row.length));
@@ -249,10 +267,13 @@ function collectLevels(
     const level: Level = depth === 0 ? null : a.path[depth - 1];
     const from = representative(a, depth);
     const to = representative(b, depth);
-    if (from === to) continue; // a link into its own container: nothing to draw here
+    // A link into its own container: nothing to draw here
+    const own = from === edge.from && to === edge.to;
+    if (from === to && !own) continue;
 
     const levelEdges = edgesByLevel.get(level) ?? new Map<string, LevelEdge>();
-    const key = `${from}→${to}`;
+    // (Each relationship between two tables is one of its own)
+    const key = `${from}→${to}${own && (edge.heads || edge.rows) ? `#${levelEdges.size}` : ''}`;
     const existing = levelEdges.get(key);
     if (existing) {
       if (edge.label && !existing.labels.includes(edge.label)) existing.labels.push(edge.label);
@@ -267,6 +288,8 @@ function collectLevels(
         style: edge.style,
         arrowStart: edge.arrowStart,
         arrowEnd: edge.arrowEnd,
+        ...(edge.heads ? { heads: edge.heads } : {}),
+        ...(own && edge.rows ? { rows: edge.rows } : {}),
       });
     }
     edgesByLevel.set(level, levelEdges);
@@ -299,7 +322,7 @@ async function buildLevel(
       to: e.to,
       labelled: e.labels.length > 0,
       // Room for the label between the shapes, so it never hides its arrow
-      label: e.labels.length > 0 ? labelRoom(e.labels.join(', ')) : undefined,
+      label: e.labels.length > 0 ? labelRoom(e.labels.join(', '), !!e.heads) : undefined,
     })),
     direction,
   );
@@ -392,17 +415,41 @@ async function buildLevel(
   const drawn = levelEdges.filter(
     (e) => !e.layoutOnly && elementFor.has(e.from) && elementFor.has(e.to),
   );
+  const rowOf = (key: string, name: string | null | undefined, axis?: 'row') => {
+    const table = elementFor.get(key);
+    return (name && isTable(table) && trackNamed(table, name, axis)) || undefined;
+  };
+  const tracks = drawn.map((e) => {
+    const axis = e.heads && 'row';
+    return [rowOf(e.from, e.rows?.[0], axis), rowOf(e.to, e.rows?.[1], axis)];
+  });
   const ends = rightAngleEnds(
-    Array.from(elementFor.values()).map(({ id, x, y, width, height }) => ({
-      id,
-      x,
-      y,
-      width,
-      height,
+    Array.from(elementFor.values()).map((el) => ({
+      id: el.id,
+      x: el.x,
+      y: el.y,
+      width: el.width,
+      height: el.height,
+      ...(isTable(el) ? { table: el } : {}),
     })),
-    drawn.map((e) => ({ from: elementFor.get(e.from)!.id, to: elementFor.get(e.to)!.id })),
+    drawn.map((e, i) => ({
+      from: elementFor.get(e.from)!.id,
+      to: elementFor.get(e.to)!.id,
+      fromTrack: tracks[i][0],
+      toTrack: tracks[i][1],
+    })),
   );
   const arrows: string[] = [];
+  /** The sides of each shape that connectors to others are on, for those to itself. */
+  const taken = new Map<string, ConnectionSide[]>();
+  drawn.forEach((edge, i) => {
+    const sides = [
+      [edge.from, ends[i].fromSide],
+      [edge.to, ends[i].toSide],
+    ] as const;
+    if (edge.from === edge.to) return;
+    for (const [key, side] of sides) taken.set(key, [...(taken.get(key) ?? []), side]);
+  });
   drawn.forEach((edge, i) => {
     const arrow = connectElements(
       diagramId,
@@ -414,8 +461,22 @@ async function buildLevel(
     // Its own choice of straight or around would undo the right angles
     arrow.autoRoute = false;
     const { startAnchor, endAnchor } = ends[i];
-    if (startAnchor) arrow.startBinding = { ...arrow.startBinding!, anchor: startAnchor };
-    if (endAnchor) arrow.endBinding = { ...arrow.endBinding!, anchor: endAnchor };
+    const [fromTrack, toTrack] = tracks[i];
+    // (How many there are is said right at the table)
+    const gap = edge.heads ? { gap: 0 } : {};
+    let start: Pin = startAnchor && {
+      anchor: startAnchor,
+      ...(fromTrack && { track: fromTrack }),
+    };
+    let end: Pin = endAnchor && { anchor: endAnchor, ...(toTrack && { track: toTrack }) };
+    if (edge.from === edge.to && !(fromTrack && toTrack)) {
+      const sides = taken.get(edge.from) ?? [];
+      taken.set(edge.from, sides);
+      [start, end] = loopEnds(elementFor.get(edge.from)!, edge.labels.join(', '), sides);
+    }
+    arrow.startBinding = { ...arrow.startBinding!, ...gap, ...start };
+    arrow.endBinding = { ...arrow.endBinding!, ...gap, ...end };
+    if (edge.heads) [arrow.startArrowhead, arrow.endArrowhead] = edge.heads;
     arrows.push(arrow.id);
     created.push(arrow);
     if (edge.labels.length > 0) {
@@ -440,10 +501,41 @@ async function buildLevel(
   };
 }
 
-/** The room an arrow's label takes in the layout (its text, and a margin). */
-function labelRoom(text: string): { width: number; height: number } {
+/**
+ * The room an arrow's label takes in the layout (its text, and a margin).
+ * `heads`: and its ends say how many there are, which it's not to cover.
+ */
+function labelRoom(text: string, heads: boolean): { width: number; height: number } {
   const size = measureText(text, 16, 'hand-drawn', 1.25);
-  return { width: size.width + 26, height: size.height + 10 };
+  const beside = heads ? Math.min(100, size.width + 20) : 0;
+  return { width: size.width + 26 + beside, height: size.height + 10 };
+}
+
+/** Where an end is held to its shape, when it's not just wherever faces the other. */
+type Pin = Pick<ConnectorBinding, 'anchor' | 'track' | 'fixed'> | undefined;
+
+/** The sides a connector from a shape to itself may be on: its label has most room below. */
+const LOOP_SIDES = ['bottom', 'top', 'right', 'left'] as const;
+/** Between where one leaves and comes back, as far as the shape's side allows. */
+const LOOP = 70;
+
+/**
+ * Where a connector from a shape to itself leaves it and comes back: both on
+ * the side with the fewest others (`taken`: the sides those are on).
+ */
+function loopEnds(shape: MavisElement, label: string, taken: ConnectionSide[]): [Pin, Pin] {
+  const others = (side: ConnectionSide) => taken.filter((t) => t === side).length;
+  const side = LOOP_SIDES.reduce((best, s) => (others(s) < others(best) ? s : best));
+  taken.push(side);
+  const across = side === 'top' || side === 'bottom';
+  const words = across && label ? labelRoom(label, false).width : 0;
+  const half = Math.min(0.4, Math.max(LOOP, words) / 2 / (across ? shape.width : shape.height));
+  const far = side === 'bottom' || side === 'right' ? 1 : 0;
+  const at = (along: number): Pin => ({
+    anchor: across ? [along, far] : [far, along],
+    fixed: true,
+  });
+  return [at(0.5 - half), at(0.5 + half)];
 }
 
 /**

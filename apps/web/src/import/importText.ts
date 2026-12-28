@@ -51,7 +51,7 @@ export function unfence(text: string): string {
  * What a text is, by its content (and its file name, when there is one):
  * a .mavisdraw file (or just its scene: diagrams, elements and the root),
  * an Excalidraw file, a draw.io diagram, a map in MavisDraw's Markdown or
- * a Mermaid flowchart. Null for anything else.
+ * a Mermaid flowchart or data model. Null for anything else.
  */
 export function detectTextFormat(text: string, filename?: string): ImportFormat | null {
   const ext = filename?.split('.').pop()?.toLowerCase();
