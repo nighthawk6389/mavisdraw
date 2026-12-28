@@ -3,8 +3,7 @@ import type { LinearElement, MavisElement, TableElement } from '@mavisdraw/types
 import {
   anchorSide,
   cellBox,
-  curvatureOf,
-  getCubicControlPoints,
+  curveSegments,
   insertTracks,
   moveTracks,
   removeTracks,
@@ -300,9 +299,8 @@ describe('a row that points to another row of its table', () => {
       if (routingMode === 'elbow') expect(Math.min(...xs(id))).toBeLessThan(table().x - 10);
       else {
         const el = connector(id);
-        const [p, q] = el.points.map(([x, y]) => ({ x: el.x + x, y: el.y + y }));
-        const [, bow] = getCubicControlPoints(p, q, curvatureOf(el));
-        expect(bow.x).toBeLessThan(table().x - 20);
+        const [{ cp1, cp2 }] = curveSegments(el);
+        expect(el.x + Math.max(cp1.x, cp2.x)).toBeLessThan(table().x - 20);
       }
     }
   });

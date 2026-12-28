@@ -42,6 +42,38 @@ describe('draw.io', () => {
     expect(xml).toContain('entryX=0;entryY=0.75;');
     expect(exportToDrawio([diagram], new Map([['d', drawio('')]]))).not.toContain('exitX');
   });
+
+  it('doesn’t write a dot an end isn’t at, having come to face the other shape', () => {
+    const els = drawio('exitX=1;exitY=0.5;entryX=0;entryY=0.5;');
+    // The other shape is below now, and the connector goes down to it
+    const arrow = {
+      ...arrowIn(els),
+      x: 50,
+      y: 60,
+      points: [
+        [0, 0],
+        [250, 150],
+      ],
+    };
+    const other = arrow.endBinding!.elementId;
+    const moved = els.map((el) =>
+      el.id === arrow.id ? arrow : el.id === other ? { ...el, y: 180 } : el,
+    ) as MavisElement[];
+    const xml = exportToDrawio([diagram], new Map([['d', moved]]));
+    expect(xml).not.toContain('exitX');
+    expect(xml).toContain('entryX=0;entryY=0.5;');
+  });
+
+  it('a curve is routed there, or it would be a straight line; one with bends isn’t', () => {
+    const els = drawio('curved=1;exitX=1;exitY=0.5;');
+    const arrow = arrowIn(els);
+    expect(arrow.routingMode).toBe('curved');
+    const xml = (el: MavisElement) =>
+      exportToDrawio([diagram], new Map([['d', els.map((e) => (e === arrow ? el : e))]]));
+    expect(xml(arrow)).toContain('edgeStyle=orthogonalEdgeStyle');
+    const [first, last] = arrow.points;
+    expect(xml({ ...arrow, points: [first, [100, 90], last] })).not.toContain('edgeStyle');
+  });
 });
 
 describe('Excalidraw', () => {

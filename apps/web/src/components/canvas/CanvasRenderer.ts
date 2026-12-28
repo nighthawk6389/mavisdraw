@@ -75,10 +75,10 @@ import { keepInDark } from '../../editor/darkCanvas';
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import {
   arrowheadParts,
-  curvatureOf,
-  getCubicControlPoints,
+  curvePath,
+  curveSegments,
+  type CurveSegment,
   routeEnds,
-  smoothCurveSegments,
 } from '@mavisdraw/math';
 import {
   CONNECTOR_LABEL_WIDTH,
@@ -1604,6 +1604,11 @@ export class CanvasRenderer {
     }
   }
 
+  /** A curved connector's stretches, as drawn. */
+  private curveOf(element: LinearElement): CurveSegment[] {
+    return curveSegments(element, (id) => this.elementsMap.get(id));
+  }
+
   private renderCurvedLine(
     ctx: CanvasRenderingContext2D,
     element: LinearElement,
@@ -1613,59 +1618,17 @@ export class CanvasRenderer {
 
     if (points.length < 2) return;
 
-    if (points.length === 2) {
-      const start: Point = { x: points[0][0], y: points[0][1] };
-      const end: Point = { x: points[1][0], y: points[1][1] };
-      const [, cp1, cp2] = getCubicControlPoints(start, end, curvatureOf(element));
-
-      if (renderMode === 'sketchy') {
-        this.drawRoughShape(ctx, () => {
-          const options = this.buildRoughOptions(element);
-          delete options.fill;
-          delete options.fillStyle;
-          const curvePoints: [number, number][] = [
-            [start.x, start.y],
-            [cp1.x, cp1.y],
-            [cp2.x, cp2.y],
-            [end.x, end.y],
-          ];
-          return this.roughCanvas.generator.curve(curvePoints, options);
-        });
-      } else {
-        this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-        ctx.beginPath();
-        ctx.moveTo(start.x, start.y);
-        ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y);
-        ctx.stroke();
-      }
-      return;
-    }
-
-    // Multiple points: render piecewise smooth cubic bezier through all points
-    const pts: Point[] = points.map(([px, py]) => ({ x: px, y: py }));
-    const segments = smoothCurveSegments(pts);
-
+    const path = curvePath(points[0], this.curveOf(element));
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () => {
         const options = this.buildRoughOptions(element);
         delete options.fill;
         delete options.fillStyle;
-        const curvePoints: [number, number][] = [[pts[0].x, pts[0].y]];
-        for (const seg of segments) {
-          curvePoints.push([seg.cp1.x, seg.cp1.y]);
-          curvePoints.push([seg.cp2.x, seg.cp2.y]);
-          curvePoints.push([seg.end.x, seg.end.y]);
-        }
-        return this.roughCanvas.generator.curve(curvePoints, options);
+        return this.roughCanvas.generator.path(path, options);
       });
     } else {
       this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (const seg of segments) {
-        ctx.bezierCurveTo(seg.cp1.x, seg.cp1.y, seg.cp2.x, seg.cp2.y, seg.end.x, seg.end.y);
-      }
-      ctx.stroke();
+      ctx.stroke(new Path2D(path));
     }
   }
 
@@ -1763,7 +1726,7 @@ export class CanvasRenderer {
   private renderArrowheads(ctx: CanvasRenderingContext2D, element: LinearElement): void {
     const { points, strokeColor, strokeWidth, routingMode } = element;
     const route = routingMode === 'elbow' ? this.getElbowPointsForElement(element) : points;
-    const ends = routeEnds(route, routingMode === 'curved' && curvatureOf(element));
+    const ends = routeEnds(route, routingMode === 'curved' ? this.curveOf(element) : []);
     if (!ends) return;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = strokeWidth;
@@ -2985,8 +2948,17 @@ export function elementWorldBounds(
         maxY = Math.max(maxY, el.y + py);
       }
     }
-    // Arrowheads, curve bulges and elbow detours extend past the points
-    pad += linear.routingMode === 'straight' ? 24 : 80;
+    if (linear.routingMode === 'curved') {
+      // (A curve is within its control points)
+      for (const { x, y } of curveSegments(linear).flatMap((s) => [s.cp1, s.cp2])) {
+        minX = Math.min(minX, el.x + x);
+        minY = Math.min(minY, el.y + y);
+        maxX = Math.max(maxX, el.x + x);
+        maxY = Math.max(maxY, el.y + y);
+      }
+    }
+    // Arrowheads and elbow detours extend past the points
+    pad += linear.routingMode === 'elbow' ? 80 : 24;
   }
 
   if (el.angle) {

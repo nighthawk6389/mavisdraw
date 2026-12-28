@@ -129,9 +129,36 @@ export function openSides(
   return [open(a, b, leaving), open(b, a, arriving)];
 }
 
+/** Straight out of each side. */
+export const OUTWARD: Record<ConnectionSide, [number, number]> = {
+  left: [-1, 0],
+  right: [1, 0],
+  top: [0, -1],
+  bottom: [0, 1],
+};
+
 /** The side a fixed attachment point (0–1 across a box) is on: the nearest edge. */
 export function anchorSide(anchor: [number, number]): ConnectionSide {
   return getConnectionSide(anchor[0], anchor[1], 0, 0, 1, 1);
+}
+
+/**
+ * The side of its shape the end of a connector at a dot is on. Null when it
+ * isn't on that dot's side: it faces the other shape instead, as one does
+ * whose dot has come to be behind.
+ */
+export function pinnedSide(
+  anchor: [number, number],
+  shape: ElbowBox & { angle?: number },
+  [px, py]: [number, number],
+): ConnectionSide | null {
+  const { x, y, width, height, angle = 0 } = shape;
+  const [cx, cy] = [x + width / 2, y + height / 2];
+  const [cos, sin] = [Math.cos(-angle), Math.sin(-angle)];
+  const [dx, dy] = [px - cx, py - cy];
+  const at: [number, number] = [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+  const side = anchorSide(anchor);
+  return getConnectionSide(...at, x, y, width, height) === side ? side : null;
 }
 
 /** A fixed attachment point (0–1 across the box), `gap` outside the side it's on. */

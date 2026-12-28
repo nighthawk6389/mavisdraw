@@ -746,6 +746,35 @@ test.describe('Connectors', () => {
     expect(back.routingMode).toBe('straight');
   });
 
+  test('a curved connector leaves its dot straight out, and is clicked where it’s drawn', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [260, 180]);
+    await page.keyboard.press('r');
+    await drag(page, [560, 300], [720, 380]);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('a');
+    await drag(page, [260, 140], [560, 340]);
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+    const bar = page.getByTestId('selection-toolbar');
+    await bar.getByRole('combobox', { name: 'Route' }).click();
+    await page.getByRole('option', { name: 'Curved' }).click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    const selected = () => bar.isVisible();
+    const b = await canvasBox(page);
+    // Not on the straight way between its ends
+    await page.mouse.click(b.x + 335, b.y + 190);
+    await page.waitForTimeout(300);
+    expect(await selected()).toBe(false);
+    await page.mouse.click(b.x + 334, b.y + 161);
+    await expect.poll(selected).toBe(true);
+    await page.keyboard.press('Delete');
+    expect((await elements(page)).map((e) => e.id)).not.toContain(arrow.id);
+  });
+
   test('Auto routing: straight while the way is clear, around a shape dragged into it', async ({
     page,
   }) => {

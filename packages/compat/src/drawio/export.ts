@@ -6,6 +6,7 @@ import {
   hasEdge,
   isTable,
   parseLink,
+  pinnedSide,
   placedOn,
 } from '@mavisdraw/math';
 import type {
@@ -465,6 +466,8 @@ function linearToMxCell(
     styles.set('edgeStyle', 'orthogonalEdgeStyle');
   } else if (el.routingMode === 'curved') {
     styles.set('curved', '1');
+    // (Without bends, a curve there is a straight line unless it's routed)
+    if (el.points.length < 3) styles.set('edgeStyle', 'orthogonalEdgeStyle');
   }
 
   styles.set('rounded', '0');
@@ -486,12 +489,16 @@ function linearToMxCell(
   }
 
   // What its ends are joined to (a table's row is a cell of its own), and the
-  // spots there they're pinned to
+  // spots there they're pinned to (not a dot it isn't at, having come to face
+  // the other shape from another side: draw.io's face each other by themselves)
   const joined = (end: 'exit' | 'entry', binding: LinearElement['startBinding']) => {
     if (!binding) return '';
-    const table = shapes.get(binding.elementId);
-    const part = table && isTable(table) ? partAt(table, binding) : null;
-    const at = part?.at ?? binding.anchor;
+    const shape = shapes.get(binding.elementId);
+    const part = shape && isTable(shape) ? partAt(shape, binding) : null;
+    const [x, y] = el.points.at(end === 'exit' ? 0 : -1) ?? [0, 0];
+    const { anchor } = binding;
+    const held = anchor && (!shape || pinnedSide(anchor, shape, [el.x + x, el.y + y]));
+    const at = part?.at ?? (held ? anchor : undefined);
     if (at) {
       styles.set(`${end}X`, String(Math.round(at[0] * 10000) / 10000));
       styles.set(`${end}Y`, String(Math.round(at[1] * 10000) / 10000));

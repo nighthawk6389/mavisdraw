@@ -11,6 +11,7 @@ import {
   anchorSide,
   getConnectionSide,
   isElbowObstacle,
+  OUTWARD,
   openSides,
   pointAlongPolyline,
   segmentCrossesRect,
@@ -443,14 +444,6 @@ function uprightAnchor(element: MavisElement, anchor: [number, number], gap: num
   const [x, y] = anchorPoint(element, anchor, gap);
   return { x, y };
 }
-
-/** The way out of a shape through each of its sides. */
-const OUTWARD: Record<ReturnType<typeof anchorSide>, [number, number]> = {
-  right: [1, 0],
-  left: [-1, 0],
-  bottom: [0, 1],
-  top: [0, -1],
-};
 
 /**
  * After a container moved or resized, re-fit its label and re-glue every

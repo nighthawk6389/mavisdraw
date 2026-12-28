@@ -1,5 +1,4 @@
-import type { LinearElement, Point } from '@mavisdraw/types';
-import { anchorSide } from './elbow.js';
+import type { Point } from '@mavisdraw/types';
 
 /**
  * Compute a point on a quadratic Bezier curve at parameter t.
@@ -349,26 +348,6 @@ export function getCubicControlPoints(
   };
 
   return [start, cp1, cp2, end];
-}
-
-/**
- * How much a curved connector without bends curves, and which way (for
- * `getCubicControlPoints`). One that joins two shapes on the same side, a
- * table's row and another's, bows out on that side, and enough to be seen
- * beside them however near its ends are.
- */
-export function curvatureOf(
-  el: Pick<LinearElement, 'points' | 'startBinding' | 'endBinding'>,
-): number {
-  const [from, to] = [el.startBinding?.anchor, el.endBinding?.anchor];
-  if (el.points.length !== 2 || !from || !to || anchorSide(from) !== anchorSide(to)) return 0.5;
-  const [[x0, y0], [x1, y1]] = el.points;
-  const [dx, dy] = [x1 - x0, y1 - y0];
-  const [ox, oy] = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] }[
-    anchorSide(from)
-  ];
-  const most = Math.max(0.5, 100 / Math.max(1, Math.hypot(dx, dy)));
-  return dx * oy - dy * ox < 0 ? -most : most;
 }
 
 /**

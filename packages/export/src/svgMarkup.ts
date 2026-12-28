@@ -44,10 +44,10 @@ import {
   routeElbow,
   type ElementLink,
   type TextFormat,
-  smoothCurveSegments,
+  curvePath,
+  curveSegments,
+  type CurveSegment,
   arrowheadParts,
-  curvatureOf,
-  getCubicControlPoints,
   routeEnds,
   type ElbowBox,
 } from '@mavisdraw/math';
@@ -528,55 +528,22 @@ function linkBadge(el: MavisElement, ctx: Ctx): string {
 const LINK_ICON =
   'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71';
 
+/** A curved connector's stretches, out of the sides its shapes have where they are. */
+function curveOf(el: LinearElement, ctx: Ctx): CurveSegment[] {
+  const points = el.points.map(([x, y]): [number, number] => [num(x), num(y)]);
+  return curveSegments({ ...el, x: num(el.x), y: num(el.y), points }, (id) => ctx.byId.get(id));
+}
+
 function linear(el: LinearElement, ctx: Ctx): string {
   const pts = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   if (pts.length < 2) return '';
   let body: string;
-  if (el.routingMode === 'curved' && pts.length === 2) {
-    const [[sx, sy], [ex, ey]] = pts;
-    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, curvatureOf(el));
+  if (el.routingMode === 'curved') {
+    // As the canvas draws it
+    const d = curvePath(pts[0], curveOf(el, ctx));
     body = ctx.sketchy
-      ? roughPaths(
-          ctx,
-          (g, o) =>
-            g.curve(
-              [
-                [sx, sy],
-                [c1.x, c1.y],
-                [c2.x, c2.y],
-                [ex, ey],
-              ],
-              o,
-            ),
-          el,
-        )
-      : `<path d="M ${sx} ${sy} C ${num(c1.x)} ${num(c1.y)} ${num(c2.x)} ${num(c2.y)} ${ex} ${ey}" fill="none" ${strokeAttrs(el, ctx)} />`;
-  } else if (el.routingMode === 'curved') {
-    // Through its bends, as the canvas draws it
-    const segments = smoothCurveSegments(pts.map(([x, y]) => ({ x, y })));
-    body = ctx.sketchy
-      ? roughPaths(
-          ctx,
-          (g, o) =>
-            g.curve(
-              [
-                pts[0],
-                ...segments.flatMap((s) => [
-                  [s.cp1.x, s.cp1.y] as [number, number],
-                  [s.cp2.x, s.cp2.y] as [number, number],
-                  [s.end.x, s.end.y] as [number, number],
-                ]),
-              ],
-              o,
-            ),
-          el,
-        )
-      : `<path d="M ${pts[0].join(' ')} ${segments
-          .map(
-            (s) =>
-              `C ${num(s.cp1.x)} ${num(s.cp1.y)} ${num(s.cp2.x)} ${num(s.cp2.y)} ${num(s.end.x)} ${num(s.end.y)}`,
-          )
-          .join(' ')}" fill="none" ${strokeAttrs(el, ctx)} />`;
+      ? roughPaths(ctx, (g, o) => g.path(d, o), el)
+      : `<path d="${d}" fill="none" ${strokeAttrs(el, ctx)} />`;
   } else {
     body = ctx.sketchy
       ? roughPaths(ctx, (g, o) => g.linearPath(pts, o), el)
@@ -588,7 +555,7 @@ function linear(el: LinearElement, ctx: Ctx): string {
 
 /** The heads at a connector's ends, exactly as the canvas draws them. */
 function arrowheads(el: LinearElement, route: [number, number][], ctx: Ctx): string {
-  const ends = routeEnds(route, el.routingMode === 'curved' && curvatureOf(el));
+  const ends = routeEnds(route, el.routingMode === 'curved' ? curveOf(el, ctx) : []);
   if (!ends) return '';
   const color = strokeOf(el, ctx);
   const width = num(el.strokeWidth);
@@ -709,13 +676,13 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   if (el.points.length < 2) return [ox, oy];
   const t = Math.min(1, Math.max(0, el.labelPosition === undefined ? 0.5 : num(el.labelPosition)));
   if (el.routingMode === 'curved' && el.points.length === 2) {
-    const [[sx, sy], [ex, ey]] = el.points.map(([x, y]) => [num(x), num(y)]);
-    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, curvatureOf(el));
+    const [sx, sy] = [num(el.points[0][0]), num(el.points[0][1])];
+    const [{ cp1: c1, cp2: c2, end }] = curveOf(el, ctx);
     // On the Bézier it's drawn as
     const u = 1 - t;
     const at = (a: number, b: number, c: number, d: number) =>
       u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
-    return [ox + at(sx, c1.x, c2.x, ex), oy + at(sy, c1.y, c2.y, ey)];
+    return [ox + at(sx, c1.x, c2.x, end.x), oy + at(sy, c1.y, c2.y, end.y)];
   }
   const route = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   // An elbow one in a fan-out or fan-in: on its own leg, as the editor puts it

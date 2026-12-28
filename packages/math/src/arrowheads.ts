@@ -1,5 +1,5 @@
-import type { Arrowhead, Point } from '@mavisdraw/types';
-import { getCubicControlPoints, smoothCurveSegments } from './bezier.js';
+import type { Arrowhead } from '@mavisdraw/types';
+import type { CurveSegment } from './curves.js';
 
 /**
  * How a connector's ends are drawn, once for the canvas, for SVG and for the
@@ -118,29 +118,17 @@ export function arrowheadParts(
 /** Where a drawn route's two ends are, and the way the line arrives at each. */
 export function routeEnds(
   route: ReadonlyArray<readonly [number, number]>,
-  /** How much it curves (`curvatureOf`), for a curved one. */
-  curved: number | false = false,
+  /** What it's drawn as, for a curved one. */
+  curve: readonly CurveSegment[] = [],
 ): Record<'start' | 'end', { tip: [number, number]; angle: number }> | null {
   if (route.length < 2) return null;
   const first = route[0];
   const last = route[route.length - 1];
-  let afterFirst: readonly [number, number] = route[1];
-  let beforeLast: readonly [number, number] = route[route.length - 2];
-  if (curved !== false) {
-    // A curve arrives along its last control point
-    const points: Point[] = route.map(([x, y]) => ({ x, y }));
-    if (points.length === 2) {
-      const [, cp1, cp2] = getCubicControlPoints(points[0], points[1], curved);
-      afterFirst = [cp1.x, cp1.y];
-      beforeLast = [cp2.x, cp2.y];
-    } else {
-      const segments = smoothCurveSegments(points);
-      const { cp1 } = segments[0];
-      const { cp2 } = segments[segments.length - 1];
-      afterFirst = [cp1.x, cp1.y];
-      beforeLast = [cp2.x, cp2.y];
-    }
-  }
+  // A curve sets off, and arrives, along its control points
+  const cp1 = curve[0]?.cp1;
+  const cp2 = curve[curve.length - 1]?.cp2;
+  const afterFirst: readonly [number, number] = cp1 ? [cp1.x, cp1.y] : route[1];
+  const beforeLast: readonly [number, number] = cp2 ? [cp2.x, cp2.y] : route[route.length - 2];
   const angle = (from: readonly [number, number], to: readonly [number, number]) =>
     Math.atan2(to[1] - from[1], to[0] - from[0]);
   return {

@@ -58,18 +58,10 @@ describe('arrowheads', () => {
         [0, 0],
         [100, 0],
       ],
-      0.5,
+      [{ cp1: { x: 30, y: 40 }, cp2: { x: 70, y: 40 }, end: { x: 100, y: 0 } }],
     )!;
     expect(Math.abs(bow.end.angle)).toBeGreaterThan(0.3);
-    const through = routeEnds(
-      [
-        [0, 0],
-        [50, 60],
-        [100, 0],
-      ],
-      0.5,
-    )!;
-    expect(through.end.angle).toBeLessThan(0);
+    expect(bow.start.angle).toBeCloseTo(Math.atan2(-40, -30));
     expect(routeEnds([[0, 0]])).toBeNull();
   });
 });

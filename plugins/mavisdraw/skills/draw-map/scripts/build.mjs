@@ -7375,11 +7375,7 @@ function fittedTable(table) {
   const heights = new Map(rows.map(({ id }) => [id, usual]));
   const needs = texts.map(({ cell, text }) => {
     const area = over(cell);
-    const lines = wrappedLines(
-      text.text,
-      sum(area.columns, widths) - padX * 2,
-      text.fontSize
-    );
+    const lines = wrappedLines(text.text, sum(area.columns, widths) - padX * 2, text.fontSize);
     return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + padY * 2 };
   });
   for (const { rows: ids, height: height2 } of needs.sort((a, b) => a.rows.length - b.rows.length)) {

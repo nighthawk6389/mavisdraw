@@ -16,15 +16,14 @@ import {
   elbowLane,
   elbowLabelPoint,
   fractionAlongPolyline,
-  curvatureOf,
-  getCubicControlPoints,
+  curveSegments,
+  type CurveSegment,
   cubicPoint,
   pointAlongPolyline,
   getSegmentOrientation,
   isElbowObstacle,
   isTable,
   routeElbow,
-  smoothCurveSegments,
   trackAnchor,
   trackAtSide,
   type ElbowBox,
@@ -148,7 +147,7 @@ function hitTestPolyline(
   const tolerance = HIT_TOLERANCE + element.strokeWidth / 2 + extra;
 
   if (linear.routingMode === 'curved') {
-    return hitTestCurvedLine(canvasPoint, linear, tolerance);
+    return hitTestCurvedLine(canvasPoint, linear, tolerance, elementsMap);
   }
 
   if (linear.routingMode === 'elbow') {
@@ -168,40 +167,24 @@ function hitTestPolyline(
   return false;
 }
 
-function hitTestCurvedLine(canvasPoint: Point, linear: LinearElement, tolerance: number): boolean {
-  const pts: Point[] = linear.points.map(([px, py]) => ({
-    x: linear.x + px,
-    y: linear.y + py,
-  }));
-
-  if (pts.length === 2) {
-    const [p0, cp1, cp2, p3] = getCubicControlPoints(pts[0], pts[1], curvatureOf(linear));
-    const SAMPLES = 20;
-    let prevPt = p0;
+function hitTestCurvedLine(
+  canvasPoint: Point,
+  linear: LinearElement,
+  tolerance: number,
+  elementsMap?: Map<string, MavisElement>,
+): boolean {
+  const local = { x: canvasPoint.x - linear.x, y: canvasPoint.y - linear.y };
+  const SAMPLES = 20;
+  let [x, y] = linear.points[0];
+  for (const { cp1, cp2, end } of curveOf(linear, elementsMap)) {
+    const from = { x, y };
+    let before = from;
     for (let i = 1; i <= SAMPLES; i++) {
-      const t = i / SAMPLES;
-      const pt = cubicPoint(p0, cp1, cp2, p3, t);
-      const dist = distanceToSegment(canvasPoint, prevPt, pt);
-      if (dist <= tolerance) return true;
-      prevPt = pt;
+      const p = cubicPoint(from, cp1, cp2, end, i / SAMPLES);
+      if (distanceToSegment(local, before, p) <= tolerance) return true;
+      before = p;
     }
-    return false;
-  }
-
-  // Multi-point curved line: test each smooth segment
-  const segments = smoothCurveSegments(pts);
-  const SAMPLES = 12;
-  for (let s = 0; s < segments.length; s++) {
-    const seg = segments[s];
-    const segStart = s === 0 ? pts[0] : segments[s - 1].end;
-    let prevPt = segStart;
-    for (let i = 1; i <= SAMPLES; i++) {
-      const t = i / SAMPLES;
-      const pt = cubicPoint(segStart, seg.cp1, seg.cp2, seg.end, t);
-      const dist = distanceToSegment(canvasPoint, prevPt, pt);
-      if (dist <= tolerance) return true;
-      prevPt = pt;
-    }
+    ({ x, y } = end);
   }
   return false;
 }
@@ -332,14 +315,16 @@ export function computeElbowPoints(
   return points;
 }
 
-/** A two-point curved connector's arc (local coordinates), as drawn. */
-function curveOf(el: LinearElement): [Point, Point, Point, Point] {
-  const [a, b] = el.points;
-  return getCubicControlPoints(
-    { x: a[0], y: a[1] },
-    { x: b[0], y: b[1] },
-    curvatureOf(el),
-  );
+/** A curved connector's stretches (local coordinates), as drawn. */
+function curveOf(el: LinearElement, elementsMap?: Map<string, MavisElement>): CurveSegment[] {
+  return curveSegments(el, (id) => elementsMap?.get(id));
+}
+
+/** The way a curve without bends goes: from `points[0]`, at 0–1. */
+function onArc(el: LinearElement, elementsMap?: Map<string, MavisElement>): (t: number) => Point {
+  const [x, y] = el.points[0];
+  const [{ cp1, cp2, end }] = curveOf(el, elementsMap);
+  return (t) => cubicPoint({ x, y }, cp1, cp2, end, t);
 }
 
 /**
@@ -354,8 +339,7 @@ export function connectorLabelPoint(
   const t = el.labelPosition ?? 0.5;
   if (el.points.length === 0) return { x: el.x, y: el.y };
   if (el.routingMode === 'curved' && el.points.length === 2) {
-    const [p0, c1, c2, p3] = curveOf(el);
-    const at = cubicPoint(p0, c1, c2, p3, t);
+    const at = onArc(el, elementsMap)(t);
     return { x: el.x + at.x, y: el.y + at.y };
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
@@ -407,11 +391,11 @@ export function connectorFractionNear(
   const local = { x: p.x - el.x, y: p.y - el.y };
   if (el.routingMode === 'curved' && el.points.length === 2) {
     // Along the arc as its label is placed on it (by its parameter)
-    const [p0, c1, c2, p3] = curveOf(el);
+    const arc = onArc(el, elementsMap);
     let best = Infinity;
     let at = 0.5;
     for (let i = 0; i <= 64; i++) {
-      const q = cubicPoint(p0, c1, c2, p3, i / 64);
+      const q = arc(i / 64);
       const d = Math.hypot(q.x - local.x, q.y - local.y);
       if (d < best) {
         best = d;
