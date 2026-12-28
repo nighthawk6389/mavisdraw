@@ -6,6 +6,7 @@ import {
   fromMarkdownTable,
   fromTsv,
   looksLikeCells,
+  markdownWords,
   TABLE,
   textRuns,
   toTsv,
@@ -55,8 +56,11 @@ function squared(rows: Cells): Cells | null {
 export function readCells(text: string, html = ''): Cells | null {
   const found = html ? tableIn(html) : null;
   if (found) return squared(found);
-  const rows = looksLikeCells(text) ? fromTsv(text) : fromMarkdownTable(text);
-  return rows && squared(rows.map((row) => row.map((words) => ({ text: words }))));
+  if (looksLikeCells(text)) {
+    return squared(fromTsv(text).map((row) => row.map((words) => ({ text: words }))));
+  }
+  const rows = fromMarkdownTable(text);
+  return rows && squared(rows.map((row) => row.map(markdownWords)));
 }
 
 function tableIn(html: string): Cells | null {

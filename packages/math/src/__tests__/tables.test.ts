@@ -24,6 +24,7 @@ import {
   settledTable,
   TABLE,
   tableLayout,
+  tableName,
   tableWords,
   writtenCells,
 } from '../index';
@@ -264,6 +265,12 @@ describe('a cell’s words as a text', () => {
     ]);
     expect(writtenCells(t).map((c) => c.text.text)).toEqual(['1a', '1b', '2a', '2b', '3a']);
     expect(cellKey('r1', 'c1')).toBe('r1:c1');
+  });
+
+  it('are called by their titles', () => {
+    expect(tableName(table())).toBe('1a · 1b');
+    const wordless = { ...table(), cells: { 'r2:c1': { text: 'x' } } };
+    expect(tableName(wordless)).toBeNull();
   });
 
   it('a pasted one can’t be larger than a diagram holds', () => {

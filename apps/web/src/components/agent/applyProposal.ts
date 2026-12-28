@@ -11,6 +11,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { deserializeScene, nameIn, renamedLabel } from '@mavisdraw/llm';
+import { isTable, tableName } from '@mavisdraw/math';
 import { shownLink } from '../../editor/links';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -82,6 +83,7 @@ export interface ApplyResult {
 
 function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string | null {
   if (el.type === 'portal') return (el as PortalElement).label || null;
+  if (isTable(el)) return tableName(el);
   for (const b of el.boundElements) {
     if (b.type !== 'text') continue;
     const t = elements.get(b.id) as TextElement | undefined;

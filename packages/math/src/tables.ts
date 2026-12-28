@@ -569,6 +569,12 @@ export function tableWords(table: Pick<TableElement, 'rows' | 'columns' | 'cells
   );
 }
 
+/** What people call a table: its titles (or its first row), on one line. Null when they say nothing. */
+export function tableName(table: Pick<TableElement, 'rows' | 'columns' | 'cells'>): string | null {
+  const titles = (tableWords(table)[0] ?? []).map((w) => w.replace(/\s+/g, ' ').trim());
+  return titles.filter(Boolean).join(' · ') || null;
+}
+
 /** The colour behind a cell: its own, the tint of titles, or the table's. */
 export function cellFill(table: TableElement, cell: CellRef): string {
   const own = table.cells?.[cellKey(cell.row, cell.column)]?.backgroundColor;

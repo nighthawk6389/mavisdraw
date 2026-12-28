@@ -214,6 +214,7 @@ const OBSTACLE_TYPES = new Set<MavisElement['type']>([
   'queue',
   'image',
   'portal',
+  'table',
 ]);
 
 /** Whether an elbow connector on the same diagram should route around this element. */

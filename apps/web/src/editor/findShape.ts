@@ -1,6 +1,6 @@
 import type { Diagram, MavisElement } from '@mavisdraw/types';
 import { nameIn } from '@mavisdraw/llm';
-import { isTable, parseCellTextId, tableWords } from '@mavisdraw/math';
+import { isTable, parseCellTextId, tableName } from '@mavisdraw/math';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { pickCell } from './cells';
 import { loadDiagramElements } from '../services/diagramSync';
@@ -17,7 +17,7 @@ export function labelOf(
   if (el.type === 'frame') return el.name?.trim() || null;
   if (el.type === 'text') return el.containerId ? null : el.text;
   // (By its titles; the palette looks in every cell)
-  if (isTable(el)) return (tableWords(el)[0] ?? []).filter((w) => w.trim()).join(', ') || null;
+  if (isTable(el)) return tableName(el);
   for (const b of el.boundElements) {
     if (b.type !== 'text') continue;
     const t = elements.get(b.id);
@@ -32,7 +32,7 @@ export function shapeName(
   elements: ReadonlyMap<string, MavisElement>,
 ): string | null {
   const label = labelOf(el, elements);
-  if (!label?.trim()) return null;
+  if (!label?.trim() || isTable(el)) return label;
   const name = (el.type === 'text' ? label : nameIn(el, label)) ?? label;
   return name.replace(/\s+/g, ' ').trim() || null;
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { elbowLabelPoint, routeElbow, type ElbowBox } from '../elbow';
+import type { MavisElement } from '@mavisdraw/types';
+import { elbowLabelPoint, isElbowObstacle, routeElbow, type ElbowBox } from '../elbow';
 
 /** Whether any segment of the route passes through the box's inside. */
 function goesThrough(route: [number, number][], b: ElbowBox): boolean {
@@ -190,5 +191,16 @@ describe('where an elbow connector’s label sits by default', () => {
         1,
       ),
     ).toBeNull();
+  });
+
+  it('tables are shapes to go around, frames and arrows aren’t', () => {
+    const is = (type: string) =>
+      isElbowObstacle({ type, width: 10, height: 10, isDeleted: false } as MavisElement);
+    expect([is('table'), is('portal'), is('frame'), is('arrow')]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

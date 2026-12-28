@@ -6,7 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { labelDetails, nameIn } from '@mavisdraw/llm';
-import { isTable } from '@mavisdraw/math';
+import { isTable, tableName } from '@mavisdraw/math';
 import { isNote } from '../editor/notes';
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
@@ -117,6 +117,7 @@ export function displayName(el: MavisElement, labels: Map<string, TextElement>):
   if (el.type === 'portal' && (el as PortalElement).label) return (el as PortalElement).label;
   if (el.type === 'text' && (el as TextElement).text) return (el as TextElement).text;
   if (el.type === 'frame' && el.name) return el.name;
+  if (isTable(el)) return tableName(el) ?? 'Table';
   return el.type === 'portal' ? 'Nested diagram' : el.type[0].toUpperCase() + el.type.slice(1);
 }
 

@@ -1,3 +1,7 @@
+import type { TextRun } from '@mavisdraw/types';
+import { formatted, type FormattedText } from './richText.js';
+import { webLink } from './links.js';
+
 /**
  * Tables as text: what spreadsheets put on the clipboard (tabs between
  * cells), and Markdown's tables. Both ways, words only.
@@ -125,4 +129,46 @@ export function fromMarkdownTable(text: string): string[][] | null {
   const lines = plainLines(text).trim().split('\n');
   const found = markdownTableAt(lines, 0);
   return found && found.lines === lines.length ? found.rows : null;
+}
+
+// (Every part ends at the first mark that can't be in it, so a long line takes no longer to read)
+const INLINE =
+  /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
+const MARKS = /[*`~[]/g;
+const WRITTEN_MARKS = /&#(42|96|126|91);/g;
+
+/** What a cell of a Markdown table says, with its bold, italic, code and links as formats. */
+export function markdownWords(written: string): FormattedText {
+  const runs: TextRun[] = [];
+  const read = (text: string, look: Omit<TextRun, 'text'>) => {
+    let rest = text;
+    for (let found = INLINE.exec(rest); found; found = INLINE.exec(rest)) {
+      const [all, code, bold, strike, italic, linked, url] = found;
+      if (found.index > 0) runs.push({ ...look, text: rest.slice(0, found.index) });
+      if (code !== undefined) runs.push({ ...look, code: true, text: code });
+      else if (linked !== undefined) {
+        const link = webLink(url);
+        read(linked, link ? { ...look, link } : look);
+      } else if (strike !== undefined) read(strike, { ...look, strike: true });
+      else if (italic !== undefined) read(italic, { ...look, italic: true });
+      else read(bold, { ...look, bold: true });
+      rest = rest.slice(found.index + all.length);
+    }
+    if (rest) runs.push({ ...look, text: rest });
+  };
+  read(written, {});
+  return formatted(
+    runs.map((run) => ({
+      ...run,
+      text: run.text.replace(WRITTEN_MARKS, (_, code: string) => String.fromCharCode(Number(code))),
+    })),
+  );
+}
+
+/** Plain words for a cell of a Markdown table: any that would be read as a format, as they are. */
+export function plainMarkdown(words: string): string {
+  const read = markdownWords(words);
+  return read.runs || read.text !== words
+    ? words.replace(MARKS, (mark) => `&#${mark.charCodeAt(0)};`)
+    : words;
 }

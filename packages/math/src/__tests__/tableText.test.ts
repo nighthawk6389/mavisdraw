@@ -4,6 +4,9 @@ import {
   fromTsv,
   looksLikeCells,
   markdownTableAt,
+  markdownWords,
+  plainMarkdown,
+  textRuns,
   toMarkdownTable,
   toTsv,
 } from '../index';
@@ -66,5 +69,49 @@ describe('Markdown tables', () => {
       ],
       lines: 3,
     });
+  });
+});
+
+describe('words in a Markdown table', () => {
+  const read = (written: string) => textRuns(markdownWords(written));
+
+  it('are read with their formats', () => {
+    expect(read('**now** or `later`, *not* ~~never~~')).toEqual([
+      { text: 'now', bold: true },
+      { text: ' or ' },
+      { text: 'later', code: true },
+      { text: ', ' },
+      { text: 'not', italic: true },
+      { text: ' ' },
+      { text: 'never', strike: true },
+    ]);
+    expect(read('[**docs**](https://x.example/a_(b))')).toEqual([
+      { text: 'docs', bold: true, link: 'https://x.example/a_(b)' },
+    ]);
+  });
+
+  it('that only look like it are left alone', () => {
+    for (const plain of ['2 * 3 * 4', '__init__.py', 'a[0](x y)', '**', 'a ~ b', '']) {
+      expect(markdownWords(plain)).toEqual({ text: plain });
+    }
+  });
+
+  it('that no link should open, open nothing', () => {
+    expect(read('[x](javascript:alert)')).toEqual([{ text: 'x' }]);
+  });
+
+  it('written plain are read as they were', () => {
+    for (const words of ['*args and **kwargs**', '`x`', '[a](b)', 'plain', 'a | b']) {
+      expect(markdownWords(plainMarkdown(words))).toEqual({ text: words });
+    }
+    expect(plainMarkdown('2 * 3')).toBe('2 * 3');
+  });
+
+  it('take no time to read, however they’re written', () => {
+    const start = performance.now();
+    for (const part of ['[a](', '[', '**', '*a ', '`', '~~x', '[a](x(', '(']) {
+      markdownWords(part.repeat(20_000));
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });
