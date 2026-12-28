@@ -80,8 +80,9 @@ describe('updateElementsSilent (one store change per pointer move)', () => {
     const arrow = connect(a, b);
     store().updateElementsSilent([{ id: b.id, changes: { y: 200 } }]);
     const moved = get(arrow.id) as LinearElement;
-    expect(endPoint(moved, 'start')).toEqual(endPoint(arrow, 'start'));
-    expect(endPoint(moved, 'end').y).toBeGreaterThan(150);
+    // Both ends face each other: the line runs from middle to middle
+    expect(endPoint(moved, 'start')).toEqual({ x: 95, y: 60 });
+    expect(endPoint(moved, 'end')).toEqual({ x: 305, y: 200 });
   });
 
   it('a selected arrow moving with one shape stays glued to the shape that stayed put', () => {
@@ -96,8 +97,7 @@ describe('updateElementsSilent (one store change per pointer move)', () => {
     const moved = get(arrow.id) as LinearElement;
     // Start follows a; the end is still on b's outline (facing a's new position)
     const start = endPoint(moved, 'start');
-    expect(start.y).toBeGreaterThan(200);
-    expect(start.y).toBeLessThan(260);
+    expect(start).toEqual({ x: 95, y: 200 });
     const end = endPoint(moved, 'end');
     const onOutline =
       Math.min(Math.abs(end.x - 300), Math.abs(end.x - 400), Math.abs(end.y - 0), Math.abs(end.y - 60)) < 0.001;

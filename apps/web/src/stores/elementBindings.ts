@@ -905,9 +905,14 @@ function glueEndpoints(
         ? laneEnd(from, to, arrow.startBinding!, offset)
         : null;
     const e = s && from && to ? laneEnd(to, from, arrow.endBinding!, -offset) : null;
+    let rest: [Point, Point] | null;
     if (s && e) {
       setPoint(0, s.x, s.y);
       setPoint(last, e.x, e.y);
+    } else if ((start || end) && isFloatingStraight(arrow) && (rest = restingEnds(next, arrow))) {
+      // Both ends face each other, whichever of the shapes moved
+      setPoint(0, rest[0].x, rest[0].y);
+      setPoint(last, rest[1].x, rest[1].y);
     } else {
       // Each end aims at its neighbouring point: a bent connector keeps the
       // side it leaves from (for a straight one that's the other end)
