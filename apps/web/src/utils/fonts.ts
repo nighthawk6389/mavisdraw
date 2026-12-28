@@ -61,6 +61,21 @@ export function baselineInLine(
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
+/** How wide words are drawn, on one line (what a picture's lines break by). */
+export function measureWords(
+  words: string,
+  fontSize: number,
+  family: FontFamily | string | undefined,
+  format?: TextFormat,
+): number {
+  if (!measureCtx && typeof document !== 'undefined') {
+    measureCtx = document.createElement('canvas').getContext('2d');
+  }
+  if (!measureCtx) return words.length * fontSize * 0.6;
+  measureCtx.font = cssFont(fontSize, family, format);
+  return measureCtx.measureText(words).width;
+}
+
 /** Measure the widest line and total height of a block of text. */
 export function measureText(
   text: string,

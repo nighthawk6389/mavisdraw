@@ -61,6 +61,14 @@ export function remapScene(
     return copy && diagramLink(copy, link.shape && elementIds.get(link.shape));
   };
 
+  /** Linked words go to the copies too. */
+  const runFor = (run: unknown): unknown => {
+    if (!run || typeof run !== 'object' || !('link' in run)) return run;
+    const { link, ...words } = run as { link: unknown };
+    const goes = linkFor(link);
+    return goes === undefined ? words : { ...words, link: goes };
+  };
+
   const elements = file.elements.map((el) => {
     const source = el as unknown as Record<string, unknown>;
     const out: Record<string, unknown> = {
@@ -91,13 +99,14 @@ export function remapScene(
       if (link === undefined) delete out.link;
       else out.link = link;
     }
-    if (Array.isArray(source.runs)) {
-      out.runs = source.runs.map((run) => {
-        if (!run || typeof run !== 'object' || !('link' in run)) return run;
-        const { link, ...words } = run as { link: unknown };
-        const goes = linkFor(link);
-        return goes === undefined ? words : { ...words, link: goes };
-      });
+    if (Array.isArray(source.runs)) out.runs = source.runs.map(runFor);
+    if (el.type === 'table') {
+      out.cells = Object.fromEntries(
+        Object.entries(el.cells ?? {}).map(([key, cell]) => [
+          key,
+          Array.isArray(cell?.runs) ? { ...cell, runs: cell.runs.map(runFor) } : cell,
+        ]),
+      );
     }
     return out as unknown as MavisElement;
   });

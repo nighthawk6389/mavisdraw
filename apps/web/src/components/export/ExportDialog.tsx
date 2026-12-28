@@ -16,7 +16,7 @@ import {
 import { exportToSvg, exportToPdf, levelsBelow, stackLevels } from '@mavisdraw/export';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 import { renderElementsToPng } from '../../utils/exportImage';
-import { whenFontsReady } from '../../utils/fonts';
+import { measureWords, whenFontsReady } from '../../utils/fonts';
 import { CanvasRenderer } from '../canvas/CanvasRenderer';
 import { sortByStacking } from '../../stores/elementsStore';
 import {
@@ -170,7 +170,7 @@ export default function ExportDialog() {
             includeNestedDiagrams: includeNested,
             renderMode,
             padding: 20,
-          }, includeBackground ? lookBackground : undefined, (id) => portalContents(elementsMap, id), look);
+          }, includeBackground ? lookBackground : undefined, (id) => portalContents(elementsMap, id), look, measureWords);
           const blob = new Blob([svgString], { type: 'image/svg+xml' });
           downloadBlob(blob, `${filename}.svg`);
           break;
@@ -372,6 +372,7 @@ export default function ExportDialog() {
       includeBackground ? lookBackground : undefined,
       (id) => portalContents(useElementsStore.getState().elements, id),
       look,
+      measureWords,
     );
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }, [

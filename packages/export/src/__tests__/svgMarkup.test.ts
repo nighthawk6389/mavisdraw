@@ -645,3 +645,75 @@ describe('colours, underline and marker pens in a text', () => {
     expect(renderSvgMarkup([bad])).not.toContain('script');
   });
 });
+
+describe('tables', () => {
+  const table = el({
+    id: 'grid',
+    type: 'table',
+    x: 40,
+    y: 20,
+    width: 300,
+    height: 80,
+    strokeColor: '#adb5bd',
+    backgroundColor: '#ffffff',
+    fillStyle: 'solid',
+    strokeWidth: 1,
+    fontSize: 16,
+    fontFamily: 'sans-serif',
+    columns: { a: { at: 0, size: 120 }, b: { at: 1, size: 180 } },
+    rows: { x: { at: 0, size: 40, header: true }, y: { at: 1, size: 40 } },
+    cells: {
+      'x:a': { text: 'Service', runs: [{ text: 'Service', bold: true }] },
+      'x:b': { text: 'Owner <team>' },
+      'y:a': { text: 'Docs', runs: [{ text: 'Docs', link: 'https://docs.example/' }] },
+      'y:b': { text: 'Payments', backgroundColor: '#ffec99' },
+    },
+  });
+
+  it('are drawn cell by cell, inside the picture', () => {
+    const svg = renderSvgMarkup([table]);
+    // Titles as one strip, then the coloured cell; its lines, then its edge
+    expect(svg).toContain('<rect x="0" y="0" width="300" height="40" fill="#e9ecef" />');
+    expect(svg).toContain('<rect x="120" y="40" width="180" height="40" fill="#ffec99" />');
+    expect(svg).toContain('d="M120 0L120 80M0 40L300 40"');
+    for (const words of ['Service', 'Owner &lt;team&gt;', 'Docs', 'Payments']) {
+      expect(svg).toContain(words);
+    }
+    expect(svg).toMatch(/<svg [^>]*viewBox="[-\d. ]*(3[2-9]\d|[4-9]\d\d)/);
+  });
+
+  it('are hand-drawn with the rest', () => {
+    const svg = renderSvgMarkup([table], { renderMode: 'sketchy' });
+    expect(svg).not.toContain('d="M120 0L120 80');
+    expect(svg).toContain('Payments');
+  });
+
+  it('are dark cards on a dark page, with words to read on every cell', () => {
+    const svg = renderSvgMarkup([table], { theme: 'dark' });
+    expect(svg).not.toContain('fill="#ffffff"');
+    expect(svg).not.toContain('fill="#e9ecef"');
+    // Dark words on the yellow cell, light ones on the card
+    expect(svg).toMatch(/fill="#1e1e1e"[^>]*>(<tspan[^>]*>)?Payments/);
+    expect(svg).toMatch(/fill="#e6edf3"[^>]*>(<tspan[^>]*>)?Owner/);
+  });
+
+  it('open the links on their words', () => {
+    const svg = renderSvgMarkup([table], { links: true });
+    expect(svg).toContain('https://docs.example/');
+  });
+
+  it('can’t bring markup into the picture', () => {
+    const bad = {
+      ...table,
+      id: '"><script>',
+      backgroundColor: '"/><script>',
+      columns: { a: { at: 0, size: '"><script>' }, b: { at: 1, size: 100 } },
+      cells: {
+        'x:a': { text: '<script>', backgroundColor: 'url(javascript:x)', strokeColor: '">' },
+      },
+    } as unknown as MavisElement;
+    const svg = renderSvgMarkup([bad]);
+    expect(svg).not.toContain('<script');
+    expect(svg).not.toContain('javascript');
+  });
+});

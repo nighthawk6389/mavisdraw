@@ -6,9 +6,12 @@ import type {
   MavisElement,
   PortalElement,
   RectangleElement,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
 import {
+  cellBox,
+  cellFill,
   CONNECTOR_LABEL_WIDTH,
   connectorBadge,
   FRAME_TITLE,
@@ -26,7 +29,10 @@ import {
   measureRuns,
   plainText,
   sliceRuns,
+  TABLE,
+  tableLayout,
   textRuns,
+  writtenCells,
   linkInk,
   linkName,
   parseLink,
@@ -45,6 +51,7 @@ import {
   CARD_SHADOW,
   castsShadow,
   dressElement,
+  styleColor,
   type CanvasStyle,
 } from './canvasStyle.js';
 import { computeElementsBounds } from './utils/bounds.js';
@@ -70,6 +77,13 @@ import {
  * and an SVG is a document that could otherwise carry script.
  */
 
+export type MeasureWords = (
+  text: string,
+  fontSize: number,
+  family: string,
+  format?: TextFormat,
+) => number;
+
 export interface SvgMarkupOptions {
   /** Space around the content, in diagram units (default 24). */
   padding?: number;
@@ -91,6 +105,8 @@ export interface SvgMarkupOptions {
    * to go for them.
    */
   links?: boolean;
+  /** How wide words are, where there are fonts to tell (else an estimate): lines break there. */
+  measure?: MeasureWords;
   /** Cap the width attribute (the drawing scales down; viewBox is unchanged). */
   maxWidth?: number;
 }
@@ -186,6 +202,9 @@ interface Ctx {
   gen: ReturnType<typeof rough.generator> | null;
   portalHooks: boolean;
   links: boolean;
+  look: CanvasStyle;
+  theme: 'light' | 'dark';
+  measure: MeasureWords;
   contentsOf: (diagramId: string) => string[];
   /** Every element by id: elbow connectors route around the shapes they join. */
   byId: Map<string, MavisElement>;
@@ -425,6 +444,8 @@ function shape(el: MavisElement, ctx: Ctx): string {
       return image(el as ImageElement);
     case 'frame':
       return frame(el as FrameElement, ctx);
+    case 'table':
+      return table(el as TableElement, ctx);
     default:
       return '';
   }
@@ -484,7 +505,7 @@ function linkBadge(el: MavisElement, ctx: Ctx): string {
       ?.map((b) => ctx.byId.get(b.id))
       .find((t): t is TextElement => t?.type === 'text');
     const route = routeOf(connector, ctx).map(([px, py]) => [num(px), num(py)] as const);
-    const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label) : null);
+    const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label, ctx) : null);
     [x, y] = [at.x + at.dx, at.y + at.dy];
   }
   // Upright, however the shape is turned
@@ -597,12 +618,12 @@ function approxWidth(line: string, size: number, family: string, format?: TextFo
 }
 
 /** A text's lines, wrapped to a width, and the runs they're cut from. */
-function laidOut(label: TextElement, size: number, maxWidth: number) {
+function laidOut(label: TextElement, size: number, maxWidth: number, measure: MeasureWords) {
   const runs = textRuns({ text: String(label.text ?? ''), runs: label.runs });
   const lines = layoutLines(
     plainText(runs),
     maxWidth,
-    measureRuns(runs, (s, format) => approxWidth(s, size, label.fontFamily, format)),
+    measureRuns(runs, (s, format) => measure(s, size, label.fontFamily, format)),
   );
   return { runs, lines };
 }
@@ -711,10 +732,10 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
 }
 
 /** How much room a connector's label takes, with its backdrop; null when it says nothing. */
-function labelSize(label: TextElement): { width: number; height: number } | null {
+function labelSize(label: TextElement, ctx: Ctx): { width: number; height: number } | null {
   if (!String(label.text ?? '').trim()) return null;
   const size = num(label.fontSize) || 16;
-  const { lines } = laidOut(label, size, CONNECTOR_LABEL_WIDTH);
+  const { lines } = laidOut(label, size, CONNECTOR_LABEL_WIDTH, ctx.measure);
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   return { width: linesWidth(lines) + 12, height: lines.length * lineHeight + 4 };
 }
@@ -723,7 +744,7 @@ function labelSize(label: TextElement): { width: number; height: number } | null
 function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx): string {
   const size = num(label.fontSize) || 16;
   // Wrapped at the width the editor wraps it at
-  const laid = laidOut(label, size, CONNECTOR_LABEL_WIDTH);
+  const laid = laidOut(label, size, CONNECTOR_LABEL_WIDTH, ctx.measure);
   if (!String(label.text ?? '').trim()) return '';
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   const [mx, my] = connectorMidpoint(connector, ctx);
@@ -748,14 +769,20 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
   );
 }
 
-function text(el: TextElement, ctx: Ctx): string {
+function text(el: TextElement, ctx: Ctx, behind?: string): string {
   const size = num(el.fontSize) || 16;
   const lineHeight = size * (num(el.lineHeight) || 1.25);
   const w = num(el.width);
   // A label in a shape, or free text given a width, wraps within it, as in the editor
   const wraps = !!el.containerId || el.autoResize === false;
-  const laid = laidOut(el, size, wraps ? w : Infinity);
   const h = num(el.height);
+  let laid = laidOut(el, size, wraps ? w : Infinity, ctx.measure);
+  // A table's row was made as high as its words need: more lines than fit in
+  // it are words estimated too wide
+  for (let by = 1; behind !== undefined && by < 1.4 && laid.lines.length * lineHeight > h + 1;) {
+    by += 0.1;
+    laid = laidOut(el, size, w * by, ctx.measure);
+  }
   const anchor = el.textAlign === 'center' ? 'middle' : el.textAlign === 'right' ? 'end' : 'start';
   const total = laid.lines.length * lineHeight;
   const top =
@@ -763,7 +790,7 @@ function text(el: TextElement, ctx: Ctx): string {
   const family = FONTS[el.fontFamily] ?? SANS;
   // Dark ink on a light fill (a sticky note) stays dark on a dark page
   const holder = el.containerId ? ctx.byId.get(el.containerId) : undefined;
-  const paper = holder ? luminance(fillOf(holder) ?? '') : null;
+  const paper = holder ? luminance(behind ?? fillOf(holder) ?? '') : null;
   const ink =
     paper !== null && paper > 0.5 ? safeColor(el.strokeColor, '#1e1e1e') : strokeOf(el, ctx);
   const place = {
@@ -803,6 +830,95 @@ function frame(el: FrameElement, ctx: Ctx): string {
     ? `<text x="0" y="${-(gap + height / 2)}" dominant-baseline="central" font-family="${SANS}" font-size="${fontSize}" font-weight="500" fill="${ctx.pal.ink(safeColor(frameInk(el), '#495057'))}">${escapeXml(fitted(name, w - frameLinkRoom(el), fontSize))}</text>`
     : '';
   return `${defs}<rect width="${w}" height="${h}" rx="2" ${attr} ${strokeAttrs(el, ctx)} />${title}`;
+}
+
+/**
+ * A table, as the editor draws it: what's behind its cells, the lines
+ * between them and its edge, then its words. Hand-drawn, only its lines are.
+ */
+function table(given: TableElement, ctx: Ctx): string {
+  // Nobody coloured it: on a dark page it's a dark card, like a nested system's
+  const plain = safeColor(given.backgroundColor, 'transparent').toLowerCase() === TABLE.background;
+  const el =
+    ctx.theme === 'dark' && plain ? { ...given, backgroundColor: ctx.pal.portalFill } : given;
+  const { rows, columns, ...size } = tableLayout(el);
+  const [w, h] = [num(size.width), num(size.height)];
+  const radius = ctx.sketchy ? 2 : TABLE.corner;
+  const paper = safeColor(el.backgroundColor, 'transparent');
+  const fillIn = (row: string, column: string) =>
+    safeColor(styleColor(cellFill(el, { row, column }), 'fill', ctx.look), 'transparent');
+
+  // Cells next to each other in one colour as one, so no seams show between them
+  const fills: string[] = [];
+  for (const row of rows) {
+    let from = 0;
+    columns.forEach((column, i) => {
+      const fill = fillIn(row.id, column.id);
+      const after = columns[i + 1];
+      if (after && fillIn(row.id, after.id) === fill) return;
+      const to = column.start + column.size;
+      if (fill !== 'transparent' && fill !== paper) {
+        fills.push(
+          `<rect x="${num(from)}" y="${num(row.start)}" width="${num(to - from)}" height="${num(row.size)}" fill="${fill}" />`,
+        );
+      }
+      from = to;
+    });
+  }
+  const parts: string[] = [];
+  if (paper !== 'transparent') {
+    parts.push(`<rect width="${w}" height="${h}" rx="${radius}" fill="${paper}" />`);
+  }
+  if (fills.length > 0) {
+    const id = `cells-${String(el.id).replace(/[^A-Za-z0-9_-]/g, '')}`;
+    parts.push(
+      `<clipPath id="${id}"><rect width="${w}" height="${h}" rx="${radius}" /></clipPath>`,
+      `<g clip-path="url(#${id})">${fills.join('')}</g>`,
+    );
+  }
+
+  if (num(el.strokeWidth) > 0) {
+    const lines = [
+      ...columns.slice(1).map((c) => [num(c.start), 0, num(c.start), h] as const),
+      ...rows.slice(1).map((r) => [0, num(r.start), w, num(r.start)] as const),
+    ];
+    if (ctx.sketchy) {
+      const line = (n: number) =>
+        ({
+          ...el,
+          fillStyle: 'none',
+          seed: num(el.seed) + n,
+          // (A long straight line wanders far at a shape's roughness)
+          roughness: Math.min(1, num(el.roughness)),
+        }) as MavisElement;
+      parts.push(
+        roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, { ...o, bowing: 0.5 }), line(0)),
+        ...lines.map(([x1, y1, x2, y2], i) =>
+          roughPaths(ctx, (g, o) => g.line(x1, y1, x2, y2, { ...o, bowing: 0.5 }), line(i + 1)),
+        ),
+      );
+    } else {
+      const d = lines.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('');
+      parts.push(
+        d && `<path d="${d}" fill="none" ${strokeAttrs(el, ctx)} />`,
+        `<rect width="${w}" height="${h}" rx="${radius}" fill="none" ${strokeAttrs(el, ctx)} />`,
+      );
+    }
+  }
+
+  for (const { cell, text: words } of writtenCells(el)) {
+    const box = cellBox(el, cell);
+    if (!box) continue;
+    const drawn = text(
+      dressElement(words, ctx.look, ctx.theme),
+      ctx,
+      fillIn(cell.row, cell.column),
+    );
+    parts.push(
+      `<g transform="translate(${num(box.x + TABLE.padX)} ${num(box.y + TABLE.padY)})">${drawn}</g>`,
+    );
+  }
+  return parts.join('');
 }
 
 function portal(el: PortalElement, ctx: Ctx): string {
@@ -912,6 +1028,9 @@ export function renderSvgMarkup(
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
     links: !!options.links,
+    look,
+    theme,
+    measure: options.measure ?? approxWidth,
     contentsOf: options.contentsOf ?? (() => []),
     byId: new Map(live.map((el) => [el.id, el])),
   };

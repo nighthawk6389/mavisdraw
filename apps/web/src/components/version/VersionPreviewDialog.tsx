@@ -9,6 +9,7 @@ import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { useVersionStore } from '../../stores/versionStore';
+import { measureWords } from '../../utils/fonts';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
 
@@ -263,6 +264,7 @@ function Picture({
         background: false,
         portalHooks: true,
         contentsOf: (id) => portalContents(everything, id),
+        measure: measureWords,
       },
     );
     const [, , w, h] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? '0 0 0 0').split(' ').map(Number);
