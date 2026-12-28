@@ -320,6 +320,11 @@ Paste a Mermaid flowchart (from a README, PR or design doc) straight onto the ca
 drill into, links that cross subgraphs are drawn between the right portals, and every level is
 auto-laid out — a flat README diagram becomes a navigable, multi-level map.
 
+Everything Mermaid 13 reads in a flowchart is read here: shapes by name (`db@{ shape: cyl }`), signs
+and icons, Markdown and HTML in labels, line ends (`--o`, `--x`) and colours (`style`, `classDef`,
+`linkStyle`). **Export → Mermaid** writes them back in the syntax older versions know too, so it
+shows in a GitHub README, and pasted back into MavisDraw it's the same map.
+
 A Mermaid `erDiagram` becomes a table for each entity, with its keys, types and comments. Each
 relationship is a crow's-foot connector between the rows it's about: from `customers.id` to
 `orders.customer_id`, not just from one table to the other. **Export → Mermaid** writes a diagram of

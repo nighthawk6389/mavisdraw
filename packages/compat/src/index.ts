@@ -17,6 +17,7 @@ export type {
   MermaidEdge,
   MermaidSubgraph,
   MermaidShape,
+  MermaidStyle,
   MermaidDirection,
   ErField,
 } from './mermaid';

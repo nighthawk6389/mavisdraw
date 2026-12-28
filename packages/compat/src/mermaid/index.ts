@@ -1,8 +1,6 @@
-export {
-  parseMermaidFlowchart,
-  isMermaidFlowchart,
-  MermaidParseError,
-} from './parse';
+export { parseMermaidFlowchart, isMermaidFlowchart } from './flow';
+export { MermaidParseError } from './parse';
+export type { MermaidStyle } from './flowStyle';
 export type {
   MermaidGraph,
   MermaidNode,

@@ -20,7 +20,7 @@ import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
 import { exportToMermaid } from '../mermaid/export';
-import { parseMermaidFlowchart } from '../mermaid/parse';
+import { parseMermaidFlowchart } from '../mermaid/flow';
 import { exportToMiro } from '../miro/export';
 import { tableAsBoxes } from '../tables';
 

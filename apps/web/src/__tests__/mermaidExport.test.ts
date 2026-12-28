@@ -141,6 +141,58 @@ describe('exporting a map as Mermaid', () => {
     expect(drawn()).toEqual(want);
   });
 
+  it('formats, colours, icons, line ends and links come out, and back as they were', async () => {
+    const drawIn = async (text: string) => {
+      useElementsStore.setState({ elements: new Map() });
+      await importMermaidGraph(parseMermaidFlowchart(text), { x: 0, y: 0 });
+      return exportToMermaid(ROOT, byDiagram());
+    };
+    const source = `flowchart LR
+      web["fa:fa-globe <b>Web</b> app"] -->|"\`calls **REST** a|b\`"| api("1. API")
+      api o--x db[("Orders \\ #96;DB#96;")]
+      api <--- jobs[Jobs]:::queue
+      tri@{ shape: tri, label: "See <a href='https://x.com/a?b=1&c=2'>docs</a>" } --> oval(-Oval-)
+      topic[Orders]:::topic --> t2[Refunds]:::topic
+      subgraph sys [System]
+        one --> two
+      end
+      classDef hot fill:#ffd8a8,stroke:#e8590c,color:#a61e4d
+      class one,two hot
+      style api fill:#1864ab,color:white,stroke-width:4px,stroke-dasharray:5
+      style t2 fill:#fff3bf
+      style sys fill:#d0ebff,stroke:#1971c2,color:#1971c2
+      linkStyle 0 stroke:teal,color:teal`;
+    const text = await drawIn(source);
+    const lines = text.split('\n').map((line) => line.trim());
+    for (const line of [
+      'web_app["<b>Web</b> app"]',
+      'web_app -->|"calls <b>REST</b> a#124;b"| n_1_api',
+      // Escaped, or some versions take it for Markdown
+      'n_1_api("1#46; API")',
+      'orders_db[("Orders #92; #96;DB#96;")]',
+      'n_1_api o--x orders_db',
+      // Mermaid draws no arrow that only points back: it's the one from there
+      'jobs --> n_1_api',
+      `see_docs[/"See <a href='https://x.com/a?b=1#amp;c=2'>docs</a>"\\]:::triangle`,
+      'oval(["Oval"]):::ellipse',
+      'class web_app icon-globe',
+      // A pattern's colours go with its class, one's own over them
+      'classDef queue,topic fill:#fff4e6,stroke:#f08c00,color:#1e1e1e',
+      'style refunds fill:#fff3bf,stroke:#f08c00,color:#1e1e1e',
+      // Shapes that look alike share a class
+      'classDef look1 fill:#ffd8a8,stroke:#e8590c,color:#a61e4d',
+      'class one,two look1',
+      'style system fill:#d0ebff,stroke:#1971c2,color:#1971c2',
+      'style n_1_api fill:#1864ab,stroke:#1e1e1e,stroke-width:4px,stroke-dasharray:6 4,color:#ffffff',
+    ]) {
+      expect(lines).toContain(line);
+    }
+    expect(text).toMatch(/linkStyle \d stroke:#008080,color:#008080/);
+    // The same again (where things are, and so their order, may differ)
+    const again = await drawIn(text);
+    expect(again.split('\n').sort()).toEqual(text.split('\n').sort());
+  });
+
   it('someone else’s classes don’t change what a shape is', async () => {
     await importMermaidGraph(
       parseMermaidFlowchart(`flowchart LR

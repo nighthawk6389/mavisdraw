@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  isMermaidFlowchart,
-  parseMermaidFlowchart,
-  MermaidParseError,
-} from '../mermaid/parse';
+import { isMermaidFlowchart, parseMermaidFlowchart } from '../mermaid/flow';
+import { MermaidParseError } from '../mermaid/parse';
 
 describe('isMermaidFlowchart', () => {
   it('detects graph and flowchart headers, fenced or not', () => {

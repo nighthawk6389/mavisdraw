@@ -1,4 +1,5 @@
 import type {
+  Arrowhead,
   LinearElement,
   MavisElement,
   PortalElement,
@@ -7,9 +8,19 @@ import type {
   TableElement,
   TextElement,
 } from '@mavisdraw/types';
-import { isCovered, isTable, tableLayout, tableWords, trackName, webLink } from '@mavisdraw/math';
-import { isGeneralShape } from '@mavisdraw/export/library';
+import {
+  isCovered,
+  isTable,
+  tableLayout,
+  tableWords,
+  textRuns,
+  trackName,
+  webLink,
+} from '@mavisdraw/math';
+import { iconById, isGeneralShape, patternColors } from '@mavisdraw/export/library';
+import { hexColour, labelHtml } from '../html';
 import { exportEr } from './erExport';
+import { ICON_CLASS } from './flow';
 import { withRows, type JoinedRows } from './joins';
 
 export interface MermaidExportOptions {
@@ -48,18 +59,36 @@ const rowCovered = (el: TableElement, row: string) =>
 const isNote = (el: MavisElement) =>
   el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';
 
-/** A label in Mermaid's quoted form: quotes, angle brackets and line breaks escaped. */
-function quoted(text: string): string {
-  return `"${text
-    .replace(/&/g, '#amp;')
+type Label = Pick<TextElement, 'text' | 'runs'>;
+
+/** The formats Mermaid shows in a label. Colours, code and the marker pen it hasn't. */
+const TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
+
+/**
+ * A label in Mermaid's quoted form: its formats as HTML, and what Mermaid
+ * would read as something else (quotes, angle brackets, a backslash) escaped.
+ */
+function quoted({ text, runs }: Label): string {
+  if (!text.trim()) return '" "';
+  const plain = runs && textRuns({ text, runs }).map(({ color: _, highlight: __, ...run }) => run);
+  const html = labelHtml({ text, ...(plain ? { runs: plain } : {}) }, TAGS)
+    // (Quoted with ', as the label is with ")
+    .replace(/<a href="([^"]*)">/g, (_, href: string) => `<a href='${href.replace(/'/g, '%27')}'>`)
+    .replace(/&(\w+);/g, '#$1;')
     .replace(/"/g, '#quot;')
-    .replace(/</g, '#lt;')
-    .replace(/>/g, '#gt;')
-    .replace(/\r?\n/g, '<br>')}"`;
+    .replace(/`/g, '#96;')
+    // (Some versions take a line that starts so for Markdown they don't have)
+    .replace(/(^|<br>)(\d+)\. /g, '$1$2#46; ')
+    .replace(
+      /(^|<br>)([-+*]) /g,
+      (_, start: string, mark: string) => `${start}#${mark.charCodeAt(0)}; `,
+    )
+    .replace(/\\/g, '#92;');
+  return `"${html}"`;
 }
 
 /** An edge label: as a node's, and never a `|`, which would end it. */
-const edgeLabel = (text: string) => quoted(text.replace(/\|/g, '/'));
+const edgeLabel = (label: Label) => quoted(label).replace(/\|/g, '#124;');
 
 /**
  * The nearest thing Mermaid has to each pattern: messages travel in slanted
@@ -102,11 +131,14 @@ const PATTERN_SHAPES: Partial<Record<StencilId, [string, string]>> = {
  * is exactly goes along as a class (`:::topic`), which Mermaid passes over
  * and MavisDraw reads back.
  */
-function node(el: MavisElement, label: string): string {
+function node(el: MavisElement, label: Label): string {
   const q = quoted(label);
   switch (el.type) {
     case 'ellipse':
-      return `((${q}))`;
+      // (Mermaid's has gone in and out of its versions)
+      return Math.abs(el.width) > 1.2 * Math.abs(el.height) ? `([${q}]):::ellipse` : `((${q}))`;
+    case 'triangle':
+      return `[/${q}\\]:::triangle`;
     case 'diamond':
       return `{${q}}`;
     case 'cylinder':
@@ -120,26 +152,98 @@ function node(el: MavisElement, label: string): string {
         rect.stencil &&
         (PATTERN_SHAPES[rect.stencil] ?? (isGeneralShape(rect.stencil) ? ['[', ']'] : null));
       if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
-      return rect.roundness > 0 ? `(${q})` : `[${q}]`;
+      // (Every box has its corners taken off a little)
+      return rect.roundness > 8 ? `(${q})` : `[${q}]`;
     }
     case 'table':
-      return `[${q}]:::table`;
+      // (Its columns are told apart by the bars, whatever is beside them)
+      return `[${q.replace(/#nbsp;/g, ' ')}]:::table`;
     default:
       return `[${q}]`;
   }
 }
 
-/** The arrow between two ids: solid, dotted or thick, with its heads and label. */
-function link(a: LinearElement, label: string | null): string {
-  const thick = a.strokeWidth >= 3.5;
+/** Line ends that aren't arrows, as Mermaid's nearest: a dot or a cross. */
+const TIPS: Partial<Record<Arrowhead, 'o' | 'x'>> = {
+  dot: 'o',
+  circle: 'o',
+  bar: 'x',
+  one: 'x',
+};
+const headOf = (head: Arrowhead | null | undefined) => (head && head !== 'none' ? head : null);
+const isThick = (a: LinearElement) => a.strokeWidth >= 3.5;
+
+/** The arrow between two ids: solid, dotted or thick, with its ends. */
+function link(a: LinearElement): string {
+  const thick = isThick(a);
   const dotted = !thick && a.strokeStyle !== 'solid';
-  const end = a.endArrowhead && a.endArrowhead !== 'none';
-  const start = a.startArrowhead && a.startArrowhead !== 'none';
+  const start = headOf(a.startArrowhead);
+  const end = headOf(a.endArrowhead);
   const body = thick ? '==' : dotted ? '-.-' : '--';
-  let op: string;
-  if (end) op = `${start ? '<' : ''}${body}>`;
-  else op = thick ? '===' : dotted ? '-.-' : '---';
-  return label ? `${op}|${edgeLabel(label)}|` : op;
+  return [
+    start ? (TIPS[start] ?? '<') : '',
+    body,
+    end ? (TIPS[end] ?? '>') : thick ? '=' : dotted ? '' : '-',
+  ].join('');
+}
+
+/** Ink, the colour of whatever nobody has coloured: Mermaid's own does for it. */
+const INK = '#1e1e1e';
+const inkOf = (el: MavisElement | undefined) => (el && hexColour(el.strokeColor)) ?? INK;
+const DASHES: Partial<Record<string, string>> = { dashed: '6 4', dotted: '2 3' };
+
+/** How a shape is coloured as `style` says it, but for what it'd have anyway. */
+function shapeStyle(el: MavisElement, color: string): string {
+  const usual = usualColors(el);
+  const filled = el.fillStyle !== 'none' && hexColour(el.backgroundColor);
+  const fill = filled || 'none';
+  const stroke = inkOf(el);
+  const dashes = DASHES[el.strokeStyle];
+  const same =
+    fill === (usual?.backgroundColor ?? 'none') &&
+    stroke === (usual?.strokeColor ?? INK) &&
+    el.strokeWidth === 2 &&
+    color === INK &&
+    !dashes;
+  if (same) return '';
+  return [
+    (filled || usual) && `fill:${fill}`,
+    `stroke:${stroke}`,
+    el.strokeWidth !== 2 && `stroke-width:${el.strokeWidth}px`,
+    dashes && `stroke-dasharray:${dashes}`,
+    // (On a fill, one that can be read whatever Mermaid's theme)
+    (filled || color !== INK) && `color:${color}`,
+  ]
+    .filter(Boolean)
+    .join(',');
+}
+
+/** The colours a pattern (or a queue) comes with: its class says them. */
+const usualColors = (el: MavisElement) =>
+  el.type === 'queue'
+    ? patternColors({ type: 'queue' })
+    : el.type === 'rectangle'
+      ? patternColors({ stencil: (el as RectangleElement).stencil })
+      : null;
+
+/** How a connector is coloured, as `linkStyle` says it; none for one in ink. */
+function linkStyle(a: LinearElement, label: TextElement | undefined): string {
+  const stroke = inkOf(a);
+  const color = inkOf(label);
+  return [
+    stroke !== INK && `stroke:${stroke}`,
+    a.strokeWidth !== (isThick(a) ? 3.5 : 2) && `stroke-width:${a.strokeWidth}px`,
+    color !== INK && `color:${color}`,
+  ]
+    .filter(Boolean)
+    .join(',');
+}
+
+/** What says a thing, with everything it says it of. */
+function grouped(said: Array<[of: string, what: string]>): Array<[what: string, of: string[]]> {
+  const all = new Map<string, string[]>();
+  for (const [of, what] of said) if (what) all.set(what, [...(all.get(what) ?? []), of]);
+  return Array.from(all);
 }
 
 /** The rows (or columns) of tables a connector joins, by what they say; null when it's none. */
@@ -157,9 +261,9 @@ const isPart = (el: MavisElement) => (SHAPES.has(el.type) && !isNote(el)) || el.
 /**
  * A map as a Mermaid flowchart, to keep in a README or a pull request: its
  * shapes as nodes, its connectors as edges, and each nested system a
- * subgraph holding its own level (and theirs, all the way down). Pasted back
- * into MavisDraw, it's the same map. Free text, drawings and images aren't
- * part of it. One of nothing but a database's tables is what Mermaid has
+ * subgraph holding its own level (and theirs, all the way down), in their
+ * colours. Pasted back into MavisDraw, it's the same map. Free text, drawings
+ * and images aren't part of it. One of nothing but a database's tables is what Mermaid has
  * for those (`exportEr`).
  */
 export function exportToMermaid(
@@ -198,16 +302,22 @@ export function exportToMermaid(
 
   const lines: string[] = [];
   const edges: string[] = [];
+  const clicks: string[] = [];
+  /** How things look, by id (a link's is which it is): said at the end. */
+  const styles: Array<[string, string]> = [];
+  const linkStyles: Array<[string, string]> = [];
+  const icons: Array<[string, string]> = [];
+  const patterns = new Map<string, string>();
   const visited = new Set<string>();
 
   const writeLevel = (diagramId: string, indent: string) => {
     visited.add(diagramId);
     const elements = live(diagramId);
-    const labels = new Map<string, string>();
+    const labels = new Map<string, TextElement>();
     for (const el of elements) {
-      if (el.type === 'text' && (el as TextElement).containerId) {
-        labels.set((el as TextElement).containerId!, (el as TextElement).text.trim());
-      }
+      const label = el as TextElement;
+      if (el.type !== 'text' || !label.containerId || !label.text.trim()) continue;
+      labels.set(label.containerId, label);
     }
     // Top to bottom, left to right: the order a reader would list them
     const shapes = elements.filter(isPart).sort((a, b) => a.y - b.y || a.x - b.x);
@@ -217,7 +327,9 @@ export function exportToMermaid(
         const portal = el as PortalElement;
         const title = portal.label || 'Nested diagram';
         const id = idFor(el, title);
-        lines.push(`${indent}subgraph ${id} [${quoted(title)}]`);
+        lines.push(`${indent}subgraph ${id} [${quoted({ text: title })}]`);
+        // (Its name is in the colour of its outline)
+        styles.push([id, shapeStyle(portal, inkOf(portal))]);
         if (portal.targetDiagramId && !visited.has(portal.targetDiagramId)) {
           writeLevel(portal.targetDiagramId, `${indent}  `);
         }
@@ -225,11 +337,20 @@ export function exportToMermaid(
         continue;
       }
       const rows = tableLines(el);
-      const label = rows ?? labels.get(el.id) ?? '';
-      const id = idFor(el, (rows ? rows.split('\n')[0] : label) || el.type);
-      lines.push(`${indent}${id}${node(el, label || ' ')}`);
+      const label = rows === null ? labels.get(el.id) : { text: rows };
+      const id = idFor(el, (rows ? rows.split('\n')[0] : label?.text.trim()) || el.type);
+      lines.push(`${indent}${id}${node(el, label ?? { text: ' ' })}`);
       const url = webLink(el.link);
-      if (url) edges.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);
+      if (url) clicks.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);
+      if (iconById(el.icon)) icons.push([id, el.icon!]);
+      if (isTable(el)) continue;
+      styles.push([id, shapeStyle(el, inkOf(labels.get(el.id)))]);
+      const usual = usualColors(el);
+      const kind = el.type === 'queue' ? el.type : (el as RectangleElement).stencil;
+      if (usual && kind) {
+        const { backgroundColor, strokeColor } = usual;
+        patterns.set(kind, `fill:${backgroundColor},stroke:${strokeColor},color:${INK}`);
+      }
     }
     for (const el of elements) {
       if (el.type !== 'arrow' && el.type !== 'line') continue;
@@ -237,14 +358,42 @@ export function exportToMermaid(
       const from = a.startBinding && idOf.get(a.startBinding.elementId);
       const to = a.endBinding && idOf.get(a.endBinding.elementId);
       if (!from || !to) continue;
+      const label = labels.get(a.id);
       const rows = rowsAt(a, byId);
-      const label = labels.get(a.id) || null;
-      edges.push(`  ${from} ${link(a, rows ? withRows(label, rows) : label)} ${to}`);
+      // One that points only back is written from there: Mermaid has none that do
+      const back = headOf(a.startArrowhead) && !headOf(a.endArrowhead);
+      const said = rows
+        ? { text: withRows(label?.text.trim() ?? null, back ? [rows[1], rows[0]] : rows) }
+        : label;
+      const arrow = link(
+        back ? { ...a, startArrowhead: 'none', endArrowhead: a.startArrowhead } : a,
+      );
+      const written = said ? `${arrow}|${edgeLabel(said)}|` : arrow;
+      linkStyles.push([String(edges.length), linkStyle(a, label)]);
+      edges.push(back ? `  ${to} ${written} ${from}` : `  ${from} ${written} ${to}`);
     }
   };
 
   writeLevel(rootDiagramId, '  ');
-  return [`flowchart ${direction}`, ...lines, ...edges, ''].join('\n');
+  // Shapes that look alike share a class
+  let looks = 0;
+  return [
+    `flowchart ${direction}`,
+    ...lines,
+    ...edges,
+    ...clicks,
+    ...grouped(icons).map(([icon, of]) => `  class ${of.join(',')} ${ICON_CLASS}${icon}`),
+    ...grouped(Array.from(patterns).sort()).map(
+      ([look, of]) => `  classDef ${of.join(',')} ${look}`,
+    ),
+    ...grouped(styles).flatMap(([look, of]) => {
+      if (of.length === 1) return [`  style ${of[0]} ${look}`];
+      const name = `look${++looks}`;
+      return [`  classDef ${name} ${look}`, `  class ${of.join(',')} ${name}`];
+    }),
+    ...grouped(linkStyles).map(([look, of]) => `  linkStyle ${of.join(',')} ${look}`),
+    '',
+  ].join('\n');
 }
 
 /** Left to right, unless the top level's connectors mostly run up and down. */

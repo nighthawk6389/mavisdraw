@@ -6,7 +6,7 @@ import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
 import { importFromExcalidraw } from '../excalidraw/import';
 import { exportToMermaid } from '../mermaid/export';
-import { parseMermaidFlowchart } from '../mermaid/parse';
+import { parseMermaidFlowchart } from '../mermaid/flow';
 
 const URL_ = 'https://acme.com/runbook?a=1&b=2';
 

@@ -6,7 +6,7 @@ import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { stencilPath } from '../drawio/pattern';
 import { exportToMermaid } from '../mermaid/export';
-import { parseMermaidFlowchart } from '../mermaid/parse';
+import { parseMermaidFlowchart } from '../mermaid/flow';
 
 const diagram = { id: 'd', title: 'Shop', viewBackgroundColor: '#fff', gridSize: 20 } as Diagram;
 

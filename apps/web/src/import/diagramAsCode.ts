@@ -6,8 +6,21 @@ import { getCanvasController } from '../components/canvas/canvasController';
 
 /** Cheap check (no parser loaded) for a Mermaid flowchart or entity relationship diagram. */
 export function looksLikeMermaid(text: string): boolean {
-  return /^\s*(?:```\s*mermaid\s*\n\s*)?(?:---\s*\n[\s\S]*?\n\s*---\s*\n)?(?:\s*%%[^\n]*\n)*\s*(?:graph|flowchart|erDiagram)\b/i.test(
-    text,
+  // (Its settings and comments first, which can be long: each is stepped over once)
+  let at =
+    /^\s*(?:```\s*mermaid\s*\n\s*)?(?:---[^\S\n]*\n[\s\S]*?\n[^\S\n]*---[^\S\n]*\n\s*)?/i.exec(
+      text,
+    )![0].length;
+  while (text.startsWith('%%', at)) {
+    const settings = text.startsWith('%%{', at);
+    const end = text.indexOf(settings ? '}%%' : '\n', at);
+    if (end < 0) return false;
+    at = end + (settings ? 3 : 1);
+    while (/\s/.test(text.charAt(at))) at++;
+  }
+  // `graph` starts plenty of sentences: nothing but which way it goes comes after it
+  return /^(?:(?:graph|flowchart(?:-elk)?)(?:[ \t]+(?:TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?:[;\r\n]|%%|$)|erDiagram\b)/i.test(
+    text.slice(at, at + 200),
   );
 }
 

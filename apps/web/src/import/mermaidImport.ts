@@ -9,13 +9,15 @@ import type {
   StencilId,
   TableElement,
   TextElement,
+  TextRun,
 } from '@mavisdraw/types';
-import { stencilById } from '@mavisdraw/export/library';
+import { labelInsets, labelPadding, labelShare, stencilById } from '@mavisdraw/export/library';
 import type {
   MermaidEdge,
   MermaidGraph,
   MermaidNode,
   MermaidShape,
+  MermaidStyle,
 } from '@mavisdraw/compat';
 import { isTable, trackNamed, type ConnectionSide } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
@@ -28,7 +30,8 @@ import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
 import { BOX_CORNER } from '../editor/shapeDefaults';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
-import { labelInsets, reglueArrowEndpoints } from '../stores/elementBindings';
+import { wrappedTextSize } from '../utils/textLayout';
+import { reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
@@ -67,6 +70,10 @@ interface LevelEdge {
   /** Between two tables of a data model: how its ends are drawn, and the rows they're at. */
   heads?: MermaidEdge['heads'];
   rows?: MermaidEdge['rows'];
+  /** Its one label's words with their formats, its ends when they aren't arrows, and its colours. */
+  runs?: TextRun[];
+  tips?: MermaidEdge['tips'];
+  look?: MermaidStyle;
   style: 'solid' | 'dotted' | 'thick';
   arrowStart: boolean;
   arrowEnd: boolean;
@@ -79,40 +86,72 @@ const ICON_ROOM = 16;
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
 
+/** The shapes that aren't boxes, as the elements they're drawn with. */
+const ELEMENT_TYPES: Partial<Record<MermaidShape, string>> = {
+  circle: 'ellipse',
+  ellipse: 'ellipse',
+  diamond: 'diamond',
+  triangle: 'triangle',
+  cylinder: 'cylinder',
+  queue: 'queue',
+  text: 'text',
+  start: 'ellipse',
+  stop: 'ellipse',
+  choice: 'diamond',
+};
+
 /** The element a node becomes: its own shape, or the one `nodeExtras` gives it. */
-function elementTypeOf(node: { shape?: MermaidShape }, extras?: { type?: string }): string {
-  return (
-    extras?.type ??
-    (node.shape === 'circle'
-      ? 'ellipse'
-      : node.shape === 'diamond'
-        ? 'diamond'
-        : node.shape === 'cylinder'
-          ? 'cylinder'
-          : 'rectangle')
-  );
+const elementTypeOf = (node: { shape?: MermaidShape }, extras?: { type?: string }): string =>
+  extras?.type ?? ELEMENT_TYPES[node.shape ?? 'rect'] ?? 'rectangle';
+
+/** Signs, which have no words to be as large as. */
+const SIGNS: Partial<Record<MermaidShape, { width: number; height: number }>> = {
+  start: { width: 28, height: 28 },
+  stop: { width: 32, height: 32 },
+  choice: { width: 44, height: 44 },
+  bar: { width: 100, height: 10 },
+};
+const INK = '#1e1e1e';
+
+/** A node's (or a connector's) colours, over those it would have. */
+function paint(el: MavisElement, look: MermaidStyle | undefined, thick = 0): void {
+  if (!look) return;
+  if (look.fill) {
+    el.backgroundColor = look.fill === 'none' ? 'transparent' : look.fill;
+    el.fillStyle = look.fill === 'none' ? 'none' : 'solid';
+  }
+  if (look.stroke) el.strokeColor = look.stroke;
+  // (A thick connector's stays, unless it's said to be thicker)
+  if (look.strokeWidth !== undefined) el.strokeWidth = Math.max(thick, look.strokeWidth);
+  if (look.dashed !== undefined) el.strokeStyle = look.dashed ? 'dashed' : 'solid';
 }
 
 function nodeSize(
   node: MermaidNode,
   type: string,
+  across: boolean,
   stencil?: StencilId,
   icon?: string,
 ): { width: number; height: number } {
+  const sign = SIGNS[node.shape];
+  // (A bar lies across the way things go)
+  if (sign) return across ? { width: sign.height, height: sign.width } : sign;
   if (type === 'text') {
-    const note = measureText(node.label, NOTE_FONT, 'hand-drawn', 1.25);
+    const note = measureText(node.label, NOTE_FONT, 'hand-drawn', 1.25, node.runs);
     return { width: Math.ceil(note.width) + 8, height: Math.ceil(note.height) + 8 };
   }
-  const text = measureText(node.label, LABEL_FONT, 'hand-drawn', 1.25);
-  let width = Math.min(300, Math.max(140, text.width + 48));
+  if (!node.label && labelShare(type) < 1) return { width: 48, height: 48 };
+  // As wide as its words, or wrapped (sooner in a shape that holds fewer: it's larger for them)
+  const share = labelShare(type);
+  const room = share === 1 ? 252 : 170;
+  const text = wrappedTextSize(node.label, room, LABEL_FONT, 'hand-drawn', 1.25, node.runs);
+  let width = Math.max(140, text.width + 48);
   let height = Math.max(70, text.height + 36);
-  if (type === 'diamond') {
-    width *= 1.45;
-    height *= 1.45;
-  } else if (type === 'ellipse') {
-    const d = Math.max(width, height);
-    width = d;
-    height = d;
+  if (share < 1) {
+    const grown = type === 'ellipse' ? 1 : 1.45;
+    width = Math.max(width * grown, (text.width + labelPadding(type) * 2 + 4) / share);
+    height = Math.max(height * grown, (text.height + labelPadding(type) * 2) / share);
+    if (node.shape === 'circle') width = height = Math.max(width, height);
   } else {
     // Room for a database's lid and base, a queue's ends or a pattern's glyph, besides the label
     const caps = labelInsets(type, width * 1.2, height * 1.5, stencil);
@@ -199,7 +238,7 @@ function extrasOf(
   if (node.className !== 'sticky-note' && stencilById(node.className)) {
     return { type: 'rectangle', stencil: node.className as StencilId };
   }
-  const stencil = MERMAID_STENCILS[node.shape];
+  const stencil = node.stencil ?? MERMAID_STENCILS[node.shape];
   return stencil ? { type: 'rectangle', stencil } : undefined;
 }
 
@@ -253,7 +292,15 @@ function collectLevels(
       label: node.label,
       kind: 'node',
       shape: node.shape,
-      ...nodeSize(node, elementTypeOf(node, extras), extras?.stencil, extras?.icon),
+      ...nodeSize(
+        node,
+        elementTypeOf(node, extras),
+        /LR|RL/.test(
+          (node.subgraph && graph.subgraphs.get(node.subgraph)?.direction) || graph.direction,
+        ),
+        extras?.stencil,
+        extras?.icon ?? node.icon,
+      ),
     });
   }
 
@@ -290,6 +337,9 @@ function collectLevels(
         arrowEnd: edge.arrowEnd,
         ...(edge.heads ? { heads: edge.heads } : {}),
         ...(own && edge.rows ? { rows: edge.rows } : {}),
+        ...(edge.runs ? { runs: edge.runs } : {}),
+        ...(edge.tips ? { tips: edge.tips } : {}),
+        ...(edge.look ? { look: edge.look } : {}),
       });
     }
     edgesByLevel.set(level, levelEdges);
@@ -358,6 +408,9 @@ async function buildLevel(
         label: entity.label,
         targetDiagramId: target.targetDiagramId,
       };
+      const look = graph.subgraphs.get(sgId)?.style;
+      // (Its name is in the colour of its outline: the one it's to be read in)
+      paint(portal, look && { ...look, stroke: look.color ?? look.stroke });
       elementFor.set(entity.key, portal);
       created.push(portal);
       continue;
@@ -370,13 +423,24 @@ async function buildLevel(
       created.push(table);
       continue;
     }
-    const extras = extrasOf(graph.nodes.get(entity.key), options);
-    if (extras?.type === 'text') {
+    const node = graph.nodes.get(entity.key);
+    const extras = extrasOf(node, options);
+    const type = elementTypeOf(entity, extras) as
+      | 'rectangle'
+      | 'ellipse'
+      | 'diamond'
+      | 'triangle'
+      | 'cylinder'
+      | 'queue'
+      | 'text';
+    if (type === 'text') {
       // A note: free text where the layout put it, not a component
       const base = store.createElement('text', diagramId, x, y, entity.width, entity.height);
       const note: TextElement = {
         ...(base as TextElement),
         text: entity.label,
+        ...(node?.runs ? { runs: node.runs } : {}),
+        ...(node?.style?.color ? { strokeColor: node.style.color } : {}),
         fontSize: NOTE_FONT,
         textAlign: 'left',
         verticalAlign: 'top',
@@ -386,16 +450,10 @@ async function buildLevel(
       created.push(note);
       continue;
     }
-    const type = elementTypeOf(entity, extras) as
-      | 'rectangle'
-      | 'ellipse'
-      | 'diamond'
-      | 'cylinder'
-      | 'queue';
     const shape = store.createElement(type, diagramId, x, y, entity.width, entity.height);
-    if (extras?.icon) shape.icon = extras.icon;
-    const link = graph.nodes.get(entity.key)?.link;
-    if (link) shape.link = link;
+    const icon = extras?.icon ?? node?.icon;
+    if (icon) shape.icon = icon;
+    if (node?.link) shape.link = node.link;
     if (extras?.componentId) shape.componentId = extras.componentId;
     // A map's datastores, topics and outside systems in their colours
     if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
@@ -404,10 +462,17 @@ async function buildLevel(
       (shape as RectangleElement).roundness = rounded ? 16 : BOX_CORNER;
       if (extras?.stencil) (shape as RectangleElement).stencil = extras.stencil;
     }
-    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT);
-    shape.boundElements = [{ id: label.id, type: 'text' }];
+    if (entity.shape === 'start' || entity.shape === 'bar') paint(shape, { fill: INK });
+    if (entity.shape === 'stop') shape.strokeWidth = 6;
+    if (entity.shape === 'bar') (shape as RectangleElement).roundness = 0;
+    paint(shape, node?.style);
     elementFor.set(entity.key, shape);
-    created.push(shape, label);
+    created.push(shape);
+    if (!entity.label) continue;
+    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT, node?.runs);
+    if (node?.style?.color) label.strokeColor = node.style.color;
+    shape.boundElements = [{ id: label.id, type: 'text' }];
+    created.push(label);
   }
 
   // Connectors at right angles (as Tidy up and an imported map's): between
@@ -476,11 +541,16 @@ async function buildLevel(
     }
     arrow.startBinding = { ...arrow.startBinding!, ...gap, ...start };
     arrow.endBinding = { ...arrow.endBinding!, ...gap, ...end };
-    if (edge.heads) [arrow.startArrowhead, arrow.endArrowhead] = edge.heads;
+    const heads = edge.heads ?? edge.tips;
+    if (heads) [arrow.startArrowhead, arrow.endArrowhead] = heads;
+    // (A line's fill is for the room under its curve: nothing here)
+    paint(arrow, { ...edge.look, fill: undefined }, edge.style === 'thick' ? arrow.strokeWidth : 0);
     arrows.push(arrow.id);
     created.push(arrow);
     if (edge.labels.length > 0) {
-      const label = makeLabel(diagramId, arrow, edge.labels.join(', '), 16);
+      const runs = edge.labels.length === 1 ? edge.runs : undefined;
+      const label = makeLabel(diagramId, arrow, edge.labels.join(', '), 16, runs);
+      if (edge.look?.color) label.strokeColor = edge.look.color;
       arrow.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
