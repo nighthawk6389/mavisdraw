@@ -166,7 +166,7 @@ describe('exportToMiro', () => {
     expect(item.position.y).toBe(120); // 100 + 20
   });
 
-  it('skips portal elements', () => {
+  it('draws portal elements as boxes with their names', () => {
     const portal: PortalElement = {
       ...makeBase(),
       id: 'portal-1',
@@ -183,7 +183,12 @@ describe('exportToMiro', () => {
     };
 
     const result = exportToMiro([portal]);
-    expect(result.items).toHaveLength(0);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        type: 'shape',
+        data: { shape: 'round_rectangle', content: '<p><strong>Sub</strong></p>' },
+      }),
+    ]);
   });
 
   it('skips deleted elements', () => {

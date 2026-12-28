@@ -6,6 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { compareFrames } from '@mavisdraw/math';
+import { withoutSystems, type ContentsOf } from '../standIns';
 import { withoutTables } from '../tables';
 import type {
   MiroBoardExport,
@@ -34,14 +35,14 @@ import {
  * So: miro.x = mavis.x + mavis.width / 2, miro.y = mavis.y + mavis.height / 2
  *
  * Skips element types with no Miro equivalent:
- * - portal (MavisDraw-specific)
  * - freedraw (no Miro equivalent)
  * - image (would need URL; can't upload)
  *
- * A table goes as boxes: the REST API can't make one.
+ * A table goes as boxes: the REST API can't make one. A nested system is a
+ * box with its name and those of what's inside (`contentsOf`).
  */
-export function exportToMiro(given: MavisElement[]): MiroBoardExport {
-  const elements = withoutTables(given, false);
+export function exportToMiro(given: MavisElement[], contentsOf?: ContentsOf): MiroBoardExport {
+  const elements = withoutSystems(withoutTables(given, false), contentsOf);
   const items: MiroItem[] = [];
   // A shape's label is part of the shape in Miro
   const labels = new Map<string, TextElement>();

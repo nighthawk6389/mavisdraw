@@ -205,7 +205,7 @@ describe('exportToExcalidraw', () => {
     expect(file.elements[0].groupIds).toEqual(['g1']);
   });
 
-  it('skips portal elements', () => {
+  it('draws portal elements as boxes with their names', () => {
     const portal = {
       id: 'portal-1',
       type: 'portal' as const,
@@ -239,10 +239,13 @@ describe('exportToExcalidraw', () => {
     };
 
     const file = exportToExcalidraw([portal]);
-    expect(file.elements).toHaveLength(0);
+    expect(file.elements.map((e) => [e.type, e.text])).toEqual([
+      ['rectangle', undefined],
+      ['text', 'Sub'],
+    ]);
   });
 
-  it('skips triangle elements', () => {
+  it('draws triangle elements as closed lines', () => {
     const tri = {
       id: 'tri-1',
       type: 'triangle' as const,
@@ -271,7 +274,7 @@ describe('exportToExcalidraw', () => {
     };
 
     const file = exportToExcalidraw([tri]);
-    expect(file.elements).toHaveLength(0);
+    expect(file.elements.map((e) => e.type)).toEqual(['line', 'rectangle']);
   });
 
   it('maps text fontFamily to number', () => {

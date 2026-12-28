@@ -1,11 +1,13 @@
 import type {
   ConnectorBinding,
+  ImageElement,
   MavisElement,
   RectangleElement,
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
 import { frameOfEach, webLink } from '@mavisdraw/math';
+import { withoutSystems, withoutTriangles, type ContentsOf } from '../standIns';
 import { withoutTables, wrappedText } from '../tables';
 import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
@@ -17,34 +19,40 @@ import {
 /**
  * Convert MavisDraw elements to Excalidraw format.
  *
- * Skips element types with no Excalidraw equivalent:
- * - 'portal' (MavisDraw-specific)
- * - 'triangle' (no Excalidraw equivalent)
- *
- * A table goes as a group of boxes: it has none either.
+ * What Excalidraw has nothing like goes as shapes it does have, which
+ * connectors still end on: a nested system as a box with its name and those
+ * of what's inside (`contentsOf`), a table as a group of boxes, a triangle as
+ * a closed line.
  */
 export function exportToExcalidraw(
   given: MavisElement[],
   appState?: { viewBackgroundColor: string; gridSize: number },
+  contentsOf?: ContentsOf,
 ): ExcalidrawFile {
   const excElements: ExcalidrawElement[] = [];
-  const elements = withoutTables(given);
+  const files: NonNullable<ExcalidrawFile['files']> = {};
+  const elements = withoutTriangles(withoutSystems(withoutTables(given), contentsOf));
   // (Excalidraw draws a text's lines as they're written, until it's edited)
-  const inCell = (el: MavisElement) =>
+  const isWrapped = (el: MavisElement) =>
     el.type === 'text' && !!el.containerId && el.id === `${el.containerId}-text`;
   // Excalidraw keeps which frame each thing is in (and has none in another)
   const frameOf = frameOfEach(elements);
 
   for (const el of elements) {
     if (el.isDeleted) continue;
-    if (el.type === 'portal' || el.type === 'triangle') continue;
 
     const converted = convertToExcalidraw(el);
     if (converted) {
-      if (inCell(el)) converted.text = wrappedText(el as TextElement);
+      if (isWrapped(el)) converted.text = wrappedText(el as TextElement);
       if (converted.type !== 'frame') {
         const container = el.type === 'text' ? el.containerId : null;
         converted.frameId = frameOf.get(container ?? el.id) ?? null;
+      }
+      if (el.type === 'image') {
+        const file = pictureOf(el);
+        if (!file) continue;
+        files[file.id] = file;
+        converted.fileId = file.id;
       }
       excElements.push(converted);
     }
@@ -59,7 +67,14 @@ export function exportToExcalidraw(
       viewBackgroundColor: appState?.viewBackgroundColor || '#ffffff',
       gridSize: appState?.gridSize ?? null,
     },
+    ...(Object.keys(files).length > 0 ? { files } : {}),
   };
+}
+
+/** A picture as Excalidraw keeps them: beside the elements, by id. */
+function pictureOf({ id, imageUrl, updatedAt }: ImageElement) {
+  const mimeType = /^data:(image\/[a-z0-9.+-]+)[;,]/i.exec(imageUrl)?.[1];
+  return mimeType ? { mimeType, id: `${id}-file`, dataURL: imageUrl, created: updatedAt } : null;
 }
 
 function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {

@@ -180,7 +180,7 @@ export default function ExportDialog() {
           const excFile = exportToExcalidraw(linked(stacked()), {
             viewBackgroundColor: '#ffffff',
             gridSize: 20,
-          });
+          }, (id) => portalContents(elementsMap, id));
           const blob = new Blob([JSON.stringify(excFile, null, 2)], {
             type: 'application/json',
           });
@@ -202,7 +202,7 @@ export default function ExportDialog() {
         }
 
         case 'miro': {
-          const miroData = exportToMiro(stacked());
+          const miroData = exportToMiro(stacked(), (id) => portalContents(elementsMap, id));
           const blob = new Blob([JSON.stringify(miroData, null, 2)], {
             type: 'application/json',
           });

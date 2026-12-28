@@ -174,6 +174,72 @@ test.describe('Export Dialog', () => {
     expect(tops[1]).toBeGreaterThan(tops[0] + 60);
   });
 
+  test('nested systems and pictures go to Excalidraw, and come back', async ({ page }) => {
+    await page.evaluate(async () => {
+      const paste = (data: DataTransfer) =>
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+      const map = new DataTransfer();
+      map.setData(
+        'text/plain',
+        'flowchart LR\n  web[Web] --> pay\n  subgraph pay [Payments]\n    api[API]\n  end',
+      );
+      paste(map);
+      // …and a picture, larger than is kept
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1800, height: 900 });
+      canvas.getContext('2d')!.fillRect(0, 0, 900, 900);
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
+      const picture = new DataTransfer();
+      picture.items.add(new File([blob], 'chart.png', { type: 'image/png' }));
+      paste(picture);
+    });
+    type Drawn = {
+      id: string;
+      type: string;
+      text?: string;
+      imageUrl?: string;
+      endBinding?: { elementId: string };
+    };
+    const drawn = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getActiveElements: () => Drawn[] } }
+        ).__MAVISDRAW__.getActiveElements(),
+      );
+    await expect
+      .poll(async () => (await drawn()).map((el) => el.type).sort())
+      .toEqual(['arrow', 'image', 'portal', 'rectangle', 'text']);
+
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+E');
+    await choose(page.getByTestId('export-format'), 'Excalidraw (.excalidraw)');
+    const nested = page.getByRole('checkbox', { name: /Include nested/ });
+    await nested.uncheck();
+    const saving = page.waitForEvent('download');
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
+    const file = fs.readFileSync((await (await saving).path())!, 'utf8');
+
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await drawn()).length).toBe(0);
+    await page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, file);
+    await expect.poll(async () => (await drawn()).length).toBeGreaterThan(5);
+    const back = await drawn();
+    const name = back.find((el) => el.text?.startsWith('Payments'));
+    expect(name?.text).toBe('Payments\n\n· API');
+    const box = back.find(
+      (el) => el.id === back.find((e) => e.type === 'arrow')?.endBinding?.elementId,
+    );
+    expect(box?.type).toBe('rectangle');
+    expect(back.find((el) => el.type === 'image')?.imageUrl).toMatch(/^data:image\/png;base64,/);
+  });
+
   test('without nested diagrams there’s nothing to include', async ({ page }) => {
     await drawRectangle(page);
     await page.keyboard.press('Control+Shift+E');

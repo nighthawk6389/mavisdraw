@@ -1,4 +1,4 @@
-import type { ImageElement, Point } from '@mavisdraw/types';
+import type { ImageElement, MavisElement, Point } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -41,6 +41,24 @@ function downscale(img: HTMLImageElement, dataUrl: string, type: string): string
   const outType = type === 'image/jpeg' || type === 'image/webp' ? type : 'image/png';
   return canvas.toDataURL(outType, 0.85);
 }
+
+/**
+ * Elements from another app's file with their pictures no larger than those
+ * put in here. One that can't be read stays as it was.
+ */
+export const withSmallerPictures = (elements: MavisElement[]): Promise<MavisElement[]> =>
+  Promise.all(
+    elements.map(async (el) => {
+      if (el.type !== 'image' || !el.imageUrl) return el;
+      try {
+        const type = /^data:([^;,]+)/.exec(el.imageUrl)?.[1] ?? '';
+        const imageUrl = downscale(await loadImage(el.imageUrl), el.imageUrl, type);
+        return imageUrl === el.imageUrl ? el : { ...el, imageUrl };
+      } catch {
+        return el;
+      }
+    }),
+  );
 
 /** Insert an image file/blob centered on `at` (canvas coordinates) and select it. */
 export async function insertImageFile(file: Blob, at: Point): Promise<ImageElement | null> {

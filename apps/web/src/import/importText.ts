@@ -207,8 +207,9 @@ export async function importScene(
       }
       case 'excalidraw': {
         const file = JSON.parse(content as string) as ExcalidrawFile;
-        const result = compat.importFromExcalidraw(file);
-        ({ diagrams, elements } = result);
+        const { withSmallerPictures } = await import('../utils/imageInsert');
+        ({ diagrams, elements } = compat.importFromExcalidraw(file));
+        elements = await withSmallerPictures(elements);
         break;
       }
       case 'drawio': {

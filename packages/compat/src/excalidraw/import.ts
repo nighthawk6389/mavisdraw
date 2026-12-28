@@ -53,7 +53,7 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
     if (excEl.isDeleted) continue;
 
     const newId = idMap.get(excEl.id)!;
-    const converted = convertElement(excEl, newId, diagramId, idMap);
+    const converted = convertElement(excEl, newId, diagramId, idMap, data.files);
     if (converted) {
       elements.push(converted);
     }
@@ -87,6 +87,7 @@ function convertElement(
   newId: string,
   diagramId: string,
   idMap: Map<string, string>,
+  files: ExcalidrawFile['files'],
 ): MavisElement | null {
   const base = {
     id: newId,
@@ -162,7 +163,7 @@ function convertElement(
       return {
         ...base,
         type: 'image',
-        imageUrl: '', // Image data not transferable directly
+        imageUrl: pictureIn(files, excEl.fileId),
         aspectRatio: excEl.width && excEl.height ? excEl.width / excEl.height : 1,
       } as ImageElement;
 
@@ -186,6 +187,13 @@ function convertElement(
       return null;
   }
 }
+
+/** A picture the file has with it, as a data URL ('': none, or not a picture). */
+function pictureIn(files: ExcalidrawFile['files'], id: string | null | undefined): string {
+  const url: unknown = id && files && Object.hasOwn(files, id) ? files[id]?.dataURL : null;
+  return typeof url === 'string' && PICTURE.test(url) ? url : '';
+}
+const PICTURE = /^data:image\/(png|jpeg|gif|webp|avif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 
 function remapBoundElements(
   boundElements: { id: string; type: string }[] | null | undefined,
