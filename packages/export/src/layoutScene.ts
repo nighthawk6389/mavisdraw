@@ -30,8 +30,8 @@ import {
   type CellShape,
 } from '@mavisdraw/math';
 import { rightAngleEnds } from './rightAngle.js';
-import { cylinderPaths, queuePaths } from './library.js';
-import { patternColors, stencilById, stencilInsets } from './stencils.js';
+import { LABEL_PADDING, labelInsets, labelPadding, labelRoom, labelShare } from './library.js';
+import { patternColors, stencilById } from './stencils.js';
 
 const dagre = (dagreNs as unknown as { default?: typeof dagreNs }).default ?? dagreNs;
 
@@ -63,7 +63,6 @@ const NODE_TYPES = new Set([
   'table',
 ]);
 /** Room between a label and its shape's edge (as in the editor). */
-const LABEL_PADDING = 10;
 /** The widest a shape grows for its name before the name wraps. */
 const MAX_NODE_WIDTH = 240;
 /** Gap between a connector's end and the outline it's joined to. */
@@ -97,27 +96,6 @@ const isPlain = (el: MavisElement) =>
 const stencilOf = (el: MavisElement) =>
   el.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null;
 
-/** The share of a shape's box (each way) its label can use, and the label's padding. */
-function labelArea(type: string): { k: number; pad: number } {
-  if (type === 'ellipse') return { k: Math.SQRT1_2, pad: LABEL_PADDING / 2 };
-  if (type === 'diamond') return { k: 0.5, pad: LABEL_PADDING / 2 };
-  return { k: 1, pad: LABEL_PADDING };
-}
-
-function insetsOf(el: MavisElement): { top: number; right: number; bottom: number; left: number } {
-  const stencil = stencilOf(el);
-  if (stencil) return stencilInsets(stencil, el.width, el.height);
-  if (el.type === 'cylinder') {
-    const { ry } = cylinderPaths(el.width, el.height);
-    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
-  }
-  if (el.type === 'queue') {
-    const { rx } = queuePaths(el.width, el.height);
-    return { top: 0, right: rx * 2, bottom: 0, left: rx };
-  }
-  return { top: 0, right: 0, bottom: 0, left: 0 };
-}
-
 /** Where a shape's label goes: the part of it that holds words (as the editor places it). */
 export function labelBox(el: MavisElement): {
   x: number;
@@ -125,14 +103,7 @@ export function labelBox(el: MavisElement): {
   width: number;
   height: number;
 } {
-  const { k, pad } = labelArea(el.type);
-  const caps = insetsOf(el);
-  return {
-    x: el.x + (el.width * (1 - k)) / 2 + caps.left + pad,
-    y: el.y + (el.height * (1 - k)) / 2 + caps.top + pad,
-    width: Math.max(20, el.width * k - caps.left - caps.right - pad * 2),
-    height: Math.max(20, el.height * k - caps.top - caps.bottom - pad * 2),
-  };
+  return labelRoom({ ...el, stencil: stencilOf(el) });
 }
 
 /** A table's columns as wide as their words and its rows as high, near enough (nothing's measured). */
@@ -189,14 +160,14 @@ function sizeFor(el: MavisElement, label: string): { width: number; height: numb
       ? { width: 200, height: 90 }
       : el.type === 'cylinder'
         ? { width: 160, height: 110 }
-        : el.type === 'ellipse' || el.type === 'diamond'
+        : labelShare(el.type) < 1
           ? { width: 180, height: 100 }
           : { width: 180, height: 80 });
   if (!label || stencil) {
     return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
   }
-  const { k, pad } = labelArea(el.type);
-  const wanted = (estimateTextWidth(label, 16) + pad * 2 + 24) / k;
+  const k = labelShare(el.type);
+  const wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24) / k;
   const width = Math.round(
     Math.min(MAX_NODE_WIDTH / (k < 1 ? k : 1), Math.max(base.width, wanted)),
   );
@@ -217,9 +188,8 @@ function heightFor(
   const box = labelBox(probe);
   const lines = wrappedLines(label, box.width, 16);
   const needed = lines * 16 * 1.25;
-  const { k } = labelArea(el.type);
-  const caps = insetsOf(probe);
-  return Math.ceil((needed + LABEL_PADDING * 2) / k + caps.top + caps.bottom);
+  const caps = labelInsets(probe.type, probe.width, probe.height, stencilOf(probe));
+  return Math.ceil((needed + LABEL_PADDING * 2) / labelShare(el.type) + caps.top + caps.bottom);
 }
 
 /** The point halfway along a path (by length). */

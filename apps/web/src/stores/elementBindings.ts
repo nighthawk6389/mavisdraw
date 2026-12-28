@@ -18,14 +18,16 @@ import {
   sideMidpoint,
 } from '@mavisdraw/math';
 import {
-  cylinderPaths,
   iconById,
   iconPlacement,
   isStickyNote,
+  LABEL_PADDING,
+  labelInsets,
+  labelPadding,
+  labelRoom,
+  labelShare,
   outlineExit,
   pointInOutline,
-  queuePaths,
-  stencilInsets,
 } from '@mavisdraw/export/library';
 import { wrappedTextSize } from '../utils/textLayout';
 import { besideEachOther, followTracks, inMiddle } from './trackBindings';
@@ -39,9 +41,6 @@ import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from
  * All functions mutate the `next` map passed in (a fresh copy owned by the
  * caller's `set()` call) and never touch store state directly.
  */
-
-/** Padding between a container's edge and its bound label. */
-export const BOUND_TEXT_PADDING = 10;
 
 const CONTAINER_TYPES = new Set([
   'rectangle',
@@ -98,20 +97,7 @@ export function boundTextBox(
       height: size.height,
     };
   }
-  // The rectangle that fits inside the shape, less a padding: a label in an
-  // ellipse or a diamond keeps clear of its curve or corners, one in a
-  // database or a queue clear of its lid and ends
-  const k = labelBoxScale(container.type);
-  const pad = labelPadding(container.type);
-  const caps = labelInsets(container.type, container.width, container.height, stencilOf(container));
-  const w = container.width * k - caps.left - caps.right;
-  const h = container.height * k - caps.top - caps.bottom;
-  return {
-    x: container.x + (container.width * (1 - k)) / 2 + caps.left + pad,
-    y: container.y + (container.height * (1 - k)) / 2 + caps.top + pad,
-    width: Math.max(20, w - pad * 2),
-    height: Math.max(20, h - pad * 2),
-  };
+  return labelRoom({ ...container, stencil: stencilOf(container) });
 }
 
 /** Room kept between a label and its shape's icon. */
@@ -231,44 +217,8 @@ export function labelBoxFor(
   return { ...box, y: box.y + down, height: box.height - down };
 }
 
-/**
- * What a shape's curved ends take from its label area: a cylinder's lid (the
- * top ellipse, drawn whole) and the curve of its base; a queue's rounded left
- * end and the rim of its right one.
- */
-export function labelInsets(
-  type: string,
-  width: number,
-  height: number,
-  stencil?: string | null,
-): { top: number; right: number; bottom: number; left: number } {
-  const w = Math.abs(width);
-  const h = Math.abs(height);
-  // A pattern shape's glyph, lid or fan
-  if (type === 'rectangle' && stencil) return stencilInsets(stencil, w, h);
-  if (type === 'cylinder') {
-    const { ry } = cylinderPaths(w, h);
-    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
-  }
-  if (type === 'queue') {
-    const { rx } = queuePaths(w, h);
-    return { top: 0, right: rx * 2, bottom: 0, left: rx };
-  }
-  return { top: 0, right: 0, bottom: 0, left: 0 };
-}
-
 const stencilOf = (el: MavisElement) =>
   el.type === 'rectangle' ? (el as RectangleElement).stencil : undefined;
-
-/** The share of a shape's box (each way) its label can use. */
-function labelBoxScale(type: MavisElement['type']): number {
-  if (type === 'ellipse') return Math.SQRT1_2;
-  if (type === 'diamond') return 0.5;
-  return 1;
-}
-
-const labelPadding = (type: MavisElement['type']) =>
-  labelBoxScale(type) === 1 ? BOUND_TEXT_PADDING : BOUND_TEXT_PADDING / 2;
 
 /**
  * How tall a shape has to be for a label `labelHeight` tall to fit inside it
@@ -276,7 +226,7 @@ const labelPadding = (type: MavisElement['type']) =>
  * than letting them spill out (Excalidraw, tldraw).
  */
 export function containerHeightForLabel(container: MavisElement, labelHeight: number): number {
-  const inside = (labelHeight + labelPadding(container.type) * 2) / labelBoxScale(container.type);
+  const inside = (labelHeight + labelPadding(container.type) * 2) / labelShare(container.type);
   // A taller cylinder has a deeper lid (up to a limit): size for the one it will have
   const caps = labelInsets(
     container.type,
@@ -303,7 +253,7 @@ export function sizeToFitLabel(
     const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
     return size.height + reach;
   };
-  if (labelBoxScale(shape.type) === 1) {
+  if (labelShare(shape.type) === 1) {
     return {
       width: shape.width,
       height: containerHeightForLabel(shape, needed(shape.width, shape.height)),

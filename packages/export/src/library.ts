@@ -1,6 +1,6 @@
 import type { ModelComponentKind, StencilId } from '@mavisdraw/types';
 import { ICONS, type IconDefinition } from './iconData.js';
-import { isGeneralShape, stencilById } from './stencils.js';
+import { isGeneralShape, stencilById, stencilInsets } from './stencils.js';
 
 export * from './stencils.js';
 
@@ -46,6 +46,9 @@ export function iconPlacement(el: {
       return { x: (w - size) / 2, y: h * 0.12, size };
     case 'diamond':
       return { x: (w - size) / 2, y: h * 0.2, size };
+    case 'triangle':
+      // Above its label, where its sides are far enough apart
+      return { x: (w - size) / 2, y: h * 0.26, size };
     case 'cylinder': {
       // On the lid, clear of the label in the middle
       const { ry } = cylinderPaths(w, h);
@@ -57,6 +60,72 @@ export function iconPlacement(el: {
     default:
       return { x: pad, y: pad, size };
   }
+}
+
+// ── Labels ───────────────────────────────────────────────────
+
+/** Padding between a shape's edge and its label. */
+export const LABEL_PADDING = 10;
+
+/** The share of a shape's box (each way) its label can use. */
+export function labelShare(type: string): number {
+  if (type === 'ellipse') return Math.SQRT1_2;
+  if (type === 'diamond' || type === 'triangle') return 0.5;
+  return 1;
+}
+
+/** …and how far inside that it stays. */
+export const labelPadding = (type: string) =>
+  labelShare(type) === 1 ? LABEL_PADDING : LABEL_PADDING / 2;
+
+/**
+ * What of a shape its label keeps clear of besides its edges: a pattern's
+ * glyph, a database's lid, a queue's ends.
+ */
+export function labelInsets(
+  type: string,
+  width: number,
+  height: number,
+  stencil?: string | null,
+): { top: number; right: number; bottom: number; left: number } {
+  const w = Math.abs(width);
+  const h = Math.abs(height);
+  if (type === 'rectangle' && stencil) return stencilInsets(stencil, w, h);
+  if (type === 'cylinder') {
+    const { ry } = cylinderPaths(w, h);
+    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
+  }
+  if (type === 'queue') {
+    const { rx } = queuePaths(w, h);
+    return { top: 0, right: rx * 2, bottom: 0, left: rx };
+  }
+  return { top: 0, right: 0, bottom: 0, left: 0 };
+}
+
+/**
+ * The part of a shape that holds its label: the rectangle that fits inside
+ * it, less a padding. A label in an ellipse or a diamond keeps clear of its
+ * curve or corners, one in a triangle goes in its lower half.
+ */
+export function labelRoom(shape: {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  stencil?: string | null;
+}): { x: number; y: number; width: number; height: number } {
+  const { type, width, height } = shape;
+  const k = labelShare(type);
+  const pad = labelPadding(type);
+  const caps = labelInsets(type, width, height, shape.stencil);
+  const above = height * (1 - k) * (type === 'triangle' ? 1 : 0.5);
+  return {
+    x: shape.x + (width * (1 - k)) / 2 + caps.left + pad,
+    y: shape.y + above + caps.top + pad,
+    width: Math.max(20, width * k - caps.left - caps.right - pad * 2),
+    height: Math.max(20, height * k - caps.top - caps.bottom - pad * 2),
+  };
 }
 
 // ── Shapes with curved ends ──────────────────────────────────

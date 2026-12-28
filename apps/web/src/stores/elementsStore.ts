@@ -34,7 +34,6 @@ import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
 import { componentKeyOf } from '@mavisdraw/llm';
 import {
-  BOUND_TEXT_PADDING,
   boundTextBox,
   isLinear,
   cascadeDelete,
@@ -68,6 +67,7 @@ import {
   type ArrangeUnit,
 } from '../editor/arrange';
 import { zIndexesFor } from '../editor/stacking';
+import { LABEL_PADDING } from '@mavisdraw/export/library';
 
 export { getBindingEdgePoint } from './elementBindings';
 export type { HistoryEntry } from './history';
@@ -83,10 +83,10 @@ function clampBoundTextToContainer(
   textH: number,
   container: MavisElement,
 ): { x: number; y: number; width: number; height: number } {
-  const minX = container.x + BOUND_TEXT_PADDING;
-  const minY = container.y + BOUND_TEXT_PADDING;
-  const maxW = Math.max(20, container.width - BOUND_TEXT_PADDING * 2);
-  const maxH = Math.max(20, container.height - BOUND_TEXT_PADDING * 2);
+  const minX = container.x + LABEL_PADDING;
+  const minY = container.y + LABEL_PADDING;
+  const maxW = Math.max(20, container.width - LABEL_PADDING * 2);
+  const maxH = Math.max(20, container.height - LABEL_PADDING * 2);
   const width = Math.max(20, Math.min(textW, maxW));
   const height = Math.max(20, Math.min(textH, maxH));
   const x = Math.max(minX, Math.min(textX, minX + maxW - width));

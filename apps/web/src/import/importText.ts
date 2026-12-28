@@ -1,14 +1,10 @@
 import type { Diagram, MavisElement, Point } from '@mavisdraw/types';
 import { fromCsv, TABLE } from '@mavisdraw/math';
+import { labelInsets } from '@mavisdraw/export/library';
 import type { ExcalidrawFile } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import {
-  isLinear,
-  labelInsets,
-  reglueArrowEndpoints,
-  syncBoundElements,
-} from '../stores/elementBindings';
+import { isLinear, reglueArrowEndpoints, syncBoundElements } from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
 import { undoAction } from '../editor/undoAction';
 import { registerNewDiagram } from '../services/diagramSync';
@@ -272,13 +268,16 @@ export async function importScene(
         const next = new Map(prev.elements);
         for (const el of imported.elements) next.set(el.id, el);
         // draw.io has a label all over its shape: ours keep clear of what's
-        // drawn in a pattern (a gateway's sign, a topic's end)
+        // drawn in a pattern (a gateway's sign, a topic's end), and in a
+        // triangle where it's widest
         if (format === 'drawio') {
           for (const el of imported.elements) {
             if (isLinear(el) || el.type === 'text') continue;
             const stencil = el.type === 'rectangle' ? el.stencil : undefined;
             const caps = labelInsets(el.type, el.width, el.height, stencil);
-            if (Object.values(caps).some((room) => room > 0)) syncBoundElements(next, el.id);
+            if (el.type === 'triangle' || Object.values(caps).some((room) => room > 0)) {
+              syncBoundElements(next, el.id);
+            }
           }
         }
         // Connectors onto their shapes now, whatever the file said their

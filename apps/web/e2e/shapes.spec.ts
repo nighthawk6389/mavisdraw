@@ -160,4 +160,20 @@ test.describe('The shapes tool', () => {
     // Its name says nothing of what it's for: it comes without a label
     expect((await elements(page)).some((e) => e.containerId === cloud.id)).toBe(false);
   });
+
+  test('words typed in a triangle stay between its sides', async ({ page }) => {
+    await pick(page, 'Triangle');
+    await drag(page, [400, 200], [600, 340]);
+    await page.keyboard.type('Alert everyone');
+    await page.keyboard.press('Escape');
+    const drawn = await elements(page);
+    const triangle = drawn.find((e) => e.type === 'triangle')!;
+    const label = drawn.find((e) => e.containerId === triangle.id)!;
+    expect(label.text).toBe('Alert everyone');
+    // They start no higher than where the triangle is as wide as they are
+    expect(label.y).toBeGreaterThanOrEqual(triangle.y + triangle.height / 2);
+    expect(label.y + label.height).toBeLessThanOrEqual(triangle.y + triangle.height);
+    expect(label.width).toBeLessThanOrEqual(triangle.width / 2);
+    expect(label.x + label.width / 2).toBeCloseTo(triangle.x + triangle.width / 2, 0);
+  });
 });

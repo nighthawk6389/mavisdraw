@@ -7069,6 +7069,40 @@ function stencilInsets(id, w, h) {
 }
 
 // ../export/src/library.ts
+var LABEL_PADDING = 10;
+function labelShare(type) {
+  if (type === "ellipse") return Math.SQRT1_2;
+  if (type === "diamond" || type === "triangle") return 0.5;
+  return 1;
+}
+var labelPadding = (type) => labelShare(type) === 1 ? LABEL_PADDING : LABEL_PADDING / 2;
+function labelInsets(type, width, height, stencil) {
+  const w = Math.abs(width);
+  const h = Math.abs(height);
+  if (type === "rectangle" && stencil) return stencilInsets(stencil, w, h);
+  if (type === "cylinder") {
+    const { ry } = cylinderPaths(w, h);
+    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
+  }
+  if (type === "queue") {
+    const { rx } = queuePaths(w, h);
+    return { top: 0, right: rx * 2, bottom: 0, left: rx };
+  }
+  return { top: 0, right: 0, bottom: 0, left: 0 };
+}
+function labelRoom(shape2) {
+  const { type, width, height } = shape2;
+  const k = labelShare(type);
+  const pad = labelPadding(type);
+  const caps = labelInsets(type, width, height, shape2.stencil);
+  const above = height * (1 - k) * (type === "triangle" ? 1 : 0.5);
+  return {
+    x: shape2.x + width * (1 - k) / 2 + caps.left + pad,
+    y: shape2.y + above + caps.top + pad,
+    width: Math.max(20, width * k - caps.left - caps.right - pad * 2),
+    height: Math.max(20, height * k - caps.top - caps.bottom - pad * 2)
+  };
+}
 function cylinderPaths(w, h) {
   const ry = Math.max(2, Math.min(h * 0.12, w * 0.25, 18));
   const rx = w / 2;
@@ -7328,7 +7362,6 @@ var NODE_TYPES = /* @__PURE__ */ new Set([
   "image",
   "table"
 ]);
-var LABEL_PADDING = 10;
 var MAX_NODE_WIDTH = 240;
 var END_GAP = 4;
 function estimateTextWidth(text, fontSize) {
@@ -7350,33 +7383,8 @@ function wrapWords(text, width, fontSize) {
 var wrappedLines = (text, width, fontSize) => wrapWords(text, width, fontSize).length;
 var isPlain2 = (el) => el.strokeColor.toLowerCase() === "#1e1e1e" && el.backgroundColor === "transparent";
 var stencilOf = (el) => el.type === "rectangle" ? el.stencil ?? null : null;
-function labelArea(type) {
-  if (type === "ellipse") return { k: Math.SQRT1_2, pad: LABEL_PADDING / 2 };
-  if (type === "diamond") return { k: 0.5, pad: LABEL_PADDING / 2 };
-  return { k: 1, pad: LABEL_PADDING };
-}
-function insetsOf(el) {
-  const stencil = stencilOf(el);
-  if (stencil) return stencilInsets(stencil, el.width, el.height);
-  if (el.type === "cylinder") {
-    const { ry } = cylinderPaths(el.width, el.height);
-    return { top: ry * 2, right: 0, bottom: ry, left: 0 };
-  }
-  if (el.type === "queue") {
-    const { rx } = queuePaths(el.width, el.height);
-    return { top: 0, right: rx * 2, bottom: 0, left: rx };
-  }
-  return { top: 0, right: 0, bottom: 0, left: 0 };
-}
 function labelBox(el) {
-  const { k, pad } = labelArea(el.type);
-  const caps = insetsOf(el);
-  return {
-    x: el.x + el.width * (1 - k) / 2 + caps.left + pad,
-    y: el.y + el.height * (1 - k) / 2 + caps.top + pad,
-    width: Math.max(20, el.width * k - caps.left - caps.right - pad * 2),
-    height: Math.max(20, el.height * k - caps.top - caps.bottom - pad * 2)
-  };
+  return labelRoom({ ...el, stencil: stencilOf(el) });
 }
 function fittedTable(table) {
   const { rows, columns } = tableLayout(table);
@@ -7416,12 +7424,12 @@ function fittedTable(table) {
 }
 function sizeFor(el, label) {
   const stencil = stencilById(stencilOf(el));
-  const base = stencil?.size ?? (el.type === "portal" ? { width: 200, height: 90 } : el.type === "cylinder" ? { width: 160, height: 110 } : el.type === "ellipse" || el.type === "diamond" ? { width: 180, height: 100 } : { width: 180, height: 80 });
+  const base = stencil?.size ?? (el.type === "portal" ? { width: 200, height: 90 } : el.type === "cylinder" ? { width: 160, height: 110 } : labelShare(el.type) < 1 ? { width: 180, height: 100 } : { width: 180, height: 80 });
   if (!label || stencil) {
     return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
   }
-  const { k, pad } = labelArea(el.type);
-  const wanted = (estimateTextWidth(label, 16) + pad * 2 + 24) / k;
+  const k = labelShare(el.type);
+  const wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24) / k;
   const width = Math.round(
     Math.min(MAX_NODE_WIDTH / (k < 1 ? k : 1), Math.max(base.width, wanted))
   );
@@ -7436,9 +7444,8 @@ function heightFor(el, size, label) {
   const box = labelBox(probe);
   const lines = wrappedLines(label, box.width, 16);
   const needed = lines * 16 * 1.25;
-  const { k } = labelArea(el.type);
-  const caps = insetsOf(probe);
-  return Math.ceil((needed + LABEL_PADDING * 2) / k + caps.top + caps.bottom);
+  const caps = labelInsets(probe.type, probe.width, probe.height, stencilOf(probe));
+  return Math.ceil((needed + LABEL_PADDING * 2) / labelShare(el.type) + caps.top + caps.bottom);
 }
 function midpointOf(path) {
   let total = 0;

@@ -8,6 +8,7 @@ import {
   iconPlacement,
   queuePaths,
   searchCatalog,
+  labelRoom,
 } from '../library';
 import { renderSvgMarkup } from '../svgMarkup';
 
@@ -126,5 +127,18 @@ describe('drawing them as SVG', () => {
     expect(svg).toContain('stroke="#c2410c" stroke-width="2" stroke-linecap="round"');
     expect(svg).not.toMatch(/<script/i);
     expect(svg.match(/stroke-linecap="round" stroke-linejoin="round">/g)).toHaveLength(1);
+  });
+});
+
+describe('a label in a triangle', () => {
+  it('has the room in its lower half, clear of its sides', () => {
+    const at = { type: 'triangle', x: 100, y: 100, width: 200, height: 120 };
+    const room = labelRoom(at);
+    expect(room.y).toBeGreaterThanOrEqual(at.y + at.height / 2);
+    expect(room.y + room.height).toBeLessThanOrEqual(at.y + at.height);
+    // As wide as the triangle is at the top of the label
+    const wide = at.width * ((room.y - at.y) / at.height);
+    expect(room.width).toBeLessThanOrEqual(wide);
+    expect(room.x + room.width / 2).toBe(at.x + at.width / 2);
   });
 });
