@@ -66,7 +66,8 @@ like any edit, so offline copies and REST saves resolve against it normally.
 ### In the editor
 
 Selecting a component shows its panel at the top of the style column (its own column for viewers):
-kind, name, where it appears (with a jump to each), description, technology, owner, links, code,
+kind, name, where it appears (with a jump to each), description, technology, owner, links (opened
+from a badge on its shapes, in published maps and exported SVG and PDF files too), code,
 what it depends on and what uses it — rolled up through what's inside it — and known connections
 not drawn on this diagram, with “Draw”. Editing a label on the canvas or in the portal panel renames
 the component everywhere when it's drawn elsewhere or opens into a diagram. Undo and redo do the

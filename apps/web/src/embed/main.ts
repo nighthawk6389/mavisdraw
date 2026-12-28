@@ -3,10 +3,11 @@ import '@fontsource/lora/latin-400.css';
 import '@fontsource/lora/latin-700.css';
 import '@fontsource/nunito/latin-400.css';
 import '@fontsource/nunito/latin-700.css';
-import type { MavisElement } from '@mavisdraw/types';
+import type { MavisElement, ModelLink } from '@mavisdraw/types';
 import { CANVAS_BACKGROUND } from '@mavisdraw/export/canvas-style';
 import { computeElementsBounds, renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';
 import { API_BASE } from '../services/apiBase';
+import { linkList } from './linkList';
 import {
   ancestry,
   fitView,
@@ -40,6 +41,8 @@ interface DiagramData {
   elements: MavisElement[];
   /** What each nested system holds, by name (its card lists them) */
   contents?: Record<string, string[]>;
+  /** The links of the component each shape shows, from its panel */
+  links?: Record<string, ModelLink[]>;
 }
 
 const REFRESH_MS = 60_000;
@@ -161,6 +164,8 @@ async function start() {
   let view: View = { x: 0, y: 0, scale: 1 };
   let content = { w: 0, h: 0 };
   const applyView = () => {
+    // (It's by the badge it came from: moving on closes it)
+    lists.close();
     stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   };
   const fitToView = () => {
@@ -254,7 +259,14 @@ async function start() {
     canvas.classList.remove('panning');
     if (!pressed || pressed.moved) return;
     // A click: on a shape's link, go there (another level of the map here, a
-    // page in a new tab); on a nested system, look inside
+    // page in a new tab), or list them when it has several; on a nested
+    // system, look inside
+    const several = (pressed.target as Element | null)?.closest?.('g.links');
+    if (several) {
+      lists.toggle(several);
+      return;
+    }
+    lists.close();
     const link = (pressed.target as Element | null)?.closest?.('a.link');
     if (link) {
       followLink(link);
@@ -277,6 +289,7 @@ async function start() {
       window.open(href, '_blank', 'noopener,noreferrer');
     }
   };
+  const lists = linkList(canvas, followLink);
   // Pointer clicks were followed above (the canvas captures the pointer):
   // where the browser clicks the link all the same, that's not a second time
   canvas.addEventListener('click', (e) => {
@@ -314,6 +327,7 @@ async function start() {
       portalHooks: true,
       links: true,
       contentsOf: (id) => data.contents?.[id] ?? [],
+      linksOf: (id) => data.links?.[id] ?? [],
     });
     const svg = document.importNode(
       new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement,
@@ -358,6 +372,7 @@ async function start() {
         followLink(link);
       });
     }
+    lists.prepare(svg);
     canvas.style.background =
       theme === 'dark'
         ? '#0d1117'
@@ -420,6 +435,7 @@ async function start() {
   };
 
   canvas.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && lists.close(true)) return;
     if ((e.key === 'Escape' || e.key === 'Backspace') && path.length > 1) {
       e.preventDefault();
       void go(path.slice(0, -1));

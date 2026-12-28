@@ -127,6 +127,13 @@
       "when": 1798466147848,
       "tag": "0017_comment_cells",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798472296353,
+      "tag": "0018_embed_component_links",
+      "breakpoints": true
     }
   ]
 }

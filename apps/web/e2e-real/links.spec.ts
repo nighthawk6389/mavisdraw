@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import {
   API_URL,
@@ -7,9 +8,12 @@ import {
   interactiveCanvas,
   openProject,
   registerUser,
+  shareLink,
   twoPeople,
   waitForSaved,
 } from './helpers';
+import { pdfLinks } from '../e2e/helpers/pdf';
+import { choose } from '../e2e/helpers/select';
 
 /** Links on shapes are kept, reach teammates and viewers, and work in what's published. */
 
@@ -94,6 +98,118 @@ test('links are kept, and open pages and levels in the published map', async ({
   await expect(page.locator('.crumbs [aria-current]')).not.toHaveText('Linked Shop');
   await expect(page.locator('.crumbs button')).toHaveText('Linked Shop');
   await expect(interactiveCanvas(page)).toHaveCount(0);
+});
+
+test('a component’s links from its panel are in the published map and in files too', async ({
+  page,
+  context,
+}) => {
+  await context.route('https://runbooks.example/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Runbook</title>' }),
+  );
+  const user = await registerUser(context, 'Publisher');
+  const project = await apiCreateProject(context.request, user, 'Runbook Shop');
+  await openProject(page, 'Runbook Shop');
+  await page.keyboard.press('r');
+  await dragOnCanvas(page, { x: 200, y: 200 }, { x: 400, y: 300 });
+  await page.keyboard.type('API');
+  await page.keyboard.press('Escape');
+  await linkSelected(page, 'runbooks.example/api');
+  await waitForSaved(page);
+  const box = (await getActiveElements(page)).find((el) => el.type === 'rectangle')!;
+  const headers = { Authorization: `Bearer ${user.accessToken}` };
+  const saved = await context.request.put(
+    `${API_URL}/api/projects/${project.id}/model/components/${box.componentId ?? box.id}`,
+    {
+      headers,
+      data: {
+        name: 'API',
+        links: [
+          { label: 'On call', url: 'https://runbooks.example/oncall' },
+          { label: 'Dashboard', url: 'https://runbooks.example/dash?a=(1)' },
+        ],
+      },
+    },
+  );
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.reload();
+  await expect(badge(page)).toHaveAccessibleName('3 links');
+
+  // Files: a badge for each, side by side
+  const exported = async (format: string) => {
+    await page.keyboard.press('Control+Shift+E');
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    await choose(page.getByTestId('export-format'), format);
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+    return readFile(await (await download).path());
+  };
+  const all = [
+    'https://runbooks.example/api',
+    'https://runbooks.example/oncall',
+    'https://runbooks.example/dash?a=(1)',
+  ];
+  const svg = (await exported('SVG Image')).toString();
+  expect([...svg.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1])).toEqual(all);
+  expect(pdfLinks(await exported('PDF Document'))).toEqual(all);
+  // One link a shape, where that's all there is: its own
+  const mermaid = (await exported('Mermaid (.mmd)')).toString();
+  expect(mermaid).toContain('href "https://runbooks.example/api"');
+
+  // Published from the Share dialog: they're listed from one badge
+  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('button', { name: 'Publish an embed' }).click();
+  const choice = page.getByRole('checkbox', { name: /links in components’ panels/ });
+  await expect(choice).toBeChecked();
+  const section = page.getByTestId('embed-section');
+  await section.getByRole('tab', { name: 'Link' }).click();
+  const viewerUrl = (await section.getByTestId('embed-snippet').textContent())!.trim();
+
+  const viewer = await context.newPage();
+  await viewer.goto(viewerUrl);
+  const links = viewer.getByRole('button', { name: /^3 links: / });
+  const list = viewer.locator('.link-list a');
+  await links.click();
+  await expect(list).toHaveText(['runbooks.example/api', 'On call', 'Dashboard']);
+  await expect(links).toHaveAttribute('aria-expanded', 'true');
+  const popup = context.waitForEvent('page');
+  await list.nth(1).click();
+  await expect(await popup).toHaveURL('https://runbooks.example/oncall');
+  await expect(list).toHaveCount(0);
+  await viewer.bringToFront();
+  // From the keyboard; Escape closes the list, and only that
+  await links.focus();
+  await viewer.keyboard.press('Enter');
+  await expect(list.first()).toBeFocused();
+  await viewer.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(links).toBeFocused();
+  // Pressing beside it closes it too
+  await links.click();
+  await expect(list).toHaveCount(3);
+  await viewer.locator('.canvas').click({ position: { x: 20, y: 20 } });
+  await expect(list).toHaveCount(0);
+  if (process.env.SHOT) {
+    await links.click();
+    await viewer.screenshot({ path: process.env.SHOT });
+  }
+
+  // Kept to the shape's own, the address stays what it was
+  await page.bringToFront();
+  await choice.uncheck();
+  await expect(choice).toBeEnabled();
+  await viewer.goto(viewerUrl);
+  await expect(viewer.getByRole('link', { name: 'Open runbooks.example/api' })).toBeVisible();
+  await expect(links).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Share' }).click();
+  await expect(choice).not.toBeChecked();
+
+  // Someone given a link to look sees what's in the editor
+  const token = await shareLink(context, user, project.id, 'viewer');
+  await viewer.goto(`/embed.html?share=${token}`);
+  await expect(links).toBeVisible();
+  await viewer.close();
 });
 
 test('a link to a shape opens the map on it: from an address, and in the published map', async ({

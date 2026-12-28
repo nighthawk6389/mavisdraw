@@ -1,0 +1,1 @@
+ALTER TABLE "project_embeds" ADD COLUMN "component_links" boolean DEFAULT false NOT NULL;

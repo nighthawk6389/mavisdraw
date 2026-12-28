@@ -4,8 +4,9 @@ import type {
   PdfExportOptions,
   RenderMode,
 } from '@mavisdraw/types';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFHexString, type PDFPage } from 'pdf-lib';
 import { computeElementsBounds } from './utils/bounds';
+import { LINK_ICON } from './linkIcons.js';
 
 type RenderElementCallback = (
   ctx: CanvasRenderingContext2D,
@@ -21,19 +22,37 @@ const PAGE_SIZES = {
 
 const DEFAULT_PADDING = 40;
 
+/** Somewhere on a page that opens a web page, or another diagram's page in the file. */
+export type PdfLink = {
+  /** Its box, in the diagram's coordinates. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** What it's called, for readers that say so. */
+  name: string;
+  /** Drawn there as a badge: otherwise it's over something that shows it. */
+  badge?: boolean;
+} & ({ url: string } | { diagramId: string });
+
 /**
  * Export diagrams to a PDF Blob.
  *
  * Strategy: Render each diagram to an offscreen canvas (PNG), then embed
- * the images into a PDF document using pdf-lib.
+ * the images into a PDF document using pdf-lib, with the links over them.
  */
 export async function exportToPdf(
   diagrams: Diagram[],
   elementsByDiagram: Map<string, MavisElement[]>,
   options: PdfExportOptions,
   renderElement: RenderElementCallback,
+  /** What opens something on a diagram's page: the last is on top. */
+  linksOf: (diagramId: string) => PdfLink[] = () => [],
 ): Promise<Blob> {
   const pdfDoc = await PDFDocument.create();
+  const pages = new Map<string, PDFPage>();
+  /** Placed once every page is there to go to. */
+  const areas: Array<{ page: PDFPage; link: PdfLink; rect: number[] }> = [];
 
   // Determine which diagrams to include
   const diagramsToExport = options.includeNestedDiagrams
@@ -44,8 +63,10 @@ export async function exportToPdf(
     const elements = (elementsByDiagram.get(diagram.id) ?? []).filter((el) => !el.isDeleted);
     if (elements.length === 0) continue;
 
-    const bounds = computeElementsBounds(elements);
-    if (!bounds || bounds.width === 0 || bounds.height === 0) continue;
+    const drawn = computeElementsBounds(elements);
+    if (!drawn || drawn.width === 0 || drawn.height === 0) continue;
+    const links = linksOf(diagram.id);
+    const bounds = around(drawn, links);
 
     // Determine page dimensions
     let pageWidth: number;
@@ -98,6 +119,7 @@ export async function exportToPdf(
     for (const element of elements) {
       renderElement(ctx, element, options.renderMode);
     }
+    for (const link of links) if (link.badge) drawBadge(ctx, link);
     ctx.restore();
 
     // Convert canvas to PNG
@@ -114,6 +136,30 @@ export async function exportToPdf(
       width: pageWidth,
       height: pageHeight,
     });
+    pages.set(diagram.id, page);
+    for (const link of links) {
+      // (A PDF's heights go up from the foot of the page)
+      const left = offsetX + (link.x - bounds.x) * fitScale;
+      const top = pageHeight - offsetY - (link.y - bounds.y) * fitScale;
+      const rect = [left, top - link.height * fitScale, left + link.width * fitScale, top];
+      areas.push({ page, link, rect });
+    }
+  }
+  for (const { page, link, rect } of areas) {
+    const to = 'url' in link ? undefined : pages.get(link.diagramId);
+    if (!to && !('url' in link)) continue;
+    const goes = to
+      ? { Dest: [to.ref, 'Fit'] }
+      : { A: { Type: 'Action', S: 'URI', URI: ascii((link as { url: string }).url) } };
+    const annotation = pdfDoc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: rect,
+      Border: [0, 0, 0],
+      Contents: PDFHexString.fromText(link.name),
+      ...goes,
+    });
+    page.node.addAnnot(pdfDoc.context.register(annotation));
   }
 
   // If no pages were added, add a blank page
@@ -123,4 +169,46 @@ export async function exportToPdf(
 
   const pdfBytes = await pdfDoc.save();
   return new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+}
+
+/** An address in a PDF: hexadecimal, so nothing in it can end it early. */
+const ascii = (url: string) =>
+  PDFHexString.of(
+    Array.from(new TextEncoder().encode(url), (b) => b.toString(16).padStart(2, '0')).join(''),
+  );
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** What's drawn, with the badges round it. */
+function around(drawn: Box, links: PdfLink[]): Box {
+  const boxes = [drawn, ...links.filter((l) => l.badge)];
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
+}
+
+/** The badge a linked shape has, as SVG files draw it (`svgMarkup.ts`). */
+function drawBadge(ctx: CanvasRenderingContext2D, { x, y, width, height }: Box): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.roundRect(0, 0, width, height, 6);
+  ctx.fillStyle = '#f8f9fb';
+  ctx.fill();
+  ctx.strokeStyle = 'rgb(134 142 150 / 0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.translate(width / 5, height / 5);
+  ctx.scale(0.5, 0.5);
+  ctx.strokeStyle = '#6366f1';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(LINK_ICON));
+  ctx.restore();
 }

@@ -1135,16 +1135,22 @@ export function apiResolveProposal(
 export interface EmbedInfo {
   token: string;
   createdAt: string;
+  /** Readers see the links in components' panels as well as the shapes' own. */
+  componentLinks: boolean;
 }
 
 export function apiGetEmbed(projectId: string): Promise<{ embed: EmbedInfo | null }> {
   return apiFetch(`/api/projects/${projectId}/embed`);
 }
 
-export function apiPublishEmbed(projectId: string, rotate = false): Promise<{ embed: EmbedInfo }> {
+/** Publish it, give it a new link (`rotate`), or change what it shows. */
+export function apiPublishEmbed(
+  projectId: string,
+  options: { rotate?: boolean; componentLinks?: boolean } = {},
+): Promise<{ embed: EmbedInfo }> {
   return apiFetch(`/api/projects/${projectId}/embed`, {
     method: 'POST',
-    body: JSON.stringify({ rotate }),
+    body: JSON.stringify(options),
   });
 }
 

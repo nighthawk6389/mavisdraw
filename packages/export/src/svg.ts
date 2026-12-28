@@ -1,6 +1,5 @@
 import type { MavisElement, SvgExportOptions } from '@mavisdraw/types';
-import type { CanvasStyle } from './canvasStyle.js';
-import { renderSvgMarkup, type MeasureWords } from './svgMarkup.js';
+import { renderSvgMarkup, type SvgMarkupOptions } from './svgMarkup.js';
 
 /**
  * Export elements as the text of an SVG file.
@@ -14,20 +13,15 @@ export function exportToSvg(
   elements: MavisElement[],
   options: SvgExportOptions,
   backgroundColor?: string,
-  /** The names of what's in a nested diagram, for its card. */
-  contentsOf?: (diagramId: string) => string[],
-  look: CanvasStyle = 'paper',
-  /** How wide words are: in a browser, as they're drawn there. */
-  measure?: MeasureWords,
+  /** What's not in the elements: how they look here, what's nested, their components' links. */
+  extras: Pick<SvgMarkupOptions, 'contentsOf' | 'look' | 'measure' | 'links' | 'linksOf'> = {},
 ): string {
   return renderSvgMarkup(elements, {
     padding: options.padding,
     renderMode: options.renderMode,
     background: options.includeBackground && !!backgroundColor,
     backgroundColor,
-    contentsOf,
-    look,
-    measure,
     links: true,
+    ...extras,
   });
 }

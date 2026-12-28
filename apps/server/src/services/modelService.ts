@@ -54,6 +54,18 @@ export async function loadStoredModel(
   };
 }
 
+/** The project's components that have links in their panels, and those. */
+export async function loadLinkedComponents(
+  projectId: string,
+): Promise<Array<Pick<StoredComponent, 'id' | 'links'>>> {
+  return db
+    .select({ id: modelComponents.id, links: modelComponents.links })
+    .from(modelComponents)
+    .where(
+      and(eq(modelComponents.projectId, projectId), sql`${modelComponents.links} <> '[]'::jsonb`),
+    );
+}
+
 export async function getProjectModel(
   project: ProjectRef,
   documents: Map<string, Document>,

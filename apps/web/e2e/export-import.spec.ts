@@ -4,6 +4,7 @@ import { deflateRawSync } from 'zlib';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 import { choose } from './helpers/select';
 import { fromMore } from './helpers/topBar';
+import { pdfLinks } from './helpers/pdf';
 
 function toolButton(page: Page, titlePrefix: string) {
   return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
@@ -129,6 +130,18 @@ test.describe('Export Dialog', () => {
     await dialog.getByRole('button', { name: 'Next page' }).click();
     await expect(pageName).toHaveText('Page 2 of 2: Checkout Backend');
     expect(await drawing()).toContain('gRPC');
+    // In the file, pressing the nested system goes to its page
+    const pdfOf = async () => {
+      const saving = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+      const pdf = fs.readFileSync((await (await saving).path())!);
+      await page.keyboard.press('Control+Shift+E');
+      return pdf;
+    };
+    expect(pdfLinks(await pdfOf())).toEqual(['page']);
+    await nested.uncheck();
+    expect(pdfLinks(await pdfOf())).toEqual([]);
+    // (Opened again, it starts from everything)
     await nested.uncheck();
     await expect(pageName).toHaveCount(0);
     expect(await drawing()).toContain('Web App');

@@ -159,15 +159,59 @@ g.portal:focus {
   outline: none;
 }
 
-a.link {
+a.link,
+g.links {
   cursor: pointer;
 }
 
+g.links:focus {
+  outline: none;
+}
+
 a.link:hover rect,
-a.link:focus-visible rect {
+a.link:focus-visible rect,
+g.links:hover rect,
+g.links:focus-visible rect,
+g.links[aria-expanded='true'] rect {
   stroke: var(--accent);
   stroke-opacity: 1;
   stroke-width: 2;
+}
+
+/* What a shape's badge opens when it has several links */
+.link-list {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 4px;
+  max-width: 240px;
+  max-height: 60%;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  cursor: default;
+  touch-action: auto;
+}
+
+.link-list a {
+  display: block;
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.link-list a:hover,
+.link-list a:focus-visible {
+  background: var(--bar);
+  color: var(--accent);
 }
 
 /* The shape a link went to: a ring that shows where to look, then goes */

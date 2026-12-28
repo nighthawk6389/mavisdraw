@@ -72,9 +72,22 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
 
   const publish = (rotate: boolean) =>
     run(async () => {
-      const { embed } = await apiPublishEmbed(projectId, rotate);
+      const { embed } = await apiPublishEmbed(projectId, { rotate });
       setEmbed(embed);
       if (rotate) toast('New embed link: the old one no longer works', 'success');
+    });
+
+  const showComponentLinks = (componentLinks: boolean) =>
+    run(async () => {
+      // As it's pressed; back to what it was if that didn't work
+      const before = embed;
+      setEmbed((now) => now && { ...now, componentLinks });
+      try {
+        setEmbed((await apiPublishEmbed(projectId, { componentLinks })).embed);
+      } catch (err) {
+        setEmbed(before);
+        throw err;
+      }
     });
 
   const unpublish = () =>
@@ -143,6 +156,16 @@ export default function EmbedSection({ projectId }: { projectId: string }) {
       <p className="mb-2 text-xs text-ui-warning">
         Published: anyone with the link can view every level of this map.
       </p>
+      <label className="mb-2 flex items-center gap-2 text-xs text-ui-fg">
+        <input
+          type="checkbox"
+          checked={embed.componentLinks}
+          disabled={busy}
+          onChange={(e) => void showComponentLinks(e.target.checked)}
+          className="rounded"
+        />
+        Show the links in components’ panels too
+      </label>
       <div
         className="mb-2 flex overflow-hidden rounded border border-ui-border-strong text-xs"
         role="tablist"

@@ -19,6 +19,11 @@ the token (old embeds and images stop working); **Unpublish** withdraws it every
 - Viewer: `&d=<diagramId>` opens a nested diagram first; `&theme=light|dark` (default: the reader's
   system setting); `&style=sketchy` for the hand-drawn look (default: clean, as the editor shows a
   map); `&look=board` for white cards on a grey board (default: ink on paper).
+- **Show the links in components' panels too** (in the dialog): a shape's badge also opens the links
+  kept in its component's panel, a runbook or a dashboard, say; a shape with several lists them. On
+  for what you publish from now on; an embed published before this was here shows only the shapes'
+  own links until you tick it. Changing it keeps the address. View-only share links always show
+  them.
 - Image: `?d=<diagramId>`, `?theme=dark`, `?style=clean|sketchy` (default: clean),
   `?look=paper|board` (default: paper).
 

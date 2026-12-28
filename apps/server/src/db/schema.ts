@@ -606,6 +606,11 @@ export const projectEmbeds = pgTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     /** The capability in the public URL; rotating it breaks old links. */
     token: text('token').notNull(),
+    /**
+     * Whether it shows the links in components' panels too. Not for embeds
+     * from before there was a choice: they never did.
+     */
+    componentLinks: boolean('component_links').notNull().default(false),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

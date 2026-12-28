@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { MavisElement, PortalElement } from '@mavisdraw/types';
+import type { MavisElement, ModelLink, PortalElement } from '@mavisdraw/types';
+import { linksByShape } from '@mavisdraw/llm';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 import { renderSvgMarkup } from '@mavisdraw/export/svg-markup';
 import { requireAuth } from '../middleware/auth.js';
@@ -15,11 +16,15 @@ import {
   getElementsOf,
 } from '../services/diagramService.js';
 import { getEmbed, publishEmbed, resolveEmbed, unpublishEmbed } from '../services/embedService.js';
+import { loadLinkedComponents } from '../services/modelService.js';
 import { resolveViewLink } from '../services/sharingService.js';
 import { loadedRoom } from '../ws/hocuspocus.js';
 import { readLiveElements } from '../ws/ydocElements.js';
 
-const publishSchema = z.object({ rotate: z.boolean().optional() });
+const publishSchema = z.object({
+  rotate: z.boolean().optional(),
+  componentLinks: z.boolean().optional(),
+});
 const svgQuerySchema = z.object({
   d: z.string().max(64).optional(),
   theme: z.enum(['light', 'dark']).optional(),
@@ -104,7 +109,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
     if (!(await canPublish(id, request.user!.userId))) {
       return reply.code(403).send({ error: 'Only owners and admins can publish embeds' });
     }
-    const embed = await publishEmbed(id, request.user!.userId, parsed.data.rotate ?? false);
+    const embed = await publishEmbed(id, request.user!.userId, parsed.data);
     return reply.code(201).send({ embed });
   });
 
@@ -119,10 +124,10 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
 
   // ── Public, read-only (the token is the key) ──────────────
 
-  type ViewedProject = NonNullable<Awaited<ReturnType<typeof resolveEmbed>>>;
+  type ViewedProject = { id: string; rootDiagramId: string | null; componentLinks: boolean };
 
   /** A project's levels, by title: what a read-only viewer needs to find its way. */
-  const outline = async (project: ViewedProject) => ({
+  const outline = async (project: Pick<ViewedProject, 'id' | 'rootDiagramId'>) => ({
     rootDiagramId: project.rootDiagramId,
     diagrams: (await getDiagramSummaries(project.id)).map((d) => ({
       id: d.id,
@@ -155,6 +160,10 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
   /** A diagram as the read-only viewer draws it: its shapes and nothing about anyone. */
   const forViewer = async (found: NonNullable<Awaited<ReturnType<typeof viewedDiagram>>>) => {
     const elements = await found.elements();
+    // The links in components' panels, on their shapes (as in the editor)
+    const links: Record<string, ModelLink[]> = found.project.componentLinks
+      ? linksByShape(elements, await loadLinkedComponents(found.project.id))
+      : {};
     return {
       id: found.diagram.id,
       title: found.diagram.title,
@@ -162,6 +171,7 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       viewBackgroundColor: found.diagram.viewBackgroundColor,
       elements,
       contents: await nestedContents(found.project.id, elements),
+      links,
     };
   };
 
@@ -315,7 +325,8 @@ export async function embedRoutes(app: FastifyInstance): Promise<void> {
       const { token, diagramId } = request.params as { token: string; diagramId: string };
       const link = await resolveViewLink(token);
       if (link.status !== 'ok') return refusal(reply, link.status);
-      const found = await viewedDiagram(link.project, diagramId);
+      // Whoever has the link sees the map as someone who can look at it does
+      const found = await viewedDiagram({ ...link.project, componentLinks: true }, diagramId);
       if (!found) return refusal(reply, 'unknown');
       return reply.header('Cache-Control', 'no-store').send({ diagram: await forViewer(found) });
     },

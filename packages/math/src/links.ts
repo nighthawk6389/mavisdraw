@@ -75,6 +75,21 @@ export function linkName(url: string): string {
 /** The badge a linked shape has: its size, and its centre from the top right corner. */
 export const LINK_BADGE = { size: 20, right: 18, above: 14 } as const;
 
+/**
+ * Where the badges of a shape go in a file, which can't list its links as the
+ * editor does: from its top right corner leftwards, a badge each, and on
+ * above them when its edge is full. Their centres, from that corner.
+ */
+export function badgeSpots(count: number, width: number): Array<[dx: number, dy: number]> {
+  const { size, right, above } = LINK_BADGE;
+  const step = size + 2;
+  const across = Math.max(1, Math.floor((width - right - size / 2) / step) + 1);
+  return Array.from({ length: count }, (_, i) => [
+    -right - (i % across) * step,
+    -above - Math.floor(i / across) * step,
+  ]);
+}
+
 /** Between a connector, or its label, and its badge. */
 const CONNECTOR_GAP = 6;
 

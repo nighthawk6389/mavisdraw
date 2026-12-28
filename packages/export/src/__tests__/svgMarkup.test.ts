@@ -509,9 +509,70 @@ describe('links on shapes', () => {
     const turned = renderSvgMarkup([linked('https://acme.com', { angle: Math.PI / 2 })], {
       links: true,
     });
-    const [shapeTurn, badgeTurn] = [...turned.matchAll(/rotate\((-?[\d.]+)\)/g)].map((m) => +m[1]);
-    expect(shapeTurn).toBeCloseTo(90, 0);
-    expect(badgeTurn).toBe(-shapeTurn);
+    // (The shape, then its badge: turned with it to its corner, and back upright there)
+    const turns = [...turned.matchAll(/rotate\((-?[\d.]+)\)/g)].map((m) => +m[1]);
+    expect(turns[0]).toBeCloseTo(90, 0);
+    expect(turns.slice(1)).toEqual([turns[0], -turns[0]]);
+  });
+
+  describe('of the component it shows', () => {
+    const LINKS = [
+      { label: 'Runbook', url: 'https://acme.com/runbook' },
+      { label: 'On call "24/7"', url: 'https://acme.com/oncall' },
+      { label: 'Bad', url: 'javascript:alert(1)' },
+    ];
+    const linksOf = (id: string) => (id === 'l' ? LINKS : []);
+    const opens = (svg: string) =>
+      [...svg.matchAll(/<a [^>]*href="([^"]*)"[^>]*aria-label="([^"]*)"/g)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    const plain = linked('', { link: undefined });
+
+    it('are a badge each in a file, side by side, by the names they have', () => {
+      const svg = renderSvgMarkup([plain], { links: true, linksOf });
+      expect(opens(svg)).toEqual([
+        ['https://acme.com/runbook', 'Open Runbook'],
+        ['https://acme.com/oncall', 'Open On call &quot;24/7&quot;'],
+      ]);
+      expect(svg).toContain('<title>Runbook</title>');
+      expect(svg).not.toContain('javascript');
+      const at = [...svg.matchAll(/<\/title><g transform="translate\((\S+) (\S+)\)/g)];
+      expect(at.map((m) => [+m[1], +m[2]])).toEqual([
+        [plain.width - 18, -14],
+        [plain.width - 40, -14],
+      ]);
+      // Only where links are asked for
+      expect(renderSvgMarkup([plain], { linksOf })).not.toContain('<a ');
+    });
+
+    it('go on above when the shape is too narrow, with room for them', () => {
+      const narrow = linked('https://acme.com', { width: 40, x: 0, y: 0 });
+      const svg = renderSvgMarkup([narrow], { links: true, linksOf, padding: 0 });
+      expect(opens(svg)[0]).toEqual(['https://acme.com/', 'Open acme.com']);
+      const at = [...svg.matchAll(/<\/title><g transform="translate\((\S+) (\S+)\)/g)];
+      expect(at.map((m) => [+m[1], +m[2]])).toEqual([
+        [22, -14],
+        [22, -36],
+        [22, -58],
+      ]);
+      expect(/viewBox="0 (\S+)/.exec(svg)?.[1]).toBe('-69');
+    });
+
+    it('are one badge that a viewer lists them from, the shape’s own first and once', () => {
+      const shape = linked('https://acme.com/oncall');
+      const svg = renderSvgMarkup([shape], { links: true, portalHooks: true, linksOf });
+      expect(svg.match(/<rect [^>]*rx="6"/g)).toHaveLength(1);
+      expect(svg).toContain('<g class="links" data-count="2">');
+      expect(opens(svg).map(([, name]) => name)).toEqual(['Open acme.com/oncall', 'Open Runbook']);
+    });
+
+    it('are over every shape, not under the ones drawn later', () => {
+      const over = el({ ...(rect as unknown as Record<string, unknown>), id: 'over' });
+      const svg = renderSvgMarkup([plain, over], { links: true, linksOf });
+      expect(svg.indexOf('<a ')).toBeGreaterThan(svg.lastIndexOf('</rect>'));
+      expect(svg.slice(svg.indexOf('</a>', svg.lastIndexOf('<a ')))).toMatch(/^<\/a><\/g><\/svg>$/);
+    });
   });
 });
 

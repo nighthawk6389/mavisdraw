@@ -5,6 +5,7 @@ import type {
   MavisElement,
   ModelComponent,
   ModelComponentKind,
+  ModelLink,
   ModelRelationship,
   PortalElement,
   ProjectModel,
@@ -51,6 +52,24 @@ export function componentKeyOf(el: MavisElement, byId: Map<string, MavisElement>
   if (el.isDeleted || !canShowComponent(el)) return null;
   if (el.componentId) return el.componentId;
   return getGivenLabel(el, byId) ? el.id : null;
+}
+
+/**
+ * The links of the components these shapes show (from their panels), by
+ * shape: for a picture of a diagram, which is drawn without the model.
+ */
+export function linksByShape(
+  elements: MavisElement[],
+  components: Array<Pick<StoredComponent, 'id' | 'links'>>,
+): Record<string, ModelLink[]> {
+  const linked = new Map(components.map((c) => [c.id, c.links ?? []]));
+  const byId = new Map(elements.map((el) => [el.id, el]));
+  return Object.fromEntries(
+    elements.flatMap((el) => {
+      const links = linked.get(componentKeyOf(el, byId) ?? '');
+      return links?.length ? [[el.id, links]] : [];
+    }),
+  );
 }
 
 function defaultKind(el: MavisElement): ModelComponentKind {

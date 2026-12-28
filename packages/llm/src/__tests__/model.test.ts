@@ -7,6 +7,7 @@ import {
   dependenciesOf,
   dependentsOf,
   descendantsOf,
+  linksByShape,
   possibleDuplicates,
   renameEdits,
   undrawnOn,
@@ -406,6 +407,41 @@ describe('renaming', () => {
 
   it('leaves labels that already say so alone', () => {
     expect(renameEdits(shopScene(), 'c-api', 'API')).toEqual({ elements: [], diagrams: [] });
+  });
+});
+
+describe('links by shape', () => {
+  it('gives every shape of a component its links, and other shapes none', () => {
+    const shape = (id: string, componentId?: string) =>
+      ({
+        ...base,
+        id,
+        type: 'rectangle',
+        diagramId: 'root',
+        componentId,
+      }) as unknown as MavisElement;
+    const links = [{ label: 'Runbook', url: 'https://wiki.example/api' }];
+    const label = {
+      ...base,
+      id: 'l3',
+      type: 'text',
+      diagramId: 'root',
+      text: 'Ledger',
+      containerId: 's3',
+    } as unknown as MavisElement;
+    const named = { ...shape('s3'), boundElements: [{ id: 'l3', type: 'text' }] } as MavisElement;
+    expect(
+      linksByShape(
+        [shape('s1', 'api'), shape('s2', 'api'), named, label, shape('s4', 'bare'), shape('s5')],
+        // (A shape never joined to another is its component's id)
+        [
+          { id: 'api', links },
+          { id: 's3', links },
+          { id: 'bare', links: [] },
+          { id: 's5', links },
+        ],
+      ),
+    ).toEqual({ s1: links, s2: links, s3: links });
   });
 });
 

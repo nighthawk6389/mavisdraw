@@ -27,6 +27,8 @@ import {
 } from '@mavisdraw/compat';
 import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
 import { useModelStore } from '../../stores/modelStore';
+import { componentLinks } from '../../editor/links';
+import { pdfLinks, withComponentLink } from './exportLinks';
 import { downloadBlob } from '../../utils/download';
 import type { ExportFormat } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
@@ -128,6 +130,9 @@ export default function ExportDialog() {
       const diagramById = new Map(diagrams.map((d) => [d.id, d]));
       const levelDiagrams = levels.flatMap((id) => diagramById.get(id) ?? []);
       const levelElements = allElements.filter((el) => inLevels.has(el.diagramId));
+      const ofComponents = componentLinks(useModelStore.getState().model);
+      const linked = (els: typeof allElements) =>
+        els.map((el) => withComponentLink(el, ofComponents));
       // For what has no pages: one under another
       const stacked = () =>
         stackLevels(levels, levelElements, (id) => diagramById.get(id)?.title ?? '');
@@ -160,14 +165,19 @@ export default function ExportDialog() {
             includeNestedDiagrams: includeNested,
             renderMode,
             padding: 20,
-          }, includeBackground ? lookBackground : undefined, (id) => portalContents(elementsMap, id), look, measureWords);
+          }, includeBackground ? lookBackground : undefined, {
+            contentsOf: (id) => portalContents(elementsMap, id),
+            linksOf: (id) => ofComponents.get(id) ?? [],
+            look,
+            measure: measureWords,
+          });
           const blob = new Blob([svgString], { type: 'image/svg+xml' });
           downloadBlob(blob, `${filename}.svg`);
           break;
         }
 
         case 'excalidraw': {
-          const excFile = exportToExcalidraw(stacked(), {
+          const excFile = exportToExcalidraw(linked(stacked()), {
             viewBackgroundColor: '#ffffff',
             gridSize: 20,
           });
@@ -180,7 +190,7 @@ export default function ExportDialog() {
 
         case 'drawio': {
           const elementsByDiagram = new Map<string, typeof currentElements>();
-          for (const el of currentElements) {
+          for (const el of linked(currentElements)) {
             const arr = elementsByDiagram.get(el.diagramId) ?? [];
             arr.push(el);
             elementsByDiagram.set(el.diagramId, arr);
@@ -215,7 +225,7 @@ export default function ExportDialog() {
         case 'mermaid': {
           // From this level down (the whole map from the top), nested systems as subgraphs
           const elementsByDiagram = new Map<string, typeof allElements>();
-          for (const el of levelElements) {
+          for (const el of linked(levelElements)) {
             const arr = elementsByDiagram.get(el.diagramId) ?? [];
             arr.push(el);
             elementsByDiagram.set(el.diagramId, arr);
@@ -276,6 +286,9 @@ export default function ExportDialog() {
             ...d,
             viewBackgroundColor: lookBackground,
           }));
+          const pages = new Map(
+            (includeNested ? ordered : ordered.slice(0, 1)).map((d) => [d.id, d.title || 'Untitled']),
+          );
           const blob = await exportToPdf(
             ordered,
             elementsByDiagram,
@@ -289,6 +302,7 @@ export default function ExportDialog() {
               pageSize: 'auto',
             },
             (ctx, element, mode) => renderer.renderElement(ctx, element, mode),
+            (id) => pdfLinks(id, elementsMap, ofComponents, pages),
           );
           downloadBlob(blob, `${filename}.pdf`);
           break;
@@ -349,6 +363,7 @@ export default function ExportDialog() {
       (id) => names.get(id) ?? '',
     );
     if (drawn.length === 0) return null;
+    const ofComponents = componentLinks(useModelStore.getState().model);
     const svg = exportToSvg(
       drawn,
       {
@@ -360,14 +375,20 @@ export default function ExportDialog() {
         padding: 20,
       },
       includeBackground ? lookBackground : undefined,
-      (id) => portalContents(useElementsStore.getState().elements, id),
-      look,
-      measureWords,
+      {
+        contentsOf: (id) => portalContents(useElementsStore.getState().elements, id),
+        // (A PNG has nothing to press)
+        links: format !== 'png',
+        linksOf: (id) => ofComponents.get(id) ?? [],
+        look,
+        measure: measureWords,
+      },
     );
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }, [
     showExportDialog,
     isImage,
+    format,
     includeBackground,
     renderMode,
     levels,

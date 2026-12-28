@@ -4,12 +4,14 @@ import type {
   ImageElement,
   LinearElement,
   MavisElement,
+  ModelLink,
   PortalElement,
   RectangleElement,
   TableElement,
   TextElement,
 } from '@mavisdraw/types';
 import {
+  badgeSpots,
   cellBox,
   cellFill,
   cellSpace,
@@ -41,6 +43,7 @@ import {
   linkInk,
   linkName,
   parseLink,
+  webLink,
   pointAlongPolyline,
   routeElbow,
   type ElementLink,
@@ -61,6 +64,7 @@ import {
   type CanvasStyle,
 } from './canvasStyle.js';
 import { computeElementsBounds } from './utils/bounds.js';
+import { LINK_ICON, LIST_ICON } from './linkIcons.js';
 
 export { computeElementsBounds };
 import {
@@ -111,6 +115,12 @@ export interface SvgMarkupOptions {
    * to go for them.
    */
   links?: boolean;
+  /**
+   * With `links`: those of the component a shape shows (from its panel), by
+   * the shape's id. A shape with several has a badge for each, or, with
+   * `portalHooks`, one for a viewer to list them from (`g.links`).
+   */
+  linksOf?: (elementId: string) => ModelLink[];
   /** How wide words are, where there are fonts to tell (else an estimate): lines break there. */
   measure?: MeasureWords;
   /** Cap the width attribute (the drawing scales down; viewBox is unchanged). */
@@ -208,6 +218,7 @@ interface Ctx {
   gen: ReturnType<typeof rough.generator> | null;
   portalHooks: boolean;
   links: boolean;
+  linksOf: (elementId: string) => ModelLink[];
   look: CanvasStyle;
   theme: 'light' | 'dark';
   measure: MeasureWords;
@@ -478,10 +489,16 @@ function icon(el: MavisElement, ctx: Ctx): string {
   );
 }
 
-/** Where the shape's link goes, as attributes of its `<a>`; null when it has none to show here. */
-function linkTarget(el: MavisElement, ctx: Ctx): string | null {
-  const link = el.link ? parseLink(el.link) : null;
-  return link && linkAttributes(link, ctx);
+/** Where a shape's links go, each as its `<a>` begins: its own, then its component's. */
+function linkTargets(el: MavisElement, ctx: Ctx): string[] {
+  if (!ctx.links) return [];
+  const own = el.link ? parseLink(el.link) : null;
+  const opens = own && linkAttributes(own, ctx);
+  const theirs = ctx.linksOf(el.id).flatMap(({ label, url }) => {
+    const goes = webLink(url);
+    return goes && !(own?.kind === 'web' && own.url === goes) ? [webAttributes(goes, label)] : [];
+  });
+  return opens ? [opens, ...theirs] : theirs;
 }
 
 function linkAttributes(link: ElementLink, ctx: Ctx): string | null {
@@ -491,43 +508,64 @@ function linkAttributes(link: ElementLink, ctx: Ctx): string | null {
     const shape = link.shape ? ` data-shape="${escapeXml(link.shape)}"` : '';
     return `data-diagram="${escapeXml(link.id)}"${shape}`;
   }
-  return (
-    `href="${escapeXml(link.url)}" target="_blank" rel="noopener noreferrer" ` +
-    `aria-label="${escapeXml(`Open ${linkName(link.url)}`)}"`
-  );
+  return webAttributes(link.url);
 }
 
-/** The badge that opens a shape's link, above its top right corner as in the editor. */
-function linkBadge(el: MavisElement, ctx: Ctx): string {
-  const target = linkTarget(el, ctx);
-  if (!target) return '';
-  const { size, right, above } = LINK_BADGE;
-  let [x, y] = [num(el.width) - right, -above];
-  if (el.type === 'line' || el.type === 'arrow') {
-    const connector = el as LinearElement;
-    const [ox, oy] = [num(el.x), num(el.y)];
-    const [mx, my] = connectorMidpoint(connector, ctx);
-    const label = el.boundElements
-      ?.map((b) => ctx.byId.get(b.id))
-      .find((t): t is TextElement => t?.type === 'text');
-    const route = routeOf(connector, ctx).map(([px, py]) => [num(px), num(py)] as const);
-    const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label, ctx) : null);
-    [x, y] = [at.x + at.dx, at.y + at.dy];
-  }
-  // Upright, however the shape is turned
+const webAttributes = (url: string, name?: string): string =>
+  `href="${escapeXml(url)}" target="_blank" rel="noopener noreferrer" ` +
+  `aria-label="${escapeXml(`Open ${name?.trim() || linkName(url)}`)}"`;
+
+/** A badge round `[x, y]`, upright however its shape is turned. */
+function badge(el: MavisElement, [x, y]: [number, number], icon: string, ctx: Ctx): string {
+  const { size } = LINK_BADGE;
   const upright = num(el.angle) ? ` rotate(${num((-num(el.angle) * 180) / Math.PI)})` : '';
   const at = `translate(${num(x)} ${num(y)})${upright} translate(${-size / 2} ${-size / 2})`;
   return (
-    `<a class="link" ${target}><g transform="${at}">` +
+    `<g transform="${at}">` +
     `<rect width="${size}" height="${size}" rx="6" fill="${ctx.pal.portalFill}" stroke="#868e96" stroke-opacity="0.5" />` +
-    `<path transform="translate(4 4) scale(0.5)" d="${LINK_ICON}" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` +
-    '</g></a>'
+    `<path transform="translate(4 4) scale(0.5)" d="${icon}" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` +
+    '</g>'
   );
 }
 
-/** Lucide's "link". */
-const LINK_ICON =
-  'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71';
+/**
+ * What opens a shape's links, above its top right corner as in the editor,
+ * over everything else. Several: a badge each, named when it's pointed at;
+ * for a viewer, one with the links in it, for it to list.
+ */
+function linkBadges(el: MavisElement, targets: string[], ctx: Ctx): string {
+  const title = (target: string) => {
+    const name = /aria-label="Open ([^"]*)"/.exec(target)?.[1];
+    return name ? `<title>${name}</title>` : '';
+  };
+  const several = targets.length > 1 && ctx.portalHooks;
+  const spots = several ? badgeSpots(1, 0) : badgeSpots(targets.length, num(el.width));
+  const at = (i: number): [number, number] => {
+    if (el.type !== 'line' && el.type !== 'arrow')
+      return [num(el.width) + spots[i][0], spots[i][1]];
+    const spot = connectorBadgeAt(el as LinearElement, ctx);
+    return [spot[0] + spots[i][0] - spots[0][0], spot[1]];
+  };
+  const badges = several
+    ? `<g class="links" data-count="${targets.length}">${badge(el, at(0), LIST_ICON, ctx)}` +
+      `<g display="none">${targets.map((t) => `<a class="link" ${t} />`).join('')}</g></g>`
+    : targets
+        .map((t, i) => `<a class="link" ${t}>${title(t)}${badge(el, at(i), LINK_ICON, ctx)}</a>`)
+        .join('');
+  return `<g transform="${transform(el)}">${badges}</g>`;
+}
+
+/** Beside a connector's label, or where one would be, from the connector's own corner. */
+function connectorBadgeAt(connector: LinearElement, ctx: Ctx): [number, number] {
+  const [ox, oy] = [num(connector.x), num(connector.y)];
+  const [mx, my] = connectorMidpoint(connector, ctx);
+  const label = connector.boundElements
+    ?.map((b) => ctx.byId.get(b.id))
+    .find((t): t is TextElement => t?.type === 'text');
+  const route = routeOf(connector, ctx).map(([px, py]) => [num(px), num(py)] as const);
+  const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label, ctx) : null);
+  return [at.x + at.dx, at.y + at.dy];
+}
 
 /** A curved connector's stretches, out of the sides its shapes have where they are. */
 function curveOf(el: LinearElement, ctx: Ctx): CurveSegment[] {
@@ -985,6 +1023,7 @@ export function renderSvgMarkup(
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
     links: !!options.links,
+    linksOf: options.linksOf ?? (() => []),
     look,
     theme,
     measure: options.measure ?? approxWidth,
@@ -994,8 +1033,15 @@ export function renderSvgMarkup(
 
   const bounds = computeElementsBounds(live);
   // Room above for the badges of the topmost shapes, when the margin has none
-  const badge = LINK_BADGE.above + LINK_BADGE.size / 2 + 1;
-  const above = live.some((el) => linkTarget(el, ctx)) ? Math.max(padding, badge) : padding;
+  let badges = '';
+  let above = padding;
+  for (const el of live) {
+    const targets = linkTargets(el, ctx);
+    if (targets.length === 0) continue;
+    badges += linkBadges(el, targets, ctx);
+    const spots = badgeSpots(ctx.portalHooks ? 1 : targets.length, num(el.width));
+    above = Math.max(above, LINK_BADGE.size / 2 + 1 - spots[spots.length - 1][1]);
+  }
   const x = num((bounds?.x ?? 0) - padding);
   const y = num((bounds?.y ?? 0) - above);
   const w = num((bounds?.width ?? 200) + padding * 2);
@@ -1029,7 +1075,6 @@ export function renderSvgMarkup(
         (form && shadowed.has(el.id) ? `<g filter="url(#${SHADOW_ID})">${form}</g>` : form) +
         icon(el, ctx);
       if (!drawing) return '';
-      const inner = drawing + linkBadge(el, ctx);
       const opacity = num(el.opacity);
       const attrs = [`transform="${transform(el)}"`];
       if (opacity < 100) attrs.push(`opacity="${num(opacity / 100)}"`);
@@ -1041,7 +1086,7 @@ export function renderSvgMarkup(
           'class="portal"',
         );
       }
-      return `<g ${attrs.join(' ')}>${inner}</g>`;
+      return `<g ${attrs.join(' ')}>${drawing}</g>`;
     })
     .join('');
 
@@ -1054,6 +1099,7 @@ export function renderSvgMarkup(
     shadow +
     background +
     body +
+    badges +
     '</svg>'
   );
 }
