@@ -215,6 +215,7 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
 | `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
 | `Tab` while writing on a sticky note | Another note beside it |
+| `Tab` / `Enter` in a table's cell | The next cell / the one below; past the last one, a new row (`Shift+Enter`: a new line in the cell) |
 | `Mod+B` `Mod+I` `Mod+U` | Bold, italic, underline: while writing, or the selection's text (colours and marker pens are in the bar above it) |
 | `T`, then click or drag | Text as wide as its words, or a box they wrap in |
 | `Mod+Shift+8` `Mod+Shift+7` | Bulleted, numbered list (or start a line with `- ` or `1. `; `Tab` nests an item) |
@@ -231,6 +232,16 @@ New accounts land on **Map your system in minutes**: map a repository, explore a
 shop, three levels deep), or start from a template. **New Project** offers the same templates —
 C4, microservices, AWS web app, event-driven, data pipeline, SaaS platform — each a nested map you
 can drill into. On an empty map, the bar at the bottom (or ⌘K → *Insert a template…*) adds one.
+
+### Tables
+
+The **table button** in the toolbar draws one: click for three columns and three rows, or drag for as
+many as fit. Click the table, then a cell, and type. Drag the lines between columns and rows to size
+them (double-click fits a column to its words), the grips to reorder them, and use the **+** between
+or after them to add more; right-click has the rest, titles along the top or down the side included.
+A cell has its own colour, alignment and text formatting. Copy cells from Excel or Google Sheets and
+paste them into a table, or onto the canvas for a new one. Two people can fill in one table at once.
+Tables go to and from draw.io and Markdown, and are drawn in every picture and embed.
 
 ### Architecture shapes, patterns and icons
 

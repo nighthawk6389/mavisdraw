@@ -261,11 +261,19 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 Hands-on review of a production build: sign-up, sample, templates, drawing, every panel, phone/tablet/laptop, two people, sharing, presenting, plus measurements. Everything found broken or below par is fixed; what's left is what people expect and don't find.
 
-**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), ~~bold/italic/lists in text~~ (done: `Mod+B`, `Mod+I`, `Mod+Shift+8`/`7`, or `- ` at the start of a line; `packages/math/src/richText.ts`), tables and swimlanes (not done: both need shapes made of cells that resize, reorder and hold other shapes; grouped boxes would only look like one).
+**Missing that people expect**: ~~sticky notes, frames~~ (done: `N` and `F`; a frame's contents are whatever sits on it, `packages/math/src/frames.ts`), ~~links on shapes~~ (done: `Mod+Alt+K`; a web page or another diagram, `packages/math/src/links.ts`), ~~bold/italic/lists in text~~ (done: `Mod+B`, `Mod+I`, `Mod+Shift+8`/`7`, or `- ` at the start of a line; `packages/math/src/richText.ts`), ~~tables~~ (done: rows, columns and cells by id, `packages/math/src/tables.ts`), swimlanes (not done: lanes that resize, reorder and hold other shapes; a table's rows and columns are the start of it).
+
+**Tables, still to do**:
+
+- **Cells can't be merged**, and a table can't be turned (`packages/types/src/elements.ts`, `TableElement`): a draw.io table with merged cells comes in with them apart (`packages/compat/src/drawio/tables.ts`).
+- **A shape can't be put in a cell** (it only sits on top, and doesn't move with the table).
+- **A proposal can't add or change a table** (`apps/server/src/services/mapDiff.ts` says so in its notes); a new map an agent uploads can have them.
+- **Formats inside a cell aren't written to Markdown** (`packages/llm/src/serialize.ts`), as a label's aren't; they're read from it.
+- **HTML tables in draw.io labels** (an entity drawn as one box with a `<table>` in it) come in as text, not a table (`packages/compat/src/html.ts`).
 
 **Second pass (2026-12-27)**, on feel: arrows stay where they're dropped, and on the spot of a shape they're dropped on; a toolbar by the selection with the common changes; general shapes and arrowheads; text boxes, underline, colours, marker pens and two more fonts; notes stay paper in the dark. Left over:
 
-- **A marker pen in SVG exports and README images** has a soft, uneven edge: it's a wide outline of the letters, because nothing there can measure words (`lineSpans` in `packages/export/src/svgMarkup.ts`). The canvas and PNG draw a straight band.
+- **A marker pen in SVG exports and README images** has a soft, uneven edge: it's a wide outline of the letters, because README images and embeds can't measure words (`lineSpans` in `packages/export/src/svgMarkup.ts`). The canvas and PNG draw a straight band.
 - **Mermaid's newer shape syntax** (`A@{ shape: cyl }`) isn't read on import; the older brackets are (`packages/compat/src/mermaid`).
 
 **Text formatting, still to do**:
