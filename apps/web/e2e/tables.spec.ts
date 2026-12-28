@@ -39,6 +39,9 @@ const words = async (page: Page, of?: Table) => {
 const widths = async (page: Page) =>
   inOrder((await table(page)).columns).map((c) => Math.round(c.size));
 
+/** So long that the next click isn't the second of a double-click (500 ms in InteractionManager). */
+const pause = (page: Page) => page.waitForTimeout(700);
+
 async function at(page: Page, x: number, y: number) {
   const box = (await page.locator('canvas').last().boundingBox())!;
   return [box.x + x, box.y + y] as const;
@@ -148,12 +151,11 @@ test.describe('Tables', () => {
     await page.mouse.click(...ada);
     await expect(grip(page, 'Move the table')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Clear cell', exact: true })).toHaveCount(0);
-    // (Slower than a double-click)
-    await page.waitForTimeout(450);
+    await pause(page);
     await page.mouse.click(...ada);
     await expect(page.getByRole('button', { name: 'Clear cell', exact: true })).toBeVisible();
     await expect(editor(page)).toHaveCount(0);
-    await page.waitForTimeout(450);
+    await pause(page);
     await page.mouse.click(...ada);
     await expect(editor(page)).toHaveText('Ada');
     await page.keyboard.type(' L');
@@ -310,7 +312,7 @@ test.describe('Tables', () => {
     // Its middle, where four cells met, is it: pressed again, it's written in
     const [x, y] = await middle(page, 1, 1);
     const [x2, y2] = await middle(page, 2, 2);
-    await page.waitForTimeout(500);
+    await pause(page);
     await page.mouse.click((x + x2) / 2, (y + y2) / 2);
     await expect(editor(page)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+a');
@@ -556,7 +558,7 @@ test.describe('Tables', () => {
     // A cell is picked, and written in, where it's drawn
     const ada = await middle(page, 1, 0);
     await page.mouse.click(...ada);
-    await page.waitForTimeout(500);
+    await pause(page);
     await page.mouse.click(...ada);
     await expect(editor(page)).toBeFocused();
     const box = (await editor(page).boundingBox())!;
@@ -816,7 +818,7 @@ test.describe('Tables', () => {
     await page.keyboard.press('Control+Shift+l');
     await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible();
     await expect(page.getByTestId('table-controls')).toHaveCount(0);
-    await page.waitForTimeout(450);
+    await pause(page);
     await page.mouse.dblclick(...(await middle(page, 1, 1)));
     await page.keyboard.type('x');
     await expect(editor(page)).toHaveCount(0);
