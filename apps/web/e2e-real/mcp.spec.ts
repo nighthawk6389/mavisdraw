@@ -690,7 +690,7 @@ test.describe('Coding agents (MCP)', () => {
     // As read, then: a team more, a card done, and what Web is doing in bold
     const edited = (await read())
       .replace('| Web |  |  |', '| Mobile |  |  |\n  | Web | **Search** |  |')
-      .replace(/- in "Core", "Doing": .*/, '- in "Core", "Doing": "Taxes"\n  - in "Core", "Done": "Refunds"'); // prettier-ignore
+      .replace(/- in "Core", "Doing": .*/, '- in "Core", "Doing": "Taxes"\n  - in "Core", "Done": "Refunds"\n  - style: striped\n  - style row "Web": fill: light red, text: #123456\n  - widths: "Team" 260'); // prettier-ignore
     const first = await callTool(agent, 'propose_map', {
       project: 'Delivery',
       description: 'This week on the board',
@@ -704,11 +704,16 @@ test.describe('Coding agents (MCP)', () => {
     await expect(card).toContainText('Change the table "Team · Doing · Done"');
     await expect(card).toContainText('Mobile');
     await expect(card).toContainText('"Refunds" in "Core", "Done"');
+    await expect(card).toContainText('row "Web": light red fill, #123456 text');
+    await expect(card).toContainText(/column "Team" 260 wide \(now \d+\)/);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/agent-1.png` });
     await card.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByTestId('toast')).toContainText('Applied');
     await expect.poll(read).toContain('| Web | **Search** |  |');
     expect(await read()).toContain('- in "Core", "Done": "Refunds"');
+    expect(await read()).toContain(
+      '- style: striped\n  - style row "Web": fill: light red, text: #123456',
+    );
     const again = await callTool(agent, 'propose_map', {
       project: 'Delivery',
       description: 'Again',
@@ -724,7 +729,7 @@ test.describe('Coding agents (MCP)', () => {
       tables: [
         {
           markdown:
-            '| Lead | On call |\n| --- | --- |\n| Ada |  |\n| Grace | Weekends |\n- in "Ada", "On call": "Pager"',
+            '| Lead | On call |\n| --- | --- |\n| Ada |  |\n| Grace | Weekends |\n- style row 1: fill: light blue\n- in "Ada", "On call": "Pager"',
         },
       ],
       connect: [
@@ -734,11 +739,13 @@ test.describe('Coding agents (MCP)', () => {
     expect(second.isError, second.text).toBe(false);
     await expect(card).toContainText('Lead · On call');
     await expect(card).toContainText('In its cells: Pager');
+    await expect(card.locator('td').first()).toHaveCSS('background-color', 'rgb(165, 216, 255)');
     await expect(card).toContainText('"Lead · On call" › "Ada"');
     await expect(card).toContainText('"Team · Doing · Done" › "Mobile"');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/agent-2.png` });
     await card.getByRole('button', { name: 'Apply' }).click();
     await expect.poll(read).toContain('- in "Ada", "On call": "Pager"');
+    expect(await read()).toContain('- style row 1: fill: light blue');
     expect(await read()).toContain(
       '- "Lead · On call" › "Ada" --> "Team · Doing · Done" › "Mobile"',
     );

@@ -45,7 +45,7 @@ ask rather than guess.
 | A data warehouse (Snowflake, BigQuery, Redshift) | `[rectangle] "Analytics Warehouse" (pattern: warehouse)` |
 | Someone else's system (Stripe, Twilio, Auth0, Salesforce, a partner API) | `[rectangle] "Stripe" (pattern: external-system)` |
 | A decision in a flow (not in architecture maps) | `[diamond] "Paid?"` |
-| Facts that aren't a flow: who owns what, ports, environments, a legend | `[table] "Service · Owner"` with a Markdown table indented under it (only when asked for, or it says something the shapes can't) |
+| Facts that aren't a flow: who owns what, ports, environments, a legend | `[table] "Service · Owner"` with a Markdown table indented under it (only when asked for, or it says something the shapes can't). Colour only what means something: `- style row "Search": fill: light red` under its rows |
 | Things sorted by two questions (a board, who runs what where) | a `[table]` with the shapes in its cells: under its rows, `- in "Payments", "Doing": "Refunds"` (row, column, shapes defined on that level) |
 | A database schema (an ER diagram) | a `[table] "Orders"` per entity with its fields as rows, joined at them: `"Orders" › "customer_id" --> "Customers" › "id"` (or to a row of its own table) |
 | The start or end of a flow; its documents and inputs | `[rectangle] "Start" (pattern: pill)`, `document`, `parallelogram` |
@@ -200,9 +200,9 @@ anything it says came out wrong.
    (reviewers read it), and the edited Markdown (with `diagram` if you read one part). It works out
    the differences on each diagram and files one proposal per diagram that changes: shapes to add,
    remove, rename or draw as something else, connections, links, and tables (rows, columns, cells and
-   the shapes in them: only what's different changes, so its colours and connections stay). A new
-   `[portal]` goes in with everything in its `##` section, links to the rest of the map included,
-   and a box you made a `[portal]` keeps its connections.
+   the shapes in them, and how it looks: only what's different changes, so its connections and the
+   colours you don't mention stay). A new `[portal]` goes in with everything in its `##` section,
+   links to the rest of the map included, and a box you made a `[portal]` keeps its connections.
    **List what you renamed in `renamed`** (`[{component: "Payments", to: "Payment Service"}]`), so
    it isn't taken for a removal and an addition; without it MavisDraw works out what it can and
    says which it took for renames.

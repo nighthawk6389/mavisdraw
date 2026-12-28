@@ -10,6 +10,15 @@ import {
 } from '@mavisdraw/math';
 import { cellNamed, deserializeScene, readInCell } from './deserialize.js';
 import { writtenName } from './labelMarkdown.js';
+import {
+  IS_LOOK,
+  LOOK_HELP,
+  looksOn,
+  missingTrack,
+  noLooks,
+  readLook,
+  type TableLooks,
+} from './tableLooks.js';
 import { leftOut } from './tables.js';
 
 /** One table on its own, as an agent writes it, and what stands in a table's cells. */
@@ -18,15 +27,18 @@ export interface WrittenTable {
   table: TableElement;
   /** The names of what's in its cells, in the order written. */
   holds: { name: string; cell: CellRef }[];
+  /** What's said of how it looks. */
+  looks: TableLooks;
 }
 
 /**
  * The table in a piece of Markdown: its rows, with or without the `[table]`
- * line over them, and the `- in "row", "column": "shape"` lines under them.
+ * line over them, and the `- in "row", "column": "shape"` and `- style …`
+ * lines under them.
  * What's wrong with it when there isn't one, or a line names no cell of it.
  */
 export function readTable(markdown: string): WrittenTable | { error: string } {
-  const { elements } = deserializeScene(markdown);
+  const { elements, looks } = deserializeScene(markdown);
   const tables = elements.filter(isTable);
   if (tables.length === 0 || !/^\s*\|/m.test(markdown)) {
     return { error: 'write its rows as a Markdown table: | Service | Owner |, then | --- | --- |' };
@@ -38,14 +50,19 @@ export function readTable(markdown: string): WrittenTable | { error: string } {
   const missing = written && leftOut(written);
   if (missing) return { error: missing };
   const holds: WrittenTable['holds'] = [];
-  for (const line of lines) {
-    const written = readInCell(line.trim());
+  for (const line of lines.map((l) => l.trim())) {
+    const look = readLook(line);
+    const wrong = look ? look.problems[0] : IS_LOOK.test(line) && LOOK_HELP;
+    if (wrong) return { error: `${line}: ${wrong}` };
+    const [gone] = look?.look ? looksOn(table, [look.look]).missing : [];
+    if (gone) return { error: `it has no ${missingTrack(gone)} (${line})` };
+    const written = readInCell(line);
     if (!written) continue;
     const cell = cellNamed(table, written);
     if (!cell) return { error: `it has no cell at row ${written.row}, column ${written.column}` };
     for (const name of written.names) holds.push({ name, cell: firstCell(table, cell) });
   }
-  return { table, holds };
+  return { table, holds, looks: looks?.get(table.id) ?? noLooks() };
 }
 
 /** Which cell each shape in a table is in (not what's drawn in it, or connects things there). */

@@ -106,8 +106,11 @@ export function labelBox(el: MavisElement): {
   return labelRoom({ ...el, stencil: stencilOf(el) });
 }
 
+/** What's said of a table's sizes where it's written: those aren't for the words to decide. */
+type SaidSizes = { widths: Record<string, number> };
+
 /** A table's columns as wide as their words and its rows as high, near enough (nothing's measured). */
-function fittedTable(table: TableElement): Partial<TableElement> {
+function fittedTable(table: TableElement, said: SaidSizes | undefined): Partial<TableElement> {
   const { rows, columns } = tableLayout(table);
   const { padX, padY, row: usual } = cellSpace(table);
   // (A copy's: where a table's words go is remembered, and it's about to change)
@@ -117,7 +120,8 @@ function fittedTable(table: TableElement): Partial<TableElement> {
   const over = (cell: CellRef) =>
     merged.get(cellKey(cell.row, cell.column)) ?? { rows: [cell.row], columns: [cell.column] };
   const widths = new Map(
-    columns.map(({ id }) => {
+    columns.map(({ id, size }) => {
+      if (said?.widths[id] !== undefined) return [id, size] as const;
       const longest = texts
         .filter(({ cell }) => cell.column === id && over(cell).columns.length === 1)
         .map(({ text }) => estimateTextWidth(text.text, text.fontSize));
@@ -128,7 +132,7 @@ function fittedTable(table: TableElement): Partial<TableElement> {
   );
   const sum = (ids: string[], sizes: Map<string, number>) =>
     ids.reduce((all, id) => all + sizes.get(id)!, 0);
-  const heights = new Map(rows.map(({ id }) => [id, usual]));
+  const heights = new Map(rows.map(({ id }) => [id, table.rows[id].min ?? usual]));
   const needs = texts.map(({ cell, text }) => {
     const area = over(cell);
     const lines = wrappedLines(text.text, sum(area.columns, widths) - padX * 2, text.fontSize);
@@ -484,7 +488,7 @@ function pathsCross(p: Point[], q: Point[]): boolean {
  * are replaced; nothing else changes.
  */
 export function layoutScene(
-  scene: MavisDrawScene,
+  scene: MavisDrawScene & { looks?: ReadonlyMap<string, SaidSizes> },
   options: LayoutSceneOptions = {},
 ): MavisDrawScene {
   const direction = options.direction ?? 'auto';
@@ -525,7 +529,7 @@ export function layoutScene(
     // Sizes and colours first: the layout makes room for each shape as it'll be
     for (const n of nodes) {
       if (n.type === 'table') {
-        Object.assign(n, fittedTable(n));
+        Object.assign(n, fittedTable(n, scene.looks?.get(n.id)));
         continue;
       }
       const { width, height } = sizeFor(n, nameOf(n));
@@ -590,7 +594,9 @@ export function layoutScene(
     }
     for (const [id, laid] of best!.laid) Object.assign(byId.get(id)!, laid);
   }
-  return { ...scene, elements };
+  // (What was said of its tables is done)
+  const { diagrams, rootDiagramId } = scene;
+  return { diagrams, elements, rootDiagramId };
 }
 
 /** What a laid-out level looks like, to judge it by: where it'll read as tangled. */

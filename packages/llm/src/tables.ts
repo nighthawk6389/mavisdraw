@@ -45,11 +45,18 @@ export function cellMarkdown(table: Grid, { row, column }: CellRef): string {
   return toMarkdown(title ? inBold(cell, !titles) : cell).trim();
 }
 
-/** Which side the words of a column are on, when all of them are on the same (its title aside). */
-export function columnAlign(table: Grid, column: string): ColumnAlign {
+/**
+ * Which side the words of a column are on, when all of them are on the same
+ * (its title aside). `aside`: rows it's not about either.
+ */
+export function columnAlign(
+  table: Grid,
+  column: string,
+  aside?: (row: string) => boolean,
+): ColumnAlign {
   const { rows } = tableLayout(table);
   const said = rows.flatMap(({ id, header }) => {
-    const cell = header ? undefined : table.cells?.[cellKey(id, column)];
+    const cell = header || aside?.(id) ? undefined : table.cells?.[cellKey(id, column)];
     return cell?.text?.trim() && !isCovered(table, id, column) ? [cell.textAlign ?? 'left'] : [];
   });
   return said.length > 0 && said.every((side) => side === said[0]) && said[0] !== 'left'

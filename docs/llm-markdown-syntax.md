@@ -1,6 +1,6 @@
 # MavisDraw LLM-Readable Markdown Syntax
 
-This document defines the structured Markdown format that MavisDraw uses to represent architecture diagrams. The format is designed to be both human-readable and LLM-parseable, focusing on **topology only** — element names, types, connections, and code links. No coordinates, sizes, or styling.
+This document defines the structured Markdown format that MavisDraw uses to represent architecture diagrams. The format is designed to be both human-readable and LLM-parseable, focusing on **topology** — element names, types, connections, and code links. No coordinates, sizes, or styling, but for [formats](#formats) in words and [how tables look](#how-a-table-looks).
 
 ## Quick Example
 
@@ -133,8 +133,55 @@ as many cells as there are titles; a table holds up to 2000 cells, in up to 200 
 
 A table isn't a component of the system, so it's left out of the model. A coding agent's proposal can
 add one or change what it says: written again with other words, rows or columns, only what's different
-is changed, and its colours, sizes, connections and the shapes in its cells stay
-([MCP tools](mcp.md#tools)).
+is changed, and its connections, the shapes in its cells, and the colours and sizes it doesn't mention
+stay ([MCP tools](mcp.md#tools)).
+
+##### How a table looks
+
+Lines under a table's rows say how it looks, where that isn't as a new one does:
+
+```markdown
+- [table] "Service · Owner · State"
+  | Service | Owner | State |
+  | --- | --- | ---: |
+  | API | Payments | Live |
+  | Search | Discovery | Late |
+  - style: striped, lines: rows, border: grey
+  - style column "Owner": font: monospace
+  - style row "Search": fill: light red
+  - style "Search", "State": text: red, size: 20
+  - widths: "Service" 200, "Owner" 120
+```
+
+| Line | Is about |
+|------|----------|
+| `- style: …` | The table as a whole |
+| `- style column "Owner": …` | The cells of a column |
+| `- style row "Search": …` | The cells of a row; what it says counts for more than what the column says |
+| `- style "Search", "State": …` | One cell (its row, its column), which counts for most |
+| `- widths: "Owner" 120, …` | How wide columns are |
+| `- heights: "Search" 80, …` | How high rows are at least; `default`: as high as their words need |
+
+Rows and columns go by name or number, as above: the row of titles is `row 1`.
+
+| Of the table | Of cells | Values |
+|--------------|----------|--------|
+| `striped`, `compact` | | `striped: no` takes it away |
+| `lines` | | `all`, `rows`, `columns`, `outline`, `none` |
+| `fill` | `fill` | A colour, or `none` |
+| `border` | `text` | A colour, or `default` |
+| `size` | `size` | The text's, 8 to 200, or `default` |
+| `font` | `font` | `sans-serif`, `serif`, `hand-drawn`, `rounded`, `monospace`, or `default` |
+| | `align` | `left`, `center`, `right` (a whole column's is said with `---:`, as usual) |
+| | `vertical` | `top`, `middle`, `bottom` |
+
+A colour is one of the app's by name — `black`, `red`, `green`, `blue`, `orange`, `violet`, `teal`,
+`pink`, `grey`, `white`, and light ones for fills (`light red`, `light yellow`…; a fill that's only
+`red` is the light one) — or `#rrggbb`.
+
+What isn't said is as a new table has it; in a proposal, as the table on the map has it already. When
+MavisDraw writes a table it says its colours, fonts, stripes and lines, but not its sizes: like where
+things are, those are only read.
 
 #### Portal Elements
 
@@ -302,8 +349,11 @@ heading         = heading-prefix , " " , text , newline
 heading-prefix  = "##" | "###" | "####" | "#####" | "######"
 
 table-rows      = markdown-table  (* its lines indented by two spaces *)
-element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line } , [ table-rows , { in-line } ]
+element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line } , [ table-rows , { in-line | look-line } ]
 in-line         = "  - in " , track , ", " , track , ": " , label-list , newline  (* a table's row and column *)
+look-line       = "  - style" , [ " row " , track | " column " , track | " " , track , ", " , track ] , ": " , look , { ", " , look } , newline
+                | "  - " , ( "widths" | "heights" ) , ": " , track , " " , number , { ", " , track , " " , number } , newline
+look            = name , [ ": " , value ]  (* see "How a table looks" *)
 track           = "\"" , row , "\"" | number
 type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "cylinder" | "queue" | "table" | "portal"
 label           = text  (* no double quotes; formats where a shape is defined, plain where it's referred to *)
@@ -340,7 +390,7 @@ When MavisDraw **exports** a diagram to this format:
 5. **Only bound connections are listed** — arrows must have both `startBinding` and `endBinding` to appear in the Connections section.
 6. **Nested diagrams are rendered recursively** — portals with `targetDiagramId` trigger rendering of the child diagram as a sub-section.
 7. **Freedraw elements are excluded** — hand-drawn paths don't have meaningful topology.
-8. **Tables are written as Markdown tables** — their words with bold, italic, struck-through, code and web links, merged cells and each column's alignment; colours, underline and sizes aren't kept.
+8. **Tables are written as Markdown tables** — their words with bold, italic, struck-through, code and web links, merged cells and each column's alignment — with a line for each way [they look](#how-a-table-looks) that a new one doesn't. Colours within a cell's words, underline and the sizes of rows and columns aren't kept.
 9. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line, with the same formats.
 10. **The `→ connected to` hint on element lines is informational** — it summarizes outgoing connections but the Connections section is the source of truth.
 

@@ -12,7 +12,9 @@ import {
   readTable,
   sameCell,
   tableEdit,
+  withLooks,
   withTableEdit,
+  noLooks,
 } from '@mavisdraw/llm';
 import {
   boxAround,
@@ -95,7 +97,11 @@ export function tableToAdd(
   if (!read || 'error' in read) return null;
   const { rows, columns, cells } = read.table;
   const base = useElementsStore.getState().createElement('table', diagramId, 0, 0, 1, 1);
-  const table = fitColumns({ ...(base as TableElement), rows, columns, cells });
+  // Columns as wide as their words are in the size and font they have, but for those said to be so wide
+  const { widths, ...looks } = read.looks;
+  const plain = { ...(base as TableElement), rows, columns, cells };
+  const fitted = fitColumns(withLooks(plain, { ...looks, widths: {} }));
+  const table = withLooks(fitted, { ...noLooks(), widths });
   const held = found(written!.holds, findHeld, (hold) => cellNumbered(read.table, hold));
   return { table: withRoom(table, held), held };
 }
@@ -123,7 +129,7 @@ export function tableToChange(
   } else {
     const read = typeof asked.markdown === 'string' ? readTable(asked.markdown) : null;
     if (!read || 'error' in read) return null;
-    const match = tableEdit(table, read.table, () => nanoid(6));
+    const match = tableEdit(table, read.table, () => nanoid(6), read.looks);
     edit = match.edit ?? NO_TABLE_EDIT;
     held = found(asked.holds, findHeld, (hold) => {
       const cell = cellNumbered(read.table, hold);
@@ -144,7 +150,7 @@ export function tableToChange(
   }
   next = fitColumns(
     next,
-    trackOrder(columns).filter((id) => !table.columns[id]),
+    trackOrder(columns).filter((id) => !table.columns[id] && !edit.look?.widths?.[id]),
   );
   return { id: table.id, table: withRoom(next, held), edit, held };
 }
@@ -262,6 +268,8 @@ export function changeTable(change: TableChange, goingAway: ReadonlySet<string>)
   const before = now().get(change.id);
   if (!isTable(before)) return;
   const { rows, columns, cells, width, height } = change.table;
+  const { lines, striped, compact, fontSize, fontFamily, backgroundColor, strokeColor } =
+    change.table;
   const elements = Array.from(now().values());
   const gone = (['row', 'column'] as const).flatMap((axis) => {
     const [had, has] = axis === 'row' ? [before.rows, rows] : [before.columns, columns];
@@ -272,7 +280,13 @@ export function changeTable(change: TableChange, goingAway: ReadonlySet<string>)
   const placed = new Set(change.held.map((h) => h.id));
   const out = (Array.isArray(change.edit.out) ? change.edit.out : []).filter((id) => held.has(id));
   const beside = new Set([...out, ...gone.map((el) => el.id)]);
-  const changes = { rows, columns, cells, width, height } as Partial<MavisElement>;
+  const changes = {
+    ...{ rows, columns, cells, width, height },
+    // (How it looks as a whole only when that's changed: it may be someone else's change)
+    ...(change.edit.look?.table
+      ? { lines, striped, compact, fontSize, fontFamily, backgroundColor, strokeColor }
+      : {}),
+  } as Partial<MavisElement>;
   makingRoom(change.id, () => useElementsStore.getState().updateElement(change.id, changes));
   const leaves = new Set([...goingAway, ...beside]);
   for (const { id, cell } of change.held) {

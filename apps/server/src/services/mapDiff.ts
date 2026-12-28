@@ -15,6 +15,7 @@ import {
   heldLine,
   indexComponents,
   labelParts,
+  lookLines,
   nameKey as key,
   parseLink,
   readLabel,
@@ -439,7 +440,7 @@ export function diffMap(
       });
     const diagrams = desired.diagrams.filter((d) => inside.has(d.id));
     const contents = serializeScene(
-      { diagrams, elements: within, rootDiagramId: section },
+      { diagrams, elements: within, rootDiagramId: section, looks: desired.looks },
       undefined,
       { diagrams: [...diagrams, ...outside.values()], elements },
     );
@@ -650,7 +651,8 @@ export function diffMap(
     let fresh = 0;
     for (const w of wantTables) {
       const h = tableWas.get(w);
-      const match = h && tableEdit(h.table, w.table, () => `new-${++fresh}`);
+      const looks = desired.looks?.get(w.elementId);
+      const match = h && tableEdit(h.table, w.table, () => `new-${++fresh}`, looks);
       if (match) matches.set(w, match);
       const lines: string[] = [];
       for (const c of wantHere) {
@@ -675,7 +677,11 @@ export function diffMap(
       if (h && !match!.edit && lines.length + out.length === 0) continue;
       request.tables!.push({
         ...(h ? { table: h.elementId } : link),
-        markdown: [tableMarkdown(w.table), ...lines].join('\n'),
+        markdown: [
+          tableMarkdown(w.table),
+          ...(looks ? lookLines(w.table, looks) : []),
+          ...lines,
+        ].join('\n'),
         ...(out.length > 0 ? { out } : {}),
       });
     }

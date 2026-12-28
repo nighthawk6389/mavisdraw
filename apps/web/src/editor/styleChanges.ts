@@ -1,37 +1,16 @@
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isStickyNote } from '@mavisdraw/export/library';
-import { isTable, parseCellTextId } from '@mavisdraw/math';
+import {
+  BACKGROUND_COLORS,
+  isTable,
+  parseCellTextId,
+  STROKE_COLORS,
+  type Swatch,
+} from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 
-export type Swatch = { value: string; name: string };
-
-export const STROKE_COLORS: Swatch[] = [
-  { value: '#1e1e1e', name: 'Black' },
-  { value: '#e03131', name: 'Red' },
-  { value: '#2f9e44', name: 'Green' },
-  { value: '#1971c2', name: 'Blue' },
-  { value: '#f08c00', name: 'Orange' },
-  { value: '#7048e8', name: 'Violet' },
-  { value: '#0c8599', name: 'Teal' },
-  { value: '#e64980', name: 'Pink' },
-  { value: '#868e96', name: 'Grey' },
-  { value: '#ffffff', name: 'White' },
-];
-
-/** Fills are lighter tints, so outlines and labels stay readable (Excalidraw). */
-export const BACKGROUND_COLORS: Swatch[] = [
-  { value: '#ffc9c9', name: 'Light red' },
-  { value: '#b2f2bb', name: 'Light green' },
-  { value: '#a5d8ff', name: 'Light blue' },
-  { value: '#ffec99', name: 'Light yellow' },
-  { value: '#ffd8a8', name: 'Light orange' },
-  { value: '#d0bfff', name: 'Light violet' },
-  { value: '#99e9f2', name: 'Light teal' },
-  { value: '#fcc2d7', name: 'Light pink' },
-  { value: '#e9ecef', name: 'Light grey' },
-  { value: '#ffffff', name: 'White' },
-];
+export { BACKGROUND_COLORS, STROKE_COLORS, type Swatch };
 
 /** Marker pens: light enough to read any ink on. */
 export const HIGHLIGHT_COLORS: Swatch[] = [

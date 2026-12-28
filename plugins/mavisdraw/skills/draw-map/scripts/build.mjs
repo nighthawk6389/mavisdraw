@@ -1105,12 +1105,12 @@ var require_is_acyclic = __commonJS({
 var require_dfs = __commonJS({
   "../../node_modules/.pnpm/@dagrejs+graphlib@2.2.4/node_modules/@dagrejs/graphlib/lib/alg/dfs.js"(exports, module) {
     module.exports = dfs;
-    function dfs(g, vs, order) {
+    function dfs(g, vs, order2) {
       if (!Array.isArray(vs)) {
         vs = [vs];
       }
       var navigation = g.isDirected() ? (v) => g.successors(v) : (v) => g.neighbors(v);
-      var orderFunc = order === "post" ? postOrderDfs : preOrderDfs;
+      var orderFunc = order2 === "post" ? postOrderDfs : preOrderDfs;
       var acc = [];
       var visited = {};
       vs.forEach((v) => {
@@ -1567,14 +1567,14 @@ var require_util = __commonJS({
         }
       });
     }
-    function addBorderNode(g, prefix, rank, order) {
+    function addBorderNode(g, prefix, rank, order2) {
       let node = {
         width: 0,
         height: 0
       };
       if (arguments.length >= 4) {
         node.rank = rank;
-        node.order = order;
+        node.order = order2;
       }
       return addDummyNode(g, "border", node, prefix);
     }
@@ -2712,10 +2712,10 @@ var require_order = __commonJS({
     var addSubgraphConstraints = require_add_subgraph_constraints();
     var Graph = require_graphlib().Graph;
     var util = require_util();
-    module.exports = order;
-    function order(g, opts) {
+    module.exports = order2;
+    function order2(g, opts) {
       if (opts && typeof opts.customOrder === "function") {
-        opts.customOrder(g, order);
+        opts.customOrder(g, order2);
         return;
       }
       let maxRank = util.maxRank(g), downLayerGraphs = buildLayerGraphs(g, util.range(1, maxRank + 1), "inEdges"), upLayerGraphs = buildLayerGraphs(g, util.range(maxRank - 1, -1, -1), "outEdges");
@@ -2882,10 +2882,10 @@ var require_bk = __commonJS({
     function verticalAlignment(g, layering, conflicts, neighborFn) {
       let root = {}, align = {}, pos = {};
       layering.forEach((layer) => {
-        layer.forEach((v, order) => {
+        layer.forEach((v, order2) => {
           root[v] = v;
           align[v] = v;
-          pos[v] = order;
+          pos[v] = order2;
         });
       });
       layering.forEach((layer) => {
@@ -3130,7 +3130,7 @@ var require_layout = __commonJS({
     var nestingGraph = require_nesting_graph();
     var addBorderSegments = require_add_border_segments();
     var coordinateSystem = require_coordinate_system();
-    var order = require_order();
+    var order2 = require_order();
     var position = require_position();
     var util = require_util();
     var Graph = require_graphlib().Graph;
@@ -3158,7 +3158,7 @@ var require_layout = __commonJS({
       time("    normalize.run", () => normalize.run(g));
       time("    parentDummyChains", () => parentDummyChains(g));
       time("    addBorderSegments", () => addBorderSegments(g));
-      time("    order", () => order(g, opts));
+      time("    order", () => order2(g, opts));
       time("    insertSelfEdges", () => insertSelfEdges(g));
       time("    adjustCoordinateSystem", () => coordinateSystem.adjust(g));
       time("    position", () => position(g));
@@ -4106,8 +4106,8 @@ function textRuns(label) {
   const known = healed.get(runs);
   if (known?.text === text)
     return known.runs;
-  const valid = runs.every((r) => !!r && typeof r === "object" && typeof r.text === "string");
-  const out = valid ? retext(merged(runs), text) : plain();
+  const valid2 = runs.every((r) => !!r && typeof r === "object" && typeof r.text === "string");
+  const out = valid2 ? retext(merged(runs), text) : plain();
   healed.set(runs, { text, runs: out });
   return out;
 }
@@ -4300,13 +4300,13 @@ function cellRange(table, from, to) {
       const merged2 = found.get(cellKey(r, c));
       return merged2 ? [merged2] : [];
     }));
-    const { rows: order, columns: across } = tableLayout(table);
+    const { rows: order2, columns: across } = tableLayout(table);
     const wider = (tracks, now, more) => {
       const all = /* @__PURE__ */ new Set([...now, ...more]);
       return tracks.filter((t) => all.has(t.id)).map((t) => t.id);
     };
     const next = {
-      rows: wider(order, rows, ends.flatMap((m) => m.rows)),
+      rows: wider(order2, rows, ends.flatMap((m) => m.rows)),
       columns: wider(across, columns, ends.flatMap((m) => m.columns))
     };
     if (next.rows.length === rows.length && next.columns.length === columns.length)
@@ -4553,16 +4553,26 @@ function resizeTracks(table, axis, ids, size) {
   }
   return sized(table, { [field]: tracks });
 }
+function spacedTable(table, compact) {
+  if (!!table.compact === compact)
+    return {};
+  const [was, now] = [cellSpace(table), cellSpace({ compact })];
+  const rows = Object.fromEntries(Object.entries(table.rows).map(([id, track]) => {
+    const size = Math.max(now.minRow, (track.min ?? was.row) + now.row - was.row);
+    return [id, { ...track, size, min: size }];
+  }));
+  return { ...sized(table, { rows }), compact: compact || void 0 };
+}
 function setHeader(table, axis, on, count = 1) {
   const field = trackField(axis);
-  const order = trackOrder(table[field]);
-  let titles = Math.min(order.length, Math.max(1, count));
+  const order2 = trackOrder(table[field]);
+  let titles = Math.min(order2.length, Math.max(1, count));
   for (const merged2 of mergedCells(table).values()) {
     const over = axis === "row" ? merged2.rows : merged2.columns;
-    if (over[0] === order[0])
+    if (over[0] === order2[0])
       titles = Math.max(titles, over.length);
   }
-  const isTitle = new Set(on ? order.slice(0, titles) : []);
+  const isTitle = new Set(on ? order2.slice(0, titles) : []);
   return {
     [field]: Object.fromEntries(Object.entries(table[field]).map(([id, track]) => {
       const { header: _header, ...plain } = track;
@@ -4910,6 +4920,45 @@ function markdownWords(written) {
   })));
 }
 
+// ../math/dist/colors.js
+var STROKE_COLORS = [
+  { value: "#1e1e1e", name: "Black" },
+  { value: "#e03131", name: "Red" },
+  { value: "#2f9e44", name: "Green" },
+  { value: "#1971c2", name: "Blue" },
+  { value: "#f08c00", name: "Orange" },
+  { value: "#7048e8", name: "Violet" },
+  { value: "#0c8599", name: "Teal" },
+  { value: "#e64980", name: "Pink" },
+  { value: "#868e96", name: "Grey" },
+  { value: "#ffffff", name: "White" }
+];
+var BACKGROUND_COLORS = [
+  { value: "#ffc9c9", name: "Light red" },
+  { value: "#b2f2bb", name: "Light green" },
+  { value: "#a5d8ff", name: "Light blue" },
+  { value: "#ffec99", name: "Light yellow" },
+  { value: "#ffd8a8", name: "Light orange" },
+  { value: "#d0bfff", name: "Light violet" },
+  { value: "#99e9f2", name: "Light teal" },
+  { value: "#fcc2d7", name: "Light pink" },
+  { value: "#e9ecef", name: "Light grey" },
+  { value: "#ffffff", name: "White" }
+];
+var OTHERWISE = { gray: "grey", purple: "violet", cyan: "teal" };
+function colorCalled(written, of) {
+  const said = written.trim().toLowerCase();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(said);
+  if (short)
+    return `#${short.slice(1).map((digit) => digit + digit).join("")}`;
+  if (/^#[0-9a-f]{6}$/.test(said))
+    return said;
+  const name = said.replace(/[\s_-]+/g, " ").replace(/\w+/g, (word) => OTHERWISE[word] ?? word);
+  const named = (swatches, as) => swatches.find((s) => s.name.toLowerCase() === as)?.value;
+  const light = named(BACKGROUND_COLORS, `light ${name}`);
+  return (of === "fill" ? light : void 0) ?? named(STROKE_COLORS, name) ?? named(BACKGROUND_COLORS, name) ?? light ?? null;
+}
+
 // ../llm/src/labels.ts
 var isNote = (el) => el.type === "rectangle" && el.stencil === "sticky-note";
 function titleEnd(text) {
@@ -5056,6 +5105,228 @@ function gridFrom(rows, aligned, id) {
   return titled ? { ...grid, ...setHeader(grid, "column", true) } : grid;
 }
 
+// ../llm/src/tableLooks.ts
+var noLooks = () => ({ table: {}, cells: [], widths: {}, heights: {} });
+var LINES = ["all", "rows", "columns", "outline", "none"];
+var FONTS = ["hand-drawn", "sans-serif", "serif", "rounded", "monospace"];
+var SIDES = ["left", "center", "right"];
+var HEIGHTS = ["top", "middle", "bottom"];
+var TEXT = { least: 8, most: 200 };
+var TRACK = { least: 18, most: 4e3 };
+var oneOf = (values, same = {}) => ({
+  read: (said) => {
+    const word = same[said] ?? said;
+    return values.includes(word) ? word : void 0;
+  },
+  help: values.join(", ")
+});
+var colorOf = (of) => ({
+  read: (said) => colorCalled(said, of) ?? void 0,
+  help: "a colour by its name (light red, blue, grey\u2026) or as #rrggbb"
+});
+var textSize = {
+  read: (said) => {
+    const size = /^\d+(\.\d+)?(px)?$/.test(said) ? Math.round(parseFloat(said)) : NaN;
+    return size >= TEXT.least && size <= TEXT.most ? size : void 0;
+  },
+  help: `a number, ${TEXT.least} to ${TEXT.most}`
+};
+var yes = {
+  read: (said) => ["", "yes", "on", "true"].includes(said) ? true : ["no", "off", "false"].includes(said) ? null : void 0,
+  help: "yes or no"
+};
+var FONT = oneOf(FONTS, { code: "monospace", mono: "monospace", handwritten: "hand-drawn" });
+var OF_CELLS = {
+  fill: { field: "backgroundColor", ...colorOf("fill") },
+  text: { field: "strokeColor", ...colorOf("stroke") },
+  size: { field: "fontSize", ...textSize },
+  font: { field: "fontFamily", ...FONT },
+  align: { field: "textAlign", ...oneOf(SIDES, { centre: "center", middle: "center" }) },
+  vertical: { field: "verticalAlign", ...oneOf(HEIGHTS, { center: "middle", centre: "middle" }) }
+};
+var OF_TABLE = {
+  striped: { field: "striped", ...yes },
+  compact: { field: "compact", ...yes },
+  lines: { field: "lines", ...oneOf(LINES) },
+  fill: { field: "backgroundColor", ...colorOf("fill") },
+  border: { field: "strokeColor", ...colorOf("stroke") },
+  size: { field: "fontSize", ...textSize },
+  font: { field: "fontFamily", ...FONT }
+};
+var USUAL = /* @__PURE__ */ new Set(["none", "default", "usual", "normal", "transparent"]);
+var nameOf = (said) => new Map(Object.entries(said).map(([name, { field }]) => [field, name]));
+var CELL_NAMES = nameOf(OF_CELLS);
+var TABLE_NAMES = nameOf(OF_TABLE);
+var IS_LOOK = /^-\s*(?:style|widths|heights)\b/;
+var LOOK_HELP = 'write it as - style row "Name": fill: light red (or column "Title", or "Row", "Title" for a cell, or - style: striped for all of it), or - widths: "Title" 200';
+var missingTrack = ({ axis, name }) => typeof name === "number" ? `${axis} ${name}` : `${axis} called "${name}"`;
+var NAMED = '("[^"]+"|\\d+)';
+var OF_ONE = new RegExp(`^(row|column)\\s+${NAMED}$`);
+var OF_CELL = new RegExp(`^(?:cell\\s+)?${NAMED}\\s*,\\s*${NAMED}$`);
+var SIZE = new RegExp(`^${NAMED}\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?|default)(?:px)?$`);
+var nameIn2 = (said) => said.startsWith('"') ? readName(said.slice(1, -1)) : Number(said);
+function readLook(line2) {
+  const sizes = /^-\s*(widths|heights)\s*:\s*(.+)$/.exec(line2);
+  if (sizes) return readSizes(sizes[1] === "widths" ? "column" : "row", sizes[2]);
+  const found = /^-\s*style((?:\s|,|row|column|cell|\d|"[^"]*")*):\s*(.+)$/.exec(line2);
+  if (!found) return null;
+  const [, where, said] = found;
+  const target = where.trim();
+  const problems = [];
+  const read = (known) => {
+    const look = {};
+    for (const part of said.split(",")) {
+      const [, name, written] = /^\s*([\w-]+)\s*(?::\s*|\s+|$)(.*?)\s*$/.exec(part) ?? [];
+      const key = name?.toLowerCase();
+      const of = key && Object.hasOwn(known, key) ? known[key] : void 0;
+      if (!of) {
+        problems.push(`"${part.trim()}" isn't one of ${Object.keys(known).join(", ")}`);
+        continue;
+      }
+      const words = written.toLowerCase().replace(/^"(.*)"$/, "$1");
+      const value = of.read(words) ?? (USUAL.has(words) || words === "no" ? null : void 0);
+      if (value === void 0) problems.push(`${key} is ${of.help}, not "${written}"`);
+      else look[of.field] = value;
+    }
+    return look;
+  };
+  if (!target) return { look: { of: "table", look: read(OF_TABLE) }, problems };
+  const one = OF_ONE.exec(target);
+  const cell = OF_CELL.exec(target);
+  if (!one && !cell) {
+    problems.push(
+      `"style ${target}" is of row "\u2026", column "\u2026", or a cell: "its row", "its column"`
+    );
+    return { look: null, problems };
+  }
+  const place2 = one ? { [one[1]]: nameIn2(one[2]) } : { row: nameIn2(cell[1]), column: nameIn2(cell[2]) };
+  return { look: { of: "cells", ...place2, look: read(OF_CELLS) }, problems };
+}
+function readSizes(axis, said) {
+  const problems = [];
+  const sizes = [];
+  for (const part of said.match(/(?:"[^"]*"|[^,"])+/g) ?? []) {
+    const found = SIZE.exec(part.trim());
+    const size = found?.[2] === "default" ? null : Math.round(Number(found?.[2]));
+    if (!found || size !== null && !(size >= TRACK.least && size <= TRACK.most)) {
+      problems.push(
+        `"${part.trim()}": write a ${axis} and its size, as "Name" 200 (${TRACK.least} to ${TRACK.most})`
+      );
+    } else sizes.push({ name: nameIn2(found[1]), size });
+  }
+  return { look: { of: "sizes", axis, sizes }, problems };
+}
+function looksOn(table, written) {
+  const { rows, columns } = tableLayout(table);
+  const missing = [];
+  const idOf = (axis, name) => {
+    const tracks = axis === "row" ? rows : columns;
+    const id = typeof name === "number" ? tracks[name - 1]?.id : trackNamed(table, name, axis)?.id ?? titleRow(table, axis, name);
+    if (!id) missing.push({ axis, name });
+    return id ?? null;
+  };
+  const looks = noLooks();
+  for (const said of written) {
+    if (said.of === "table") Object.assign(looks.table, said.look);
+    else if (said.of === "sizes") {
+      for (const { name, size } of said.sizes) {
+        const id = idOf(said.axis, name);
+        if (!id) continue;
+        if (said.axis === "row") looks.heights[id] = size;
+        else looks.widths[id] = size ?? TABLE.column;
+      }
+    } else {
+      const { row, column, look } = said;
+      const place2 = {};
+      if (row !== void 0) place2.row = idOf("row", row) ?? "";
+      if (column !== void 0) place2.column = idOf("column", column) ?? "";
+      if (place2.row !== "" && place2.column !== "") looks.cells.push({ ...place2, look });
+    }
+  }
+  return { looks, missing };
+}
+function titleRow(table, axis, name) {
+  const { rows, columns } = tableLayout(table);
+  if (axis !== "row" || !rows[0]?.header) return void 0;
+  return trackNamed(table, name, "column")?.id === columns[0].id ? rows[0].id : void 0;
+}
+var CELL = {
+  textAlign: "left",
+  verticalAlign: "middle"
+};
+var FIELDS = Array.from(CELL_NAMES.keys());
+var usual = (table, field, value) => value === void 0 || value === null || field === "strokeColor" && value === "#1e1e1e" || field === "backgroundColor" && value === "transparent" || (field === "fontSize" || field === "fontFamily") && value === table[field] || (field === "textAlign" || field === "verticalAlign") && value === CELL[field];
+var order = ({ row, column }) => row === void 0 ? 0 : column === void 0 ? 1 : 2;
+function saidOfCells(table, said) {
+  const { rows, columns } = tableLayout(table);
+  const out = /* @__PURE__ */ new Map();
+  for (const { row, column, look } of [...said].sort((a, b) => order(a) - order(b))) {
+    for (const r of row === void 0 ? rows.map((t) => t.id) : [row]) {
+      for (const c of column === void 0 ? columns.map((t) => t.id) : [column]) {
+        if (isCovered(table, r, c)) continue;
+        out.set(cellKey(r, c), { ...out.get(cellKey(r, c)), ...look });
+      }
+    }
+  }
+  return out;
+}
+var VALID = {
+  striped: (v) => typeof v === "boolean",
+  compact: (v) => typeof v === "boolean",
+  lines: (v) => LINES.includes(v),
+  backgroundColor: (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v),
+  strokeColor: (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v),
+  fontSize: (v) => typeof v === "number" && v >= TEXT.least && v <= TEXT.most,
+  fontFamily: (v) => FONTS.includes(v),
+  textAlign: (v) => SIDES.includes(v),
+  verticalAlign: (v) => HEIGHTS.includes(v)
+};
+var valid = (look, names) => Object.entries(look ?? {}).filter(
+  ([field, value]) => names.has(field) && (value === null || VALID[field](value))
+);
+var trackSize = (value) => typeof value === "number" && value >= TRACK.least && value <= TRACK.most;
+var NEW_TABLE = {
+  backgroundColor: TABLE.background,
+  strokeColor: TABLE.stroke,
+  fontSize: TABLE.fontSize,
+  fontFamily: "sans-serif"
+};
+function withLook(table, look) {
+  let next = table;
+  for (const [field, value] of valid(look.table, TABLE_NAMES)) {
+    if (field === "compact") next = { ...next, ...spacedTable(next, !!value) };
+    else {
+      const plain = value === null || value === false || field === "lines" && value === "all";
+      next = { ...next, [field]: plain ? NEW_TABLE[field] : value };
+    }
+  }
+  for (const [id, size] of Object.entries(look.widths ?? {})) {
+    if (next.columns[id] && trackSize(size)) {
+      next = { ...next, ...resizeTracks(next, "column", [id], size) };
+    }
+  }
+  for (const [id, size] of Object.entries(look.heights ?? {})) {
+    if (!next.rows[id]) continue;
+    if (trackSize(size)) next = { ...next, ...resizeTracks(next, "row", [id], size) };
+    else if (size === null) {
+      const { min: _min, ...track } = next.rows[id];
+      const rows = { ...next.rows, [id]: { ...track, size: cellSpace(next).row } };
+      const { width, height } = tableLayout({ ...next, rows });
+      next = { ...next, rows, width, height };
+    }
+  }
+  const cells = {};
+  for (const [key, said] of Object.entries(look.cells ?? {})) {
+    const change = valid(said, CELL_NAMES).map(([field, value]) => [
+      field,
+      usual(next, field, value) ? void 0 : value
+    ]);
+    if (change.length > 0) cells[key] = Object.fromEntries(change);
+  }
+  return Object.keys(cells).length > 0 ? { ...next, ...changeCells(next, cells) } : next;
+}
+var withLooks = (table, looks) => withLook(table, { ...looks, cells: Object.fromEntries(saidOfCells(table, looks.cells)) });
+
 // ../llm/src/serialize.ts
 function readWrittenLink(written) {
   const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
@@ -5132,6 +5403,11 @@ function deserializeScene(markdown, outside) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
       continue;
     }
+    const look = readLook(trimmed2);
+    if (look) {
+      if (look.look) ctx.addLook(look.look);
+      continue;
+    }
     const inCell = readInCell(trimmed2);
     if (inCell) {
       ctx.putInCell(inCell);
@@ -5171,9 +5447,9 @@ function readConnection(line2) {
     ...toRow && { toRow: readName(toRow) }
   };
 }
-var TRACK = '("[^"]+"|\\d+)';
+var TRACK2 = '("[^"]+"|\\d+)';
 var NAMES = '("[^"]+"(?:\\s*,\\s*"[^"]+")*)';
-var IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK}\\s*,\\s*${TRACK}\\s*:\\s*${NAMES}$`);
+var IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK2}\\s*,\\s*${TRACK2}\\s*:\\s*${NAMES}$`);
 function readInCell(line2) {
   const found = IN_CELL.exec(line2);
   if (!found) return null;
@@ -5265,6 +5541,10 @@ var ParseContext = class {
   putInCell(written) {
     const last = this.last;
     if (last && "type" in last && last.type === "table") (last.inCells ??= []).push(written);
+  }
+  addLook(written) {
+    const last = this.last;
+    if (last && "type" in last && last.type === "table") (last.looks ??= []).push(written);
   }
   addPortal(label, targetTitle) {
     const id = genId();
@@ -5382,6 +5662,7 @@ var ParseContext = class {
       })
     }));
     const held = new Map(this.shapes.map((s) => [s.id, cellsOf2(s)]));
+    const looksSaid = /* @__PURE__ */ new Map();
     const placed = /* @__PURE__ */ new Map();
     const shapes = [...this.shapes].sort(
       (a, b) => Number(inCells.has(a.id)) - Number(inCells.has(b.id))
@@ -5422,6 +5703,11 @@ var ParseContext = class {
           boundElements: [],
           ...this.linkOf(s.link)
         };
+        if (s.looks) {
+          const { looks } = looksOn(table, s.looks);
+          looksSaid.set(s.id, looks);
+          table = withLooks(table, looks);
+        }
         const cells = held.get(s.id).flatMap(({ written, ids }) => {
           const cell = cellNamed(table, written);
           return cell && ids.length > 0 ? [{ cell, ids }] : [];
@@ -5580,7 +5866,8 @@ var ParseContext = class {
     return {
       diagrams: allDiagrams,
       elements,
-      rootDiagramId: this.rootDiagramId
+      rootDiagramId: this.rootDiagramId,
+      ...looksSaid.size > 0 ? { looks: looksSaid } : {}
     };
   }
 };
@@ -5595,6 +5882,7 @@ var SHAPE_TYPES = /* @__PURE__ */ new Set([
   "queue",
   "table"
 ]);
+var LOOK_UNDER = "how a table looks goes under a [table] and its rows";
 var LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;
 function checkMarkdown(markdown, outside) {
   const problems = [];
@@ -5609,6 +5897,7 @@ function checkMarkdown(markdown, outside) {
   const rowEnds = [];
   const inCells = [];
   const sizes = [/* @__PURE__ */ new Map()];
+  let lastGrid = null;
   let lastTable = null;
   let textless = null;
   let section = null;
@@ -5657,6 +5946,20 @@ function checkMarkdown(markdown, outside) {
       if (textless) problems.push({ line: line2, message: `${textless} (left out)` });
       return;
     }
+    if (section === "elements" && IS_LOOK.test(text)) {
+      const read = readLook(text);
+      const wrong = read ? read.problems : [LOOK_HELP];
+      if (!lastTable) problems.push({ line: line2, message: `${LOOK_UNDER} (left out)` });
+      else {
+        for (const message of wrong) problems.push({ line: line2, message: `${message} (left out)` });
+        const missing = read?.look && lastGrid ? looksOn(lastGrid, [read.look]).missing : [];
+        for (const track of missing) {
+          const message = `"${lastTable}" has no ${missingTrack(track)} (left out)`;
+          problems.push({ line: line2, message });
+        }
+      }
+      return;
+    }
     const inCell = section === "elements" ? readInCell(text) : null;
     if (inCell) {
       if (lastTable) inCells.push({ ...inCell, table: lastTable, line: line2, level: levels.length - 1 });
@@ -5669,6 +5972,7 @@ function checkMarkdown(markdown, outside) {
       const [, type, written, rest] = el;
       const name = readName(written);
       lastTable = type === "table" ? name : null;
+      lastGrid = null;
       textless = type === "portal" ? `"${name}" is a system, which has no room for text under its name` : type === "table" ? `"${name}" is a table: text goes in its cells` : null;
       if (type === "frame") {
         problems.push({ line: line2, message: `"${name}": frames aren't drawn from Markdown (left out)` });
@@ -5685,6 +5989,10 @@ function checkMarkdown(markdown, outside) {
         const missing = written2 && leftOut(written2);
         if (missing) {
           problems.push({ line: line2, message: `"${name}": ${missing}; the rest is left out` });
+        }
+        let n = 0;
+        if (written2 && !missing) {
+          lastGrid = gridFrom(rows, written2.aligned, () => `${++n}`);
         }
         const words = rows.flat().map((w) => readName(w));
         tables[levels.length - 1].set(name, new Set(words));
@@ -7430,21 +7738,22 @@ var stencilOf = (el) => el.type === "rectangle" ? el.stencil ?? null : null;
 function labelBox(el) {
   return labelRoom({ ...el, stencil: stencilOf(el) });
 }
-function fittedTable(table) {
+function fittedTable(table, said) {
   const { rows, columns } = tableLayout(table);
-  const { padX, padY, row: usual } = cellSpace(table);
+  const { padX, padY, row: usual2 } = cellSpace(table);
   const texts = writtenCells({ ...table });
   const merged2 = mergedCells(table);
   const over = (cell) => merged2.get(cellKey(cell.row, cell.column)) ?? { rows: [cell.row], columns: [cell.column] };
   const widths = new Map(
-    columns.map(({ id }) => {
+    columns.map(({ id, size }) => {
+      if (said?.widths[id] !== void 0) return [id, size];
       const longest = texts.filter(({ cell }) => cell.column === id && over(cell).columns.length === 1).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
       const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + padX * 2;
       return [id, Math.min(320, Math.max(80, wide))];
     })
   );
   const sum = (ids, sizes) => ids.reduce((all, id) => all + sizes.get(id), 0);
-  const heights = new Map(rows.map(({ id }) => [id, usual]));
+  const heights = new Map(rows.map(({ id }) => [id, table.rows[id].min ?? usual2]));
   const needs = texts.map(({ cell, text }) => {
     const area = over(cell);
     const lines = wrappedLines(text.text, sum(area.columns, widths) - padX * 2, text.fontSize);
@@ -7719,7 +8028,7 @@ function layoutScene(scene, options = {}) {
       labelOf.set(el.containerId, el);
     }
   }
-  const nameOf = (el) => el.type === "portal" ? el.label : labelOf.get(el.id)?.text ?? "";
+  const nameOf2 = (el) => el.type === "portal" ? el.label : labelOf.get(el.id)?.text ?? "";
   for (const diagram of scene.diagrams) {
     const nodes = elements.filter(
       (el) => el.diagramId === diagram.id && !el.isDeleted && NODE_TYPES.has(el.type)
@@ -7733,10 +8042,10 @@ function layoutScene(scene, options = {}) {
     );
     for (const n of nodes) {
       if (n.type === "table") {
-        Object.assign(n, fittedTable(n));
+        Object.assign(n, fittedTable(n, scene.looks?.get(n.id)));
         continue;
       }
-      const { width, height } = sizeFor(n, nameOf(n));
+      const { width, height } = sizeFor(n, nameOf2(n));
       n.width = width;
       n.height = height;
       const colors = isPlain2(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;
@@ -7785,7 +8094,8 @@ function layoutScene(scene, options = {}) {
     }
     for (const [id, laid] of best.laid) Object.assign(byId.get(id), laid);
   }
-  return { ...scene, elements };
+  const { diagrams, rootDiagramId } = scene;
+  return { diagrams, elements, rootDiagramId };
 }
 function segmentsCross(a, b, c, d) {
   const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
@@ -7803,7 +8113,7 @@ function layoutReport(scene) {
     }
   }
   const byId = new Map(scene.elements.map((el) => [el.id, el]));
-  const nameOf = (id) => {
+  const nameOf2 = (id) => {
     const el = byId.get(id);
     return el?.type === "portal" ? el.label : labelOf.get(id) ?? id;
   };
@@ -7816,7 +8126,7 @@ function layoutReport(scene) {
     );
     const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
     const crossings = [];
-    const between = (a) => `${nameOf(a.startBinding?.elementId ?? "")} \u2192 ${nameOf(a.endBinding?.elementId ?? "")}`;
+    const between = (a) => `${nameOf2(a.startBinding?.elementId ?? "")} \u2192 ${nameOf2(a.endBinding?.elementId ?? "")}`;
     for (let i = 0; i < arrows.length; i++) {
       for (let j = i + 1; j < arrows.length; j++) {
         if (pathsCross(paths[i], paths[j]))
@@ -7835,8 +8145,8 @@ function layoutReport(scene) {
       shapes: shapes.length,
       connectors: arrows.length,
       crossings,
-      busiest: shapes.map((s) => ({ name: nameOf(s.id), connectors: degree.get(s.id) ?? 0 })).filter((s) => s.connectors > 0).sort((p, q) => q.connectors - p.connectors).slice(0, 3),
-      unconnected: shapes.filter((s) => !degree.has(s.id)).map((s) => nameOf(s.id))
+      busiest: shapes.map((s) => ({ name: nameOf2(s.id), connectors: degree.get(s.id) ?? 0 })).filter((s) => s.connectors > 0).sort((p, q) => q.connectors - p.connectors).slice(0, 3),
+      unconnected: shapes.filter((s) => !degree.has(s.id)).map((s) => nameOf2(s.id))
     };
   });
 }

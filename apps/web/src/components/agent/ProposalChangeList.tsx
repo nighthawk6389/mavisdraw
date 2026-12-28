@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import type {
   MavisElement,
   ProposedChange,
@@ -6,6 +6,7 @@ import type {
   ProposedContents,
   ProposedTable,
   ProposedTableEdit,
+  TableElement,
 } from '@mavisdraw/types';
 import {
   cellCalled,
@@ -18,7 +19,7 @@ import {
   tableWords,
   type Targets,
 } from '@mavisdraw/llm';
-import { isTable, tableName } from '@mavisdraw/math';
+import { cellFill, cellText, isTable, TABLE, tableLayout, tableName } from '@mavisdraw/math';
 import { stencilById } from '@mavisdraw/export/library';
 import { ArrowUpRight, Link2 } from 'lucide-react';
 import { shownLink, type ShownLink } from '../../editor/links';
@@ -191,11 +192,26 @@ function Change({ change, names }: { change: ProposedChange; names?: Map<string,
   );
 }
 
+/** The colours its cells are given: the first few rows' and columns'. */
+function cellColors(table: TableElement): CSSProperties[][] {
+  const { rows, columns } = tableLayout(table);
+  return rows.slice(0, SHOWN_ROWS).map((row) =>
+    columns.slice(0, SHOWN_COLUMNS).map((column) => {
+      const at = { row: row.id, column: column.id };
+      const [text, fill] = [cellText(table, at), cellFill(table, at)];
+      const plain = fill === TABLE.background || fill === TABLE.header;
+      const ink = text?.strokeColor;
+      // (A table without any looks like the rest of the panel, in the dark too)
+      return plain && ink === '#1e1e1e' ? {} : { backgroundColor: fill, color: ink };
+    }),
+  );
+}
+
 /** The rows of a table it adds, the first few. */
 function NewRows({ table, names }: { table: ProposedTable; names?: Map<string, string> }) {
-  const words = useMemo(() => {
+  const [words, colors] = useMemo(() => {
     const read = readTable(table.markdown);
-    return 'error' in read ? [] : tableWords(read.table);
+    return 'error' in read ? [[], []] : [tableWords(read.table), cellColors(read.table)];
   }, [table]);
   if (words.length === 0) return null;
   const more = words.length - SHOWN_ROWS;
@@ -210,6 +226,7 @@ function NewRows({ table, names }: { table: ProposedTable; names?: Map<string, s
                 <td
                   key={c}
                   title={said}
+                  style={colors[r][c]}
                   className="max-w-[9rem] truncate border border-ui-border px-1.5 py-0.5"
                 >
                   {said}
@@ -236,6 +253,24 @@ function NewRows({ table, names }: { table: ProposedTable; names?: Map<string, s
 const SHOWN_ROWS = 6;
 const SHOWN_COLUMNS = 4;
 
+/** A line with the colours in it that have no name (`#rrggbb`) shown, too. */
+function Colors({ line }: { line: string }) {
+  return line.split(/(#[0-9a-f]{6}(?= (?:fill|text|lines)\b))/).map((part, i) =>
+    i % 2 === 0 ? (
+      part
+    ) : (
+      <span key={i} className="whitespace-nowrap">
+        <span
+          aria-hidden="true"
+          className="mr-1 inline-block size-2.5 rounded-sm border border-ui-border align-baseline"
+          style={{ backgroundColor: part }}
+        />
+        {part}
+      </span>
+    ),
+  );
+}
+
 /** The table of this name: the assistant in the editor knows them by that. */
 function tableCalled(elements: ReadonlyMap<string, MavisElement>, name: string) {
   const wanted = name.trim().toLowerCase();
@@ -253,7 +288,7 @@ function TableChanges({ id, table }: { id: string; table: ProposedTable | Propos
     if (!('markdown' in table)) return { said: table.said ?? [], total: table.total ?? 0 };
     const read = readTable(table.markdown);
     let n = 0;
-    const edit = 'error' in read || !isTable(now) ? null : tableEdit(now, read.table, () => `${n++}`).edit; // prettier-ignore
+    const edit = 'error' in read || !isTable(now) ? null : tableEdit(now, read.table, () => `${n++}`, read.looks).edit; // prettier-ignore
     const held = (table.holds ?? []).flatMap((hold) => {
       const cell = 'error' in read ? null : cellNumbered(read.table, hold);
       return cell && hold.label && 'table' in read
@@ -270,7 +305,7 @@ function TableChanges({ id, table }: { id: string; table: ProposedTable | Propos
     <ul className="mb-1 ml-5 list-disc pl-4 text-ui-subtle">
       {said.map((line, i) => (
         <li key={i} className="break-words">
-          {line}
+          <Colors line={line} />
         </li>
       ))}
       {total > said.length && <li>and {total - said.length} more</li>}

@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import type { LinearElement, MavisDrawScene, MavisElement } from '@mavisdraw/types';
+import type { LinearElement, MavisDrawScene, MavisElement, TableElement } from '@mavisdraw/types';
 import {
   buildProjectModel,
   deserializeScene,
   getElementLabel,
   indexComponents,
   serializeScene,
+  tableLayout,
 } from '@mavisdraw/llm';
 import { diffMap, linksOn } from '../services/mapDiff.js';
 import { buildProposal } from '../services/proposalInput.js';
@@ -292,6 +293,43 @@ describe('tables', () => {
         ],
       },
     });
+  });
+
+  it('look as they’re said to, where that differs', () => {
+    const styled = OWNED.replace(
+      '  | Payments | Grace |\n',
+      '  | Payments | Grace |\n  - style: striped\n  - style row "Payments": fill: light red\n  - widths: "Owner" 240\n',
+    );
+    const table = owned.elements.find((el) => el.id === id('Service · Owner')) as TableElement;
+    const [, owner] = tableLayout(table).columns;
+    expect(propose(styled)).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [
+          {
+            action: 'modify',
+            elementId: table.id,
+            table: {
+              cells: [],
+              look: { table: { striped: true }, widths: { [owner.id]: 240 } },
+              said: [
+                'the table: every other row shaded',
+                'column "Owner" 240 wide (now 140)',
+                'row "Payments": light red fill',
+              ],
+            },
+          },
+        ],
+      },
+    });
+    // A map that says none of it leaves the looks people gave it
+    const now = deserializeScene(styled);
+    expect(diffMap(OWNED, now, now.rootDiagramId, 'why').levels).toEqual([]);
+    const plain = styled.replace('striped', 'striped: no').replace('light red', 'none');
+    const [level] = diffMap(plain, now, now.rootDiagramId, 'why').levels;
+    expect(level.request.tables![0].markdown).toContain(
+      '- style: striped: no\n- style row "Payments": fill: none\n- widths: "Owner" 240',
+    );
   });
 
   it('are known when their titles change, and their connectors with them', () => {

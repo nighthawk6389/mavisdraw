@@ -184,9 +184,10 @@ describe('agentService', () => {
             abortSignal: new AbortController().signal,
           },
         );
-      const written = '| Service |\n| --- |\n| Pay |\n- in "Pay", "Service": "Refunds"';
+      const written =
+        '| Service |\n| --- |\n| Pay |\n- style row 2: fill: red, size: 20\n- in "Pay", "Service": "Refunds"';
       const table = {
-        markdown: '| Service |\n| --- |\n| Pay |',
+        markdown: '| Service |\n| --- |\n| Pay |\n- style row "Pay": fill: light red, size: 20',
         holds: [{ label: 'Refunds', row: '2', column: '1' }],
       };
       expect(await propose(written)).toMatchObject({

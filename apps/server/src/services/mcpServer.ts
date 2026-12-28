@@ -13,6 +13,7 @@ import {
   indexComponents,
   searchComponents,
   serializeScene,
+  TABLE_LOOKS_HELP,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import type { RepoModel } from '@mavisdraw/compat/repo';
@@ -140,8 +141,7 @@ const LINK_HELP =
   'What it opens when its badge is clicked: a web address (a runbook, a dashboard, an API reference), another diagram by its title in quotes ("Payments"), or a shape on one ("Payments" › "Ledger"). That can be something this proposal adds. Only addresses you were given or found in the code.';
 const CONTENTS_HELP =
   'For a system: what\'s inside it, in MavisDraw\'s Markdown: a "### Elements" list and a "### Connections" list, and a ## section for each system inside it. Its links can go to the rest of the map too. Applied together with the system.';
-const TABLE_HELP =
-  'All of its rows, as a Markdown table (| Service | Owner |, then | --- | --- |, then a line for each row): the first row is its titles. Under them, a line for each cell with shapes in it (a board\'s cards): - in "Payments", "Doing": "Refunds" (row, column, shapes on this diagram or in "add").';
+const TABLE_HELP = `All of its rows, as a Markdown table (| Service | Owner |, then | --- | --- |, then a line for each row): the first row is its titles. Under them, a line for each cell with shapes in it (a board's cards): - in "Payments", "Doing": "Refunds" (row, column, shapes on this diagram or in "add"). ${TABLE_LOOKS_HELP}`;
 const ROW_HELP =
   'When it is a table: the row that end is at, by what its first cell says (or a column, by its title)';
 /** All the proposals one propose_map makes, together. */
@@ -708,7 +708,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
       {
         title: 'Propose a map update',
         description:
-          'Propose an update to one diagram of the map: add components (as a shape or a pattern), connect or disconnect them, restyle, rename or remove them, change the text under their names, relabel connections, set what they link to; add tables and change what they say. Refer to components by their names as they appear in read_architecture, or by component id. A component drawn on another diagram can be added here (it shows the same component) or connected to (the relationship is recorded in the model). The proposal waits for a person to review and apply it in MavisDraw; nothing changes until they do. Requires edit access to the project.',
+          'Propose an update to one diagram of the map: add components (as a shape or a pattern), connect or disconnect them, restyle, rename or remove them, change the text under their names, relabel connections, set what they link to; add tables and change what they say and how they look. Refer to components by their names as they appear in read_architecture, or by component id. A component drawn on another diagram can be added here (it shows the same component) or connected to (the relationship is recorded in the model). The proposal waits for a person to review and apply it in MavisDraw; nothing changes until they do. Requires edit access to the project.',
         inputSchema: {
           project: z.string().min(1).describe('Project id or name'),
           diagram: z
@@ -773,7 +773,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             .max(PROPOSAL_LIMITS.tables)
             .optional()
             .describe(
-              "Tables to add, or to make say what you write: MavisDraw works out which rows, columns and cells change and leaves the rest (colours, connections, what's in cells) as it is. Shapes in cells stay where they are unless a line puts them elsewhere",
+              "Tables to add, or to make say what you write: MavisDraw works out which rows, columns and cells change and leaves the rest (connections, what's in cells, colours and sizes you don't mention) as it is. Shapes in cells stay where they are unless a line puts them elsewhere",
             ),
           connect: z
             .array(
@@ -964,7 +964,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
       {
         title: 'Propose a redrawn map',
         description:
-          "Propose changes to a map by giving it as you want it: the Markdown read_architecture returned (for the whole map, or for one diagram with `diagram`), edited. MavisDraw works out the differences on each diagram (shapes to add as written, with their type and pattern; new systems with what's inside them; shapes to remove, rename or draw as something else, a box as a system included; what's under their names and how it's formatted; tables to add, change row by row and cell by cell, or remove, and which shapes are in their cells; connections to add, remove or relabel; links to set or remove) and files one proposal per diagram that changes, for a person to review. Pass `renamed` when you change names, so they aren't read as another component. Requires edit access to the project.",
+          "Propose changes to a map by giving it as you want it: the Markdown read_architecture returned (for the whole map, or for one diagram with `diagram`), edited. MavisDraw works out the differences on each diagram (shapes to add as written, with their type and pattern; new systems with what's inside them; shapes to remove, rename or draw as something else, a box as a system included; what's under their names and how it's formatted; tables to add, change row by row and cell by cell, colour or remove, and which shapes are in their cells; connections to add, remove or relabel; links to set or remove) and files one proposal per diagram that changes, for a person to review. Pass `renamed` when you change names, so they aren't read as another component. Requires edit access to the project.",
         inputSchema: {
           project: z.string().min(1).describe('Project id or name'),
           diagram: z

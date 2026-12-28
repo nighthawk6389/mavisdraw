@@ -16,7 +16,15 @@ import {
   tableEdit,
   tableMarkdown,
 } from '@mavisdraw/llm';
-import { anchorSide, cellBox, onCanvas, tableLayout, tableName, tableWords } from '@mavisdraw/math';
+import {
+  anchorSide,
+  cellBox,
+  cellKey,
+  onCanvas,
+  tableLayout,
+  tableName,
+  tableWords,
+} from '@mavisdraw/math';
 import { applyProposal } from '../components/agent/applyProposal';
 import { computeElbowPoints } from '../components/canvas/HitTesting';
 import { withFittedTables } from '../stores/cellShapes';
@@ -79,7 +87,7 @@ const editTo = (markdown: string, more: Partial<ProposedTableEdit> = {}): Propos
   const read = readTable(markdown);
   if ('error' in read) throw new Error(read.error);
   let n = 0;
-  const { edit } = tableEdit(table(), read.table, () => `new${++n}`);
+  const { edit } = tableEdit(table(), read.table, () => `new${++n}`, read.looks);
   return { action: 'modify', elementId: table().id, table: { ...edit!, ...more } };
 };
 const inside = (outer: MavisElement, el: MavisElement) =>
@@ -211,6 +219,32 @@ describe('a table a proposal adds', () => {
     expect(await plain()).toEqual(['elbow', size]);
   });
 
+  it('looks as it’s said to, its columns as wide as their words but where that’s said', async () => {
+    const markdown = `${LEGEND}\n- style: striped, fill: light yellow, size: 24\n- style row "Red": fill: red, text: #123456\n- widths: "Colour" 260`;
+    const change = (markdown: string): ProposedChange => ({
+      action: 'add',
+      elementType: 'table',
+      label: 'Colour · Means',
+      table: { markdown },
+    });
+    await propose([change(LEGEND)]);
+    const plain = tableLayout(table('Colour · Means')).columns;
+    store().undo();
+    await propose([change(markdown)]);
+    const made = table('Colour · Means');
+    expect(made).toMatchObject({ striped: true, backgroundColor: '#ffec99', fontSize: 24 });
+    const { rows, columns } = tableLayout(made);
+    expect(made.cells[cellKey(rows[1].id, columns[0].id)]).toMatchObject({
+      text: 'Red',
+      backgroundColor: '#ffc9c9',
+      strokeColor: '#123456',
+    });
+    expect(columns[0].size).toBe(260);
+    expect(columns[1].size).toBeGreaterThan(plain[1].size - 1);
+    expect(plain[0].size).toBeLessThan(200);
+    expect(made.width).toBe(columns[0].size + columns[1].size);
+  });
+
   it('is left out when it can’t be read', async () => {
     const before = live().length;
     await propose([{ action: 'add', elementType: 'table', label: 'X', table: { markdown: 'no' } }]);
@@ -219,6 +253,49 @@ describe('a table a proposal adds', () => {
 });
 
 describe('a table a proposal changes', () => {
+  const BOARD = '| Team | Doing | Done |\n| --- | --- | --- |\n| Core |  |  |\n| Web |  |  |';
+
+  it('looks as it’s said to, and as people made it look meanwhile', async () => {
+    const change = editTo(
+      `${BOARD}\n- style: lines: rows\n- style row "Web": fill: light green\n- widths: "Team" 210\n- heights: "Web" 120`,
+    );
+    const { rows, columns } = tableLayout(table());
+    const [core, web] = [rows[1].id, rows[2].id];
+    const team = columns[0].id;
+    // (Someone colours a cell and resizes a column before it's applied)
+    store().updateElement(table().id, {
+      cells: {
+        ...table().cells,
+        [cellKey(core, team)]: { text: 'Core', backgroundColor: '#a5d8ff' },
+      },
+      columns: {
+        ...table().columns,
+        [columns[2].id]: { ...table().columns[columns[2].id], size: 333 },
+      },
+    } as Partial<MavisElement>);
+    const before = inCells(table());
+    await propose([change]);
+    const now = table();
+    expect(now.lines).toBe('rows');
+    expect(now.cells[cellKey(web, team)]).toMatchObject({
+      text: 'Web',
+      backgroundColor: '#b2f2bb',
+    });
+    expect(now.cells[cellKey(web, columns[1].id)].backgroundColor).toBe('#b2f2bb');
+    expect(now.cells[cellKey(core, team)].backgroundColor).toBe('#a5d8ff');
+    expect(tableLayout(now).columns.map((c) => c.size)).toEqual([210, columns[1].size, 333]);
+    expect(tableLayout(now).rows[2].size).toBe(120);
+    expect(inCells(now)).toEqual(before);
+    // The arrow to its row is still at its middle
+    const arrow = live().find((el) => el.type === 'arrow') as LinearElement;
+    const y = arrow.y + arrow.points[arrow.points.length - 1][1];
+    const row = tableLayout(now).rows[2];
+    expect(Math.abs(y - (now.y + row.start + row.size / 2))).toBeLessThan(1);
+    store().undo();
+    expect(table().lines).toBeUndefined();
+    expect(tableLayout(table()).columns[0].size).toBe(columns[0].size);
+  });
+
   it('keeps what’s in its cells with their rows, and its connectors', async () => {
     await propose([editTo('| Team | Next | Doing | Done |\n| --- | --- | --- | --- |\n| Mobile |  |  |  |\n| Core |  |  |  |\n| Web |  |  |  |')]); // prettier-ignore
     expect(tableWords(table('Team · Next · Doing · Done')).map((row) => row[0])).toEqual(['Team', 'Mobile', 'Core', 'Web']); // prettier-ignore

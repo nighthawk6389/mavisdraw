@@ -21,6 +21,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
+import type { WrittenScene } from './deserialize.js';
 import {
   writtenDetails,
   writtenLabel,
@@ -30,16 +31,11 @@ import {
 } from './labelMarkdown.js';
 import { getBoundLabel, getElementLabel, isNote, labelParts } from './labels.js';
 import { isStencilId } from './stencils.js';
+import { lookLines, looksOf, trackCalled } from './tableLooks.js';
 import { tableMarkdown } from './tables.js';
 
 // ── Public API ──────────────────────────────────────────────
 
-/**
- * Serialize a MavisDraw scene to LLM-readable structured Markdown.
- *
- * Topology-only: element names, types, connections, and GitHub links.
- * No coordinates, sizes, or styling, but for words in bold and such.
- */
 /** A shape's or connector's own label: it's said with what it labels, not again on its own. */
 function isLabel(el: MavisElement, elementMap: Map<string, MavisElement>): boolean {
   if (el.type !== 'text') return false;
@@ -51,13 +47,22 @@ function isLabel(el: MavisElement, elementMap: Map<string, MavisElement>): boole
 interface Linkable {
   diagrams: Map<string, Diagram>;
   elements: Map<string, MavisElement>;
+  /** What's said of tables' looks, when that's known. */
+  looks?: WrittenScene['looks'];
 }
 
 /**
+ * A MavisDraw scene as Markdown that people and agents can read.
+ *
+ * Element names, types, connections and links: no coordinates, sizes or
+ * styling, but for words in bold and such, and how tables look (their
+ * colours say things: what's late, who does what). Their sizes only when the
+ * scene is from Markdown that gives them.
+ *
  * `whole`: the map the scene is part of, so that links out of it are written too.
  */
 export function serializeScene(
-  scene: MavisDrawScene,
+  scene: WrittenScene,
   projectName?: string,
   whole: Pick<MavisDrawScene, 'diagrams' | 'elements'> = scene,
 ): string {
@@ -103,7 +108,7 @@ export function serializeScene(
     diagramMap,
     elementsByDiagram,
     elementMap,
-    linkable,
+    { ...linkable, looks: scene.looks },
     lines,
     0,
     new Set(),
@@ -144,11 +149,6 @@ function inCells(
   elementMap: Map<string, MavisElement>,
 ): string[] {
   const { rows, columns } = tableLayout(table);
-  const called = (axis: 'row' | 'column', id: string) => {
-    const name = trackName(table, { axis, id }, true);
-    const at = (axis === 'row' ? rows : columns).findIndex((track) => track.id === id);
-    return name ? `"${writtenName(name)}"` : String(at + 1);
-  };
   const cells = new Map<string, { cell: CellRef; names: string[] }>();
   for (const { cell, elements: held } of shapesInCells(table, elements)) {
     const key = cellKey(cell.row, cell.column);
@@ -167,7 +167,7 @@ function inCells(
         down.get(a.row)! - down.get(b.row)! || across.get(a.column)! - across.get(b.column)!,
     )
     .map(({ cell, names }) => {
-      const at = `${called('row', cell.row)}, ${called('column', cell.column)}`;
+      const at = `${trackCalled(table, 'row', cell.row)}, ${trackCalled(table, 'column', cell.column)}`;
       return `- in ${at}: ${names.join(', ')}`;
     });
 }
@@ -247,6 +247,9 @@ function serializeDiagram(
       pushLink(el, linkable, lines);
       if (isTable(el)) {
         for (const row of tableMarkdown(el).split('\n')) lines.push(`  ${row}`);
+        const { widths = {}, heights = {} } = linkable.looks?.get(el.id) ?? {};
+        const looks = { ...looksOf(el), widths, heights };
+        for (const look of lookLines(el, looks)) lines.push(`  ${look}`);
         for (const held of inCells(el, diagramElements, elementMap)) lines.push(`  ${held}`);
       }
       // The list under its name

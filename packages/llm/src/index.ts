@@ -25,8 +25,16 @@ export {
   type LabelEdit,
 } from './labelMarkdown.js';
 export { toStructurizrDsl, type StructurizrOptions } from './structurizr.js';
-export { deserializeScene } from './deserialize.js';
+export { deserializeScene, type WrittenScene } from './deserialize.js';
 export { tableMarkdown } from './tables.js';
+export {
+  lookLines,
+  looksOf,
+  noLooks,
+  TABLE_LOOKS_HELP,
+  withLooks,
+  type TableLooks,
+} from './tableLooks.js';
 export { NO_TABLE_EDIT, tableEdit, withTableEdit, type TableMatch } from './tableEdit.js';
 export {
   cellCalled,

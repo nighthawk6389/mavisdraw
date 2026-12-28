@@ -1,3 +1,5 @@
+import type { TableCell, TableElement } from './elements.js';
+
 // ── Agent / AI Chat Types ──────────────────────────────────
 
 /** What's inside a system a proposal adds: applied with it, in its nested diagram. */
@@ -30,6 +32,35 @@ export interface ProposedTable {
   holds?: ProposedHold[];
 }
 
+/** How a cell of a table looks, by what's said of it; null for as its table does. */
+export type ProposedCellLook = {
+  [
+    K in
+      'backgroundColor' | 'strokeColor' | 'fontSize' | 'fontFamily' | 'textAlign' | 'verticalAlign'
+  ]?: TableCell[K] | null;
+};
+
+/** How a table looks from now on, by what changes about that; null for as a new one does. */
+export interface ProposedTableLook {
+  table?: {
+    [
+      K in
+        | 'striped'
+        | 'compact'
+        | 'lines'
+        | 'backgroundColor'
+        | 'strokeColor'
+        | 'fontSize'
+        | 'fontFamily'
+    ]?: TableElement[K] | null;
+  };
+  /** How wide columns are, by their ids, and the least rows are high (null: as their words need). */
+  widths?: Record<string, number>;
+  heights?: Record<string, number | null>;
+  /** By `row:column`. */
+  cells?: Record<string, ProposedCellLook>;
+}
+
 /** Rows, or columns, as a proposal leaves them. */
 export interface ProposedTracks {
   /** All of them, in order: those there now by their ids, new ones by ids of the proposal's own. */
@@ -59,6 +90,7 @@ export interface ProposedTableEdit {
   titles?: { row?: boolean; column?: boolean };
   /** Columns whose words go on another side. */
   aligned?: Record<string, 'left' | 'center' | 'right'>;
+  look?: ProposedTableLook;
   /** Shapes to put in its cells. */
   holds?: ProposedHold[];
   /** Shapes to take out of its cells and put beside it, by their ids. */

@@ -11,6 +11,7 @@ import {
   cellsHeld,
   getElementLabel,
   isTable,
+  lookLines,
   NO_TABLE_EDIT,
   readTable,
   sameCell,
@@ -50,7 +51,7 @@ export function tablesOn(scene: MavisDrawScene, diagramId: string): TableInfo[] 
 export interface TableRequest {
   /** The one to change, by its titles or its id; left out, a new one. */
   table?: string;
-  /** All of its rows, and what's in its cells, in MavisDraw's Markdown. */
+  /** All of its rows, what's in its cells and how it looks, in MavisDraw's Markdown. */
   markdown: string;
   /** Shapes no longer in its cells, by their ids. (One that isn't written stays.) */
   out?: string[];
@@ -76,7 +77,7 @@ export function buildTable(
   const what = have ? `The table "${have.label}"` : 'A table to add';
   const read = readTable(request.markdown);
   if ('error' in read) return { errors: [`${what}: ${read.error}.`] };
-  const { table } = read;
+  const { table, looks } = read;
   const label = tableName(table) ?? 'Table';
 
   const errors: string[] = [];
@@ -109,7 +110,7 @@ export function buildTable(
         elementType: 'table',
         label,
         table: {
-          markdown: tableMarkdown(table),
+          markdown: [tableMarkdown(table), ...lookLines(table, looks)].join('\n'),
           ...(holds.length > 0
             ? {
                 holds: holds.map(({ cell, ...shape }) => hold(shape, cellNumber(table, cell))),
@@ -120,7 +121,7 @@ export function buildTable(
     };
   }
 
-  const match = tableEdit(have.table, table, () => nanoid(6));
+  const match = tableEdit(have.table, table, () => nanoid(6), looks);
   const said: string[] = [];
   const moved = holds.flatMap(({ cell, ...shape }) => {
     const to = { row: match.rows.get(cell.row)!, column: match.columns.get(cell.column)! };

@@ -1,6 +1,8 @@
 import type {
   ProposedCell,
+  ProposedCellLook,
   ProposedTableEdit,
+  ProposedTableLook,
   ProposedTracks,
   TableCell,
   TableElement,
@@ -26,6 +28,16 @@ import {
   type Axis,
 } from '@mavisdraw/math';
 import { carriedOver } from './labelMarkdown.js';
+import {
+  lookValue,
+  noLooks,
+  saidOfCells,
+  sayCellLook,
+  sayTableLook,
+  tableLookValue,
+  withLook,
+  type TableLooks,
+} from './tableLooks.js';
 import { cellMarkdown, columnAlign } from './tables.js';
 
 /**
@@ -153,8 +165,16 @@ export interface TableMatch {
   columns: ReadonlyMap<string, string>;
 }
 
-/** What makes `have` say what `want` (a table read from Markdown) says. */
-export function tableEdit(have: TableElement, want: TableElement, newId: () => string): TableMatch {
+/**
+ * What makes `have` say what `want` (a table read from Markdown) says, and
+ * look as it's said to (`looks`): what isn't said of that stays as it is.
+ */
+export function tableEdit(
+  have: TableElement,
+  want: TableElement,
+  newId: () => string,
+  looks: TableLooks = noLooks(),
+): TableMatch {
   const titled = (axis: Axis) => hasHeader(have, axis) && hasHeader(want, axis);
   const [now, then] = [wordsOf(have), wordsOf(want)];
   const [here, there] = [tableLayout(have), tableLayout(want)];
@@ -272,23 +292,108 @@ export function tableEdit(have: TableElement, want: TableElement, newId: () => s
   );
   soFar = withTableEdit(soFar, { ...NO_TABLE_EDIT, cells: Array.from(changed.values()) });
 
-  // Which side they're on
+  // Which side they're on (but for cells that are said to be on one of their own)
+  const lookOf = saidOfCells(want, looks.cells);
+  const rowIn = new Map(rows.order.map((id, i) => [id, there.rows[i].id]));
   const aligned: NonNullable<ProposedTableEdit['aligned']> = {};
   there.columns.forEach(({ id }, c) => {
     const column = columns.order[c];
-    const side = columnAlign(want, id);
-    if (columnAlign(soFar, column) === side) return;
+    const own = (row: string) => lookOf.get(cellKey(row, id))?.textAlign !== undefined;
+    const side = columnAlign(want, id, own);
+    if (columnAlign(soFar, column, (row) => own(rowIn.get(row) ?? '')) === side) return;
     aligned[column] = side ?? 'left';
     const where = side === 'center' ? 'in the middle' : `on the ${side ?? 'left'}`;
     if (across[c] !== null) said.push(`${calling(then, 'column', c)} ${where}`);
   });
 
+  soFar = withTableEdit(soFar, { ...NO_TABLE_EDIT, aligned });
+
+  // How it looks: as a whole, its sizes, then its cells
+  const look: ProposedTableLook = {};
+  const lookingSo = withLook(soFar, { table: looks.table });
+  const whole = Object.keys(looks.table).flatMap((field) => {
+    const to = tableLookValue(lookingSo, field);
+    return tableLookValue(soFar, field) === to ? [] : [[field, to] as const];
+  });
+  if (whole.length > 0) {
+    look.table = Object.fromEntries(whole) as ProposedTableLook['table'];
+    said.push(...sayTableLook(look.table!).map((words) => `the table: ${words}`));
+    soFar = withLook(soFar, look);
+  }
+  const trackAt = (axis: Axis, id: string) => {
+    const i = there[trackField(axis)].findIndex((t) => t.id === id);
+    if (axis === 'row' && there.rows[i].header) return 'its titles';
+    const name = calling(then, axis, i);
+    return name.startsWith('"') ? `${axis} ${name}` : name;
+  };
+  // (None too small to use)
+  const sizeOf = (axis: Axis, id: string, size: number) =>
+    withLook(soFar, { [axis === 'row' ? 'heights' : 'widths']: { [id]: size } })[trackField(axis)][
+      id
+    ].size;
+  for (const [id, asked] of Object.entries(looks.widths)) {
+    const column = columnOf.get(id)!;
+    const [was, width] = [Math.round(soFar.columns[column].size), sizeOf('column', column, asked)];
+    if (was === width) continue;
+    (look.widths ??= {})[column] = width;
+    const before = columns.added.includes(column) ? '' : ` (now ${was})`;
+    said.push(`${trackAt('column', id)} ${width} wide${before}`);
+  }
+  for (const [id, asked] of Object.entries(looks.heights)) {
+    const row = rowOf.get(id)!;
+    const height = asked === null ? null : sizeOf('row', row, asked);
+    const least = soFar.rows[row].min;
+    if (height === (least === undefined ? null : Math.round(least))) continue;
+    (look.heights ??= {})[row] = height;
+    said.push(
+      `${trackAt('row', id)} ${height === null ? 'as high as its words need' : `at least ${height} high`}`,
+    );
+  }
+  const cellLooks: Record<string, ProposedCellLook> = {};
+  for (const [key, wanted] of lookOf) {
+    const [wantRow, wantColumn] = key.split(':');
+    const [row, column] = [rowOf.get(wantRow)!, columnOf.get(wantColumn)!];
+    if (isCovered(soFar, row, column)) continue;
+    const cell = soFar.cells[cellKey(row, column)];
+    const differs = Object.entries(wanted).flatMap(([name, value]) => {
+      const field = name as keyof ProposedCellLook;
+      const to = lookValue(soFar, { [field]: value ?? undefined }, field);
+      return lookValue(soFar, cell, field) === to ? [] : [[field, to] as const];
+    });
+    if (differs.length > 0) cellLooks[cellKey(row, column)] = Object.fromEntries(differs);
+  }
+  if (Object.keys(cellLooks).length > 0) look.cells = cellLooks;
+  // …said as it's written: of rows, columns and cells, as far as it changes any of theirs
+  for (const { row, column, look: wanted } of looks.cells) {
+    const area = (row ? [row] : there.rows.map((t) => t.id)).flatMap((r) =>
+      (column ? [column] : there.columns.map((t) => t.id)).map((c) => ({
+        said: lookOf.get(cellKey(r, c)),
+        change: cellLooks[cellKey(rowOf.get(r)!, columnOf.get(c)!)],
+      })),
+    );
+    const changes = Object.entries(wanted).filter(([name, value]) => {
+      const field = name as keyof ProposedCellLook;
+      return area.some(({ said, change }) => said?.[field] === value && change && field in change);
+    });
+    if (changes.length === 0) continue;
+    const words = sayCellLook(Object.fromEntries(changes) as ProposedCellLook).join(', ');
+    const at = [row && trackAt('row', row), column && trackAt('column', column)];
+    said.push(
+      row && column
+        ? `${at.map((name) => name!.replace(/^(row|column) "/, '"')).join(', ')}: ${words}`
+        : `${at[0] ?? at[1]}: ${words}`,
+    );
+  }
+
   const cells = Array.from(changed.values());
-  const same = said.length === 0 && cells.length === 0 && Object.keys(aligned).length === 0;
+  const looksNew = Object.keys(look).length > 0;
+  const same =
+    said.length === 0 && cells.length === 0 && Object.keys(aligned).length === 0 && !looksNew;
   const edit = {
     ...structure,
     cells,
     ...(Object.keys(aligned).length > 0 ? { aligned } : {}),
+    ...(looksNew ? { look } : {}),
     said: said.slice(0, SAID),
     total: said.length,
   };
@@ -406,7 +511,7 @@ export function withTableEdit(table: TableElement, edit: ProposedTableEdit): Tab
     }
   }
   change(changeCells(next, written));
-  return next;
+  return edit.look ? withLook(next, edit.look) : next;
 }
 
 const titlesOf = (table: TableElement, axis: Axis) =>

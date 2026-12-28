@@ -31,9 +31,22 @@ import { labelWith, readDetails, readLabel, readName } from './labelMarkdown.js'
 import { nameIn } from './labels.js';
 import { readWrittenLink } from './serialize.js';
 import { isStencilId } from './stencils.js';
+import {
+  looksOn,
+  readLook,
+  withLooks,
+  type TableLooks,
+  type WrittenLook,
+} from './tableLooks.js';
 import { gridFrom } from './tables.js';
 
 // ── Public API ──────────────────────────────────────────────
+
+/** A scene read from Markdown, which has more to say of some things than a scene has. */
+export interface WrittenScene extends MavisDrawScene {
+  /** What's said of how tables look, by their ids: the rest is only as a new one's. */
+  looks?: ReadonlyMap<string, TableLooks>;
+}
 
 /**
  * Parse LLM-readable structured Markdown back into a MavisDraw scene.
@@ -47,7 +60,7 @@ import { gridFrom } from './tables.js';
 export function deserializeScene(
   markdown: string,
   outside?: (to: { title: string; shape?: string }) => string | null,
-): MavisDrawScene {
+): WrittenScene {
   const lines = markdown.split('\n');
   const ctx = new ParseContext(outside);
   /** Whether anything's been said yet: a map can have a title of its own, or none. */
@@ -137,6 +150,13 @@ export function deserializeScene(
     const linkMatch = trimmed.match(/^-\s+link:\s+(.+)$/);
     if (linkMatch) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
+      continue;
+    }
+
+    // How the table above looks: - style row "Payments": fill: light red
+    const look = readLook(trimmed);
+    if (look) {
+      if (look.look) ctx.addLook(look.look);
       continue;
     }
 
@@ -254,6 +274,8 @@ interface ParsedShape {
   aligned?: MarkdownTable['aligned'];
   /** …and which shapes are in its cells. */
   inCells?: WrittenInCell[];
+  /** …and how it looks. */
+  looks?: WrittenLook[];
 }
 
 /** A table's rows, columns and words; one with nothing under it has its name for titles. */
@@ -384,6 +406,11 @@ class ParseContext {
     if (last && 'type' in last && last.type === 'table') (last.inCells ??= []).push(written);
   }
 
+  addLook(written: WrittenLook): void {
+    const last = this.last;
+    if (last && 'type' in last && last.type === 'table') (last.looks ??= []).push(written);
+  }
+
   addPortal(label: string, targetTitle: string | null): void {
     const id = genId();
     const portal: ParsedPortal = {
@@ -431,7 +458,7 @@ class ParseContext {
     return link ? { link } : {};
   }
 
-  toScene(): MavisDrawScene {
+  toScene(): WrittenScene {
     const now = Date.now();
     const baseProps = {
       angle: 0,
@@ -517,6 +544,7 @@ class ParseContext {
         }),
       }));
     const held = new Map(this.shapes.map((s) => [s.id, cellsOf(s)] as const));
+    const looksSaid = new Map<string, TableLooks>();
     /** Where what's in a cell goes. */
     const placed = new Map<string, { x: number; y: number }>();
     // (On top of the table: after it)
@@ -564,6 +592,11 @@ class ParseContext {
           boundElements: [],
           ...this.linkOf(s.link),
         };
+        if (s.looks) {
+          const { looks } = looksOn(table, s.looks);
+          looksSaid.set(s.id, looks);
+          table = withLooks(table, looks);
+        }
         // Room in its cells for what's in them, one beneath the other
         const cells = held.get(s.id)!.flatMap(({ written, ids }) => {
           const cell = cellNamed(table, written);
@@ -753,6 +786,7 @@ class ParseContext {
       diagrams: allDiagrams,
       elements,
       rootDiagramId: this.rootDiagramId,
+      ...(looksSaid.size > 0 ? { looks: looksSaid } : {}),
     };
   }
 }

@@ -1,3 +1,4 @@
+import type { TableElement } from '@mavisdraw/types';
 import {
   isMarkdownTableAt,
   markdownTableAt,
@@ -9,7 +10,8 @@ import { readConnection, readInCell, type WrittenInCell } from './deserialize.js
 import { readName } from './labelMarkdown.js';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
-import { leftOut } from './tables.js';
+import { IS_LOOK, LOOK_HELP, looksOn, missingTrack, readLook } from './tableLooks.js';
+import { gridFrom, leftOut } from './tables.js';
 
 /**
  * Checking a map written in MavisDraw's Markdown before it's built or
@@ -26,6 +28,7 @@ const SHAPE_TYPES = new Set([
   'queue',
   'table',
 ]);
+const LOOK_UNDER = 'how a table looks goes under a [table] and its rows';
 const LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;
 
 export interface MarkdownProblem {
@@ -62,6 +65,8 @@ export function checkMarkdown(
   const inCells: Array<WrittenInCell & { table: string; line: number; level: number }> = [];
   /** How many rows and columns each has (its row of titles counts when it says something). */
   const sizes: Array<Map<string, [rows: number, columns: number]>> = [new Map()];
+  /** The rows and columns of the table above, for what's said of how they look. */
+  let lastGrid: TableElement | null = null;
   let lastTable: string | null = null;
   /** The element above that can't say anything under its name. */
   let textless: string | null = null;
@@ -113,6 +118,20 @@ export function checkMarkdown(
       if (textless) problems.push({ line, message: `${textless} (left out)` });
       return;
     }
+    if (section === 'elements' && IS_LOOK.test(text)) {
+      const read = readLook(text);
+      const wrong = read ? read.problems : [LOOK_HELP];
+      if (!lastTable) problems.push({ line, message: `${LOOK_UNDER} (left out)` });
+      else {
+        for (const message of wrong) problems.push({ line, message: `${message} (left out)` });
+        const missing = read?.look && lastGrid ? looksOn(lastGrid, [read.look]).missing : [];
+        for (const track of missing) {
+          const message = `"${lastTable}" has no ${missingTrack(track)} (left out)`;
+          problems.push({ line, message });
+        }
+      }
+      return;
+    }
     const inCell = section === 'elements' ? readInCell(text) : null;
     if (inCell) {
       if (lastTable) inCells.push({ ...inCell, table: lastTable, line, level: levels.length - 1 });
@@ -125,6 +144,7 @@ export function checkMarkdown(
       const [, type, written, rest] = el;
       const name = readName(written);
       lastTable = type === 'table' ? name : null;
+      lastGrid = null;
       textless =
         type === 'portal'
           ? `"${name}" is a system, which has no room for text under its name`
@@ -147,6 +167,10 @@ export function checkMarkdown(
         const missing = written && leftOut(written);
         if (missing) {
           problems.push({ line, message: `"${name}": ${missing}; the rest is left out` });
+        }
+        let n = 0;
+        if (written && !missing) {
+          lastGrid = gridFrom(rows, written.aligned, () => `${++n}`) as TableElement;
         }
         const words = rows.flat().map((w) => readName(w));
         tables[levels.length - 1].set(name, new Set(words));
