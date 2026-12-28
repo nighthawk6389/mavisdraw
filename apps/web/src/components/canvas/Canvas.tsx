@@ -786,7 +786,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
                 bounds,
                 containerW,
                 containerH,
-                64,
+                fitMargin(containerW),
                 fitFrame(container, containerW),
               );
             } else {
@@ -881,7 +881,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const els = Array.from(useElementsStore.getState().elements.values()).filter(
         (el) => el.diagramId === activeDiagramId && !el.isDeleted,
       );
-      if (els.length > 0) probe.zoomToFit(getContentBounds(els), w, h, 64, fitFrame(container, w));
+      if (els.length > 0) {
+        probe.zoomToFit(getContentBounds(els), w, h, fitMargin(w), fitFrame(container, w));
+      }
       return probe.getViewport();
     })();
 
@@ -1091,7 +1093,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
           w,
           h,
-          64,
+          fitMargin(w),
           fitFrame(container, w),
         );
       }
@@ -2444,6 +2446,9 @@ function fitFrame(container: HTMLElement, width: number): FitFrame {
   const right = Math.min(inspectorInset(), width / 2);
   return { left: Math.min(left, width / 4), right, maxZoom: 1.5 };
 }
+
+/** The room left around content that's fitted: a phone hasn't as much to spare. */
+const fitMargin = (width: number): number => Math.min(64, Math.round(width / 16));
 
 /** How much of the canvas's right side the inspector covers (it shows for a selection). */
 function inspectorInset(): number {

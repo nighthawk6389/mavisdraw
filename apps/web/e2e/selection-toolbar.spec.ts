@@ -243,7 +243,9 @@ test.describe('The toolbar by the selection', () => {
     await draw(page, 'r', [200, 560], [320, 620]);
     await expect(toolbar(page)).toBeVisible();
     const bar = (await toolbar(page).boundingBox())!;
-    expect(bar.x).toBeGreaterThanOrEqual(0);
+    // Beside the tools, not under them
+    const tools = (await page.getByTestId('toolbar').boundingBox())!;
+    expect(bar.x).toBeGreaterThanOrEqual(tools.x + tools.width);
     expect(bar.x + bar.width).toBeLessThanOrEqual(390);
     // So does what opens from it
     await toolbar(page).getByRole('button', { name: 'Change shape' }).click();

@@ -430,7 +430,8 @@ export default function SelectionToolbar({
       role="toolbar"
       aria-label="Selection"
       data-testid="selection-toolbar"
-      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-1rem)] max-sm:flex-wrap"
+      // (On a phone it wraps, in the room beside the tools)
+      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-4.5rem)] max-sm:flex-wrap max-sm:gap-x-0"
       style={{ visibility: 'hidden' }}
       onMouseDown={keepFocus}
     >
