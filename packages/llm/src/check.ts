@@ -2,6 +2,7 @@ import { isMarkdownTableAt, markdownTableAt, markdownWords, webAddress } from '@
 import { readConnection, readInCell, type WrittenInCell } from './deserialize.js';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
+import { leftOut } from './tables.js';
 
 /**
  * Checking a map written in MavisDraw's Markdown before it's built or
@@ -109,7 +110,12 @@ export function checkMarkdown(
         // (A link can come between it and its rows)
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? '-')) next += 1;
-        const rows = markdownTableAt(lines, next)?.rows ?? [];
+        const written = markdownTableAt(lines, next);
+        const rows = written?.rows ?? [];
+        const missing = written && leftOut(written);
+        if (missing) {
+          problems.push({ line, message: `"${name}": ${missing}; the rest is left out` });
+        }
         const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, ' ').trim());
         tables[levels.length - 1].set(name, new Set(words));
         const titled = rows[0]?.some((w) => markdownWords(w).text.trim());

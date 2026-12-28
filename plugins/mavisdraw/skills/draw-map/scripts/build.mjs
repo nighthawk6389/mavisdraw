@@ -4684,22 +4684,34 @@ function trackAnchor(table, track, side) {
   const along = Math.min(1, Math.max(0, track.along));
   return track.axis === "row" ? [side === "right" ? 1 : 0, (box.y + box.height * along) / height] : [(box.x + box.width * along) / width, side === "bottom" ? 1 : 0];
 }
+var BETWEEN = 16;
+function sideOfBoth(a, b, axis) {
+  const reach2 = (box) => axis === "row" ? [box.x, box.x + box.width] : [box.y, box.y + box.height];
+  const [[a0, a1], [b0, b1]] = [reach2(a), reach2(b)];
+  if (b0 - a1 >= BETWEEN || a0 - b1 >= BETWEEN)
+    return null;
+  const low = Math.abs(a0 - b0) < Math.abs(a1 - b1);
+  if (axis === "row")
+    return low ? "left" : "right";
+  return low ? "top" : "bottom";
+}
 var quoted = (words) => words.replace(/\s+/g, " ").replace(/"/g, "'").trim();
 function trackNamed(table, name, axis) {
   const { rows, columns } = tableLayout(table);
-  const said = tableWords(table).map((row2) => row2.map(quoted));
+  const said = tableWords(table).map((row) => row.map(quoted));
   const wanted = quoted(name);
   if (!wanted)
     return null;
-  const at = said[0]?.indexOf(wanted) ?? -1;
-  const column = at < 0 ? null : { axis: "column", id: columns[at].id, along: 0.5 };
-  if (axis === "column")
-    return column;
-  const body = rows.flatMap((row2, r) => row2.header ? [] : [{ id: row2.id, words: said[r] }]);
-  const row = body.find(({ words }) => words[0] === wanted) ?? body.find(({ words }) => words.includes(wanted));
-  if (row)
-    return { axis: "row", id: row.id, along: 0.5 };
-  return axis === "row" ? null : column;
+  const body = rows.flatMap((row, r) => row.header ? [] : [{ id: row.id, words: said[r] }]);
+  const called = (is) => {
+    const row = axis === "column" ? void 0 : body.find(({ words }) => is(words[0] ?? "")) ?? body.find(({ words }) => words.some(is));
+    if (row)
+      return { axis: "row", id: row.id, along: 0.5 };
+    const at = axis === "row" ? -1 : said[0]?.findIndex(is) ?? -1;
+    return at < 0 ? null : { axis: "column", id: columns[at].id, along: 0.5 };
+  };
+  const lower = wanted.toLowerCase();
+  return called((words) => words === wanted) ?? called((words) => words.toLowerCase() === lower);
 }
 
 // ../math/dist/links.js
@@ -4785,6 +4797,7 @@ function markdownTableAt(lines, at) {
     end += 1;
   }
   const width = rows[0].length;
+  const wide = rows.findIndex((row) => row.slice(width).some((words) => words.trim()));
   const aligned = markdownCells(lines[at + 1]).map((rule) => {
     if (!rule.endsWith(":"))
       return void 0;
@@ -4793,7 +4806,8 @@ function markdownTableAt(lines, at) {
   return {
     rows: evened(rows.map((r) => r.slice(0, width))),
     ...aligned.some(Boolean) ? { aligned } : {},
-    lines: end - at
+    lines: end - at,
+    ...wide > 0 ? { wide } : {}
   };
 }
 var MERGED_LEFT = "<";
@@ -4949,6 +4963,16 @@ var inBold = (cell, bold) => ({
   ...cell,
   ...formatted(formatRange(textRuns(cell), { bold }))
 });
+function leftOut({ rows, wide }) {
+  if (wide !== void 0) {
+    const name = markdownWords(rows[wide].find((w) => w.trim()) ?? "").text.replace(/\s+/g, " ");
+    const width2 = rows[0].length;
+    return `its row "${name}" has more cells than its ${width2} title${width2 === 1 ? "" : "s"} (a | in a cell is written \\|)`;
+  }
+  const [height, width] = [rows.length, rows[0].length];
+  if (height * width <= TABLE.maxCells && width <= TABLE.maxColumns) return null;
+  return `it's too big (${height} rows, ${width} columns): a table has at most ${TABLE.maxCells} cells, in ${TABLE.maxColumns} columns`;
+}
 function gridFrom(rows, aligned, id) {
   const areas = writtenAreas(rows);
   const written = areas.map(
@@ -5589,7 +5613,12 @@ function checkMarkdown(markdown, outside) {
       if (type === "table") {
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? "-")) next += 1;
-        const rows = markdownTableAt(lines, next)?.rows ?? [];
+        const written = markdownTableAt(lines, next);
+        const rows = written?.rows ?? [];
+        const missing = written && leftOut(written);
+        if (missing) {
+          problems.push({ line: line2, message: `"${name}": ${missing}; the rest is left out` });
+        }
         const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, " ").trim());
         tables[levels.length - 1].set(name, new Set(words));
         const titled2 = rows[0]?.some((w) => markdownWords(w).text.trim());
@@ -5714,12 +5743,31 @@ function trackEnd(box, track, facing, other) {
 function rightAngleEnds(boxes, connectors) {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const freeSide = (id, axis) => {
+    const table = centre(byId.get(id));
+    let after = 0;
+    for (const { from, to } of connectors) {
+      if (from === to || from !== id && to !== id) continue;
+      const other = centre(byId.get(from === id ? to : from));
+      after += Math.sign(axis === "row" ? other.x - table.x : other.y - table.y);
+    }
+    if (axis === "row") return after > 0 ? "left" : "right";
+    return after > 0 ? "top" : "bottom";
+  };
   const sides = connectors.map((c) => {
     const from = byId.get(c.from);
     const to = byId.get(c.to);
     const [leaving, arriving] = openSides(from, to, boxes);
-    const start = trackEnd(from, c.fromTrack, leaving, to);
-    const end = trackEnd(to, c.toTrack, arriving, from);
+    let start = trackEnd(from, c.fromTrack, leaving, to);
+    let end = trackEnd(to, c.toTrack, arriving, from);
+    const axis = c.fromTrack?.axis;
+    if (axis && c.toTrack?.axis === axis && start.anchor && end.anchor) {
+      const side = from === to ? freeSide(c.from, axis) : sideOfBoth(from, to, axis);
+      if (side) {
+        start = trackEnd(from, c.fromTrack, side, to);
+        end = trackEnd(to, c.toTrack, side, from);
+      }
+    }
     return {
       fromSide: start.side,
       toSide: end.side,
@@ -7493,6 +7541,7 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     }
   });
 }
+var betweenRows = ({ startBinding: a, endBinding: b }) => !!a?.track && !!b?.track && a.track.axis === b.track.axis && a.track.id !== b.track.id;
 var boxOf2 = ({ id, x, y, width, height }) => ({ id, x, y, width, height });
 function cellsOf(nodes) {
   const tables = nodes.filter((n) => isTable(n));
@@ -7607,7 +7656,8 @@ function layoutScene(scene, options = {}) {
     const cells = cellsOf(nodes);
     const nodeIds = new Set(nodes.map((n) => n.id));
     const arrows = elements.filter(
-      (el) => el.diagramId === diagram.id && !el.isDeleted && (el.type === "arrow" || el.type === "line") && !!el.startBinding && !!el.endBinding && nodeIds.has(el.startBinding.elementId) && nodeIds.has(el.endBinding.elementId) && el.startBinding.elementId !== el.endBinding.elementId
+      (el) => el.diagramId === diagram.id && !el.isDeleted && (el.type === "arrow" || el.type === "line") && !!el.startBinding && !!el.endBinding && nodeIds.has(el.startBinding.elementId) && nodeIds.has(el.endBinding.elementId) && (el.startBinding.elementId !== el.endBinding.elementId || // (A table's row can point to another of its rows)
+      betweenRows(el))
     );
     for (const n of nodes) {
       if (n.type === "table") {

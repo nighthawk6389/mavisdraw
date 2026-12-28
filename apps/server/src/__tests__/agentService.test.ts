@@ -119,6 +119,41 @@ describe('agentService', () => {
       });
       expect(result.proposalId).toBeTruthy();
     });
+
+    it('propose_changes takes tables as Markdown, and says when it can’t read one', async () => {
+      const tools = buildTools('user-1', '# Test');
+      const propose = (table: string) =>
+        tools.propose_changes.execute!(
+          {
+            description: 'Owners',
+            changes: [
+              { action: 'add' as const, elementType: 'table' as const, label: 'Service', table },
+              { action: 'modify' as const, elementId: 'Team · Doing', table },
+            ],
+            connections: [],
+          },
+          {
+            toolCallId: 'tc3',
+            messages: [] as never,
+            abortSignal: new AbortController().signal,
+          },
+        );
+      const written = '| Service |\n| --- |\n| Pay |\n- in "Pay", "Service": "Refunds"';
+      const table = {
+        markdown: '| Service |\n| --- |\n| Pay |',
+        holds: [{ label: 'Refunds', row: '2', column: '1' }],
+      };
+      expect(await propose(written)).toMatchObject({
+        status: 'pending',
+        changes: [
+          { action: 'add', elementType: 'table', table },
+          { action: 'modify', elementId: 'Team · Doing', table },
+        ],
+      });
+      expect(await propose('Pay')).toEqual({
+        error: expect.stringContaining('The table "Service": write its rows'),
+      });
+    });
   });
 
   it('defaults to the current Opus model', () => {

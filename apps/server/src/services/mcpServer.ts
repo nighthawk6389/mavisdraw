@@ -24,6 +24,7 @@ import {
 } from './proposalInput.js';
 import type { BuiltProposal } from './proposalInput.js';
 import { diffMap, linksOn } from './mapDiff.js';
+import { tablesOn } from './proposalTables.js';
 import { findTarget, linkResolver } from './proposalLinks.js';
 import type { RepoSource } from '../db/schema.js';
 import {
@@ -134,9 +135,21 @@ const LINK_HELP =
   'What it opens when its badge is clicked: a web address (a runbook, a dashboard, an API reference), another diagram by its title in quotes ("Payments"), or a shape on one ("Payments" › "Ledger"). Only addresses you were given or found in the code.';
 const CONTENTS_HELP =
   'For a system: what\'s inside it, in MavisDraw\'s Markdown: a "### Elements" list and a "### Connections" list, and a ## section for each system inside it. Applied together with the system.';
+const TABLE_HELP =
+  'All of its rows, as a Markdown table (| Service | Owner |, then | --- | --- |, then a line for each row): the first row is its titles. Under them, a line for each cell with shapes in it (a board\'s cards): - in "Payments", "Doing": "Refunds" (row, column, shapes on this diagram or in "add").';
+const ROW_HELP =
+  'When it is a table: the row that end is at, by what its first cell says (or a column, by its title)';
 /** All the proposals one propose_map makes, together. */
 const MAX_MAP_PROPOSALS = 20;
 const MAX_PROJECTS_SEARCHED = 25;
+
+/** "1 table to add, 2 tables to change". */
+const tablesSaid = (what: Array<'add' | 'change'>) =>
+  (['add', 'change'] as const)
+    .map((w) => [what.filter((x) => x === w).length, w] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, w]) => `${n} table${n === 1 ? '' : 's'} to ${w}`)
+    .join(', ');
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const failure = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
@@ -670,7 +683,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
       {
         title: 'Propose a map update',
         description:
-          'Propose an update to one diagram of the map: add components (as a shape or a pattern), connect or disconnect them, restyle, rename or remove them, set what they link to. Refer to components by their names as they appear in read_architecture, or by component id. A component drawn on another diagram can be added here (it shows the same component) or connected to (the relationship is recorded in the model). The proposal waits for a person to review and apply it in MavisDraw; nothing changes until they do. Requires edit access to the project.',
+          'Propose an update to one diagram of the map: add components (as a shape or a pattern), connect or disconnect them, restyle, rename or remove them, set what they link to; add tables and change what they say. Refer to components by their names as they appear in read_architecture, or by component id. A component drawn on another diagram can be added here (it shows the same component) or connected to (the relationship is recorded in the model). The proposal waits for a person to review and apply it in MavisDraw; nothing changes until they do. Requires edit access to the project.',
         inputSchema: {
           project: z.string().min(1).describe('Project id or name'),
           diagram: z
@@ -712,28 +725,56 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             .max(PROPOSAL_LIMITS.add)
             .optional()
             .describe('New components'),
+          tables: z
+            .array(
+              z.object({
+                table: z
+                  .string()
+                  .min(1)
+                  .max(PROPOSAL_LIMITS.link)
+                  .optional()
+                  .describe(
+                    'The table to change, by its titles as read_architecture has them ("Service · Owner"); leave it out to add a new one',
+                  ),
+                markdown: z.string().min(1).max(MAX_MAP_MARKDOWN).describe(TABLE_HELP),
+                link: z.string().max(PROPOSAL_LIMITS.link).optional().describe(LINK_HELP),
+              }),
+            )
+            .max(PROPOSAL_LIMITS.tables)
+            .optional()
+            .describe(
+              "Tables to add, or to make say what you write: MavisDraw works out which rows, columns and cells change and leaves the rest (colours, connections, what's in cells) as it is. Shapes in cells stay where they are unless a line puts them elsewhere",
+            ),
           connect: z
             .array(
               z.object({
-                from: z.string().min(1).max(PROPOSAL_LIMITS.name),
-                to: z.string().min(1).max(PROPOSAL_LIMITS.name),
+                from: z.string().min(1).max(PROPOSAL_LIMITS.link),
+                to: z.string().min(1).max(PROPOSAL_LIMITS.link),
+                fromRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
+                toRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
                 label: z.string().max(60).optional().describe('e.g. "REST", "publishes", "reads"'),
                 link: z.string().max(PROPOSAL_LIMITS.link).optional().describe(LINK_HELP),
               }),
             )
             .max(PROPOSAL_LIMITS.connect)
             .optional()
-            .describe('New connections, between existing components or ones in "add"'),
+            .describe(
+              'New connections, between existing components (or tables) or ones in "add" (or "tables"); a table can connect to itself, from one row to another',
+            ),
           disconnect: z
             .array(
               z.object({
-                from: z.string().min(1).max(PROPOSAL_LIMITS.name),
-                to: z.string().min(1).max(PROPOSAL_LIMITS.name),
+                from: z.string().min(1).max(PROPOSAL_LIMITS.link),
+                to: z.string().min(1).max(PROPOSAL_LIMITS.link),
+                fromRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
+                toRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
               }),
             )
             .max(PROPOSAL_LIMITS.disconnect)
             .optional()
-            .describe('Connections on this diagram to take away, by the components they join'),
+            .describe(
+              'Connections on this diagram to take away, by the components (or tables) they join',
+            ),
           restyle: z
             .array(
               z.object({
@@ -767,8 +808,10 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
                   .max(PROPOSAL_LIMITS.name)
                   .optional()
                   .describe('The component; or give from and to for a connection'),
-                from: z.string().min(1).max(PROPOSAL_LIMITS.name).optional(),
-                to: z.string().min(1).max(PROPOSAL_LIMITS.name).optional(),
+                from: z.string().min(1).max(PROPOSAL_LIMITS.link).optional(),
+                to: z.string().min(1).max(PROPOSAL_LIMITS.link).optional(),
+                fromRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
+                toRow: z.string().max(PROPOSAL_LIMITS.name).optional().describe(ROW_HELP),
                 link: z
                   .string()
                   .max(PROPOSAL_LIMITS.link)
@@ -789,9 +832,10 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             .max(PROPOSAL_LIMITS.rename)
             .optional(),
           remove: z
-            .array(z.object({ component: z.string().min(1).max(PROPOSAL_LIMITS.name) }))
+            .array(z.object({ component: z.string().min(1).max(PROPOSAL_LIMITS.link) }))
             .max(PROPOSAL_LIMITS.remove)
-            .optional(),
+            .optional()
+            .describe('Components, or tables, to take off this diagram'),
         },
         annotations: {
           readOnlyHint: false,
@@ -819,6 +863,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             model,
             linksOn(scene, diagramId),
             linkResolver(scene),
+            tablesOn(scene, diagramId),
           );
           if (!built.ok) throw new ToolError(built.error);
           const { id } = await deps.createProposal({
@@ -859,7 +904,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
       {
         title: 'Propose a redrawn map',
         description:
-          "Propose changes to a map by giving it as you want it: the Markdown read_architecture returned (for the whole map, or for one diagram with `diagram`), edited. MavisDraw works out the differences on each diagram (shapes to add as written, with their type and pattern; new systems with what's inside them; shapes to remove, rename or draw as something else, a box as a system included; connections to add, remove or relabel; links to set or remove) and files one proposal per diagram that changes, for a person to review. Pass `renamed` when you change names, so they aren't read as another component. Requires edit access to the project.",
+          "Propose changes to a map by giving it as you want it: the Markdown read_architecture returned (for the whole map, or for one diagram with `diagram`), edited. MavisDraw works out the differences on each diagram (shapes to add as written, with their type and pattern; new systems with what's inside them; shapes to remove, rename or draw as something else, a box as a system included; tables to add, change row by row and cell by cell, or remove, and which shapes are in their cells; connections to add, remove or relabel; links to set or remove) and files one proposal per diagram that changes, for a person to review. Pass `renamed` when you change names, so they aren't read as another component. Requires edit access to the project.",
         inputSchema: {
           project: z.string().min(1).describe('Project id or name'),
           diagram: z
@@ -950,6 +995,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
               model,
               linksOn(scene, level.diagramId),
               linkResolver(scene),
+              tablesOn(scene, level.diagramId),
             );
             if (!result.ok) {
               throw new ToolError(`On ${level.path.join(' › ')}: ${result.error}`);
@@ -969,6 +1015,8 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             const r = level.request;
             const counts = [
               r.add?.length && `${r.add.length} to add`,
+              r.tables?.length &&
+                tablesSaid(r.tables.map((t) => (t.table === undefined ? 'add' : 'change'))),
               r.remove?.length && `${r.remove.length} to remove`,
               r.rename?.length && `${r.rename.length} to rename`,
               r.restyle?.length && `${r.restyle.length} to restyle`,

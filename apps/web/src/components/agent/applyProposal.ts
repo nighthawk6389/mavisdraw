@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   Diagram,
   DiagramProposal,
   ElementType,
@@ -7,11 +8,12 @@ import type {
   Point,
   PortalElement,
   ProposedContents,
+  ProposedHold,
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
 import { deserializeScene, nameIn, renamedLabel } from '@mavisdraw/llm';
-import { isTable, tableName } from '@mavisdraw/math';
+import { isTable, tableName, trackNamed } from '@mavisdraw/math';
 import { shownLink } from '../../editor/links';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -23,11 +25,21 @@ import { showChanges } from '../../editor/showChanges';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
 import { colourNewShape, recolourFor } from '../../editor/patternStyle';
 import { drawnAs, grownTo, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { lastStep } from '../../editor/undoAction';
 import { reglueArrowEndpoints } from '../../stores/elementBindings';
 import { remapImport } from '../../import/remapImport';
 import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
 import { useModelStore } from '../../stores/modelStore';
+import {
+  changeTable,
+  closeUp,
+  putHeld,
+  tableToAdd,
+  tableToChange,
+  type Held,
+  type TableChange,
+} from './applyTables';
 import { apiSaveRelationship, ApiError } from '../../services/api';
 import { iconById, stencilById } from '@mavisdraw/export/library';
 
@@ -65,6 +77,7 @@ const ADDABLE = new Set<ElementType>([
   'cylinder',
   'queue',
   'portal',
+  'table',
 ]);
 
 /** A system's card, at least. */
@@ -77,8 +90,8 @@ export interface ApplyResult {
   connected: number;
   /** Relationships to components on other diagrams, recorded in the model. */
   recorded: number;
-  /** The undo step it made (the history index right after it), to take it back exactly. */
-  step: number;
+  /** The undo step it made, to take back exactly that (`undoStep`); null: it changed nothing. */
+  step: object | null;
 }
 
 function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string | null {
@@ -90,6 +103,19 @@ function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string 
     if (t && !t.isDeleted && t.text.trim()) return nameIn(el, t.text);
   }
   return null;
+}
+
+/** The size most shapes' names are on a diagram; the usual one when it has none. */
+function labelSizeOn(here: MavisElement[], elements: Map<string, MavisElement>): number {
+  const sizes = new Map<number, number>();
+  for (const el of here) {
+    if (el.type !== 'text' || !el.containerId) continue;
+    const holder = elements.get(el.containerId);
+    if (!holder || holder.type === 'arrow' || holder.type === 'line') continue;
+    sizes.set(el.fontSize, (sizes.get(el.fontSize) ?? 0) + 1);
+  }
+  const [most] = Array.from(sizes).sort((a, b) => b[1] - a[1]);
+  return most?.[0] ?? 20;
 }
 
 /** What makes a shape a system that opens into `diagramId`: its name goes on its card. */
@@ -195,12 +221,28 @@ async function applyTo(
   const opens = (link: string | null | undefined): link is string =>
     !!link && !!shownLink(link, useDiagramStore.getState().diagrams, elements);
 
+  // What's new looks like what's there: its text as large, its connectors
+  // at right angles where most of them are
+  const here = Array.from(elements.values()).filter(
+    (el) => el.diagramId === diagramId && !el.isDeleted,
+  );
+  const labelSize = labelSizeOn(here, elements);
+  const joining = here.filter(
+    (el): el is LinearElement => el.type === 'arrow' && !!el.startBinding && !!el.endBinding,
+  );
+  const rightAngled =
+    joining.filter((el) => el.routingMode === 'elbow' && !el.autoRoute).length * 2 >
+    joining.length;
+
   // ── New shapes (built in memory, committed at the end) ──────────
   const created: MavisElement[] = [];
   const newByLabel = new Map<string, MavisElement>();
   const newShapes: MavisElement[] = [];
+  /** New tables, with what's to stand in their cells. */
+  const newTables: { id: string; held: Held[] }[] = [];
   /** What goes inside the systems it makes, on diagrams of their own. */
   const nested: MavisElement[] = [];
+  const resolve = (ref: string) => newByLabel.get(ref.trim().toLowerCase()) ?? resolveExisting(ref);
 
   /** The nested diagram a new system opens into, with what the proposal puts in it. */
   const openInto = async (portalId: string, name: string, contents?: ProposedContents) => {
@@ -221,8 +263,13 @@ async function applyTo(
     return child.id;
   };
 
-  for (const change of proposal.changes) {
-    if (change.action !== 'add') continue;
+  const findHeld = ({ elementId, label }: ProposedHold) =>
+    elementId ? resolveExisting(elementId) : label ? resolve(label) : undefined;
+
+  // (Tables last: what's in their cells is made by then)
+  const additions = proposal.changes.filter((c) => c.action === 'add');
+  additions.sort((a, b) => Number(a.elementType === 'table') - Number(b.elementType === 'table'));
+  for (const change of additions) {
     const type = change.elementType as ElementType;
     if (!ADDABLE.has(type)) continue;
     // Already on this diagram (by name, or the same component): that one is
@@ -236,7 +283,17 @@ async function applyTo(
       newByLabel.set(change.label.trim().toLowerCase(), already);
       continue;
     }
-    const text = measureText(change.label, 20, 'hand-drawn', 1.25);
+    if (type === 'table') {
+      const made = tableToAdd(change.table, diagramId, findHeld);
+      if (!made) continue;
+      if (opens(change.link)) made.table.link = change.link;
+      created.push(made.table);
+      newShapes.push(made.table);
+      newByLabel.set(change.label.trim().toLowerCase(), made.table);
+      newTables.push({ id: made.table.id, held: made.held });
+      continue;
+    }
+    const text = measureText(change.label, labelSize, 'hand-drawn', 1.25);
     const width =
       type === 'portal' ? PORTAL_SIZE.width : Math.min(300, Math.max(140, text.width + 48));
     const height = type === 'portal' ? PORTAL_SIZE.height : Math.max(70, text.height + 36);
@@ -270,7 +327,7 @@ async function applyTo(
         portal.targetDiagramId = await openInto(portal.id, change.label, change.contents);
       }
     } else {
-      const label = makeLabel(diagramId, shape, change.label, 20);
+      const label = makeLabel(diagramId, shape, change.label, labelSize);
       shape.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
@@ -294,19 +351,34 @@ async function applyTo(
     madeSystems.set(target.id, await openInto(target.id, name, change.contents));
   }
 
-  const resolve = (ref: string) => newByLabel.get(ref.trim().toLowerCase()) ?? resolveExisting(ref);
+  // ── What its tables become, with what's put in their cells ──────
+  const tableChanges: TableChange[] = [];
+  for (const change of proposal.changes) {
+    if (change.action !== 'modify' || !change.table) continue;
+    const table = resolveExisting(change.elementId);
+    // (Two changes to one table: the first; the other was made for the table as it was)
+    if (!isTable(table) || tableChanges.some((t) => t.id === table.id)) continue;
+    const made = tableToChange(table, change.table, findHeld);
+    if (!made) continue;
+    tableChanges.push(made);
+    // Its new titles are what it's called from now on
+    const name = tableName(made.table)?.toLowerCase();
+    if (name && !byLabel.has(name)) byLabel.set(name, table);
+  }
+  const inCells = new Set([...newTables, ...tableChanges].flatMap((t) => t.held.map((h) => h.id)));
 
   // ── Connections to components drawn only elsewhere: recorded in the model.
   // An end the proposal saw elsewhere may be here by now (an earlier proposal
   // showed it): then it's drawn like any other connection.
   const componentKey = (el: MavisElement) => el.componentId ?? el.id;
-  const endHere = (label: string, componentId: string | undefined) => {
-    const el = resolve(label);
+  const endHere = (label: string, componentId: string | undefined, id?: string) => {
+    const el = (id && resolveExisting(id)) || resolve(label);
     if (!el) return undefined;
     return !componentId || componentKey(el) === componentId ? el : undefined;
   };
   const drawable = (c: DiagramProposal['connections'][number]) =>
-    !!endHere(c.fromLabel, c.fromComponentId) && !!endHere(c.toLabel, c.toComponentId);
+    !!endHere(c.fromLabel, c.fromComponentId, c.fromId) &&
+    !!endHere(c.toLabel, c.toComponentId, c.toId);
   const elsewhere = proposal.connections.filter(
     (c) => (c.fromComponentId || c.toComponentId) && !drawable(c),
   );
@@ -323,12 +395,27 @@ async function applyTo(
     .filter((c) => !elsewhere.includes(c))
     .map((c) => ({
       conn: c,
-      from: endHere(c.fromLabel, c.fromComponentId),
-      to: endHere(c.toLabel, c.toComponentId),
+      from: endHere(c.fromLabel, c.fromComponentId, c.fromId),
+      to: endHere(c.toLabel, c.toComponentId, c.toId),
     }))
-    .filter((c): c is { conn: typeof c.conn; from: MavisElement; to: MavisElement } => !!c.from && !!c.to && c.from.id !== c.to.id);
+    .filter(
+      (c): c is { conn: typeof c.conn; from: MavisElement; to: MavisElement } =>
+        !!c.from &&
+        !!c.to &&
+        // (A table's row can point to another of its rows)
+        (c.from.id !== c.to.id || !!(isTable(c.from) && c.conn.fromRow && c.conn.toRow)),
+    );
 
-  if (newShapes.length > 0) {
+  const goingAway = new Set(
+    proposal.changes.flatMap((c) =>
+      c.action === 'delete' ? [resolveExisting(c.elementId)?.id ?? c.elementId] : [],
+    ),
+  );
+  // (What goes in a table's cell goes there; tables are as large as they'll be)
+  const loose = newShapes.filter((s) => !inCells.has(s.id));
+  const thenSize = new Map(tableChanges.map((t) => [t.id, t.table]));
+  const boxThen = (el: MavisElement) => thenSize.get(el.id) ?? el;
+  if (loose.length > 0) {
     const newIds = new Set(newShapes.map((s) => s.id));
     // What's new goes in by the groups its own connections make, each beside
     // the shapes here it connects to; the first shapes on an empty level go
@@ -339,15 +426,18 @@ async function applyTo(
       labelled: !!c.conn.label,
     }));
     const inside = links.filter((l) => newIds.has(l.from) && newIds.has(l.to));
-    const groups = existing.length > 0 ? connectedGroups(newShapes, inside) : [newShapes];
+    const looseIds = new Set(loose.map((s) => s.id));
+    const between = inside.filter((l) => looseIds.has(l.from) && looseIds.has(l.to));
+    const groups = existing.length > 0 ? connectedGroups(loose, between) : [loose];
     const partnersOf = (group: MavisElement[]): Partner[] => {
       const ids = new Set(group.map((s) => s.id));
       const partners = new Map<string, Partner>();
       for (const c of connections) {
+        const row = !!(c.conn.fromRow || c.conn.toRow);
         if (ids.has(c.to.id) && !newIds.has(c.from.id)) {
-          partners.set(c.from.id, { box: c.from, flow: 'out' });
+          partners.set(c.from.id, { box: boxThen(c.from), flow: 'out', row });
         } else if (ids.has(c.from.id) && !newIds.has(c.to.id)) {
-          partners.set(c.to.id, { box: c.to, flow: 'in' });
+          partners.set(c.to.id, { box: boxThen(c.to), flow: 'in', row });
         }
       }
       return Array.from(partners.values());
@@ -363,13 +453,8 @@ async function applyTo(
     const onLevel = Array.from(elements.values()).filter(
       (e) => e.diagramId === diagramId && !e.isDeleted,
     );
-    const goingAway = new Set(
-      proposal.changes.flatMap((c) =>
-        c.action === 'delete' ? [resolveExisting(c.elementId)?.id ?? c.elementId] : [],
-      ),
-    );
     // (What it takes away leaves its room)
-    const taken: MavisElement[] = onLevel.filter(
+    const taken: MavisElement[] = onLevel.map(boxThen).filter(
       (e) =>
         !goingAway.has(e.id) &&
         !(e.type === 'text' && e.containerId && goingAway.has(e.containerId)) &&
@@ -380,7 +465,7 @@ async function applyTo(
           )
         ),
     );
-    const maxX = Math.max(...existing.map((e) => e.x + e.width));
+    const maxX = Math.max(...existing.map((e) => e.x + boxThen(e).width));
     const minY = Math.min(...existing.map((e) => e.y));
     // Room for what nothing here connects to: rows on the right of it all
     let row = { x: maxX + 160, y: minY, height: 0 };
@@ -389,7 +474,7 @@ async function applyTo(
       const ids = new Set(shapes.map((s) => s.id));
       const positions = await computeLayout(
         shapes.map((s) => ({ id: s.id, width: s.width, height: s.height })),
-        inside.filter((l) => ids.has(l.from)),
+        between.filter((l) => ids.has(l.from)),
         'LR',
       );
       const size = { width: 0, height: 0 };
@@ -460,11 +545,12 @@ async function applyTo(
     deleted: 0,
     connected: 0,
     recorded: 0,
-    step: -1,
+    step: null,
   };
   // Synchronous from here to the end of the batch: nothing else changes the
   // canvas meanwhile, so a failure can put it back exactly as it was
   const { elements: before, history, historyIndex } = useElementsStore.getState();
+  const stepBefore = lastStep();
   store.beginHistoryBatch();
   try {
     useElementsStore.setState((prev) => {
@@ -477,15 +563,31 @@ async function applyTo(
       return { elements: next };
     });
 
+    // Tables, before what joins their rows and columns
+    for (const { id, held } of newTables) putHeld(id, held);
+    for (const change of tableChanges) changeTable(change, goingAway);
+    for (const el of goingAway.size > 0 ? existing : []) {
+      if (!isTable(el) || tableChanges.some((t) => t.id === el.id)) continue;
+      closeUp(el, before.values(), goingAway);
+    }
+
     // Connections (existing shapes are updated through the store so their
     // back-references stay consistent)
     for (const { conn, from, to } of connections) {
       const fromNow = useElementsStore.getState().elements.get(from.id)!;
       const toNow = useElementsStore.getState().elements.get(to.id)!;
+      const itself = fromNow === toNow;
       const fromCopy = { ...fromNow, boundElements: [...fromNow.boundElements] };
-      const toCopy = { ...toNow, boundElements: [...toNow.boundElements] };
+      const toCopy = itself ? fromCopy : { ...toNow, boundElements: [...toNow.boundElements] };
       const arrow = connectElements(diagramId, fromCopy, toCopy);
+      if (rightAngled || itself) Object.assign(arrow, { routingMode: 'elbow', autoRoute: false });
       if (opens(conn.link)) arrow.link = conn.link;
+      const atRow = (binding: ConnectorBinding | null, table: MavisElement, row?: string) => {
+        const track = row && isTable(table) ? trackNamed(table, row) : null;
+        return binding && track ? { ...binding, track } : binding;
+      };
+      arrow.startBinding = atRow(arrow.startBinding, fromNow, conn.fromRow);
+      arrow.endBinding = atRow(arrow.endBinding, toNow, conn.toRow);
       const toAdd: MavisElement[] = [arrow];
       if (conn.label) {
         const label = makeLabel(diagramId, arrow, conn.label, 16);
@@ -497,6 +599,7 @@ async function applyTo(
         for (const el of toAdd) next.set(el.id, el);
         next.set(fromCopy.id, { ...fromCopy, version: fromCopy.version + 1, updatedAt: Date.now() });
         next.set(toCopy.id, { ...toCopy, version: toCopy.version + 1, updatedAt: Date.now() });
+        if (conn.fromRow || conn.toRow || rightAngled) reglueArrowEndpoints(next, arrow.id);
         return { elements: next };
       });
       result.connected++;
@@ -577,7 +680,8 @@ async function applyTo(
     store.endHistoryBatch();
   }
   // Read now: after the awaits below, the person may have made more steps
-  result.step = useElementsStore.getState().historyIndex;
+  const step = lastStep();
+  result.step = step === stepBefore ? null : step;
   // Removed from other levels too: save those now, not after the editing pause
   if (proposal.changes.some((c) => c.action === 'delete' && c.everywhere)) {
     flushPendingSaves().catch(() => {});

@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
+import type { LinearElement, MavisDrawScene, MavisElement } from '@mavisdraw/types';
 import {
   buildProjectModel,
   deserializeScene,
+  getElementLabel,
   indexComponents,
   serializeScene,
 } from '@mavisdraw/llm';
 import { diffMap, linksOn } from '../services/mapDiff.js';
 import { buildProposal } from '../services/proposalInput.js';
+import { tablesOn } from '../services/proposalTables.js';
 import { arrow, box, diagram, portal, shopScene } from './fixtures/scene.js';
 
 /** A map edited as Markdown, compared with the map as it is. */
@@ -98,28 +100,196 @@ describe('the map as it is', () => {
 describe('tables', () => {
   const OWNED = MAP.replace(
     '- [rectangle] "Orders"\n',
-    '- [rectangle] "Orders"\n- [table] "Service · Owner"\n  | Service | Owner |\n  | --- | --- |\n  | Orders | Ada |\n',
-  ).replace('- "Web" --> "Gateway"\n', '- "Web" --> "Gateway"\n- "Orders" --> "Service · Owner"\n');
+    `- [rectangle] "Orders"
+- [table] "Service · Owner"
+  | Service | Owner |
+  | --- | --- |
+  | Orders | Ada |
+  | Payments | Grace |
+- [table] "Team · Doing · Done"
+  | Team | Doing | Done |
+  | --- | --- | --- |
+  | Core |  |  |
+  - in "Core", "Doing": "Refunds", "Ledger"
+- [rectangle] "Refunds" (pattern: sticky-note)
+- [rectangle] "Ledger"
+`,
+  ).replace(
+    '- "Web" --> "Gateway"\n',
+    '- "Web" --> "Gateway"\n- "Orders" -->[listed] "Service · Owner" › "Orders"\n',
+  );
   const owned = deserializeScene(OWNED);
   const against = (markdown: string) => diffMap(markdown, owned, owned.rootDiagramId, 'why');
+  const id = (label: string) =>
+    owned.elements.find((el) => el.type === 'table' && serializeName(el) === label)!.id;
+  const componentId = (label: string) =>
+    indexComponents(owned).find((c) => c.label === label)!.elementId;
+  const serializeName = (el: MavisElement) =>
+    getElementLabel(el, new Map(owned.elements.map((e) => [e.id, e])));
+  const request = (markdown: string) => {
+    const { levels, notes } = against(markdown);
+    expect(notes).toEqual([]);
+    expect(levels).toHaveLength(1);
+    const { description: _d, ...lists } = levels[0].request;
+    return Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0));
+  };
+  const propose = (markdown: string) => {
+    const [{ request, diagramId }] = against(markdown).levels;
+    return buildProposal(
+      request,
+      indexComponents(owned).filter((c) => c.diagramId === diagramId),
+      undefined,
+      linksOn(owned, diagramId),
+      undefined,
+      tablesOn(owned, diagramId),
+    );
+  };
 
-  it('are left as they are, with what joins them', () => {
+  it('are left as they are, with what joins them and what’s in them', () => {
     expect(against(OWNED)).toEqual({ levels: [], notes: [] });
     expect(against(serializeScene(owned, 'Checkout'))).toEqual({ levels: [], notes: [] });
-    // (Not written: still there)
-    expect(against(MAP)).toEqual({ levels: [], notes: [] });
   });
 
-  it('that are new or say something else are for the editor', () => {
-    const said = [
-      `The table "Service · Owner" on Checkout: a proposal can't add or change a table. Do that in the editor.`,
-    ];
-    expect(against(OWNED.replace('| Orders | Ada |', '| Orders | Grace |'))).toEqual({
-      levels: [],
-      notes: said,
+  it('are changed to say what’s written', () => {
+    const change = OWNED.replace('| Orders | Ada |', '| Orders | Grace |\n  | Search | Ada |');
+    expect(request(change)).toEqual({
+      tables: [{ table: id('Service · Owner'), markdown: expect.stringContaining('| Search | Ada |') }], // prettier-ignore
     });
-    expect(diff(OWNED).notes).toEqual(said);
-    expect(asked(OWNED.replace('- "Orders" --> "Service · Owner"\n', ''))).toEqual([]);
+    expect(propose(change)).toMatchObject({
+      ok: true,
+      proposal: {
+        connections: [],
+        changes: [
+          {
+            action: 'modify',
+            elementId: id('Service · Owner'),
+            table: {
+              rows: { added: [expect.any(String)], removed: [] },
+              said: ['new row: Search · Ada', '"Orders", "Owner": "Ada" → "Grace"'],
+              total: 2,
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  it('are known when their titles change, and their connectors with them', () => {
+    const renamed = OWNED.replaceAll('Service · Owner', 'Service · Team').replace(
+      '| Service | Owner |',
+      '| Service | Team |',
+    );
+    expect(request(renamed)).toEqual({
+      tables: [{ table: id('Service · Owner'), markdown: expect.any(String) }],
+    });
+  });
+
+  it('are added and removed, with what connects to them', () => {
+    const gone = OWNED.replace(/- \[table\] "Service · Owner"\n( {2}\|.*\n)+/, '').replace(
+      '- "Orders" -->[listed] "Service · Owner" › "Orders"\n',
+      '',
+    );
+    expect(request(gone)).toEqual({ remove: [{ component: id('Service · Owner') }] });
+
+    const more = OWNED.replace(
+      '- [rectangle] "Payments"\n',
+      '- [rectangle] "Payments"\n- [table] "Port"\n  | Port |\n  | --- |\n  | 8080 |\n  - in "8080", "Port": "Ledger"\n',
+    )
+      .replace('"Refunds", "Ledger"', '"Refunds"')
+      .replace('- "Web" --> "Gateway"\n', '- "Web" --> "Gateway"\n- "Web" --> "Port" › "8080"\n');
+    expect(request(more)).toEqual({
+      tables: [
+        { markdown: `| Port |\n| --- |\n| 8080 |\n  - in 2, 1: "${componentId('Ledger')}"` },
+      ],
+      connect: [{ from: 'Web', to: 'Port', toRow: '8080' }],
+    });
+    expect(propose(more)).toMatchObject({
+      proposal: {
+        changes: [
+          {
+            action: 'add',
+            elementType: 'table',
+            label: 'Port',
+            table: { holds: [{ elementId: componentId('Ledger'), row: '2', column: '1' }] },
+          },
+        ],
+        connections: [{ fromLabel: 'Web', toLabel: 'Port', toRow: '8080' }],
+      },
+    });
+  });
+
+  it('get shapes moved from cell to cell, put in and taken out', () => {
+    const board = OWNED.replace(
+      '  - in "Core", "Doing": "Refunds", "Ledger"\n- [rectangle] "Refunds" (pattern: sticky-note)\n',
+      '  - in "Core", "Done": "Refunds"\n  - in "Core", "Doing": "Taxes", "Orders"\n- [rectangle] "Refunds" (pattern: sticky-note)\n- [rectangle] "Taxes"\n',
+    );
+    const built = propose(board);
+    const change = built.ok && built.proposal.changes.find((c) => c.action === 'modify')!;
+    expect(change).toMatchObject({
+      elementId: id('Team · Doing · Done'),
+      table: {
+        holds: expect.arrayContaining([
+          {
+            elementId: componentId('Refunds'),
+            row: expect.any(String),
+            column: expect.any(String),
+          },
+          { elementId: componentId('Orders'), row: expect.any(String), column: expect.any(String) },
+          { label: 'Taxes', row: expect.any(String), column: expect.any(String) },
+        ]),
+        out: [componentId('Ledger')],
+        total: 4,
+        said: expect.arrayContaining([
+          '"Refunds" in "Core", "Done"',
+          '"Taxes" in "Core", "Doing"',
+          '"Ledger" out of its cells',
+        ]),
+      },
+    });
+  });
+
+  it('are joined at another row', () => {
+    const other = OWNED.replace('"Service · Owner" › "Orders"', '"Service · Owner" › "Payments"');
+    const link = owned.elements.find((el) => el.type === 'arrow' && (el as LinearElement).endBinding?.elementId === id('Service · Owner'))!; // prettier-ignore
+    expect(request(other)).toMatchObject({
+      disconnect: [{ elementId: link.id }],
+      connect: [{ from: 'Orders', to: id('Service · Owner'), toRow: 'Payments', label: 'listed' }],
+    });
+    expect(propose(other)).toMatchObject({
+      proposal: {
+        changes: [{ action: 'delete', elementId: link.id }],
+        connections: [{ toId: id('Service · Owner'), toRow: 'Payments', label: 'listed' }],
+      },
+    });
+  });
+
+  it('point to their own rows', () => {
+    const itself = '- "Service · Owner" › "Payments" --> "Service · Owner" › "Orders"\n';
+    const map = OWNED.replace('- "Orders" -->[listed]', `${itself}$&`);
+    const table = id('Service · Owner');
+    expect(request(map)).toEqual({
+      connect: [{ from: table, to: table, fromRow: 'Payments', toRow: 'Orders' }],
+    });
+    expect(propose(map)).toMatchObject({
+      proposal: { connections: [{ fromId: table, toId: table, fromRow: 'Payments' }] },
+    });
+    const scene = deserializeScene(map);
+    const diff = (markdown: string) => diffMap(markdown, scene, scene.rootDiagramId, 'why');
+    expect(diff(map)).toEqual({ levels: [], notes: [] });
+    expect(diff(OWNED).levels[0].request.disconnect).toHaveLength(1);
+  });
+
+  it('come with a new system', () => {
+    const [{ request }] = diff(
+      `${MAP.replace('- [rectangle] "Web"', '- [portal] "Data" → drills into "Data"\n- [rectangle] "Web"')}\n## Data\n\n### Elements\n\n- [table] "Name"\n  | Name |\n  | --- |\n  | id |\n`,
+    ).levels;
+    expect(request.add).toEqual([
+      { name: 'Data', kind: 'system', contents: expect.stringContaining('| id |') },
+    ]);
+    expect(buildProposal(request, indexComponents(scene))).toMatchObject({
+      ok: true,
+      proposal: { changes: [{ contents: { shapes: ['Name'], total: 1 } }] },
+    });
   });
 });
 

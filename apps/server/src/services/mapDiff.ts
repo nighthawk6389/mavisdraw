@@ -10,15 +10,19 @@ import {
   getBoundText,
   labelDetails,
   getElementLabel,
+  heldLine,
   indexComponents,
-  isTable,
   parseLink,
   readWrittenLink,
   serializeScene,
-  tableName,
+  sameCell,
+  tableEdit,
+  tableMarkdown,
   tableWords,
+  trackName,
   writtenLink,
   type ComponentInfo,
+  type TableMatch,
 } from '@mavisdraw/llm';
 import {
   SHAPE_NAMES,
@@ -28,6 +32,7 @@ import {
 } from './proposalInput.js';
 import { findTarget, nameKey as key, shapeCalled } from './proposalLinks.js';
 import { findRenames, type LevelSide } from './mapRenames.js';
+import { tablesOn, type TableInfo } from './proposalTables.js';
 
 /**
  * A map edited as Markdown (what read_architecture gave, changed), turned
@@ -50,6 +55,8 @@ export function linksOn(scene: MavisDrawScene, diagramId: string): LinkInfo[] {
       elementId: el.id,
       from: conn.startBinding.elementId,
       to: conn.endBinding.elementId,
+      fromTrack: conn.startBinding.track,
+      toTrack: conn.endBinding.track,
     });
   }
   return links;
@@ -73,26 +80,60 @@ function stencilOf(scene: MavisDrawScene, elementId: string): string | null {
   return el?.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null;
 }
 
+/** What an end of a connector is at: a component, or a table (at a row or column of it). */
+interface End {
+  elementId: string;
+  label: string;
+  component?: ComponentInfo;
+  table?: TableInfo;
+  /** The row or column: what it's called, and which it is. */
+  track?: { name: string; axis: 'row' | 'column'; id: string };
+}
+
 interface Edge {
-  from: ComponentInfo;
-  to: ComponentInfo;
+  from: End;
+  to: End;
   label?: string;
   elementId: string;
 }
 
-/** The connectors between components of one diagram, by the components they join. */
-function edgesOf(scene: MavisDrawScene, components: ComponentInfo[], diagramId: string): Edge[] {
-  const here = new Map(
-    components.filter((c) => c.diagramId === diagramId).map((c) => [c.elementId, c]),
+/** The connectors of one diagram between its components and tables, by what they join. */
+function edgesOf(
+  scene: MavisDrawScene,
+  components: ComponentInfo[],
+  tables: TableInfo[],
+  diagramId: string,
+): Edge[] {
+  const here = new Map<string, End>(
+    components
+      .filter((c) => c.diagramId === diagramId)
+      .map((c) => [c.elementId, { elementId: c.elementId, label: c.label, component: c }]),
   );
+  for (const table of tables) {
+    here.set(table.elementId, { elementId: table.elementId, label: table.label, table });
+  }
+  /** With the row it's at, if the Markdown can say which. */
+  const endOf = (end: End, binding: LinearElement['startBinding']): End => {
+    const track = end.table && binding?.track;
+    const name = track && trackName(end.table!.table, track);
+    return name ? { ...end, track: { name, axis: track.axis, id: track.id } } : end;
+  };
   const byId = new Map(scene.elements.map((el) => [el.id, el]));
   const edges: Edge[] = [];
   for (const link of linksOn(scene, diagramId)) {
     const from = here.get(link.from);
     const to = here.get(link.to);
-    if (!from || !to || from === to) continue;
-    const label = getBoundText(byId.get(link.elementId)!, byId) ?? undefined;
-    edges.push({ from, to, label: label?.trim() || undefined, elementId: link.elementId });
+    if (!from || !to) continue;
+    const { fromTrack: a, toTrack: b } = link;
+    // (Joined to itself: only a table is, from one row to another)
+    if (from === to && !(from.table && a && b && a.id !== b.id)) continue;
+    const conn = byId.get(link.elementId) as LinearElement;
+    edges.push({
+      from: endOf(from, conn.startBinding),
+      to: endOf(to, conn.endBinding),
+      label: getBoundText(conn, byId)?.trim() || undefined,
+      elementId: link.elementId,
+    });
   }
   return edges;
 }
@@ -196,15 +237,42 @@ function asides(markdown: string): string[] {
   return Array.from(markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm), (m) => m[1]);
 }
 
-/** A level's tables: what they're called, and all they say. */
-const tablesOn = (scene: MavisDrawScene, diagramId: string) =>
-  scene.elements
-    .filter((el) => el.diagramId === diagramId && !el.isDeleted)
-    .filter(isTable)
-    .map((el) => ({
-      name: tableName(el),
-      words: JSON.stringify(tableWords(el).map((row) => row.map((words) => words.trim()))),
-    }));
+/**
+ * Which of a diagram's tables each written one is: the one called the same,
+ * or (its titles changed) the one it has most in common with.
+ */
+function pairTables(have: TableInfo[], want: TableInfo[]): Map<TableInfo, TableInfo> {
+  const pairs = new Map<TableInfo, TableInfo>();
+  const free = new Set(have);
+  const wordsIn = (t: TableInfo) =>
+    new Set(
+      tableWords(t.table)
+        .flat()
+        .map((w) => key(w))
+        .filter(Boolean),
+    );
+  /** How much of what either says both do, from 0 to 1. */
+  const alike = (a: TableInfo, b: TableInfo) => {
+    const [one, other] = [wordsIn(a), wordsIn(b)];
+    const both = Array.from(one).filter((w) => other.has(w)).length;
+    return both / Math.max(1, one.size + other.size - both);
+  };
+  const pair = (w: TableInfo, candidates: TableInfo[], least: number) => {
+    let best: TableInfo | undefined;
+    let most = least;
+    for (const h of candidates) {
+      const score = alike(h, w);
+      if (score > most) [best, most] = [h, score];
+    }
+    if (!best) return;
+    pairs.set(w, best);
+    free.delete(best);
+  };
+  const called = (w: TableInfo) => Array.from(free).filter((h) => key(h.label) === key(w.label));
+  for (const w of want) pair(w, called(w), -1);
+  for (const w of want) if (!pairs.has(w)) pair(w, Array.from(free), 0.3);
+  return pairs;
+}
 
 /**
  * What changes between the map (`scene`, from `rootId` down) and the same
@@ -234,7 +302,7 @@ export function diffMap(
   const besides = new Set(
     scene.elements
       .filter((el) => !el.isDeleted && !components.has(el.id))
-      .filter((el) => el.type !== 'arrow' && el.type !== 'line')
+      .filter((el) => el.type !== 'arrow' && el.type !== 'line' && el.type !== 'table')
       .map((el) => key(getElementLabel(el, byId))),
   );
   const said = asides(markdown);
@@ -260,7 +328,9 @@ export function diffMap(
       ...here.filter((c) => c.type !== 'portal'),
       ...here.filter((c) => c.type === 'portal'),
     ],
-    links: edges.map((e) => ({ from: key(e.from.label), to: key(e.to.label) })),
+    links: edges
+      .filter((e) => e.from.component && e.to.component)
+      .map((e) => ({ from: key(e.from.label), to: key(e.to.label) })),
     lookOf: (c) => `${c.type}:${stencilOf(from, c.elementId) ?? ''}`,
     insideOf: (c) =>
       new Set(all.filter((o) => o.diagramId === c.drillsInto?.diagramId).map((o) => key(o.label))),
@@ -270,7 +340,10 @@ export function diffMap(
   /** What's written inside a system that isn't on the map yet, to be added with it. */
   const contentsOf = (w: ComponentInfo): string | undefined => {
     const section = w.drillsInto?.diagramId;
-    if (!section || !want.some((c) => c.diagramId === section)) return undefined;
+    if (!section) return undefined;
+    if (!want.some((c) => c.diagramId === section) && tablesOn(desired, section).length === 0) {
+      return undefined;
+    }
     const inside = levelsFrom(desired, section);
     for (const el of desired.elements) {
       const link = inside.has(el.diagramId) ? parseLink(el.link) : null;
@@ -300,16 +373,10 @@ export function diffMap(
     const haveByKey = new Map<string, ComponentInfo>();
     for (const c of haveHere) if (!haveByKey.has(key(c.label))) haveByKey.set(key(c.label), c);
     const wantKeys = new Set(wantHere.map((c) => key(c.label)));
-    // Tables are for people to fill in: left as they are, whatever's written
-    const asIs = new Set(tablesOn(scene, haveId).map((t) => t.words));
-    for (const { name, words } of tablesOn(desired, wantId)) {
-      if (asIs.has(words)) continue;
-      notes.push(
-        `${name ? `The table "${name}"` : 'A table'} on ${path.join(' › ')}: a proposal can't add or change a table. Do that in the editor.`,
-      );
-    }
-    const haveEdges = edgesOf(scene, have, haveId);
-    const wantEdges = edgesOf(desired, want, wantId);
+    const [haveTables, wantTables] = [tablesOn(scene, haveId), tablesOn(desired, wantId)];
+    const tableWas = pairTables(haveTables, wantTables);
+    const haveEdges = edgesOf(scene, have, haveTables, haveId);
+    const wantEdges = edgesOf(desired, want, wantTables, wantId);
 
     // The same component under a new name: as told, or as it looks
     const told = new Map<ComponentInfo, ComponentInfo>();
@@ -344,6 +411,7 @@ export function diffMap(
       remove: [],
       restyle: [],
       rename: [],
+      tables: [],
       connect: [],
       disconnect: [],
       relink: [],
@@ -434,21 +502,82 @@ export function diffMap(
         request.remove!.push({ component: h.elementId });
     }
 
-    // Connectors, by the names they join (and their label)
-    const edgeKey = (from: string, to: string) => `${key(from)}\u0000${key(to)}`;
+    // Tables, with the components in their cells
+    /** One component of its name on each side: which cell it's in can be compared. */
+    const single = (all: ComponentInfo[], c: ComponentInfo) =>
+      all.filter((o) => key(o.label) === key(c.label)).length === 1;
+    const matches = new Map<TableInfo, TableMatch>();
+    let fresh = 0;
+    for (const w of wantTables) {
+      const h = tableWas.get(w);
+      const match = h && tableEdit(h.table, w.table, () => `new-${++fresh}`);
+      if (match) matches.set(w, match);
+      const lines: string[] = [];
+      for (const c of wantHere) {
+        const to = w.held.get(c.elementId);
+        const from = was(c);
+        if (!to || (from && !(single(wantHere, c) && single(haveHere, from)))) continue;
+        const now = from && h?.held.get(from.elementId);
+        const [row, column] = [match?.rows.get(to.row), match?.columns.get(to.column)];
+        if (now && row && column && sameCell(now, { row, column })) continue;
+        lines.push(`  ${heldLine(w.table, to, [from?.elementId ?? c.label])}`);
+      }
+      // (Gone from its cells, not only into another table's)
+      const out = Array.from(h?.held.keys() ?? []).filter((id) => {
+        const c = wantHere.find((o) => was(o)?.elementId === id);
+        return !!c && single(wantHere, c) && !wantTables.some((t) => t.held.has(c.elementId));
+      });
+      const change = linkChange(w.elementId, h?.elementId ?? null);
+      const link = newLink(`The table "${w.label}"`, change);
+      if (h && (link.link || (change !== 'same' && 'link' in change))) {
+        request.relink!.push({ component: h.elementId, link: link.link ?? null });
+      }
+      if (h && !match!.edit && lines.length + out.length === 0) continue;
+      request.tables!.push({
+        ...(h ? { table: h.elementId } : link),
+        markdown: [tableMarkdown(w.table), ...lines].join('\n'),
+        ...(out.length > 0 ? { out } : {}),
+      });
+    }
+    const stay = new Set(tableWas.values());
+    for (const h of haveTables) {
+      if (!stay.has(h)) request.remove!.push({ component: h.elementId });
+    }
+
+    // Connectors, by what they join (and their label)
+    /** What an end is at, as the map has it: a component's name, a table and its row. */
+    const endKey = (end: End, side: 'have' | 'want'): string => {
+      const { component, table, track } = end;
+      if (component)
+        return key((side === 'want' ? (was(component) ?? component) : component).label);
+      const h = side === 'want' ? tableWas.get(table!) : table;
+      const match = side === 'want' ? matches.get(table!) : undefined;
+      const ids = match && (track?.axis === 'row' ? match.rows : match.columns);
+      const row = track ? `›${track.axis}:${ids?.get(track.id) ?? track.id}` : '';
+      return `#${h?.elementId ?? table!.elementId}${row}`;
+    };
+    const edgeKey = (e: Edge, side: 'have' | 'want') =>
+      `${endKey(e.from, side)}\u0000${endKey(e.to, side)}`;
     const unmatched = new Map<string, Edge[]>();
     for (const e of haveEdges) {
-      const k = edgeKey(e.from.label, e.to.label);
+      const k = edgeKey(e, 'have');
       unmatched.set(k, [...(unmatched.get(k) ?? []), e]);
     }
     const removed = new Set(request.remove!.map((r) => r.component));
+    /** How `connect` says an end: a component by the name it has, a table by its id. */
+    const endOf = ({ component, table, label }: End): string =>
+      component ? (was(component) ?? component).label : (tableWas.get(table!)?.elementId ?? label);
+    const taken = (e: Edge) => ({
+      from: e.from.elementId,
+      to: e.to.elementId,
+      elementId: e.elementId,
+    });
     for (const e of wantEdges) {
-      const from = was(e.from) ?? e.from;
-      const to = was(e.to) ?? e.to;
-      const k = edgeKey(from.label, to.label);
-      const same = unmatched.get(k) ?? [];
+      const same = unmatched.get(edgeKey(e, 'want')) ?? [];
       const exact = same.findIndex((h) => key(h.label ?? '') === key(e.label ?? ''));
-      const called = `"${from.label}" → "${to.label}"`;
+      const nameOf = (end: End) =>
+        `"${(end.component && was(end.component)?.label) ?? end.label}"${end.track ? ` › "${end.track.name}"` : ''}`;
+      const called = `${nameOf(e.from)} → ${nameOf(e.to)}`;
       if (exact >= 0) {
         const [h] = same.splice(exact, 1);
         const change = linkChange(e.elementId, h.elementId);
@@ -465,12 +594,13 @@ export function diffMap(
       }
       if (same.length > 0) {
         // The same connector, labelled differently: drawn again with its new label
-        const old = same.shift()!;
-        request.disconnect!.push({ from: old.from.elementId, to: old.to.elementId });
+        request.disconnect!.push(taken(same.shift()!));
       }
       request.connect!.push({
-        from: from.label,
-        to: to.label,
+        from: endOf(e.from),
+        to: endOf(e.to),
+        ...(e.from.track ? { fromRow: e.from.track.name } : {}),
+        ...(e.to.track ? { toRow: e.to.track.name } : {}),
         ...(e.label ? { label: e.label } : {}),
         ...newLink(called, linkChange(e.elementId, null)),
       });
@@ -479,7 +609,7 @@ export function diffMap(
       for (const e of rest) {
         // Going with a shape that's removed anyway
         if (removed.has(e.from.elementId) || removed.has(e.to.elementId)) continue;
-        request.disconnect!.push({ from: e.from.elementId, to: e.to.elementId });
+        request.disconnect!.push(taken(e));
       }
     }
 
@@ -488,6 +618,7 @@ export function diffMap(
       request.remove!.length +
       request.restyle!.length +
       request.rename!.length +
+      request.tables!.length +
       request.connect!.length +
       request.disconnect!.length +
       request.relink!.length;

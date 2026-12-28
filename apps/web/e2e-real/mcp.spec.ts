@@ -550,6 +550,115 @@ test.describe('Coding agents (MCP)', () => {
       .toEqual(['Fulfilment Jobs', 'Orders API']);
   });
 
+  test('an agent changes a board, moves its cards and adds a table, reviewed and applied', async ({
+    context,
+    page,
+  }) => {
+    const user = await registerUser(context, 'Board Keeper');
+    const res = await context.request.post(`${API_URL}/api/tokens`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: { name: 'Claude Code' },
+    });
+    const { token } = (await res.json()) as { token: string };
+    const agent = await connectAgent(token);
+    const made = await callTool(agent, 'create_map', {
+      name: 'Delivery',
+      markdown: `# Architecture: Delivery
+
+### Elements
+
+- [table] "Team · Doing · Done"
+  | Team | Doing | Done |
+  | --- | --- | --- |
+  | Core |  |  |
+  | Web |  |  |
+  - in "Core", "Doing": "Refunds", "Taxes"
+- [rectangle] "Refunds"
+- [rectangle] "Taxes"
+- [rectangle] "API"
+
+### Connections
+
+- "API" --> "Team · Doing · Done" › "Web"
+`,
+    });
+    expect(made.isError, made.text).toBe(false);
+    await openProject(page, 'Delivery');
+    await isConnected(page);
+    await expect.poll(async () => (await getActiveElements(page)).length).toBeGreaterThan(6);
+    const read = async () =>
+      (await callTool(agent, 'read_architecture', { project: 'Delivery' })).text;
+
+    // As read, then: a team more, a card done, and what Web is doing in bold
+    const edited = (await read())
+      .replace('| Web |  |  |', '| Mobile |  |  |\n  | Web | **Search** |  |')
+      .replace(/- in "Core", "Doing": .*/, '- in "Core", "Doing": "Taxes"\n  - in "Core", "Done": "Refunds"'); // prettier-ignore
+    const first = await callTool(agent, 'propose_map', {
+      project: 'Delivery',
+      description: 'This week on the board',
+      markdown: edited,
+    });
+    expect(first.isError, first.text).toBe(false);
+    expect(first.text).toContain('Delivery: 1 table to change');
+
+    await page.getByRole('button', { name: 'Proposals · 1' }).click();
+    const card = page.getByTestId('proposal');
+    await expect(card).toContainText('Change the table "Team · Doing · Done"');
+    await expect(card).toContainText('Mobile');
+    await expect(card).toContainText('"Refunds" in "Core", "Done"');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/agent-1.png` });
+    await card.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('toast')).toContainText('Applied');
+    await expect.poll(read).toContain('| Web | **Search** |  |');
+    expect(await read()).toContain('- in "Core", "Done": "Refunds"');
+    const again = await callTool(agent, 'propose_map', {
+      project: 'Delivery',
+      description: 'Again',
+      markdown: edited,
+    });
+    expect(again.text).toContain('nothing to propose');
+
+    // Then a table of its own, joined to a row of the board
+    const second = await callTool(agent, 'propose_update', {
+      project: 'Delivery',
+      description: 'Who leads each team',
+      add: [{ name: 'Pager' }],
+      tables: [
+        {
+          markdown:
+            '| Lead | On call |\n| --- | --- |\n| Ada |  |\n| Grace | Weekends |\n- in "Ada", "On call": "Pager"',
+        },
+      ],
+      connect: [
+        { from: 'Lead · On call', fromRow: 'Ada', to: 'Team · Doing · Done', toRow: 'Mobile' },
+      ],
+    });
+    expect(second.isError, second.text).toBe(false);
+    await expect(card).toContainText('Lead · On call');
+    await expect(card).toContainText('In its cells: Pager');
+    await expect(card).toContainText('"Lead · On call" › "Ada"');
+    await expect(card).toContainText('"Team · Doing · Done" › "Mobile"');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/agent-2.png` });
+    await card.getByRole('button', { name: 'Apply' }).click();
+    await expect.poll(read).toContain('- in "Ada", "On call": "Pager"');
+    expect(await read()).toContain(
+      '- "Lead · On call" › "Ada" --> "Team · Doing · Done" › "Mobile"',
+    );
+    if (process.env.SHOT) {
+      await page.getByRole('button', { name: 'Close proposals' }).click();
+      await page.keyboard.press('Shift+1');
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${process.env.SHOT}/agent-3.png` });
+    }
+
+    // Each is one step to take back
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(read).not.toContain('Pager');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(read).toContain('- in "Core", "Doing": "Refunds", "Taxes"');
+    expect(await read()).not.toContain('Mobile');
+  });
+
   test('an agent creates at most 20 maps a day', async ({ context }) => {
     const user = await registerUser(context, 'Busy Agent Owner');
     const res = await context.request.post(`${API_URL}/api/tokens`, {

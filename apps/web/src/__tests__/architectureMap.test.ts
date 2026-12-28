@@ -10,6 +10,7 @@ import type {
 } from '@mavisdraw/types';
 import { parseMermaidFlowchart } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
+import { lastStep } from '../editor/undoAction';
 import { useDiagramStore } from '../stores/diagramStore';
 import { linearMidpoint } from '../stores/elementBindings';
 import { findDirtyDiagrams, recordSaved, resetSaveTracking } from '../services/saveTracker';
@@ -447,7 +448,7 @@ describe('applying AI proposals', () => {
       deleted: 0,
       connected: 1,
       recorded: 0,
-      step: useElementsStore.getState().historyIndex,
+      step: lastStep(),
     });
     const arrow = all().find((e) => e.type === 'arrow') as LinearElement;
     expect(arrow.diagramId).toBe(ROOT);

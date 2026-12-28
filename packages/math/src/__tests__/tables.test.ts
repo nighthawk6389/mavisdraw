@@ -26,6 +26,7 @@ import {
   scaleTable,
   setHeader,
   settledTable,
+  sideOfBoth,
   splitCells,
   TABLE,
   tableFills,
@@ -34,6 +35,8 @@ import {
   tableName,
   tableWords,
   writtenCells,
+  trackNamed,
+  trackOrder,
 } from '../index';
 
 let made = 0;
@@ -151,6 +154,41 @@ describe('where things are in a table', () => {
   });
 });
 
+describe('a row by its name', () => {
+  const words = [
+    ['Name', 'Team'],
+    ['id', 'Name'],
+    ['ID', 'x'],
+    ['Owner', 'y'],
+  ];
+  const t = table(newGrid(id, { rows: 4, columns: 2 }, { words, columnSize: 100, rowSize: 40 }));
+  const { rows, columns } = tableLayout(t);
+
+  it('is the one that says just that, else whatever its capitals', () => {
+    expect(trackNamed(t, 'ID')).toMatchObject({ axis: 'row', id: rows[2].id });
+    expect(trackNamed(t, 'Id')).toMatchObject({ axis: 'row', id: rows[1].id });
+    expect(trackNamed(t, ' owner ')).toMatchObject({ axis: 'row', id: rows[3].id });
+    // A row before a column, and a column when only that says so
+    expect(trackNamed(t, 'name')).toMatchObject({ axis: 'row', id: rows[1].id });
+    expect(trackNamed(t, 'name', 'column')).toMatchObject({ axis: 'column', id: columns[0].id });
+    expect(trackNamed(t, 'TEAM')).toMatchObject({ axis: 'column', id: columns[1].id });
+    expect(trackNamed(t, 'team', 'row')).toBeNull();
+    expect(trackNamed(t, 'nobody')).toBeNull();
+  });
+});
+
+describe('the side connectors between rows run down', () => {
+  const at = (x: number, y = 0) => ({ x, y, width: 200, height: 100 });
+
+  it('is where the tables’ edges are closest, when neither has a way between', () => {
+    expect(sideOfBoth(at(0), at(20, 300), 'row')).toBe('right');
+    expect(sideOfBoth(at(0), { ...at(10, 300), width: 400 }, 'row')).toBe('left');
+    expect(sideOfBoth(at(0), at(300, 300), 'row')).toBeNull();
+    expect(sideOfBoth(at(0), at(210, 300), 'row')).toBe('right');
+    expect(sideOfBoth(at(0), { ...at(300, 10), height: 300 }, 'column')).toBe('top');
+  });
+});
+
 describe('changing a table', () => {
   it('a new row is like the one above it, without its words', () => {
     const t = { ...table(), ...changeCells(table(), { 'r2:c1': { backgroundColor: '#ffec99' } }) };
@@ -167,6 +205,13 @@ describe('changing a table', () => {
     const under = insertTracks(t, 'row', 1, ['new']);
     expect(under.rows!.new.header).toBeUndefined();
     const above = { ...t, ...insertTracks(t, 'row', 0, ['new']) };
+    // One that's higher than the others has something in it: a new one hasn't
+    const [first, second] = trackOrder(t.rows).slice(1);
+    const high = { ...t, ...resizeTracks(t, 'row', [first], 300) } as TableElement;
+    const beside = insertTracks(high, 'row', 2, ['new']).rows!;
+    expect(beside.new.min).toBe(high.rows[second].min);
+    const both = { ...high, ...resizeTracks(high, 'row', [second], 300) } as TableElement;
+    expect(insertTracks(both, 'row', 2, ['new']).rows!.new.min).toBe(300);
     expect(order(above)[0]).toBe('new');
     expect(above.rows.new.header).toBeUndefined();
   });

@@ -92,6 +92,20 @@ export function changeCells(
   return { cells };
 }
 
+/**
+ * How high a row beside another is: as the height set for that one, not as its
+ * words made it. (One that's higher than all the others has room for what
+ * stands in it: a new one has nothing in it yet.)
+ */
+function heightBeside(table: Grid, like: string | undefined): number {
+  const set = (track: TableTrack | undefined) => track?.min ?? TABLE.row;
+  const others = Object.entries(table.rows).filter(([id]) => id !== like);
+  const plain = others.filter(([, track]) => !track.header);
+  const next = Math.max(0, ...(plain.length > 0 ? plain : others).map(([, track]) => set(track)));
+  const height = set(like === undefined ? undefined : table.rows[like]);
+  return next > 0 ? Math.min(height, next) : height;
+}
+
 /** As the change leaves the table, with the size it then has. */
 function sized(table: Grid, change: Partial<Grid>): TableChange {
   const { width, height } = tableLayout({ ...table, ...change });
@@ -153,8 +167,7 @@ export function insertTracks(
   if (tracks[like]?.header && order[at]) like = order[at];
   const model = tracks[like];
   const plainSize = axis === 'row' ? TABLE.row : TABLE.column;
-  // A row is as high as the height set for it, not as that one's words made it
-  const size = axis === 'row' ? (model?.min ?? plainSize) : (model?.size ?? plainSize);
+  const size = axis === 'row' ? heightBeside(table, like) : (model?.size ?? plainSize);
   const added: Record<string, TableTrack> = {};
   ids.forEach((id, i) => {
     added[id] = { at: places[i], size, ...(axis === 'row' ? { min: size } : {}) };

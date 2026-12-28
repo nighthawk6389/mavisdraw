@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import { ApiError, apiListProposals, apiResolveProposal, type ProposalData } from '../services/api';
 import { goToDiagram, loadDiagramElements } from '../services/diagramSync';
-import { useElementsStore } from './elementsStore';
+import { undoAction, undoStep } from '../editor/undoAction';
 import { toast } from './toastStore';
 
 /**
@@ -139,13 +139,7 @@ export const useProposalsStore = create<ProposalsState>((set, get) => ({
         { diagramId: proposal.diagramId },
       );
       // Only ever its own step: if the person edited since, undo would take theirs
-      const takeBack = () => {
-        if (useElementsStore.getState().historyIndex === result.step) {
-          useElementsStore.getState().undo();
-          return true;
-        }
-        return false;
-      };
+      const takeBack = () => undoStep(result.step);
 
       let marked: Awaited<ReturnType<typeof markApplied>>;
       const key = nanoid();
@@ -172,10 +166,7 @@ export const useProposalsStore = create<ProposalsState>((set, get) => ({
         result.modified && `${result.modified} changed`,
         result.deleted && `${result.deleted} removed`,
       ].filter(Boolean);
-      toast(`Applied: ${parts.join(', ') || 'no changes'}`, 'success', {
-        label: 'Undo',
-        run: () => useElementsStore.getState().undo(),
-      });
+      toast(`Applied: ${parts.join(', ') || 'no changes'}`, 'success', undoAction(result.step));
       if (marked === 'unconfirmed') {
         keepMarking(id, key);
         toast(

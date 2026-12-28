@@ -1,4 +1,5 @@
-import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
+import { readTable } from '@mavisdraw/llm';
+import type { MavisDrawScene, MavisElement, TableElement } from '@mavisdraw/types';
 
 /** Small scene builders for tests that need a nested architecture map. */
 
@@ -66,6 +67,13 @@ export function box(id: string, label: string, diagramId = 'root'): MavisElement
       lineHeight: 1.25,
     },
   ] as unknown as MavisElement[];
+}
+
+/** A table as it's written in Markdown, away from the other shapes. */
+export function table(id: string, markdown: string, diagramId = 'root'): TableElement {
+  const read = readTable(markdown);
+  if ('error' in read) throw new Error(read.error);
+  return { ...read.table, id, diagramId, x: 2000, y: 2000 };
 }
 
 export function portal(

@@ -170,6 +170,8 @@ export interface MarkdownTable {
   aligned?: ColumnAlign[];
   /** How many lines it takes. */
   lines: number;
+  /** The first row that says something past its titles (which is left out), if one does. */
+  wide?: number;
 }
 
 /** The Markdown table that starts at a line; null if none does. */
@@ -183,6 +185,7 @@ export function markdownTableAt(lines: readonly string[], at: number): MarkdownT
   }
   // As wide as its titles, as Markdown shows it
   const width = rows[0].length;
+  const wide = rows.findIndex((row) => row.slice(width).some((words) => words.trim()));
   const aligned = markdownCells(lines[at + 1]).map((rule): ColumnAlign => {
     if (!rule.endsWith(':')) return undefined;
     return rule.startsWith(':') ? 'center' : 'right';
@@ -191,6 +194,7 @@ export function markdownTableAt(lines: readonly string[], at: number): MarkdownT
     rows: evened(rows.map((r) => r.slice(0, width))),
     ...(aligned.some(Boolean) ? { aligned } : {}),
     lines: end - at,
+    ...(wide > 0 ? { wide } : {}),
   };
 }
 

@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildProjectModel, indexComponents } from '@mavisdraw/llm';
-import { buildProposal, type ProposalRequest } from '../services/proposalInput.js';
+import { buildProjectModel, indexComponents, tableLayout } from '@mavisdraw/llm';
+import { buildProposal, type LinkInfo, type ProposalRequest } from '../services/proposalInput.js';
 import { linksOn } from '../services/mapDiff.js';
 import { linkResolver } from '../services/proposalLinks.js';
-import { shopScene } from './fixtures/scene.js';
+import { tablesOn } from '../services/proposalTables.js';
+import { shopScene, table } from './fixtures/scene.js';
 
 const root = indexComponents(shopScene()).filter((c) => c.diagramId === 'root');
 
@@ -328,5 +329,106 @@ describe('links in a proposal', () => {
       notes: [expect.stringContaining('has no place for a link')],
     });
     expect(result.ok && result.proposal.connections[0].link).toBeUndefined();
+  });
+});
+
+describe('tables in a proposal', () => {
+  const OWNERS = '| Service | Owner |\n| --- | --- |\n| API | Ada |';
+  const scene = shopScene();
+  scene.elements.push(table('owners', OWNERS));
+  const build = (request: Omit<ProposalRequest, 'description'>) =>
+    buildProposal(
+      { description: 'x', ...request },
+      indexComponents(scene).filter((c) => c.diagramId === 'root'),
+      undefined,
+      linksOn(scene, 'root'),
+      undefined,
+      tablesOn(scene, 'root'),
+    );
+  const errorOf = (request: Omit<ProposalRequest, 'description'>) => {
+    const result = build(request);
+    return result.ok ? null : result.error;
+  };
+
+  it('are found by their titles or their id, whatever the case', () => {
+    const markdown = OWNERS.replace('Ada', 'Lin');
+    for (const name of ['service · owner', 'owners']) {
+      const result = build({ tables: [{ table: name, markdown }] });
+      expect(result.ok && result.proposal.changes).toMatchObject([
+        { action: 'modify', elementId: 'owners', table: { cells: [{ words: 'Lin' }] } },
+      ]);
+    }
+  });
+
+  it('can be taken away and linked, but are renamed by their titles', () => {
+    const gone = build({ remove: [{ component: 'Service · Owner' }] });
+    expect(gone.ok && gone.proposal.changes).toEqual([{ action: 'delete', elementId: 'owners' }]);
+    expect(errorOf({ rename: [{ component: 'Service · Owner', to: 'Owners' }] })).toContain(
+      'Service · Owner',
+    );
+  });
+
+  it('that say what they said already are nothing to propose', () => {
+    expect(errorOf({ tables: [{ table: 'Service · Owner', markdown: OWNERS }] })).toContain(
+      'Nothing to propose',
+    );
+  });
+
+  it('say which one can’t be read', () => {
+    expect(errorOf({ tables: [{ table: 'Service · Owner', markdown: 'Ada owns it' }] })).toContain(
+      'The table "Service · Owner": write its rows as a Markdown table',
+    );
+  });
+
+  describe('joined by their rows', () => {
+    const orders = table('orders', '| orders | type |\n| --- | --- |\n| id | uuid |\n| customer_id | uuid |\n| parent_id | uuid |'); // prettier-ignore
+    const [, id, customer, parent] = tableLayout(orders).rows.map((r) => r.id);
+    const at = (row: string) => ({ axis: 'row' as const, id: row, along: 0.5 });
+    const links: LinkInfo[] = [
+      { elementId: 'l1', from: 'orders', to: 'owners', fromTrack: at(id) },
+      { elementId: 'l2', from: 'orders', to: 'owners', fromTrack: at(customer) },
+      { elementId: 'l3', from: 'orders', to: 'orders', fromTrack: at(customer), toTrack: at(id) },
+      { elementId: 'l4', from: 'orders', to: 'orders', fromTrack: at(parent), toTrack: at(id) },
+    ];
+    const ask = (request: Omit<ProposalRequest, 'description'>) => {
+      const tables = tablesOn({ ...scene, elements: [...scene.elements, orders] }, 'root');
+      const all = { description: 'x', ...request };
+      const result = buildProposal(all, [], undefined, links, () => ({ link: 'https://x.dev/' }), tables); // prettier-ignore
+      return result.ok ? result.proposal : result.error;
+    };
+    const [from, to] = ['orders · type', 'orders · type'];
+
+    it('can point to another of their own rows, but not as a whole, or to the same one', () => {
+      expect(ask({ connect: [{ from, to, fromRow: 'parent_id', toRow: 'id' }] })).toMatchObject({
+        connections: [{ fromId: 'orders', fromRow: 'parent_id', toId: 'orders', toRow: 'id' }],
+      });
+      const refused = 'can only connect to itself from one row to another';
+      expect(ask({ connect: [{ from, to }] })).toContain(refused);
+      expect(ask({ connect: [{ from, to, fromRow: 'id' }] })).toContain(refused);
+      expect(ask({ connect: [{ from, to, fromRow: 'id', toRow: 'ID' }] })).toContain(refused);
+      expect(ask({ connect: [{ from, to, fromRow: 'id', toRow: 'nope' }] })).toContain(
+        'has no row or column "nope"',
+      );
+    });
+
+    it('lose or link the connector at the row given, of several between them', () => {
+      const other = 'Service · Owner';
+      const lost = (d: { from: string; to: string; fromRow?: string; toRow?: string }) => {
+        const asked = ask({ disconnect: [d] });
+        if (typeof asked === 'string') return asked;
+        const [change] = asked.changes;
+        return change.action === 'delete' ? change.elementId : null;
+      };
+      expect(lost({ from, to: other })).toBe('l1');
+      expect(lost({ from, to: other, fromRow: 'customer_id' })).toBe('l2');
+      expect(lost({ from: other, to: from, toRow: 'customer_id' })).toBe('l2');
+      expect(lost({ from, to, fromRow: 'parent_id' })).toBe('l4');
+      expect(lost({ from, to: other, fromRow: 'parent_id' })).toContain(
+        'No connection between "orders · type" › "parent_id" and "Service · Owner" on this diagram',
+      );
+      expect(
+        ask({ relink: [{ from, to: other, fromRow: 'customer_id', link: 'x.dev' }] }),
+      ).toMatchObject({ changes: [{ elementId: 'l2', link: 'https://x.dev/' }] });
+    });
   });
 });

@@ -65,13 +65,18 @@ export function tableOf(cells: readonly (readonly PastedCell[])[], at: { x: numb
   table = { ...table, ...changeCells(table, placed(cells, rows, columns)) };
   // Titles as far as one merged from the first row reaches
   table = boldTitles({ ...table, ...setHeader(table, 'row', true) } as TableElement);
-  // Columns as wide as their words, but not so wide that nobody reads across
-  for (const { id } of tableLayout(table).columns) {
-    const width = Math.min(320, Math.max(80, widthNeeded(table, id)));
-    table = { ...table, ...resizeTracks(table, 'column', [id], width) } as TableElement;
-  }
-  table = fitTable(table);
+  table = fitTable(fitColumns(table));
   return { ...table, x: at.x - table.width / 2, y: at.y - table.height / 2 };
+}
+
+/** Columns as wide as their words, but not so wide that nobody reads across. `only`: these. */
+export function fitColumns(table: TableElement, only?: readonly string[]): TableElement {
+  let fitted = table;
+  for (const id of only ?? tableLayout(table).columns.map((c) => c.id)) {
+    const width = Math.min(320, Math.max(80, widthNeeded(table, id)));
+    fitted = { ...fitted, ...resizeTracks(fitted, 'column', [id], width) } as TableElement;
+  }
+  return fitted;
 }
 
 /** The words of a table's titles in bold, as they'd be typed. */

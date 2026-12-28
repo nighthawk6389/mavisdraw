@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { LinearElement, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
-import { nameIn } from '@mavisdraw/llm';
+import { isTable, nameIn, tableName } from '@mavisdraw/llm';
 import { useProposalsStore } from '../../stores/proposalsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useElementsStore } from '../../stores/elementsStore';
@@ -18,6 +18,10 @@ function labelsById(elements: Map<string, MavisElement>): Map<string, string> {
     if (el.type === 'portal') {
       const label = (el as PortalElement).label;
       if (label) names.set(el.id, label);
+      continue;
+    }
+    if (isTable(el)) {
+      names.set(el.id, tableName(el) ?? 'Table');
       continue;
     }
     for (const b of el.boundElements) {

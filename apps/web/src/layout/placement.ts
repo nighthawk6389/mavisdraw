@@ -9,6 +9,7 @@ const SHAPES = new Set([
   'cylinder',
   'queue',
   'portal',
+  'table',
   'image',
   'text',
 ]);
@@ -94,6 +95,8 @@ export function spotBeside(
 export interface Partner {
   box: MavisElement;
   flow: 'out' | 'in';
+  /** Its connector is at a table's row: it leaves from a side, not from above or below. */
+  row?: boolean;
 }
 
 /**
@@ -132,12 +135,13 @@ export function spotAmong(
   const cost = (spot: Box): number => {
     const at = centre(spot);
     let total = 0;
-    for (const { box, flow } of partners) {
+    for (const { box, flow, row } of partners) {
       const from = centre(box);
       total += Math.hypot(at.x - from.x, at.y - from.y);
       const ahead = flow === 'out' ? at.x - from.x : from.x - at.x;
       if (ahead < 0) total += 350;
       else if (ahead < box.width / 2) total += 120;
+      if (row && spot.x < box.x + box.width + 40 && spot.x + spot.width + 40 > box.x) total += 400;
       for (const o of obstacles) {
         if (o.id !== box.id && segmentCrossesRect(from, at, o, 8)) total += 400;
       }

@@ -134,3 +134,18 @@ describe('deserializeScene', () => {
     ]);
   });
 });
+
+describe('a table that would lose some of what it says', () => {
+  const messages = (rows: string) =>
+    checkMarkdown(`### Elements\n\n- [table] "Team"\n${rows}`).map((p) => p.message);
+
+  it('is said: cells past its titles, and more than a table holds', () => {
+    expect(messages('  | Team |\n  | --- |\n  | Core |')).toEqual([]);
+    expect(messages('  | Team |\n  | --- |\n  | Core | Ada |')).toEqual([
+      expect.stringContaining('"Team": its row "Core" has more cells than its 1 title'),
+    ]);
+    expect(messages(`  | Team |\n  | --- |${'\n  | Core |'.repeat(2100)}`)).toEqual([
+      expect.stringContaining("it's too big (2101 rows, 1 columns)"),
+    ]);
+  });
+});

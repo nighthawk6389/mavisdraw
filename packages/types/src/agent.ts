@@ -10,9 +10,64 @@ export interface ProposedContents {
   total: number;
 }
 
+/** A shape to stand in a table's cell: one that's there, or (by its name) one the proposal adds. */
+export interface ProposedHold {
+  elementId?: string;
+  label?: string;
+  row: string;
+  column: string;
+}
+
+/** A table as MavisDraw's Markdown writes it, for a new one (or all that one is to say). */
+export interface ProposedTable {
+  markdown: string;
+  /** What stands in its cells, by the number of their row and column (from 1, titles too). */
+  holds?: ProposedHold[];
+}
+
+/** Rows, or columns, as a proposal leaves them. */
+export interface ProposedTracks {
+  /** All of them, in order: those there now by their ids, new ones by ids of the proposal's own. */
+  order: string[];
+  added: string[];
+  removed: string[];
+}
+
+export interface ProposedCell {
+  row: string;
+  column: string;
+  /** What it says from now on, in Markdown (left out: what it says now). */
+  words?: string;
+  /** The last cell it's merged as far as (`row:column`); null for on its own. */
+  to?: string | null;
+}
+
+/**
+ * What a proposal changes about a table that's there. It goes by the ids of
+ * rows and columns, so it still fits a table people have worked on since.
+ */
+export interface ProposedTableEdit {
+  rows: ProposedTracks;
+  columns: ProposedTracks;
+  cells: ProposedCell[];
+  /** Whether its first row, and column, are titles (left out: as they are). */
+  titles?: { row?: boolean; column?: boolean };
+  /** Columns whose words go on another side. */
+  aligned?: Record<string, 'left' | 'center' | 'right'>;
+  /** Shapes to put in its cells. */
+  holds?: ProposedHold[];
+  /** Shapes to take out of its cells and put beside it, by their ids. */
+  out?: string[];
+  /** All of it in words, for reviewers (the first few), and how many there are. */
+  said: string[];
+  total: number;
+}
+
 export interface ProposedChangeAdd {
   action: 'add';
-  elementType: string; // 'rectangle' | 'ellipse' | 'diamond' | 'portal' | 'arrow'
+  elementType: string; // 'rectangle' | 'ellipse' | 'diamond' | 'portal' | 'arrow' | 'table'
+  /** With 'table': its rows. */
+  table?: ProposedTable;
   label: string;
   properties?: Record<string, unknown>;
   /**
@@ -38,6 +93,8 @@ export interface ProposedChangeModify {
   elementType?: string;
   /** With 'portal': what's inside it. */
   contents?: ProposedContents;
+  /** A table: what changes about it, or all it's to say. */
+  table?: ProposedTableEdit | ProposedTable;
   properties?: Record<string, unknown>;
   /** What it opens from now on, as an element's `link` is kept; null for nothing. */
   link?: string | null;
@@ -58,6 +115,12 @@ export type ProposedChange = ProposedChangeAdd | ProposedChangeModify | Proposed
 export interface ProposedConnection {
   fromLabel: string;
   toLabel: string;
+  /** The row (or column) of a table it's at, by its name once the proposal is applied. */
+  fromRow?: string;
+  toRow?: string;
+  /** An end that's a table there already, by its id (several can have the same titles). */
+  fromId?: string;
+  toId?: string;
   label?: string;
   /** What it opens, as an element's `link` is kept. */
   link?: string;

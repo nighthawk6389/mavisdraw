@@ -1,4 +1,14 @@
-import type { ProposedChange, ProposedConnection, ProposedContents } from '@mavisdraw/types';
+import { useMemo } from 'react';
+import type {
+  MavisElement,
+  ProposedChange,
+  ProposedConnection,
+  ProposedContents,
+  ProposedTable,
+  ProposedTableEdit,
+} from '@mavisdraw/types';
+import { cellCalled, cellNumbered, readTable, tableEdit, tableWords } from '@mavisdraw/llm';
+import { isTable, tableName } from '@mavisdraw/math';
 import { stencilById } from '@mavisdraw/export/library';
 import { ArrowUpRight, Link2 } from 'lucide-react';
 import { shownLink, type ShownLink } from '../../editor/links';
@@ -42,6 +52,7 @@ function drawnAsWords(change: Extract<ProposedChange, { action: 'modify' }>): st
 function changeLabel(change: ProposedChange, names?: Map<string, string>): string {
   switch (change.action) {
     case 'add':
+      if (change.elementType === 'table') return `Add a table, "${change.label}"`;
       return change.componentId
         ? `Show "${change.label}" here too${change.drawnOn ? ` (already on ${change.drawnOn})` : ''}`
         : `Add "${change.label}" (${change.elementType === 'portal' ? 'nested system' : change.elementType})`;
@@ -49,6 +60,7 @@ function changeLabel(change: ProposedChange, names?: Map<string, string>): strin
       const current = names?.get(change.elementId);
       if (current && change.label) return `Rename "${current}" to "${change.label}"`;
       const name = change.label ?? current ?? change.elementId;
+      if (change.table) return `Change the table "${current ?? name}"`;
       const as = drawnAsWords(change);
       if (!as && !change.properties && change.link !== undefined) {
         return change.link === null ? `Remove the link of "${name}"` : `Link "${name}"`;
@@ -84,6 +96,97 @@ function Contents({ contents }: { contents: ProposedContents }) {
     </p>
   );
 }
+
+/** The rows of a table it adds, the first few. */
+function NewRows({ table, names }: { table: ProposedTable; names?: Map<string, string> }) {
+  const words = useMemo(() => {
+    const read = readTable(table.markdown);
+    return 'error' in read ? [] : tableWords(read.table);
+  }, [table]);
+  if (words.length === 0) return null;
+  const more = words.length - SHOWN_ROWS;
+  const held = (table.holds ?? []).flatMap((h) => h.label ?? names?.get(h.elementId ?? '') ?? []);
+  return (
+    <div className="mb-1 ml-5 text-ui-subtle">
+      <table className="max-w-full table-fixed border-collapse text-left">
+        <tbody>
+          {words.slice(0, SHOWN_ROWS).map((row, r) => (
+            <tr key={r}>
+              {row.slice(0, SHOWN_COLUMNS).map((said, c) => (
+                <td
+                  key={c}
+                  title={said}
+                  className="max-w-[9rem] truncate border border-ui-border px-1.5 py-0.5"
+                >
+                  {said}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {(more > 0 || words[0].length > SHOWN_COLUMNS) && (
+        <p className="mt-0.5">
+          {words.length} rows, {words[0].length} column{words[0].length === 1 ? '' : 's'} in all
+        </p>
+      )}
+      {held.length > 0 && (
+        <p className="mt-0.5">
+          In its cells: {held.slice(0, 12).join(', ')}
+          {held.length > 12 && ` and ${held.length - 12} more`}
+        </p>
+      )}
+    </div>
+  );
+}
+const SHOWN_ROWS = 6;
+const SHOWN_COLUMNS = 4;
+
+/** The table of this name: the assistant in the editor knows them by that. */
+function tableCalled(elements: ReadonlyMap<string, MavisElement>, name: string) {
+  const wanted = name.trim().toLowerCase();
+  for (const el of elements.values()) {
+    if (isTable(el) && !el.isDeleted && tableName(el)?.toLowerCase() === wanted) return el;
+  }
+  return undefined;
+}
+
+/** What it changes about a table that's there, in words. */
+function TableChanges({ id, table }: { id: string; table: ProposedTable | ProposedTableEdit }) {
+  const now = useElementsStore((s) => s.elements.get(id) ?? tableCalled(s.elements, id));
+  const { said, total } = useMemo(() => {
+    // (What it's to say, from the assistant: compared with what it says)
+    if (!('markdown' in table)) return { said: table.said ?? [], total: table.total ?? 0 };
+    const read = readTable(table.markdown);
+    let n = 0;
+    const edit = 'error' in read || !isTable(now) ? null : tableEdit(now, read.table, () => `${n++}`).edit; // prettier-ignore
+    const held = (table.holds ?? []).flatMap((hold) => {
+      const cell = 'error' in read ? null : cellNumbered(read.table, hold);
+      return cell && hold.label && 'table' in read
+        ? [`"${hold.label}" in ${cellCalled(read.table, cell)}`]
+        : [];
+    });
+    return {
+      said: [...(edit?.said ?? []), ...held.slice(0, 12)],
+      total: (edit?.total ?? 0) + held.length,
+    };
+  }, [now, table]);
+  if (said.length === 0) return null;
+  return (
+    <ul className="mb-1 ml-5 list-disc pl-4 text-ui-subtle">
+      {said.map((line, i) => (
+        <li key={i} className="break-words">
+          {line}
+        </li>
+      ))}
+      {total > said.length && <li>and {total - said.length} more</li>}
+    </ul>
+  );
+}
+
+/** An end of a connection: a shape, and the row of a table it's at. */
+const endName = (label: string, row: string | undefined) =>
+  row ? `"${label}" › "${row}"` : `"${label}"`;
 
 /** Where a link it sets goes: the address in full (hover), as the badge will. */
 function Goes({ link }: { link: string }) {
@@ -125,6 +228,12 @@ export default function ProposalChangeList({
             <span>{changeLabel(change, names)}</span>
           </div>
           {change.action !== 'delete' && change.contents && <Contents contents={change.contents} />}
+          {change.action === 'add' && change.table && (
+            <NewRows table={change.table} names={names} />
+          )}
+          {change.action === 'modify' && change.table && (
+            <TableChanges id={change.elementId} table={change.table} />
+          )}
           {change.action !== 'delete' && change.link && <Goes link={change.link} />}
         </li>
       ))}
@@ -133,7 +242,7 @@ export default function ProposalChangeList({
           <div className="flex items-center gap-1 text-ui-accent">
             <span className="w-4 text-center font-mono text-xs">&rarr;</span>
             <span>
-              &quot;{conn.fromLabel}&quot; &rarr; &quot;{conn.toLabel}&quot;
+              {endName(conn.fromLabel, conn.fromRow)} &rarr; {endName(conn.toLabel, conn.toRow)}
               {conn.label && <span className="text-ui-subtle"> ({conn.label})</span>}
               {(conn.fromComponentId || conn.toComponentId) && (
                 <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>

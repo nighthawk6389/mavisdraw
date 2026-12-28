@@ -20,15 +20,13 @@ vi.mock('../services/diagramSync', async (importOriginal) => ({
 }));
 vi.mock('../components/agent/applyProposal', async () => {
   const { useElementsStore } = await import('../stores/elementsStore');
+  const { lastStep } = await import('../editor/undoAction');
   return {
-    // Its undo step is wherever history is right after it
-    applyProposal: vi.fn(async () => ({
-      added: 1,
-      modified: 0,
-      deleted: 0,
-      connected: 1,
-      step: useElementsStore.getState().historyIndex,
-    })),
+    applyProposal: vi.fn(async () => {
+      const { addElement, createElement } = useElementsStore.getState();
+      addElement(createElement('rectangle', 'd-api', 0, 0, 100, 60));
+      return { added: 1, modified: 0, deleted: 0, connected: 1, step: lastStep() };
+    }),
   };
 });
 
@@ -163,7 +161,8 @@ describe('proposals', () => {
     const undo = vi.spyOn(useElementsStore.getState(), 'undo').mockImplementation(() => {});
     vi.mocked(apiResolveProposal).mockImplementationOnce(async () => {
       // The person draws something while the server is asked
-      useElementsStore.setState({ historyIndex: useElementsStore.getState().historyIndex + 1 });
+      const { addElement, createElement } = useElementsStore.getState();
+      addElement(createElement('ellipse', 'd-api', 0, 0, 100, 60));
       throw new ApiError('taken', 409);
     });
     await store().apply('a');

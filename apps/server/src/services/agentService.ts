@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { nanoid } from 'nanoid';
 import { getTokenForHost, getRepoTree, getFileContent } from './githubService.js';
 import { findLinkedRepo, type LinkedRepo } from './agentRepos.js';
-import type { DiagramProposal } from '@mavisdraw/types';
+import { cellNumber, readTable, tableMarkdown } from '@mavisdraw/llm';
+import type { DiagramProposal, ProposedChange } from '@mavisdraw/types';
 
 // ── Model ──────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ The repositories linked to this project are listed in a <linked_repositories> bl
 2. **Reference elements by label**: When modifying existing elements, refer to them by their label text as shown in the diagram.
 3. **Use propose_changes for all modifications**: Never describe changes in text — always use the \`propose_changes\` tool so the user can review and apply them.
 4. **Keep proposals focused**: Each proposal should represent one logical change. If the user asks for multiple unrelated changes, make separate proposals.
-5. **Supported element types**: rectangle, ellipse, diamond, cylinder (a datastore), queue (a message queue or stream), portal, arrow. Use rectangle for most services/components.
+5. **Supported element types**: rectangle, ellipse, diamond, cylinder (a datastore), queue (a message queue or stream), portal, table, arrow. Use rectangle for most services/components. For a table give \`table\`: all of its rows as a Markdown table, titles first; to change one, give it with every row as it should be.
 6. **Connection labels**: Use short labels on connections to describe the relationship (e.g., "REST", "gRPC", "publishes", "subscribes").
 
 ## Available Tools
@@ -99,6 +100,9 @@ const readFileSchema = z.object({
   ref: z.string().optional().describe('Branch or commit ref (default: HEAD)'),
 });
 
+const TABLE_HELP =
+  'All of its rows as a Markdown table, titles first (| Service | Owner |, then | --- | --- |, then the rows). Shapes in its cells are lines under it: - in "Payments", "Doing": "Refunds" (row, column, shape).';
+
 const proposeChangesSchema = z.object({
   description: z.string().describe('Brief description of what this proposal does'),
   changes: z.array(
@@ -106,17 +110,34 @@ const proposeChangesSchema = z.object({
       z.object({
         action: z.literal('add'),
         elementType: z
-          .enum(['rectangle', 'ellipse', 'diamond', 'cylinder', 'queue', 'portal', 'arrow'])
+          .enum([
+            'rectangle',
+            'ellipse',
+            'diamond',
+            'cylinder',
+            'queue',
+            'portal',
+            'table',
+            'arrow',
+          ])
           .describe(
-            'Type of element to add (cylinder: a datastore; queue: a message queue or stream)',
+            'Type of element to add (cylinder: a datastore; queue: a message queue or stream; table: rows and columns)',
           ),
-        label: z.string().describe('Label text for the element'),
+        label: z
+          .string()
+          .describe('Label text for the element (of a table: its titles, joined with " · ")'),
+        table: z.string().max(20_000).optional().describe(TABLE_HELP),
         properties: z.record(z.unknown()).optional(),
       }),
       z.object({
         action: z.literal('modify'),
         elementId: z.string().describe('ID of the element to modify'),
         label: z.string().optional().describe('New label text'),
+        table: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe(`For a table: what it should say from now on. ${TABLE_HELP}`),
         properties: z.record(z.unknown()).optional(),
       }),
       z.object({
@@ -130,6 +151,8 @@ const proposeChangesSchema = z.object({
       z.object({
         fromLabel: z.string().describe('Label of the source element'),
         toLabel: z.string().describe('Label of the target element'),
+        fromRow: z.string().optional().describe('When the source is a table: the row, by its name'),
+        toRow: z.string().optional().describe('When the target is a table: the row, by its name'),
         label: z.string().optional().describe('Connection label'),
       }),
     )
@@ -167,6 +190,31 @@ async function linkedAccess(
     };
   }
   return { repo, token };
+}
+
+/** A change as the editor applies it: a table's rows with what stands in its cells. */
+function withTable(
+  change: z.infer<typeof proposeChangesSchema>['changes'][number],
+): ProposedChange | { error: string } {
+  if (change.action === 'delete') return change;
+  const { table, ...rest } = change;
+  if (table === undefined) {
+    const missing = rest.action === 'add' && rest.elementType === 'table';
+    return missing ? { error: `The table "${rest.label}": give its rows as \`table\`.` } : rest;
+  }
+  const read = readTable(table);
+  if ('error' in read) {
+    const which = rest.action === 'add' ? rest.label : rest.elementId;
+    return { error: `The table "${which}": ${read.error}.` };
+  }
+  const holds = read.holds.map(({ name, cell }) => ({
+    label: name,
+    ...cellNumber(read.table, cell),
+  }));
+  return {
+    ...rest,
+    table: { markdown: tableMarkdown(read.table), ...(holds.length > 0 ? { holds } : {}) },
+  };
 }
 
 export function buildTools(userId: string, diagramMarkdown: string, repos: LinkedRepo[] = []) {
@@ -252,11 +300,15 @@ export function buildTools(userId: string, diagramMarkdown: string, repos: Linke
         description,
         changes,
         connections,
-      }: z.infer<typeof proposeChangesSchema>): Promise<DiagramProposal> => {
+      }: z.infer<typeof proposeChangesSchema>): Promise<DiagramProposal | { error: string }> => {
+        const read = changes.map(withTable);
+        // (Said, so that it's written again)
+        const wrong = read.flatMap((c) => ('error' in c ? [c.error] : []));
+        if (wrong.length > 0) return { error: wrong.join('\n') };
         return {
           proposalId: nanoid(),
           description,
-          changes,
+          changes: read as ProposedChange[],
           connections,
           status: 'pending',
         };

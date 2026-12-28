@@ -1,8 +1,11 @@
 import {
   deserializeScene,
   isStencilId,
+  isTable,
   labelName,
   STENCIL_KIND,
+  tableName,
+  trackNamed,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -13,6 +16,7 @@ import {
   type ResourceLike,
 } from '@mavisdraw/export/library';
 import type { LinkResolver } from './proposalLinks.js';
+import { buildTable, trackProblem, type TableInfo, type TableRequest } from './proposalTables.js';
 import type {
   ModelComponent,
   PortalElement,
@@ -21,7 +25,9 @@ import type {
   ProposedChangeAdd,
   ProposedConnection,
   ProposedContents,
+  TableElement,
   TextElement,
+  TrackBinding,
 } from '@mavisdraw/types';
 
 /**
@@ -47,6 +53,18 @@ export interface LinkInfo {
   elementId: string;
   from: string;
   to: string;
+  /** The table rows or columns its ends are at, if they are at any. */
+  fromTrack?: TrackBinding;
+  toTrack?: TrackBinding;
+}
+
+/** A connector there is, as a request says it: between these, at these rows if they're tables. */
+interface LinkRef {
+  from?: string;
+  to?: string;
+  fromRow?: string;
+  toRow?: string;
+  elementId?: string;
 }
 
 export interface ProposalRequest {
@@ -70,20 +88,24 @@ export interface ProposalRequest {
     /** What it opens (see LinkResolver). */
     link?: string;
   }>;
-  connect?: Array<{ from: string; to: string; label?: string; link?: string }>;
+  /** Tables to add, or to change into what's written. */
+  tables?: TableRequest[];
+  /** `fromRow`, `toRow`: the row (or column) of a table that end is at. */
+  connect?: Array<{
+    from: string;
+    to: string;
+    fromRow?: string;
+    toRow?: string;
+    label?: string;
+    link?: string;
+  }>;
   /**
    * What existing components, or the connections between them, open from now
    * on (null: nothing). `elementId`: that connector, of several between them.
    */
-  relink?: Array<{
-    component?: string;
-    from?: string;
-    to?: string;
-    elementId?: string;
-    link: string | null;
-  }>;
-  /** Connectors to take off this diagram, by the components they join. */
-  disconnect?: Array<{ from: string; to: string }>;
+  relink?: Array<LinkRef & { component?: string; link: string | null }>;
+  /** Connectors to take off this diagram, by the components they join (`elementId`: that one). */
+  disconnect?: Array<LinkRef & { from: string; to: string }>;
   /**
    * Draw an existing component as a pattern (null: as a plain shape again),
    * as another shape, or make it a system that opens, with what's inside.
@@ -173,6 +195,7 @@ export const PROPOSAL_LIMITS = {
   rename: 30,
   remove: 30,
   relink: 60,
+  tables: 20,
   link: 2048,
   name: 100,
   description: 1000,
@@ -189,6 +212,7 @@ function contentsOf(markdown: string | undefined): ProposedContents | string | u
   const scene = deserializeScene(markdown);
   const names = scene.elements.flatMap((el) => {
     if (el.type === 'portal') return [(el as PortalElement).label];
+    if (isTable(el)) return [tableName(el) ?? 'Table'];
     // A shape by its words, which are bound to it (a connector's aren't a shape)
     const text = el.type === 'text' ? (el as TextElement) : null;
     const holder = text && scene.elements.find((e) => e.id === text.containerId);
@@ -224,6 +248,8 @@ export function buildProposal(
   links: LinkInfo[] = [],
   /** How links are read; without it, none can be proposed. */
   readLink?: LinkResolver,
+  /** The diagram's tables: not components, but proposals change, connect and remove them too. */
+  tables: TableInfo[] = [],
 ): { ok: true; proposal: BuiltProposal; notes?: string[] } | { ok: false; error: string } {
   const add = request.add ?? [];
   const connect = request.connect ?? [];
@@ -232,6 +258,7 @@ export function buildProposal(
   const rename = request.rename ?? [];
   const remove = request.remove ?? [];
   const relink = request.relink ?? [];
+  const written = request.tables ?? [];
   if (
     add.length +
       connect.length +
@@ -239,13 +266,14 @@ export function buildProposal(
       restyle.length +
       rename.length +
       remove.length +
-      relink.length ===
+      relink.length +
+      written.length ===
     0
   ) {
     return {
       ok: false,
       error:
-        'Nothing to propose: give at least one of add, connect, disconnect, restyle, rename, relink or remove.',
+        'Nothing to propose: give at least one of add, tables, connect, disconnect, restyle, rename, relink or remove.',
     };
   }
 
@@ -254,6 +282,14 @@ export function buildProposal(
     existing.set(c.elementId, c);
     if (!existing.has(key(c.label))) existing.set(key(c.label), c);
   }
+  // Tables by their titles, when no component is called that
+  for (const { elementId, label } of tables) {
+    const at = { elementId, label, diagramId: '', path: [], type: 'table' } as const;
+    const info: ComponentInfo = { ...at, path: [], outgoing: [], incoming: [] };
+    existing.set(elementId, info);
+    if (!existing.has(key(label))) existing.set(key(label), info);
+  }
+  const tableAt = (id: string) => tables.find((t) => t.elementId === id);
   const findHere = (ref: string) => existing.get(ref) ?? existing.get(key(ref));
   // A model component by id, or by a name only one component has
   const inModel = (ref: string): ModelComponent | undefined => {
@@ -281,9 +317,11 @@ export function buildProposal(
     model?.components.find((m) => m.appearances.some((a) => a.elementId === c.elementId))?.id;
   const available = () => {
     const names = components.map((c) => `"${c.label}"`);
-    if (names.length === 0) return 'This diagram has no named components yet.';
+    const its = tables.map((t) => `"${t.label}"`).slice(0, 20);
+    const also = its.length > 0 ? ` Tables: ${its.join(', ')}.` : '';
+    if (names.length === 0) return `This diagram has no named components yet.${also}`;
     const shown = names.slice(0, 40).join(', ');
-    return `Components in this diagram: ${shown}${names.length > 40 ? ', …' : ''}.`;
+    return `Components in this diagram: ${shown}${names.length > 40 ? ', …' : ''}.${also}`;
   };
 
   const errors: string[] = [];
@@ -368,7 +406,7 @@ export function buildProposal(
     changes.push(change);
   }
 
-  /** A renamed component's new name → the name it has until the proposal is applied. */
+  /** The new name of a component (or table) that's there → its id. */
   const renamed = new Map<string, string>();
   for (const r of rename) {
     const target = find(r.component);
@@ -376,8 +414,54 @@ export function buildProposal(
       errors.push(`No component "${r.component}" to rename.`);
       continue;
     }
+    if (tableAt(target.elementId)) {
+      errors.push(
+        `"${target.label}" is a table, called by its titles: change those in \`tables\`.`,
+      );
+      continue;
+    }
     changes.push({ action: 'modify', elementId: target.elementId, label: r.to.trim() });
-    renamed.set(key(r.to), target.label);
+    renamed.set(key(r.to), target.elementId);
+  }
+
+  /** Tables as they'll be, by their ids or (new ones) their names. */
+  const tablesThen = new Map<string, TableElement>(tables.map((t) => [t.elementId, t.table]));
+  const shapeIn = (ref: string) => {
+    const fresh = added.get(key(ref));
+    if (fresh) return { label: fresh };
+    const c = find(ref) ?? find(renamed.get(key(ref)) ?? '');
+    return c && { elementId: c.elementId, label: c.label, isTable: !!tableAt(c.elementId) };
+  };
+  for (const t of written) {
+    const have = t.table === undefined ? undefined : tableAt(find(t.table)?.elementId ?? '');
+    if (t.table !== undefined && !have) {
+      errors.push(`No table "${t.table}" on this diagram. ${available()}`);
+      continue;
+    }
+    const built = buildTable(t, have, (ref) => shapeIn(ref) ?? null);
+    if ('errors' in built) {
+      errors.push(...built.errors);
+      continue;
+    }
+    const { change, label } = built;
+    if (have) {
+      tablesThen.set(have.elementId, built.table);
+      if (key(label) !== key(have.label)) renamed.set(key(label), have.elementId);
+      if (!change && request.tables!.length === 1) {
+        notes.push(`The table "${have.label}" says that already.`);
+      }
+    } else if (find(label) || added.has(key(label))) {
+      errors.push(
+        `"${label}" is already on this diagram: to change it, give its name as \`table\`.`,
+      );
+      continue;
+    } else {
+      tablesThen.set(key(label), built.table);
+      added.set(key(label), label);
+    }
+    const link = linkOf(`The link of "${label}"`, t.link);
+    if (change?.action === 'add' && link) change.link = link;
+    if (change) changes.push(change);
   }
 
   for (const r of restyle) {
@@ -440,20 +524,38 @@ export function buildProposal(
   }
 
   const taken = new Set<string>();
+  /** The connectors from one to another, at the rows given if any. */
+  const joining = ({ from, to, fromRow, toRow }: LinkRef): LinkInfo[] => {
+    const [a, b] = [find(from ?? ''), find(to ?? '')];
+    if (!a || !b) return [];
+    const at = (id: string, row: string | undefined, track: TrackBinding | undefined) => {
+      if (!row?.trim()) return true;
+      const table = tableAt(id)?.table;
+      const named = table && trackNamed(table, row);
+      return !!named && named.id === track?.id;
+    };
+    return links.filter(
+      (l) =>
+        !taken.has(l.elementId) &&
+        l.from === a.elementId &&
+        l.to === b.elementId &&
+        at(l.from, fromRow, l.fromTrack) &&
+        at(l.to, toRow, l.toTrack),
+    );
+  };
+  /** How an end of one is said: "orders" › "customer_id". */
+  const endSaid = (name: string | undefined, row: string | undefined) =>
+    `"${name ?? ''}"${row?.trim() ? ` › "${row.trim()}"` : ''}`;
   for (const d of disconnect) {
-    const from = find(d.from);
-    const to = find(d.to);
-    const joins = (a: string, b: string) => (l: LinkInfo) =>
-      !taken.has(l.elementId) && l.from === a && l.to === b;
     // That way round first; else the other way
-    const link =
-      from && to
-        ? (links.find(joins(from.elementId, to.elementId)) ??
-          links.find(joins(to.elementId, from.elementId)))
-        : undefined;
+    const known = links.find((l) => l.elementId === d.elementId && !taken.has(l.elementId));
+    const back = { from: d.to, to: d.from, fromRow: d.toRow, toRow: d.fromRow };
+    const link = known ?? joining(d)[0] ?? joining(back)[0];
     if (link) taken.add(link.elementId);
     if (!link) {
-      errors.push(`No connection between "${d.from}" and "${d.to}" on this diagram to disconnect.`);
+      errors.push(
+        `No connection between ${endSaid(d.from, d.fromRow)} and ${endSaid(d.to, d.toRow)} on this diagram to disconnect.`,
+      );
       continue;
     }
     changes.push({ action: 'delete', elementId: link.elementId });
@@ -468,15 +570,9 @@ export function buildProposal(
       else errors.push(`No component "${r.component}" to link.`);
     } else {
       const [from, to] = [find(r.from ?? ''), find(r.to ?? '')];
-      const between = links.filter(
-        (l) =>
-          !taken.has(l.elementId) &&
-          !linked.has(l.elementId) &&
-          l.from === from?.elementId &&
-          l.to === to?.elementId,
-      );
+      const between = joining(r).filter((l) => !linked.has(l.elementId));
       const on = r.elementId ? between.find((l) => l.elementId === r.elementId) : between[0];
-      const name = `"${from?.label ?? r.from}" → "${to?.label ?? r.to}"`;
+      const name = `${endSaid(from?.label ?? r.from, r.fromRow)} → ${endSaid(to?.label ?? r.to, r.toRow)}`;
       if (on) target = { elementId: on.elementId, name };
       else errors.push(`No connection ${name} on this diagram to link.`);
     }
@@ -502,13 +598,15 @@ export function buildProposal(
   }
 
   /** An end: its label here, or (drawn elsewhere) its name and component id. */
-  const resolveEnd = (ref: string): { label: string; componentId?: string } | null => {
+  const resolveEnd = (
+    ref: string,
+  ): { label: string; componentId?: string; table?: string } | null => {
     const fresh = added.get(key(ref));
-    if (fresh) return { label: fresh };
-    const c = find(ref);
-    if (c) return { label: c.label };
+    if (fresh)
+      return { label: fresh, ...(tablesThen.has(key(fresh)) ? { table: key(fresh) } : {}) };
     const before = renamed.get(key(ref));
-    if (before) return { label: before };
+    const c = find(ref) ?? find(before ?? '');
+    if (c) return { label: c.label, ...(tableAt(c.elementId) ? { table: c.elementId } : {}) };
     const other = elsewhere(ref);
     return other ? { label: other.name, componentId: other.id } : null;
   };
@@ -522,13 +620,41 @@ export function buildProposal(
     if (!from) errors.push(`Can't connect from "${c.from}": ${nowhere}.`);
     if (!to) errors.push(`Can't connect to "${c.to}": ${nowhere}.`);
     if (!from || !to) continue;
-    if (key(from.label) === key(to.label)) {
+    const table = from.table && from.table === to.table ? tablesThen.get(from.table) : undefined;
+    if (table) {
+      // Another of its rows, as a table of a database can
+      const [a, b] = [c.fromRow, c.toRow].map((row) => row?.trim() && trackNamed(table, row));
+      if (!c.fromRow?.trim() || !c.toRow?.trim() || (a && b && a.id === b.id)) {
+        errors.push(
+          `"${from.label}" can only connect to itself from one row to another: give both, as fromRow and toRow.`,
+        );
+        continue;
+      }
+    } else if (key(from.label) === key(to.label)) {
       errors.push(`"${from.label}" can't connect to itself.`);
       continue;
     }
     const conn: ProposedConnection = { fromLabel: from.label, toLabel: to.label };
     const label = c.label?.trim();
     if (label) conn.label = label;
+    for (const [end, name, id, row] of [
+      [from, c.fromRow, 'fromId', 'fromRow'],
+      [to, c.toRow, 'toId', 'toRow'],
+    ] as const) {
+      if (end.table && tableAt(end.table)) conn[id] = end.table;
+      if (!name?.trim()) continue;
+      const problem = end.table
+        ? trackProblem(end.label, tablesThen.get(end.table)!, name)
+        : `"${end.label}" isn't a table, so it has no row "${name}".`;
+      if (problem) errors.push(problem);
+      else conn[row] = name.trim();
+    }
+    if ((from.table && to.componentId) || (to.table && from.componentId)) {
+      errors.push(
+        `"${from.label}" → "${to.label}": one is a table and the other is on another diagram. Add it here first ("add").`,
+      );
+      continue;
+    }
     const link = linkOf(`The link of "${from.label}" → "${to.label}"`, c.link);
     if (link) conn.link = link;
     // Drawn elsewhere: recorded in the model, so both ends need their ids
@@ -557,6 +683,9 @@ export function buildProposal(
       (e) => e.startsWith('No component') || e.startsWith("Can't connect"),
     );
     return { ok: false, error: [...errors, ...(missingName ? [available()] : [])].join('\n') };
+  }
+  if (changes.length + connections.length === 0) {
+    return { ok: false, error: `Nothing to propose. ${notes.join(' ')}`.trim() };
   }
   return {
     ok: true,

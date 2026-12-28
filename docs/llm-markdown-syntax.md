@@ -98,8 +98,9 @@ Its name is its titles joined with ` · ` (that's what a connection to it says).
 titles; leave that row's cells empty for a table without any. A first column all in bold is titles
 too. In a cell, `<br>` is a new line, `\|` a bar, and `**bold**`, `*italic*`, `~~struck~~`,
 `` `code` `` and `[links](https://…)` are formats (`_` works as `*` does, round whole words). `---:`
-under a title puts its column's words on the right, `:---:` in the middle. A cell with only `<` in it is part of the one to
-its left, and one with only `^` part of the one above, so merged cells are written like this:
+under a title puts its column's words on the right, `:---:` in the middle. A cell with only `<` in it
+is part of the one to its left, and one with only `^` part of the one above, so merged cells are
+written like this:
 
 ```markdown
 - [table] "Team · Quarter 1"
@@ -109,8 +110,8 @@ its left, and one with only `^` part of the one above, so merged cells are writt
   | Checkout | 4 | 5 | 7 |
 ```
 
-What stands in a table's cells (a board's cards, a team's services) is said under its rows: the row, the
-column, and the shapes there, which are defined as usual in the same section:
+What stands in a table's cells (a board's cards, a team's services) is said under its rows: the row,
+the column, and the shapes there, which are defined as usual in the same section:
 
 ```markdown
 - [table] "Board"
@@ -125,9 +126,13 @@ column, and the shapes there, which are defined as usual in the same section:
 A row is called by what its first cell says (or any other of its cells), a column by its title; either
 can be a number, counted from 1 with the titles as the first row. The cell grows to hold them.
 
-A Markdown table on its own, without the `[table]`
-line, is read as one as well. A table isn't a component of the system: it's left out of the model,
-and a coding agent's proposal can't add or change one.
+A Markdown table on its own, without the `[table]` line, is read as one as well. Every row has at most
+as many cells as there are titles; a table holds up to 2000 cells, in up to 200 columns.
+
+A table isn't a component of the system, so it's left out of the model. A coding agent's proposal can
+add one or change what it says: written again with other words, rows or columns, only what's different
+is changed, and its colours, sizes, connections and the shapes in its cells stay
+([MCP tools](mcp.md#tools)).
 
 #### Portal Elements
 
@@ -230,10 +235,12 @@ This sub-heading marks the start of the connection list.
 | `"{to}"` | Yes | Target element label |
 
 `<-->` is an arrow both ways. An end at a table can be at one of its rows, called by what its first cell
-says (or any other of its cells), or at a column, by its title; it stays there as the table changes:
+says (or any other of its cells), or at a column, by its title; it stays there as the table changes. A
+row can point to another row of its own table as well:
 
 ```markdown
 - "Orders" › "customer_id" -->[belongs to] "Customers" › "id"
+- "Orders" › "parent_id" --> "Orders" › "id"
 ```
 
 #### Line Connections
@@ -302,7 +309,7 @@ When MavisDraw **exports** a diagram to this format:
 5. **Only bound connections are listed** — arrows must have both `startBinding` and `endBinding` to appear in the Connections section.
 6. **Nested diagrams are rendered recursively** — portals with `targetDiagramId` trigger rendering of the child diagram as a sub-section.
 7. **Freedraw elements are excluded** — hand-drawn paths don't have meaningful topology.
-8. **Tables are written as Markdown tables** — words only: cell colours, alignment and sizes aren't kept, nor formats inside a cell.
+8. **Tables are written as Markdown tables** — their words with bold, italic, struck-through, code and web links, merged cells and each column's alignment; colours, underline and sizes aren't kept.
 9. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line.
 10. **The `→ connected to` hint on element lines is informational** — it summarizes outgoing connections but the Connections section is the source of truth.
 

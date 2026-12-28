@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import type { DiagramProposal } from '@mavisdraw/types';
 import ProposalChangeList from './ProposalChangeList';
 import { useAgentStore } from '../../stores/agentStore';
-import { useElementsStore } from '../../stores/elementsStore';
+import { undoAction } from '../../editor/undoAction';
 import { toast } from '../../stores/toastStore';
 import { applyProposal } from './applyProposal';
 
@@ -29,10 +29,7 @@ export default function ProposalCard({ proposal }: { proposal: DiagramProposal }
         result.modified && `${result.modified} changed`,
         result.deleted && `${result.deleted} removed`,
       ].filter(Boolean);
-      toast(`Applied: ${parts.join(', ') || 'no changes'}`, 'success', {
-        label: 'Undo',
-        run: () => useElementsStore.getState().undo(),
-      });
+      toast(`Applied: ${parts.join(', ') || 'no changes'}`, 'success', undoAction(result.step));
     } catch (err) {
       toast(
         `Couldn't apply proposal: ${err instanceof Error ? err.message : String(err)}`,

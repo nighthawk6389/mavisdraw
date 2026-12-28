@@ -12,6 +12,7 @@ import {
   MERGED_UP,
   newGrid,
   setHeader,
+  TABLE,
   tableLayout,
   textRuns,
   toMarkdown,
@@ -20,6 +21,7 @@ import {
   type CellRef,
   type ColumnAlign,
   type Grid,
+  type MarkdownTable,
 } from '@mavisdraw/math';
 
 /** A table as MavisDraw's Markdown has it: its rows as a Markdown table's, and back. */
@@ -74,6 +76,18 @@ export function tableMarkdown(table: TableElement): string {
     hasHeader(table, 'row') ? words : [columns.map(() => ''), ...words],
     columns.map(({ id }) => columnAlign(table, id)),
   );
+}
+
+/** What of a Markdown table wouldn't be in the table that's made of it; null for nothing. */
+export function leftOut({ rows, wide }: MarkdownTable): string | null {
+  if (wide !== undefined) {
+    const name = markdownWords(rows[wide].find((w) => w.trim()) ?? '').text.replace(/\s+/g, ' ');
+    const width = rows[0].length;
+    return `its row "${name}" has more cells than its ${width} title${width === 1 ? '' : 's'} (a | in a cell is written \\|)`;
+  }
+  const [height, width] = [rows.length, rows[0].length];
+  if (height * width <= TABLE.maxCells && width <= TABLE.maxColumns) return null;
+  return `it's too big (${height} rows, ${width} columns): a table has at most ${TABLE.maxCells} cells, in ${TABLE.maxColumns} columns`;
 }
 
 /** A table's rows, columns and words, from a Markdown table's. */

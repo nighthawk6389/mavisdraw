@@ -12,7 +12,7 @@ import {
 import type { BuiltProposal } from '../services/proposalInput.js';
 import type { RepoSource } from '../db/schema.js';
 import { AgentMapLimitError } from '../services/mapCreation.js';
-import { shopScene } from './fixtures/scene.js';
+import { shopScene, table } from './fixtures/scene.js';
 
 /**
  * The MCP server as a coding agent sees it: a real MCP client talking to it
@@ -30,6 +30,7 @@ interface Created {
 let projects: McpProject[];
 let created: Created[];
 let repoSource: RepoSource | null = null;
+let scene: MavisDrawScene;
 let maps: Array<{
   ownerId: string;
   name: string;
@@ -42,7 +43,7 @@ function deps(): McpDeps {
   return {
     appUrl: 'https://app.example',
     listProjects: async () => projects,
-    loadScene: async () => shopScene(),
+    loadScene: async () => scene,
     loadModel: async () =>
       buildProjectModel(
         shopScene(),
@@ -98,6 +99,7 @@ beforeEach(() => {
   projects = [{ id: 'p1', name: 'Shop', role: 'editor', repo: 'acme/shop' }];
   created = [];
   repoSource = null;
+  scene = shopScene();
   maps = [];
 });
 
@@ -831,5 +833,105 @@ describe('create_map limits', () => {
         'for the person to import in MavisDraw (Import, Ctrl/⌘+O), or propose changes to a map ' +
         'that exists (propose_map).',
     );
+  });
+});
+
+describe('tables', () => {
+  const OWNERS = '| Service | Owner |\n| --- | --- |\n| API | Ada |\n| Orders DB | Grace |';
+  beforeEach(() => {
+    scene.elements.push(table('owners', OWNERS));
+  });
+
+  it('are proposed as what changes, and new ones, joined at their rows', async () => {
+    const { text, isError } = await call('propose_update', {
+      project: 'Shop',
+      description: 'Who owns what',
+      tables: [
+        {
+          table: 'Service · Owner',
+          markdown: `${OWNERS.replace('Ada', 'Lin')}\n| Web App | Ada |`,
+        },
+        {
+          markdown: '| Team | Doing |\n| --- | --- |\n| Core |  |\n- in "Core", "Doing": "Ledger"',
+        },
+      ],
+      add: [{ name: 'Ledger' }],
+      connect: [
+        { from: 'API', to: 'Service · Owner', toRow: 'Web App' },
+        { from: 'Team · Doing', fromRow: 'Core', to: 'Orders DB', label: 'runs' },
+      ],
+    });
+    expect(text).toContain('waiting for review');
+    expect(isError).toBe(false);
+    const { changes, connections } = created[0].proposal;
+    expect(changes).toHaveLength(3);
+    const change = changes.find((c) => c.action === 'modify')!;
+    expect(change).toMatchObject({
+      elementId: 'owners',
+      table: { said: expect.arrayContaining([expect.stringContaining('Web App')]), total: 2 },
+    });
+    expect(changes).toContainEqual({
+      action: 'add',
+      elementType: 'table',
+      label: 'Team · Doing',
+      table: {
+        markdown: expect.stringContaining('| Core |'),
+        holds: [{ label: 'Ledger', row: '2', column: '2' }],
+      },
+    });
+    expect(connections).toEqual([
+      expect.objectContaining({ toLabel: 'Service · Owner', toRow: 'Web App', toId: 'owners' }),
+      expect.objectContaining({ fromLabel: 'Team · Doing', fromRow: 'Core', label: 'runs' }),
+    ]);
+  });
+
+  it('explains a table, a row or a shape that isn’t there', async () => {
+    const { text, isError } = await call('propose_update', {
+      project: 'Shop',
+      description: 'x',
+      tables: [
+        { table: 'Staff', markdown: OWNERS },
+        { markdown: '| A |\n| --- |\n| b |\n- in "b", "A": "Nobody"' },
+        { markdown: 'just words' },
+      ],
+      connect: [{ from: 'API', to: 'Service · Owner', toRow: 'Billing' }],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('"Staff"');
+    expect(text).toContain('"Nobody" in a cell, which isn\'t on this diagram');
+    expect(text).toContain('write its rows as a Markdown table');
+    expect(text).toContain(
+      'has no row or column "Billing" (its rows: "Service", "API", "Orders DB")',
+    );
+    expect(created).toHaveLength(0);
+  });
+
+  it('are compared row by row and cell by cell in a whole map', async () => {
+    const current = serializeScene(scene, 'Shop');
+    const same = await call('propose_map', {
+      project: 'Shop',
+      description: 'x',
+      markdown: current,
+    });
+    expect(same.text).toContain('nothing to propose');
+
+    const { text, isError } = await call('propose_map', {
+      project: 'Shop',
+      description: 'Grace left',
+      markdown: current.replace('| Grace |', '| Lin |'),
+    });
+    expect(isError).toBe(false);
+    expect(text).toContain('1 table to change');
+    expect(created).toHaveLength(1);
+    expect(created[0].proposal.changes).toEqual([
+      {
+        action: 'modify',
+        elementId: 'owners',
+        table: expect.objectContaining({
+          cells: [expect.objectContaining({ words: 'Lin' })],
+          total: 1,
+        }),
+      },
+    ]);
   });
 });
