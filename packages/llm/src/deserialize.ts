@@ -48,6 +48,8 @@ export function deserializeScene(
 ): MavisDrawScene {
   const lines = markdown.split('\n');
   const ctx = new ParseContext(outside);
+  /** Whether anything's been said yet: a map can have a title of its own, or none. */
+  let begun = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -62,11 +64,14 @@ export function deserializeScene(
       const level = headingMatch[1].length;
       const title = headingMatch[2];
 
+      const first = !begun;
+      begun = true;
+
       // Skip "Elements" and "Connections" sub-headings
       if (title === 'Elements' || title === 'Connections') continue;
 
-      // "Architecture: ..." is the root
-      if (title.startsWith('Architecture:')) {
+      // "Architecture: ..." is the root, and so is what a map without one starts with
+      if (first || title.startsWith('Architecture:')) {
         ctx.rootTitle = title.replace('Architecture:', '').trim();
         continue;
       }
@@ -78,6 +83,7 @@ export function deserializeScene(
 
     // A table: the rows of the [table] above it, or one on its own
     const rows = markdownTableAt(lines, i);
+    begun ||= !!rows || trimmed.startsWith('- ');
     if (rows) {
       ctx.addRows(rows);
       i += rows.lines - 1;

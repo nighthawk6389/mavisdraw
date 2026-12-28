@@ -147,6 +147,11 @@ describe('what a pasted text is', () => {
     );
     expect(detectTextFormat('<mxfile><diagram/></mxfile>')).toBe('drawio');
     expect(detectTextFormat(MAP)).toBe('markdown');
+    // Or part of one, and what an assistant calls it
+    expect(detectTextFormat('### Elements\n\n- [rectangle] "API"')).toBe('markdown');
+    expect(detectTextFormat('## Orders\n\n### Elements\n\n- [queue] "Jobs"')).toBe('markdown');
+    expect(detectTextFormat('# Shop\n\n### Elements\n\n| A |\n| --- |\n')).toBe('markdown');
+    expect(detectTextFormat('## Notes\n\n### Elements\n\n- earth\n- fire')).toBeNull();
     expect(detectTextFormat('flowchart LR\n  a --> b')).toBe('mermaid');
   });
 

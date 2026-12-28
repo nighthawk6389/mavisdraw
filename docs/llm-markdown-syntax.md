@@ -37,13 +37,15 @@ This document defines the structured Markdown format that MavisDraw uses to repr
 
 ## Syntax Reference
 
-### Root Header (required)
+### Root Header
 
 ```
 # Architecture: {project name}
 ```
 
-The top-level heading identifies the project. Everything below belongs to the root diagram.
+The top-level heading identifies the project. Everything below belongs to the root diagram. Always write
+it; what's read is forgiving: the first heading names the root diagram, whatever it says and whatever its
+level, so part of a map (from `## Orders` on, or just its `### Elements`) can be pasted by itself.
 
 ### Diagram Sections
 

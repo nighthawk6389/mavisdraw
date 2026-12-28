@@ -19,9 +19,13 @@ import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
 
 export type ImportFormat = 'mavisdraw' | 'excalidraw' | 'drawio' | 'markdown' | 'mermaid' | 'png';
 
-/** MavisDraw's Markdown (docs/llm-markdown-syntax.md): a title, then an Elements list. */
+/**
+ * MavisDraw's Markdown (docs/llm-markdown-syntax.md): a title, then an
+ * Elements list; or part of a map, from one of its headings on.
+ */
 export function looksLikeMapMarkdown(text: string): boolean {
-  return /^\s*#\s+\S/.test(text) && /^###\s+Elements\s*$/m.test(text);
+  if (!/^#{2,6}\s+Elements\s*$/m.test(text)) return false;
+  return /^\s*#\s+\S/.test(text) || (/^\s*#/.test(text) && /^- \[\w+\] "/m.test(text));
 }
 
 /**

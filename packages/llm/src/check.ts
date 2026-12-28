@@ -54,20 +54,26 @@ export function checkMarkdown(
   /** How many rows and columns each has (its row of titles counts when it says something). */
   const sizes: Array<Map<string, [rows: number, columns: number]>> = [new Map()];
   let lastTable: string | null = null;
+  /** The element above that can't say anything under its name. */
+  let textless: string | null = null;
   let section: 'elements' | 'connections' | null = null;
+  let begun = false;
   const lines = markdown.split('\n');
   lines.forEach((raw, i) => {
     const line = i + 1;
     const text = raw.trim();
+    begun ||= text.startsWith('- ');
     const heading = /^(#{1,6})\s+(.*)$/.exec(text);
     if (heading) {
       const title = heading[2].trim();
+      const first = !begun;
+      begun = true;
       if (/^elements$/i.test(title)) section = 'elements';
       else if (/^connections$/i.test(title)) section = 'connections';
       else {
         section = null;
         // (The map's own title starts no level: the top one's there)
-        if (!/^Architecture:/i.test(title)) {
+        if (!/^Architecture:/i.test(title) && !first) {
           levels.push(new Map());
           tables.push(new Map());
           sizes.push(new Map());

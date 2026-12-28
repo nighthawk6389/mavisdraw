@@ -149,3 +149,41 @@ describe('a table that would lose some of what it says', () => {
     ]);
   });
 });
+
+describe('a map that starts otherwise', () => {
+  const top = (markdown: string) => {
+    const { diagrams, elements, rootDiagramId } = deserializeScene(markdown);
+    const root = diagrams.find((d) => d.id === rootDiagramId)!;
+    const shapes = elements.filter((el) => el.type !== 'text' && el.diagramId === root.id);
+    return { title: root.title, shapes: shapes.length, levels: diagrams.length };
+  };
+  const INSIDE = `### Elements
+
+- [rectangle] "API"
+- [portal] "Jobs" → drills into "Jobs"
+
+### Connections
+
+- "API" --> "Jobs"
+
+## Jobs
+
+### Elements
+
+- [queue] "Emails"
+`;
+
+  it('is named by its first heading, whatever that says; its shapes are on the top level', () => {
+    for (const [start, title] of [
+      ['# Architecture: Shop', 'Shop'],
+      ['# Shop', 'Shop'],
+      ['Here it is:\n\n## Shop', 'Shop'],
+      ['', 'Untitled'],
+    ]) {
+      const markdown = `${start}\n\n${INSIDE}`;
+      // (Its connector is a third thing there)
+      expect(top(markdown), start).toEqual({ title, shapes: 3, levels: 2 });
+      expect(checkMarkdown(markdown), start).toEqual([]);
+    }
+  });
+});
