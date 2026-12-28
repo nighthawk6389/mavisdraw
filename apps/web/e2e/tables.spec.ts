@@ -369,6 +369,64 @@ test.describe('Tables', () => {
     expect((await start()).y).toBe(Math.round(now));
   });
 
+  test('a note dropped in a cell is in it: the cell makes room, and takes it along', async ({
+    page,
+  }) => {
+    await filled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const t = await table(page);
+    const note = () =>
+      page.evaluate(() => {
+        type El = { stencil?: string; x: number; y: number; width: number; height: number };
+        const { getActiveElements } = (
+          window as unknown as { __MAVISDRAW__: { getActiveElements: () => El[] } }
+        ).__MAVISDRAW__;
+        const el = getActiveElements().find((e) => e.stencil === 'sticky-note')!;
+        return { x: el.x, y: el.y, width: el.width, height: el.height };
+      });
+    // Drawn beside the table, then dragged onto its second row
+    await page.keyboard.press('n');
+    await page.mouse.click(...(await at(page, t.x + t.width + 200, t.y + 100)));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const n = await note();
+    const from = await at(page, n.x + n.width / 2, n.y + n.height / 2);
+    await drag(page, from, await middle(page, 1, 1));
+    const bounds = async (row: number, column: number) => {
+      const { x, y, rows, columns } = await table(page);
+      const along = (tracks: typeof rows, i: number) => {
+        const sizes = inOrder(tracks).map((track) => track.size);
+        const start = sizes.slice(0, i).reduce((sum, size) => sum + size, 0);
+        return [start, start + sizes[i]];
+      };
+      const [top, bottom] = along(rows, row);
+      const [left, right] = along(columns, column);
+      return { left: x + left, right: x + right, top: y + top, bottom: y + bottom };
+    };
+    const inCell = async (row: number, column: number) => {
+      const [box, el] = [await bounds(row, column), await note()];
+      expect(el.x).toBeGreaterThan(box.left);
+      expect(el.x + el.width).toBeLessThan(box.right);
+      expect(el.y).toBeGreaterThan(box.top);
+      expect(el.y + el.height).toBeLessThan(box.bottom);
+    };
+    await inCell(1, 1);
+    // A row above it, then the table moved, then its row deleted
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...(await middle(page, 1, 0)), { button: 'right' });
+    await menuItem(page, 'Insert row above').click();
+    await inCell(2, 1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await inCell(2, 1);
+    await page.mouse.click(...(await middle(page, 2, 0)), { button: 'right' });
+    await menuItem(page, 'Delete row').click();
+    await expect.poll(() => note().catch(() => null)).toBeNull();
+    await page.keyboard.press('ControlOrMeta+z');
+    await inCell(2, 1);
+  });
+
   test('moves as one, resizes with its cells, and never turns', async ({ page }) => {
     await filled(page);
     const before = await table(page);

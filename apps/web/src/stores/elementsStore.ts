@@ -25,9 +25,10 @@ import {
   compareFrames,
   isFrame,
   newGrid,
-  withFrameContents,
+  withContents,
 } from '@mavisdraw/math';
-import { fittingTable, intoTables, textById } from '../utils/tableFit';
+import { intoTables, textById } from '../utils/tableFit';
+import { cellMover } from './cellShapes';
 import { nextFrameName } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
@@ -389,7 +390,8 @@ function applyElementUpdate(
     const current = next.get(id);
     if (!current) return prev;
 
-    const merged = fittingTable(current, {
+    const cells = cellMover(prev.elements);
+    const merged = cells.fit(current, {
       ...current,
       ...handEdited(current, updates),
       version: current.version + 1,
@@ -418,7 +420,8 @@ function applyElementUpdate(
     }
 
     next.set(id, merged);
-    syncBoundElements(next, id);
+    const along = cells.move(next, new Set([id]));
+    for (const changed of [id, ...along]) syncBoundElements(next, changed);
     if (containerToSync) syncBoundElements(next, containerToSync);
     // A connector switched to elbow (or back) attaches by the new rules, and
     // others joining the same two shapes make room (or close up)
@@ -427,7 +430,7 @@ function applyElementUpdate(
       reglueParallels(next, id);
     }
     // Connectors the app routes find their way around it (or straight again)
-    rerouteAroundChanged(prev.elements, next, [id]);
+    rerouteAroundChanged(prev.elements, next, [id, ...along]);
 
     return { elements: next };
   });
@@ -534,12 +537,13 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       const next = new Map(prev.elements);
       const now = Date.now();
       const changed: string[] = [];
+      const cells = cellMover(prev.elements);
       for (const { id, changes } of updates) {
         const current = next.get(id);
         if (!current) continue;
         next.set(
           id,
-          fittingTable(current, {
+          cells.fit(current, {
             ...current,
             ...handEdited(current, changes),
             version: current.version + 1,
@@ -548,6 +552,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         );
         changed.push(id);
       }
+      changed.push(...cells.move(next, new Set(changed)));
       const connectorsWithLabels = new Set<string>();
       for (const id of changed) {
         const el = next.get(id)!;
@@ -590,12 +595,13 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     state.pushHistory();
     set((prev) => {
       const next = new Map(prev.elements);
+      const cells = cellMover(prev.elements);
       for (const { id, changes } of updates) {
         const current = next.get(id);
         if (current) {
           next.set(
             id,
-            fittingTable(current, {
+            cells.fit(current, {
               ...current,
               ...handEdited(current, changes),
               version: current.version + 1,
@@ -604,12 +610,10 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           );
         }
       }
-      for (const { id } of updates) syncBoundElements(next, id);
-      rerouteAroundChanged(
-        prev.elements,
-        next,
-        updates.map((u) => u.id),
-      );
+      const changed = updates.map((u) => u.id);
+      changed.push(...cells.move(next, new Set(changed)));
+      for (const id of changed) syncBoundElements(next, id);
+      rerouteAroundChanged(prev.elements, next, changed);
       return { elements: next };
     });
   },
@@ -1193,7 +1197,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     let minY = Infinity;
 
     // Labels travel with their shapes, and what's in a frame with it
-    for (const id of withBoundLabels(state.elements, withFrameContents(state.elements, ids))) {
+    for (const id of withBoundLabels(state.elements, withContents(state.elements, ids))) {
       const el = state.elements.get(id);
       if (el && !el.isDeleted) {
         elementsToCopy.push({ ...el });

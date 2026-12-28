@@ -1,4 +1,4 @@
-import { frameContents } from '@mavisdraw/math';
+import { contentsOf } from '@mavisdraw/math';
 import type { Diagram, MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import { nameIn } from '@mavisdraw/llm';
 import type { TourStop } from '../services/api';
@@ -82,7 +82,7 @@ export function generateTour(
       ),
     });
     for (const frame of framesInOrder(elements, diagramId)) {
-      const inside = new Set(frameContents(frame, elements).map((el) => el.id));
+      const inside = new Set(contentsOf(frame, elements).map((el) => el.id));
       stops.push({
         id: stopId(),
         diagramId,

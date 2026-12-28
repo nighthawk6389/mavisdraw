@@ -1,4 +1,10 @@
-import type { ConnectorBinding, TableCell, TableElement, TableTrack } from '@mavisdraw/types';
+import type {
+  ConnectorBinding,
+  MavisElement,
+  TableCell,
+  TableElement,
+  TableTrack,
+} from '@mavisdraw/types';
 import {
   cellBox,
   cellFill,
@@ -6,11 +12,14 @@ import {
   cellText,
   firstCell,
   isCovered,
+  isTable,
   mergeAreas,
   mergedCells,
+  shapesInCells,
   TABLE,
   tableLayout,
   textRuns,
+  type CellRef,
 } from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioCell } from './types';
@@ -31,9 +40,8 @@ export interface DrawioTable {
 const shapeOf = (cell: DrawioCell) => parseDrawioStyle(cell.style).get('shape');
 
 /**
- * The tables on a page, by the id of the table's cell. Not one with shapes
- * in its cells or names on its rows (a flowchart across departments): that's
- * a drawing in lanes.
+ * The tables on a page, by the id of the table's cell. Not one with names on
+ * its rows (a flowchart across departments): that's a drawing in lanes.
  */
 export function drawioTables(cells: readonly DrawioCell[]): Map<string, DrawioTable> {
   const inside = new Map<string, DrawioCell[]>();
@@ -47,10 +55,7 @@ export function drawioTables(cells: readonly DrawioCell[]): Map<string, DrawioTa
       .filter((row) => shapeOf(row) === 'tableRow')
       .map((row) => ({ row, cells: across(inside.get(row.id) ?? []) }))
       .sort((a, b) => (a.row.geometry?.y ?? 0) - (b.row.geometry?.y ?? 0));
-    const lanes = rows.some(
-      ({ row, cells: own }) =>
-        readLabelHtml(row.value).text.trim() !== '' || own.some((c) => inside.has(c.id)),
-    );
+    const lanes = rows.some(({ row }) => readLabelHtml(row.value).text.trim() !== '');
     if (rows.length === 0 || rows[0].cells.length === 0 || lanes) continue;
     found.set(table.id, { table, rows });
   }
@@ -88,14 +93,14 @@ export function partAt(
     const row = rows.at(y < 0.5 ? 0 : -1);
     if (!row || !table.columns[track.id]) return null;
     const cell = firstCell(table, { row: row.id, column: track.id });
-    return { id: `${table.id}-${cell.row}-${cell.column}`, at: [track.along, y] };
+    return { id: cellId(table, cell), at: [track.along, y] };
   }
   const column = columns.at(x < 0.5 ? 0 : -1);
   if (!column || !table.rows[track.id]) return null;
   const cell = firstCell(table, { row: track.id, column: column.id });
   const merged = mergedCells(table).get(cellKey(track.id, column.id));
   return merged && merged.rows.length > 1
-    ? { id: `${table.id}-${cell.row}-${cell.column}`, at: [x, track.along] }
+    ? { id: cellId(table, cell), at: [x, track.along] }
     : { id: `${table.id}-${track.id}`, at: [x, track.along] };
 }
 
@@ -304,6 +309,32 @@ function commonest(cells: ReadCell[]): Look {
   return [...seen.values()].sort((a, b) => b.count - a.count)[0]?.look ?? {};
 }
 
+/** The id of a table's cell in its file. */
+const cellId = (table: TableElement, cell: CellRef) => `${table.id}-${cell.row}-${cell.column}`;
+
+/**
+ * What stands in the cells of a page's tables: the cell of the file each
+ * shape is in, and where that cell's corner is on the page.
+ */
+export function heldInCells(
+  elements: readonly MavisElement[],
+): Map<string, { parent: string; x: number; y: number }> {
+  const held = new Map<string, { parent: string; x: number; y: number }>();
+  // (Of a table in a table's cell, the smaller one's: it's said last)
+  const tables = elements
+    .filter((el): el is TableElement => isTable(el) && !el.isDeleted)
+    .sort((a, b) => b.width * b.height - a.width * a.height);
+  for (const table of tables) {
+    for (const { elements: shapes, cell } of shapesInCells(table, elements)) {
+      const at = cellBox(table, cell)!;
+      for (const { id } of shapes) {
+        held.set(id, { parent: cellId(table, cell), x: table.x + at.x, y: table.y + at.y });
+      }
+    }
+  }
+  return held;
+}
+
 /** A table's rows and cells, for the cells of its file: what's in each, how, and where. */
 export function tableParts(table: TableElement) {
   const { rows, columns } = tableLayout(table);
@@ -317,7 +348,7 @@ export function tableParts(table: TableElement) {
       const area = merged.get(cellKey(row.id, column.id));
       const { width, height } = cellBox(table, cell)!;
       return {
-        id: `${table.id}-${row.id}-${column.id}`,
+        id: cellId(table, cell),
         x: column.start,
         /** As it would be on its own: what it goes back to when it's split there. */
         own: { width: column.size, height: row.size },

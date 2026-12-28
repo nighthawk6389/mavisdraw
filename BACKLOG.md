@@ -267,7 +267,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 - ~~**Cells can't be merged**~~: done (`packages/math/src/tableLayout.ts`, `mergedCells`), also to and from draw.io, spreadsheets and Markdown.
 - **A table can't be turned** (`apps/web/src/utils/tableFit.ts`, `fittingTable`).
-- **A shape can't be put in a cell** (it only sits on top, and doesn't move with the table).
+- ~~**A shape can't be put in a cell**~~: done (`packages/math/src/cellContents.ts`), also to and from draw.io and Markdown. Left: when two people's words make the same row grow at the same moment, shapes in the rows below can end up a line or two off (`apps/web/src/stores/collaborationStore.ts` grows the row without moving them).
 - **A proposal can't add or change a table** (`apps/server/src/services/mapDiff.ts` says so in its notes); a new map an agent uploads can have them.
 - **Formats inside a cell aren't written to Markdown** (`packages/llm/src/serialize.ts`), as a label's aren't; they're read from it.
 - **HTML tables in draw.io labels** (an entity drawn as one box with a `<table>` in it) come in as text, not a table (`packages/compat/src/html.ts`).

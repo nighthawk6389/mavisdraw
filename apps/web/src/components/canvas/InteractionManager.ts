@@ -11,18 +11,30 @@ import type { Tool } from '../../stores/toolStore';
 import { anchoredPoint, labelledShapeMinHeight } from '../../stores/elementBindings';
 import { outlineSpot } from '../../stores/shapeOutline';
 import { wrappedTextHeight } from '../../utils/textLayout';
-import { fitTable } from '../../utils/tableFit';
+import { fitTable, type CellRoom } from '../../utils/tableFit';
+import {
+  cellTarget,
+  cellUnits,
+  raisedAbove,
+  settleInCells,
+  tablesAmong,
+  type CellTarget,
+} from '../../utils/cellDrops';
 import {
   cellAt,
+  cellKey,
   cellText,
   dividerAt,
   isFrame,
+  isHolder,
   isTable,
   resizeTracks,
+  roomNeeded,
   scaleTable,
+  shapesInCells,
   tableLayout,
-  withFrameContents,
-  withoutFrameContents,
+  withContents,
+  withoutContents,
   type Axis,
   type CellRef,
 } from '@mavisdraw/math';
@@ -273,6 +285,15 @@ const ERASER_STEP_PX = 4;
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** A size as people read it: "240 × 120". */
+/** These shapes and their labels. */
+const withBoundText = (ids: string[], elements: ReadonlyMap<string, MavisElement>): string[] =>
+  ids.flatMap((id) => [
+    id,
+    ...(elements.get(id)?.boundElements ?? []).filter((b) => b.type === 'text').map((b) => b.id),
+  ]);
+
+const cellId = ({ table, cell }: CellTarget) => `${table.id}:${cellKey(cell.row, cell.column)}`;
+
 const sizeLabel = (width: number, height: number) =>
   `${Math.round(width)} × ${Math.round(height)}`;
 
@@ -368,6 +389,8 @@ export class InteractionManager {
   private resizeAngle = 0;
   /** Labels in the shapes being scaled together, and their size of type when it began. */
   private resizeLabelFonts: Map<string, number> | null = null;
+  /** What the shapes in the cells of tables being resized need, as it began. */
+  private resizeRoom: Map<string, CellRoom> | null = null;
   /** Pivot of a rotation gesture (centre of the selection frame). */
   private rotationCentre: Point = { x: 0, y: 0 };
   /** Angle of a single shape when its rotation started (Shift snaps its result). */
@@ -435,6 +458,12 @@ export class InteractionManager {
   /** The frame under what's being dragged, and the one it was in when the drag began. */
   private frameTarget: MavisElement | null = null;
   private frameLeft: MavisElement | null = null;
+  /** What's being dragged into cells (as it was), the cells it's over, and those it came from. */
+  private dropUnits: MavisElement[][] = [];
+  private cellTargets: CellTarget[] = [];
+  private cellsLeft = new Set<string>();
+  /** Where shapes brought above a table by dragging them over it were stacked before. */
+  private raised = new Map<string, number | undefined>();
   /** The connector being drawn as the pointer has it, before its ends go onto shapes. */
   private draft: LinearElement | null = null;
   /** What it starts from, and whether its end has been clear of that shape since. */
@@ -1634,7 +1663,9 @@ export class InteractionManager {
           }
           const placed = this.callbacks.createElement(tool, this.diagramId, box.x, box.y, box.width, box.height);
           this.callbacks.addElement(placed);
-          this.finishCreation(placed);
+          this.settle([placed.id]);
+          const now = this.callbacks.getElements().find((el) => el.id === placed.id);
+          this.finishCreation(now ?? placed);
         }
         this.creatingElement = null;
         this.snapContext = null;
@@ -1661,6 +1692,7 @@ export class InteractionManager {
           }
         }
         this.pressedCell = null;
+        if (this.dragActive) this.settle(this.dropUnits.flatMap((unit) => unit.map((el) => el.id)));
         this.endTransformGesture();
         break;
       }
@@ -1688,6 +1720,7 @@ export class InteractionManager {
         this.resizeStartBounds = null;
         this.resizeAngle = 0;
         this.resizeLabelFonts = null;
+        this.settle(this.gestureOriginals.keys());
         this.endTransformGesture();
         break;
       }
@@ -1958,7 +1991,9 @@ export class InteractionManager {
         for (const id of getGroupElementIds(target, elements, this.enteredGroupIds)) {
           const member = map.get(id);
           if (!member || member.isLocked) continue;
-          const ids = [id, ...member.boundElements.filter((b) => b.type === 'text').map((b) => b.id)];
+          // (A table goes with what's in its cells)
+          const gone = isTable(member) ? withContents(map, [id]) : [id];
+          const ids = withBoundText(gone, map);
           for (const eraseId of ids) {
             if (restoring ? this.erasing.delete(eraseId) : !this.erasing.has(eraseId)) {
               if (!restoring) this.erasing.add(eraseId);
@@ -2076,6 +2111,7 @@ export class InteractionManager {
     this.currentSmartGuides = [];
     this.snapContext = null;
     this.rightButtonDown = false;
+    this.clearDrop();
     this.dragStartPositions.clear();
     this.dragStartSizes.clear();
     this.dragStartPoints.clear();
@@ -2725,7 +2761,7 @@ export class InteractionManager {
       if (copies.length > 0) {
         this.duplicateIds = copies.map((c) => c.id);
         const copyIds = new Set(this.duplicateIds);
-        const topLevel = withoutFrameContents(
+        const topLevel = withoutContents(
           copies.filter(
             (c) => !(c.type === 'text' && c.containerId && copyIds.has(c.containerId)),
           ),
@@ -2742,6 +2778,17 @@ export class InteractionManager {
     this.detachLoneConnectors(moving);
     this.snapContext = this.buildSnapContext(moving);
     this.frameLeft = this.frameUnder(this.dragStartBounds);
+    const picked = this.callbacks.getSelectedIds();
+    this.dropUnits = cellUnits(
+      Array.from(this.gestureOriginals.values()).filter((el) => picked.has(el.id)),
+    );
+    const tables = tablesAmong(this.callbacks.getElements(), this.dragStartPositions);
+    this.cellsLeft = new Set(
+      this.dropUnits.flatMap((unit) => {
+        const from = cellTarget(unit, tables);
+        return from ? [cellId(from)] : [];
+      }),
+    );
   }
 
   /**
@@ -2803,14 +2850,70 @@ export class InteractionManager {
     }
 
     const updates: ElementUpdate[] = [];
+    const levels = this.overCells(delta);
     for (const [id, pos] of this.dragStartPositions) {
-      updates.push({ id, changes: { x: pos.x + delta.x, y: pos.y + delta.y } });
+      const changes: Partial<MavisElement> = { x: pos.x + delta.x, y: pos.y + delta.y };
+      if (levels.has(id)) changes.zIndex = levels.get(id);
+      levels.delete(id);
+      updates.push({ id, changes });
     }
+    for (const [id, zIndex] of levels) updates.push({ id, changes: { zIndex } });
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
     this.frameTarget = start
       ? this.frameUnder({ ...start, x: start.x + delta.x, y: start.y + delta.y })
       : null;
     this.callbacks.invalidateStatic();
+  }
+
+  /**
+   * The cells what's being dragged would go into from here (not with Ctrl or
+   * Cmd held: it's put down as it is). Returns new stacking places: one
+   * that's beneath the table comes above it while it's over a cell.
+   */
+  private overCells(delta: Point): Map<string, number | undefined> {
+    const levels = new Map<string, number | undefined>();
+    this.cellTargets = [];
+    const elements = this.callbacks.getElements();
+    const tables = this.isSnapEnabled() ? tablesAmong(elements, this.dragStartPositions) : [];
+    if (tables.length === 0 && this.raised.size === 0) return levels;
+    const byId = new Map(elements.map((el) => [el.id, el]));
+    const over = new Set<string>();
+    for (const unit of this.dropUnits) {
+      const moved = unit.map((el) => ({ ...el, x: el.x + delta.x, y: el.y + delta.y }));
+      const target = cellTarget(moved as MavisElement[], tables);
+      if (!target) continue;
+      this.cellTargets.push(target);
+      const live = unit.flatMap((el) => byId.get(el.id) ?? []);
+      for (const el of live) {
+        for (const id of [el.id, ...el.boundElements.map((b) => b.id)]) over.add(id);
+      }
+      for (const [id, level] of raisedAbove(target.table, live, elements)) {
+        const el = byId.get(id)!;
+        if (!this.raised.has(id)) this.raised.set(id, el.zIndex);
+        if (!this.gestureOriginals.has(id)) this.gestureOriginals.set(id, el);
+        levels.set(id, level);
+      }
+    }
+    for (const [id, level] of this.raised) {
+      if (over.has(id)) continue;
+      levels.set(id, level);
+      this.raised.delete(id);
+    }
+    return levels;
+  }
+
+  /** The cells what's being dragged would go into on release, if that's a change. */
+  getCellTargets(): CellTarget[] {
+    return this.cellTargets.filter((target) => !this.cellsLeft.has(cellId(target)));
+  }
+
+  /** Makes room in the cells these shapes are on, and puts them inside. */
+  private settle(ids: Iterable<string>): void {
+    if (!this.isSnapEnabled()) return;
+    settleInCells(ids, this.diagramId, {
+      elements: () => new Map(this.callbacks.getElements().map((el) => [el.id, el])),
+      update: (updates) => this.callbacks.updateElementsSilent(updates),
+    });
   }
 
   /** The frame something this size here would be in (the innermost), of those not moving. */
@@ -2833,9 +2936,19 @@ export class InteractionManager {
     return this.frameTarget && this.frameTarget.id !== this.frameLeft?.id ? this.frameTarget : null;
   }
 
-  private endTransformGesture(): void {
+  /** Nothing is on its way into a cell (or a frame) any more. */
+  private clearDrop(): void {
     this.frameTarget = null;
     this.frameLeft = null;
+    this.dropUnits = [];
+    this.cellTargets = [];
+    this.cellsLeft = new Set();
+    this.raised = new Map();
+    this.resizeRoom = null;
+  }
+
+  private endTransformGesture(): void {
+    this.clearDrop();
     this.dragStartPositions.clear();
     this.dragStartSizes.clear();
     this.dragStartPoints.clear();
@@ -3194,18 +3307,19 @@ export class InteractionManager {
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
   }
 
-  /** Where everything in a gesture starts. `withContents`: frames take what's in them along. */
+  /** Where everything in a gesture starts. `takingContents`: frames and tables take theirs along. */
   private captureElementPositions(
     elements: MavisElement[],
     picked: Set<string>,
-    withContents = false,
+    takingContents = false,
   ): void {
     const selectedIds =
-      withContents && elements.some((el) => picked.has(el.id) && isFrame(el))
+      takingContents && elements.some((el) => picked.has(el.id) && isHolder(el))
         ? new Set(
-            withFrameContents(new Map(elements.map((el) => [el.id, el])), picked, { moving: true }),
+            withContents(new Map(elements.map((el) => [el.id, el])), picked, { moving: true }),
           )
         : picked;
+    this.clearDrop();
     this.dragStartPositions.clear();
     this.dragStartSizes.clear();
     this.dragStartPoints.clear();
@@ -3399,8 +3513,15 @@ export class InteractionManager {
       }
       if (isTable(original)) {
         // Its rows and columns share the change, none too small for its words;
-        // the edge that isn't dragged stays where it is
-        const fitted = fitTable({ ...original, ...scaleTable(original, next.width, next.height) });
+        // or for the shapes in its cells; the edge that isn't dragged stays where it is
+        this.resizeRoom ??= new Map();
+        let room = this.resizeRoom.get(id);
+        if (!room) {
+          room = roomNeeded(original, shapesInCells(original, this.callbacks.getElements()));
+          this.resizeRoom.set(id, room);
+        }
+        const scaled = { ...original, ...scaleTable(original, next.width, next.height) };
+        const fitted = fitTable(scaled, { room });
         const { rows, columns, width, height } = fitted;
         const x = !together && handle.includes('left') ? next.x + next.width - width : next.x;
         const y = !together && handle.includes('top') ? next.y + next.height - height : next.y;

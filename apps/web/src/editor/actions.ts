@@ -15,14 +15,17 @@ import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
 import { addNoteBeside, isNote } from './notes';
 import {
+  contentsOf,
   formatRange,
   formatted,
   isFormatted,
   isFrame,
+  isTable,
   rangeFormat,
   textRuns,
-  withFrameContents,
-  withoutFrameContents,
+  withCellShapes,
+  withContents,
+  withoutContents,
   type TextFormat,
 } from '@mavisdraw/math';
 import { writtenChange } from './textFormat';
@@ -31,9 +34,10 @@ import { pickedCells, type PickedCells } from './cells';
 import { clearPicked, removePicked } from './tableEdits';
 import { copiedCells, readCells } from './cellClipboard';
 import { pastedText } from './pastedText';
-import { deleteFramesWithContents } from './frames';
+import { deleteWithContents } from './frames';
+import { settle } from './settle';
 
-export { deleteFramesWithContents, frameSelection } from './frames';
+export { deleteWithContents, frameSelection } from './frames';
 import { flipChanges, type FlipAxis } from './flip';
 import { newShape, sameShape, shapeOf, sizeOfShape, type ShapeChoice } from './shapeChoice';
 
@@ -111,7 +115,7 @@ export function cut(): void {
   if (!envelope) return;
   void writeEnvelopeToSystemClipboard(envelope);
   // What's in a frame was copied with it
-  deleteFramesWithContents();
+  deleteWithContents();
 }
 
 /** Paste the in-app clipboard at the pointer (or viewport center). */
@@ -137,10 +141,12 @@ function steppedAnchor(at: Point | undefined): Point | undefined {
 export function pasteInternal(at: Point | undefined = pasteAnchor()): MavisElement[] {
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const pasted = useElementsStore.getState().pasteElements(diagramId, steppedAnchor(at));
-  if (pasted.length > 0) {
-    useSelectionStore.getState().selectMultiple(topLevelIds(pasted));
-  }
-  return pasted;
+  if (pasted.length === 0) return pasted;
+  const ids = topLevelIds(pasted);
+  useSelectionStore.getState().selectMultiple(ids);
+  settle(ids);
+  const { elements } = useElementsStore.getState();
+  return pasted.map((el) => elements.get(el.id) ?? el);
 }
 
 /** Ctrl/Cmd+Shift+V: paste exactly where the copied shapes were (Figma). */
@@ -199,7 +205,7 @@ export function parseClipboardEnvelope(text: string): ClipboardEnvelope | null {
 /** Labels go with their shape, and what's in a frame with it: not selected separately. */
 function topLevelIds(elements: MavisElement[]): string[] {
   const ids = new Set(elements.map((el) => el.id));
-  return withoutFrameContents(
+  return withoutContents(
     elements.filter((el) => !(el.type === 'text' && el.containerId && ids.has(el.containerId))),
   ).map((el) => el.id);
 }
@@ -412,15 +418,29 @@ export function shapeAtConnectorEnd(connectorId: string, choice: ShapeChoice): b
 
 /** Shift+H / Shift+V: mirror the selection (one undo step; connectors stay attached). */
 export function flip(axis: FlipAxis): void {
-  // A frame stays put, and what's in it is mirrored inside it
+  // A frame stays put, and what's in it is mirrored inside it; a table takes
+  // what's in its cells along as it is
   const { elements } = useElementsStore.getState();
+  const ids = withContents(elements, selectedIds(), { moving: true });
+  const tables = ids.filter((id) => isTable(elements.get(id)));
+  const inCells = new Map(
+    tables.flatMap((id) => {
+      const { elements: shown } = useElementsStore.getState();
+      return contentsOf(elements.get(id)!, shown.values()).map((el) => [el.id, id] as const);
+    }),
+  );
   const updates = flipChanges(
-    withFrameContents(elements, selectedIds(), { moving: true })
-      .map((id) => elements.get(id)!)
-      .filter(Boolean),
+    ids.filter((id) => !inCells.has(id)).flatMap((id) => elements.get(id) ?? []),
     axis,
     unionVisualBounds(selectedElements().filter((el) => !el.isLocked)),
   );
+  const flipped = new Map(updates.map((u) => [u.id, u.changes]));
+  for (const [id, table] of inCells) {
+    const [el, was, now] = [elements.get(id)!, elements.get(table)!, flipped.get(table)];
+    if (!now || el.isLocked) continue;
+    const { x = was.x, y = was.y } = now;
+    updates.push({ id, changes: { x: el.x + x - was.x, y: el.y + y - was.y } });
+  }
   if (updates.length === 0) return;
   const store = useElementsStore.getState();
   store.pushHistory();
@@ -521,7 +541,8 @@ export function pasteStyle(): void {
 export function deleteSelection(): void {
   const ids = selectedIds();
   if (ids.length === 0) return;
-  useElementsStore.getState().deleteElements(ids);
+  const store = useElementsStore.getState();
+  store.deleteElements(withCellShapes(store.elements, ids));
   useSelectionStore.getState().clearSelection();
 }
 
@@ -621,7 +642,7 @@ export async function copySelectionAsPng(): Promise<boolean> {
   const elements = useElementsStore.getState().elements;
   // Labels of selected shapes, and what's in selected frames, are part of the picture
   const ids = new Set(
-    withFrameContents(
+    withContents(
       elements,
       els.map((e) => e.id),
     ),
@@ -661,7 +682,7 @@ export async function tidyUp(): Promise<void> {
   const some = ids.length >= 2 || isFrame(elements.get(ids[0]));
   const changed = await tidyUpDiagram(
     diagramId,
-    some ? new Set(withFrameContents(elements, ids)) : undefined,
+    some ? new Set(withContents(elements, ids)) : undefined,
   );
   if (changed) {
     getCanvasController()?.invalidate();

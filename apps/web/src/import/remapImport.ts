@@ -1,8 +1,7 @@
 import { nanoid } from 'nanoid';
 import type { Diagram, MavisElement } from '@mavisdraw/types';
-import { isTable } from '@mavisdraw/math';
 import { remapScene } from '@mavisdraw/export/remap';
-import { fitTable } from '../utils/tableFit';
+import { withFittedTables } from '../stores/cellShapes';
 
 /**
  * Bring an imported file's diagrams and elements into the open project:
@@ -17,5 +16,5 @@ export function remapImport(
   newId: () => string = nanoid,
 ): { diagrams: Diagram[]; elements: MavisElement[] } {
   const { diagrams, elements } = remapScene(file, target, newId);
-  return { diagrams, elements: elements.map((el) => (isTable(el) ? fitTable(el, true) : el)) };
+  return { diagrams, elements: withFittedTables(elements) };
 }

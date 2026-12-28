@@ -1,5 +1,5 @@
 import type { Bounds, FrameElement, MavisElement } from '@mavisdraw/types';
-import { FRAME_TITLE, isFrame, withFrameContents } from '@mavisdraw/math';
+import { FRAME_TITLE, isFrame, withContents } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
@@ -43,11 +43,11 @@ export function frameSelection(): boolean {
 }
 
 /** Delete the selected frames with everything in them (Delete alone leaves that). */
-export function deleteFramesWithContents(): void {
+export function deleteWithContents(): void {
   const ids = Array.from(useSelectionStore.getState().selectedIds);
   if (ids.length === 0) return;
   const store = useElementsStore.getState();
-  store.deleteElements(withFrameContents(store.elements, ids));
+  store.deleteElements(withContents(store.elements, ids));
   useSelectionStore.getState().clearSelection();
 }
 

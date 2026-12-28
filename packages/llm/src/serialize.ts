@@ -1,6 +1,6 @@
 import type { Diagram } from '@mavisdraw/types';
 import {
-  frameContents,
+  contentsOf,
   cellKey,
   hasHeader,
   isCovered,
@@ -11,10 +11,12 @@ import {
   MERGED_UP,
   parseLink,
   plainMarkdown,
+  shapesInCells,
   tableLayout,
   tableWords,
   toMarkdownTable,
   trackName,
+  type CellRef,
 } from '@mavisdraw/math';
 import type {
   FrameElement,
@@ -121,6 +123,43 @@ function rowOf(binding: LinearElement['startBinding'], shape: MavisElement): str
   return name ? ` › "${name}"` : '';
 }
 
+/** What's in each of a table's cells, by the row's and the column's name (or number, from 1). */
+function inCells(
+  table: TableElement,
+  elements: MavisElement[],
+  elementMap: Map<string, MavisElement>,
+): string[] {
+  const { rows, columns } = tableLayout(table);
+  const called = (axis: 'row' | 'column', id: string) => {
+    const name = trackName(table, { axis, id }, true);
+    const at = (axis === 'row' ? rows : columns).findIndex((track) => track.id === id);
+    return name ? `"${name}"` : String(at + 1);
+  };
+  const cells = new Map<string, { cell: CellRef; names: string[] }>();
+  for (const { cell, elements: held } of shapesInCells(table, elements)) {
+    const key = cellKey(cell.row, cell.column);
+    const names = cells.get(key)?.names ?? [];
+    for (const el of held) {
+      if (LINES.has(el.type) || isLabel(el, elementMap)) continue;
+      names.push(`"${labelLine(el, elementMap)}"`);
+    }
+    if (names.length > 0) cells.set(key, { cell, names });
+  }
+  const order = (tracks: { id: string }[]) => new Map(tracks.map(({ id }, i) => [id, i]));
+  const [down, across] = [order(rows), order(columns)];
+  return Array.from(cells.values())
+    .sort(
+      ({ cell: a }, { cell: b }) =>
+        down.get(a.row)! - down.get(b.row)! || across.get(a.column)! - across.get(b.column)!,
+    )
+    .map(({ cell, names }) => {
+      const at = `${called('row', cell.row)}, ${called('column', cell.column)}`;
+      return `- in ${at}: ${names.join(', ')}`;
+    });
+}
+
+const LINES = new Set(['arrow', 'line', 'freedraw']);
+
 const arrowOf = ({ type, startArrowhead, endArrowhead }: LinearElement) => {
   if (type !== 'arrow') return '---';
   const drawn = (head: LinearElement['endArrowhead'] | undefined) => !!head && head !== 'none';
@@ -188,7 +227,10 @@ function serializeDiagram(
       }
       lines.push(line);
       pushLink(el, linkable, lines);
-      if (isTable(el)) for (const row of tableRows(el)) lines.push(`  ${row}`);
+      if (isTable(el)) {
+        for (const row of tableRows(el)) lines.push(`  ${row}`);
+        for (const held of inCells(el, diagramElements, elementMap)) lines.push(`  ${held}`);
+      }
       // The list under its name
       const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
       const details = text ? labelDetails(text) : '';
@@ -211,8 +253,8 @@ function serializeDiagram(
 
     // Areas drawn round some of them: a team, a network, a phase
     for (const frame of frames) {
-      const names = frameContents(frame, diagramElements)
-        .filter((el) => el.type !== 'arrow' && el.type !== 'line' && el.type !== 'freedraw')
+      const names = contentsOf(frame, diagramElements)
+        .filter((el) => !LINES.has(el.type))
         .map((el) => `"${labelLine(el, elementMap)}"`);
       const name = labelLine(frame, elementMap);
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);

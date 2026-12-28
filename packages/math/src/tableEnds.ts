@@ -1,5 +1,5 @@
 import type { TableElement, TrackBinding } from '@mavisdraw/types';
-import { cellAt, cellBox, tableLayout, type CellRef, type Grid } from './tableLayout.js';
+import { cellAt, cellBox, tableLayout, type Axis, type CellRef, type Grid } from './tableLayout.js';
 import { tableWords } from './tableCells.js';
 
 /**
@@ -102,31 +102,41 @@ const quoted = (words: string) => words.replace(/\s+/g, ' ').replace(/"/g, "'").
 /**
  * The row of a table that someone means by a name: the one whose first cell
  * says that, or else any other of its cells; failing that, the column of that
- * title. In the middle of its side.
+ * title. In the middle of its side. `axis`: one of those only.
  */
-export function trackNamed(table: Grid, name: string): TrackBinding | null {
+export function trackNamed(table: Grid, name: string, axis?: Axis): TrackBinding | null {
   const { rows, columns } = tableLayout(table);
   const said = tableWords(table).map((row) => row.map(quoted));
   const wanted = quoted(name);
   if (!wanted) return null;
+  const at = said[0]?.indexOf(wanted) ?? -1;
+  const column: TrackBinding | null =
+    at < 0 ? null : { axis: 'column', id: columns[at].id, along: 0.5 };
+  if (axis === 'column') return column;
   const body = rows.flatMap((row, r) => (row.header ? [] : [{ id: row.id, words: said[r] }]));
   const row =
     body.find(({ words }) => words[0] === wanted) ??
     body.find(({ words }) => words.includes(wanted));
   if (row) return { axis: 'row', id: row.id, along: 0.5 };
-  const column = said[0]?.indexOf(wanted) ?? -1;
-  return column < 0 ? null : { axis: 'column', id: columns[column].id, along: 0.5 };
+  return axis === 'row' ? null : column;
 }
 
-/** What to call a row or column so that `trackNamed` finds it again; null when nothing in it does. */
-export function trackName(table: Grid, track: Pick<TrackBinding, 'axis' | 'id'>): string | null {
+/**
+ * What to call a row or column so that `trackNamed` finds it again; null when
+ * nothing in it does. `sure`: which of the two it is will be known.
+ */
+export function trackName(
+  table: Grid,
+  track: Pick<TrackBinding, 'axis' | 'id'>,
+  sure = false,
+): string | null {
   const { rows, columns } = tableLayout(table);
   const words = tableWords(table);
   const at = (track.axis === 'row' ? rows : columns).findIndex((t) => t.id === track.id);
   if (at < 0) return null;
   const names = track.axis === 'row' ? words[at] : words.slice(0, 1).map((row) => row[at]);
   const known = names.map(quoted).filter((name) => {
-    const found = trackNamed(table, name);
+    const found = trackNamed(table, name, sure ? track.axis : undefined);
     return found?.axis === track.axis && found.id === track.id;
   });
   // (A field is known by its name, not by being a key)

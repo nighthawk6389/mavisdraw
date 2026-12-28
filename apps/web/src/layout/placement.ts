@@ -1,5 +1,5 @@
 import type { LinearElement, MavisElement, Point } from '@mavisdraw/types';
-import { frameContents, isFrame, segmentCrossesRect } from '@mavisdraw/math';
+import { contentsOf, isFrame, segmentCrossesRect } from '@mavisdraw/math';
 
 const SHAPES = new Set([
   'rectangle',
@@ -120,7 +120,7 @@ export function spotAmong(
       lines.push((el as LinearElement).points.map(([x, y]) => ({ x: el.x + x, y: el.y + y })));
     } else if (isFrame(el)) {
       // Not half onto an area that none of them is in: it would join it
-      if (!frameContents(el, all).some((inside) => own.has(inside.id))) obstacles.push(el);
+      if (!contentsOf(el, all).some((inside) => own.has(inside.id))) obstacles.push(el);
     } else if (SHAPES.has(el.type)) {
       // A shape's own label is inside it already
       const holder =

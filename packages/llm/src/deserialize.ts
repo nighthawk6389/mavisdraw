@@ -13,6 +13,8 @@ import type {
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import {
+  CELL_ROOM,
+  cellBox,
   diagramLink,
   formatRange,
   formatted,
@@ -23,9 +25,12 @@ import {
   isTable,
   setHeader,
   TABLE,
+  tableLayout,
   textRuns,
   trackNamed,
+  type CellRef,
   webAddress,
+  withCellSize,
   writtenAreas,
 } from '@mavisdraw/math';
 import { labelName } from './labels.js';
@@ -134,6 +139,13 @@ export function deserializeScene(
       continue;
     }
 
+    // What's in one of the cells of the table above: - in "Payments", "Doing": "Login page"
+    const inCell = readInCell(trimmed);
+    if (inCell) {
+      ctx.putInCell(inCell);
+      continue;
+    }
+
     // What the element above says under its name, a line of it each: - text: • item
     const textMatch = line.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
     if (textMatch) {
@@ -179,6 +191,39 @@ export function readConnection(line: string): WrittenConnection | null {
   };
 }
 
+/** What a line says is in a cell: its row and column by name, or by number from 1. */
+export interface WrittenInCell {
+  row: string | number;
+  column: string | number;
+  names: string[];
+}
+
+const TRACK = '("[^"]+"|\\d+)';
+const NAMES = '("[^"]+"(?:\\s*,\\s*"[^"]+")*)';
+const IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK}\\s*,\\s*${TRACK}\\s*:\\s*${NAMES}$`);
+
+export function readInCell(line: string): WrittenInCell | null {
+  const found = IN_CELL.exec(line);
+  if (!found) return null;
+  const track = (said: string) => (said.startsWith('"') ? said.slice(1, -1) : Number(said));
+  return {
+    row: track(found[1]),
+    column: track(found[2]),
+    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => m[1]),
+  };
+}
+
+/** The cell of a table that a line names; null for a row or column it hasn't got. */
+export function cellNamed(table: TableElement, { row, column }: WrittenInCell): CellRef | null {
+  const { rows, columns } = tableLayout(table);
+  const id = (axis: 'row' | 'column', tracks: { id: string }[], said: string | number) => {
+    if (typeof said === 'number') return tracks[said - 1]?.id;
+    return trackNamed(table, said, axis)?.id;
+  };
+  const [r, c] = [id('row', rows, row), id('column', columns, column)];
+  return r && c ? { row: r, column: c } : null;
+}
+
 function parseConnectedTo(rest: string): string[] {
   const match = rest.match(/connected to\s+(.+)/);
   if (!match) return [];
@@ -207,6 +252,8 @@ interface ParsedShape {
   details?: string[];
   /** A table's, titles first. */
   rows?: string[][];
+  /** …and which shapes are in its cells. */
+  inCells?: WrittenInCell[];
 }
 
 /** All a shape's label says: its name and what's under it (whose first item may be the name). */
@@ -359,6 +406,11 @@ class ParseContext {
     (this.last as ParsedShape).rows = rows;
   }
 
+  putInCell(written: WrittenInCell): void {
+    const last = this.last;
+    if (last && 'type' in last && last.type === 'table') (last.inCells ??= []).push(written);
+  }
+
   addPortal(label: string, targetTitle: string | null): void {
     const id = genId();
     const portal: ParsedPortal = {
@@ -476,24 +528,53 @@ class ParseContext {
       });
     }
 
+    // Tables stand apart, beneath the grid, so that what's in a cell of one
+    // is what's said to be
+    const tablesNamed = new Set(this.shapes.filter((s) => s.type === 'table').map((s) => s.id));
+    const inCells = new Set<string>();
+    const cellsOf = (s: ParsedShape) =>
+      (s.inCells ?? []).map((written) => ({
+        written,
+        // (A shape is in one cell, and a table isn't in another's)
+        ids: written.names.flatMap((name) => {
+          const id = labelToId.get(s.diagramId)?.get(name);
+          if (!id || inCells.has(id) || tablesNamed.has(id)) return [];
+          inCells.add(id);
+          return [id];
+        }),
+      }));
+    const held = new Map(this.shapes.map((s) => [s.id, cellsOf(s)] as const));
+    /** Where what's in a cell goes. */
+    const placed = new Map<string, { x: number; y: number }>();
+    // (On top of the table: after it)
+    const shapes = [...this.shapes].sort(
+      (a, b) => Number(inCells.has(a.id)) - Number(inCells.has(b.id)),
+    );
+    let tableY = 100 + Math.ceil((this.shapes.length + this.portals.length) / 4) * 150 + 100;
+
     // Layout shapes in a grid
     let col = 0;
     let row = 0;
     const GRID_X = 250;
     const GRID_Y = 150;
-
-    // Create shape elements
-    for (const s of this.shapes) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
+    const WIDTH = 180;
+    const TALLEST = 110;
+    const next = () => {
+      const at = { x: 100 + col * GRID_X, y: 100 + row * GRID_Y };
       col++;
       if (col >= 4) {
         col = 0;
         row++;
       }
+      return at;
+    };
+
+    // Create shape elements
+    for (const s of shapes) {
+      const { x, y } = placed.get(s.id) ?? (s.type === 'table' ? { x: 100, y: tableY } : next());
 
       if (s.type === 'table') {
-        const table: TableElement = {
+        let table: TableElement = {
           ...baseProps,
           ...tableGrid(s),
           id: s.id,
@@ -510,7 +591,28 @@ class ParseContext {
           boundElements: [],
           ...this.linkOf(s.link),
         };
+        // Room in its cells for what's in them, one beneath the other
+        const cells = held.get(s.id)!.flatMap(({ written, ids }) => {
+          const cell = cellNamed(table, written);
+          return cell && ids.length > 0 ? [{ cell, ids }] : [];
+        });
+        for (const { cell, ids } of cells) {
+          table = withCellSize(table, cell, {
+            width: WIDTH + 2 * CELL_ROOM,
+            height: ids.length * (TALLEST + CELL_ROOM) + CELL_ROOM,
+          });
+        }
+        for (const { cell, ids } of cells) {
+          const at = cellBox(table, cell)!;
+          ids.forEach((id, i) =>
+            placed.set(id, {
+              x: x + at.x + CELL_ROOM,
+              y: y + at.y + CELL_ROOM + i * (TALLEST + CELL_ROOM),
+            }),
+          );
+        }
         elements.push(table);
+        tableY += table.height + 100;
         continue;
       }
 
@@ -522,8 +624,8 @@ class ParseContext {
         diagramId: s.diagramId,
         x,
         y,
-        width: 180,
-        height: s.type === 'cylinder' ? 110 : 80,
+        width: WIDTH,
+        height: s.type === 'cylinder' ? TALLEST : 80,
         ...(kept ? {} : { roundness: 8 }),
         ...(s.icon ? { icon: s.icon } : {}),
         ...(s.stencil ? { stencil: s.stencil } : {}),
@@ -571,13 +673,7 @@ class ParseContext {
       return section?.id ?? '';
     };
     for (const p of this.portals) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
-      col++;
-      if (col >= 4) {
-        col = 0;
-        row++;
-      }
+      const { x, y } = placed.get(p.id) ?? next();
 
       const portal: PortalElement = {
         ...baseProps,

@@ -9,6 +9,16 @@ export * from './text.js';
 export * from './richText.js';
 export * from './frames.js';
 export * from './tableLayout.js';
+export {
+  contentsOf,
+  frameOfEach,
+  isHolder,
+  tableOfEach,
+  turnedBack,
+  withContents,
+  withoutContents,
+} from './contents.js';
+export * from './cellContents.js';
 export * from './tableChanges.js';
 export * from './tableCells.js';
 export * from './tableEnds.js';

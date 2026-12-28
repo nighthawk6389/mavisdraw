@@ -5,6 +5,7 @@ import {
   cellBox,
   cellFill,
   hasHeader,
+  shapesInCells,
   tableLayout,
   tableWords,
   textRuns,
@@ -263,6 +264,55 @@ describe('tables in draw.io files', () => {
       { axis: 'column', id: columns[1].id, along: 0.5 },
     ]);
     expect(ends[2].endBinding?.anchor).toEqual([0.7, 0]);
+  });
+
+  it('hold the shapes in their cells, both ways', () => {
+    const shape = (id: string, x: number, y: number, more: object = {}) =>
+      ({
+        ...base,
+        id,
+        type: 'rectangle',
+        x,
+        y,
+        width: 60,
+        height: 24,
+        ...more,
+      }) as unknown as MavisElement;
+    const xml = exportToDrawio(
+      [diagram],
+      new Map([
+        [
+          'd',
+          [
+            shape('frame', 380, 60, { type: 'frame', name: 'All', width: 340, height: 200 }),
+            table as unknown as MavisElement,
+            // In "Payments", in "Search", and beside the table
+            shape('note', 530, 148, { stencil: 'sticky-note' }),
+            shape('group', 410, 190, { type: 'ellipse' }),
+            shape('out', 800, 148),
+          ],
+        ],
+      ]),
+    );
+    const cellOf = (id: string) =>
+      new RegExp(`<mxCell id="${id}"[^>]*parent="([^"]+)">\\s*<mxGeometry x="([^"]+)" y="([^"]+)"`)
+        .exec(xml)!
+        .slice(1);
+    expect(cellOf('t')).toEqual(['frame', '20', '40']);
+    expect(cellOf('note')).toEqual(['t-y-b', '10', '8']);
+    expect(cellOf('group')).toEqual(['t-z-a', '10', '10']);
+    expect(cellOf('out')).toEqual(['1', '800', '148']);
+    expect(/<mxCell id="t-y-b"[^>]*>/.exec(xml)![0]).toContain('container=1');
+    expect(/<mxCell id="t-y-a"[^>]*>/.exec(xml)![0]).not.toContain('container=1');
+
+    const got = importFromDrawio(xml).elements;
+    const read = tableIn(got)!;
+    expect(tableWords(read)).toEqual(tableWords(table));
+    const { rows, columns } = tableLayout(read);
+    expect(shapesInCells(read, got).map(({ cell, x, y }) => ({ ...cell, x, y }))).toEqual([
+      { row: rows[1].id, column: columns[1].id, x: 10, y: 8 },
+      { row: rows[2].id, column: columns[0].id, x: 10, y: 10 },
+    ]);
   });
 
   it('leave a flowchart drawn in lanes as shapes', () => {

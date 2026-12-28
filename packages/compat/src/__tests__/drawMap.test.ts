@@ -12,7 +12,14 @@ import type {
   TableElement,
   TextElement,
 } from '@mavisdraw/types';
-import { TABLE, tableLayout, writtenCells } from '@mavisdraw/math';
+import {
+  cellBox,
+  cellText,
+  shapesInCells,
+  TABLE,
+  tableLayout,
+  writtenCells,
+} from '@mavisdraw/math';
 import { deserializeScene } from '@mavisdraw/llm';
 import { labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
 import { patternColors } from '@mavisdraw/export/stencils';
@@ -127,6 +134,62 @@ describe('laying out a map written in Markdown', () => {
       expect(inside(label, shape), `"${label.text}" outside its shape`).toBe(true);
       expect(inside(label, labelBox(shape)), `"${label.text}" outside its label room`).toBe(true);
     }
+  });
+
+  it('keeps shapes in the cells they are in, with room for them, and the rest around the table', () => {
+    const { elements } = layoutScene(
+      deserializeScene(`# Architecture: Sprint
+
+### Elements
+
+- [table] "Board"
+  | Team | To do | Doing |
+  | --- | --- | --- |
+  | Payments |  | This week |
+  | Search |  |  |
+  - in "Payments", "Doing": "Refunds", "Ledger"
+  - in "Search", "To do": "Index"
+- [rectangle] "Refunds" (pattern: sticky-note)
+- [rectangle] "Index"
+- [cylinder] "Ledger"
+- [rectangle] "Gateway"
+
+### Connections
+
+- "Gateway" --> "Refunds"
+- "Refunds" --> "Index"
+`),
+    );
+    const table = elements.find((el) => el.type === 'table') as TableElement;
+    const { rows, columns } = tableLayout(table);
+    const named = (name: string) => {
+      const label = elements.find((el) => el.type === 'text' && el.text === name) as TextElement;
+      return elements.find((el) => el.id === label.containerId)!;
+    };
+    const held = shapesInCells(table, elements);
+    const inCell = (r: number, c: number) =>
+      held
+        .filter(({ cell }) => cell.row === rows[r].id && cell.column === columns[c].id)
+        .map(({ elements: [el] }) => el);
+    const [refunds, ledger] = [named('Refunds'), named('Ledger')];
+    expect(inCell(1, 2)).toEqual([refunds, ledger]);
+    expect(inCell(2, 1)).toEqual([named('Index')]);
+    expect(held).toHaveLength(3);
+    // One beneath the other, under what the cell says, inside its lines
+    const cell = cellBox(table, { row: rows[1].id, column: columns[2].id })!;
+    const words = cellText(table, { row: rows[1].id, column: columns[2].id })!;
+    expect(words.verticalAlign).toBe('top');
+    expect(refunds.y).toBeGreaterThanOrEqual(table.y + cell.y + TABLE.padY + words.fontSize);
+    expect(ledger.y).toBeGreaterThanOrEqual(refunds.y + refunds.height);
+    expect(ledger.y + ledger.height).toBeLessThanOrEqual(table.y + cell.y + cell.height);
+    expect(refunds.x + refunds.width).toBeLessThanOrEqual(table.x + cell.x + cell.width);
+    const gateway = named('Gateway');
+    expect(
+      gateway.x + gateway.width <= table.x ||
+        gateway.y + gateway.height <= table.y ||
+        gateway.x >= table.x + table.width ||
+        gateway.y >= table.y + table.height,
+    ).toBe(true);
   });
 
   it('makes a table as large as its words need, clear of the rest', () => {

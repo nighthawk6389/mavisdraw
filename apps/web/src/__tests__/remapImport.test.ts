@@ -128,5 +128,16 @@ describe('remapImport', () => {
     expect(got.rows.x.size).toBeGreaterThan(80);
     expect(got.rows.y.size).toBe(64);
     expect(got.height).toBe(got.rows.x.size + 64);
+
+    // What stands in the row under it goes down with it, its label too
+    const note = el('note', 'only', { x: 10, y: 50, width: 60, height: 40 });
+    const label = el('words', 'only', { type: 'text', containerId: 'note', x: 14, y: 60 });
+    const held = remapImport(
+      { diagrams: [diagram('only', null)], elements: [table, note, label] },
+      target,
+      ids,
+    ).elements;
+    const by = got.rows.x.size - 40;
+    expect(held.map((e) => e.y)).toEqual([0, 50 + by, 60 + by]);
   });
 });

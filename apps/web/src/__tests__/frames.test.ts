@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Diagram, FrameElement, LinearElement, MavisElement } from '@mavisdraw/types';
-import { frameContents } from '@mavisdraw/math';
+import { contentsOf } from '@mavisdraw/math';
 import { sortByStacking, useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -147,7 +147,7 @@ describe('what is in a frame goes with it', () => {
     const [copy, ...rest] = Array.from(useSelectionStore.getState().selectedIds);
     expect(rest).toEqual([]);
     expect(get(copy).type).toBe('frame');
-    const inside = frameContents(get(copy), live());
+    const inside = contentsOf(get(copy), live());
     expect(live().filter((el) => el.type === 'rectangle')).toHaveLength(5);
     expect(inside.length).toBeGreaterThanOrEqual(3);
     expect(live().filter((el) => el.type === 'arrow')).toHaveLength(2);
@@ -173,7 +173,7 @@ describe('what is in a frame goes with it', () => {
     expect(get(a).isDeleted).toBe(false);
     store().undo();
     select(frame);
-    actions.deleteFramesWithContents();
+    actions.deleteWithContents();
     expect(live().map((el) => el.id)).toEqual([out]);
     store().undo();
     expect(live()).toHaveLength(5);
@@ -220,7 +220,7 @@ describe('tidying up with frames', () => {
     expect(await tidyUpDiagram(D)).toBe(true);
 
     const holds = (frame: string) =>
-      frameContents(get(frame), live())
+      contentsOf(get(frame), live())
         .filter((el) => el.type === 'rectangle')
         .map((el) => el.id);
     expect(holds(f1)).toEqual([a, b]);

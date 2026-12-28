@@ -108,6 +108,22 @@ its left, and one with only `^` part of the one above, so merged cells are writt
   | Checkout | 4 | 5 | 7 |
 ```
 
+What stands in a table's cells (a board's cards, a team's services) is said under its rows: the row, the
+column, and the shapes there, which are defined as usual in the same section:
+
+```markdown
+- [table] "Board"
+  | Team | To do | Doing |
+  | --- | --- | --- |
+  | Payments |  |  |
+  - in "Payments", "Doing": "Refunds", "Ledger"
+- [rectangle] "Refunds" (pattern: sticky-note)
+- [cylinder] "Ledger"
+```
+
+A row is called by what its first cell says (or any other of its cells), a column by its title; either
+can be a number, counted from 1 with the titles as the first row. The cell grows to hold them.
+
 A Markdown table on its own, without the `[table]`
 line, is read as one as well. A table isn't a component of the system: it's left out of the model,
 and a coding agent's proposal can't add or change one.
@@ -247,7 +263,9 @@ heading         = heading-prefix , " " , text , newline
 heading-prefix  = "##" | "###" | "####" | "#####" | "######"
 
 table-rows      = markdown-table  (* its lines indented by two spaces *)
-element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line } , [ table-rows ]
+element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line } , [ table-rows , { in-line } ]
+in-line         = "  - in " , track , ", " , track , ": " , label-list , newline  (* a table's row and column *)
+track           = "\"" , row , "\"" | number
 type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "cylinder" | "queue" | "table" | "portal"
 label           = text  (* no double quotes *)
 connection-hint = " → connected to " , label-list

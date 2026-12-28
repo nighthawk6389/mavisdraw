@@ -3567,6 +3567,28 @@ function facingSides(a, b) {
     return bcx >= acx ? ["right", "left"] : ["left", "right"];
   return bcy >= acy ? ["bottom", "top"] : ["top", "bottom"];
 }
+function openSides(a, b, others) {
+  const [leaving, arriving] = facingSides(a, b);
+  const centre = (box) => [box.x + box.width / 2, box.y + box.height / 2];
+  const within = (box, [x, y]) => x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
+  const boxes = Array.from(others);
+  const isShut = (box, side) => {
+    const [mx, my] = sideMidpoint(box, side);
+    const [ox, oy] = sideMidpoint(box, side, 2 * MARGIN - 1);
+    const [px, py] = isVertical(side) ? [4, 0] : [0, 4];
+    const [x0, x1] = [Math.min(mx, ox) - px, Math.max(mx, ox) + px];
+    const [y0, y1] = [Math.min(my, oy) - py, Math.max(my, oy) + py];
+    return boxes.some((o) => o !== a && o !== b && o.x < x1 && o.x + o.width > x0 && o.y < y1 && o.y + o.height > y0 && !within(o, centre(box)) && !within(box, centre(o)));
+  };
+  const open = (box, other, facing) => {
+    if (box.width <= 0 || box.height <= 0 || !isShut(box, facing))
+      return facing;
+    const [[bx, by], [ox, oy]] = [centre(box), centre(other)];
+    const beside = isVertical(facing) ? ox < bx ? ["left", "right"] : ["right", "left"] : oy < by ? ["top", "bottom"] : ["bottom", "top"];
+    return beside.find((side) => !isShut(box, side)) ?? facing;
+  };
+  return [open(a, b, leaving), open(b, a, arriving)];
+}
 function anchorSide(anchor) {
   return getConnectionSide(anchor[0], anchor[1], 0, 0, 1, 1);
 }
@@ -4090,6 +4112,9 @@ function formatRange(runs, change, from = 0, to = Infinity) {
   ]);
 }
 
+// ../math/dist/frames.js
+var isFrame = (el) => el?.type === "frame";
+
 // ../math/dist/tableLayout.js
 var TABLE = {
   /** A new column and row. */
@@ -4203,6 +4228,13 @@ function cellBox(table, { row, column }) {
   const c = span(layout.columns, columns);
   return r && c ? { x: c.start, y: r.start, width: c.size, height: r.size } : null;
 }
+var trackAt = (tracks, at) => tracks.find((t) => at < t.start + t.size) ?? tracks[tracks.length - 1];
+function cellAt(table, x, y) {
+  const layout = tableLayout(table);
+  const row = trackAt(layout.rows, y);
+  const column = trackAt(layout.columns, x);
+  return row && column ? firstCell(table, { row: row.id, column: column.id }) : null;
+}
 function cellRange(table, from, to) {
   const range = trackRange(table, from, to);
   const found = mergedCells(table);
@@ -4243,6 +4275,101 @@ function trackRange(table, from, to) {
   };
 }
 
+// ../math/dist/contents.js
+var isLinear = (el) => el.type === "line" || el.type === "arrow" || el.type === "freedraw";
+function boxOf(el) {
+  if (isLinear(el) && el.points?.length > 0) {
+    const xs = el.points.map((p) => el.x + p[0]);
+    const ys = el.points.map((p) => el.y + p[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  }
+  return { x0: el.x, y0: el.y, x1: el.x + el.width, y1: el.y + el.height };
+}
+var boxAround = (a, b) => ({
+  x0: Math.min(a.x0, b.x0),
+  y0: Math.min(a.y0, b.y0),
+  x1: Math.max(a.x1, b.x1),
+  y1: Math.max(a.y1, b.y1)
+});
+function turnedBack(el, x, y) {
+  if (!el.angle)
+    return [x, y];
+  const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
+  const [cos, sin] = [Math.cos(-el.angle), Math.sin(-el.angle)];
+  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+}
+function contentsOf(holder, elements) {
+  const outer = boxOf(holder);
+  const inTable = isTable(holder);
+  const connectors = [];
+  const rest = [];
+  const groups = /* @__PURE__ */ new Map();
+  let after = false;
+  const level = holder.zIndex ?? Number.NEGATIVE_INFINITY;
+  const onTop = (el) => {
+    const z = el.zIndex ?? Number.NEGATIVE_INFINITY;
+    return z === level ? after : z > level;
+  };
+  for (const el of elements) {
+    if (el.id === holder.id)
+      after = true;
+    if (el.isDeleted || el.id === holder.id || el.diagramId !== holder.diagramId)
+      continue;
+    if (el.type === "text" && el.containerId)
+      continue;
+    if (inTable && (isFrame(el) || !onTop(el)))
+      continue;
+    const group = el.groupIds?.[0];
+    if (group && !holder.groupIds?.includes(group)) {
+      const all = groups.get(group);
+      groups.set(group, all ? boxAround(all, boxOf(el)) : boxOf(el));
+    }
+    if (el.type === "arrow" || el.type === "line")
+      connectors.push(el);
+    else
+      rest.push(el);
+  }
+  const contains = (x, y) => {
+    const [px, py] = turnedBack(holder, x, y);
+    return px >= outer.x0 && px <= outer.x1 && py >= outer.y0 && py <= outer.y1;
+  };
+  const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
+  const holds = (box) => contains((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2) && area(box) < area(outer);
+  const inside = [];
+  const ids = /* @__PURE__ */ new Set();
+  const take = (el) => {
+    inside.push(el);
+    ids.add(el.id);
+  };
+  const groupIn = (el) => {
+    const all = el.groupIds?.[0] ? groups.get(el.groupIds[0]) : void 0;
+    return all && holds(all);
+  };
+  for (const el of rest) {
+    const box = groups.get(el.groupIds?.[0] ?? "") ?? boxOf(el);
+    const whole = contains(el.x, el.y) && contains(el.x + el.width, el.y + el.height);
+    if (holds(box) && (!isFrame(el) || whole))
+      take(el);
+  }
+  for (const el of connectors) {
+    const end = (binding, point) => binding ? ids.has(binding.elementId) || inTable && binding.elementId === holder.id : !!point && contains(el.x + point[0], el.y + point[1]);
+    const own = [el.startBinding, el.endBinding].every((b) => b?.elementId === holder.id);
+    if (groupIn(el) || !own && end(el.startBinding, el.points[0]) && end(el.endBinding, el.points.at(-1))) {
+      take(el);
+    }
+  }
+  return inside;
+}
+function holderOfEach(elements, holders, smallerLast) {
+  const holderOf = /* @__PURE__ */ new Map();
+  for (const holder of holders.filter((el) => !el.isDeleted).sort(smallerLast)) {
+    for (const el of contentsOf(holder, elements))
+      holderOf.set(el.id, holder.id);
+  }
+  return holderOf;
+}
+var tableOfEach = (elements) => holderOfEach(elements, elements.filter((el) => isTable(el)), (a, b) => b.width * b.height - a.width * a.height);
+
 // ../math/dist/tableChanges.js
 function newGrid(id, size, options = {}) {
   const count = (n, most) => Math.min(most, Math.max(1, Math.round(n)));
@@ -4271,6 +4398,35 @@ function newGrid(id, size, options = {}) {
 }
 function isPlainCell(cell) {
   return Object.entries(cell).every(([k, v]) => v === void 0 || k === "text" && !v);
+}
+function changeCells(table, changes) {
+  const cells = {};
+  for (const [key, cell] of Object.entries(table.cells ?? {})) {
+    const [row, column] = key.split(":");
+    if (cell && table.rows[row] && table.columns[column])
+      cells[key] = cell;
+  }
+  for (const [key, change] of Object.entries(changes)) {
+    const [row, column] = key.split(":");
+    if (!table.rows[row] || !table.columns[column])
+      continue;
+    const next = { ...change && { ...cells[key], ...change }, text: "" };
+    if (change)
+      next.text = change.text ?? cells[key]?.text ?? "";
+    for (const k of Object.keys(next)) {
+      if (next[k] === void 0)
+        delete next[k];
+    }
+    if (isPlainCell(next))
+      delete cells[key];
+    else
+      cells[key] = next;
+  }
+  return { cells };
+}
+function sized(table, change) {
+  const { width, height } = tableLayout({ ...table, ...change });
+  return { ...change, width, height };
 }
 function reach({ rows, columns }) {
   if (rows.length * columns.length < 2)
@@ -4327,6 +4483,17 @@ function mergeAreas(table, areas) {
   }));
   return { cells };
 }
+function resizeTracks(table, axis, ids, size) {
+  const field = trackField(axis);
+  const to = Math.max(axis === "row" ? TABLE.minRow : TABLE.minColumn, size);
+  const tracks = { ...table[field] };
+  for (const id of ids) {
+    if (tracks[id]) {
+      tracks[id] = { ...tracks[id], size: to, ...axis === "row" ? { min: to } : {} };
+    }
+  }
+  return sized(table, { [field]: tracks });
+}
 function setHeader(table, axis, on, count = 1) {
   const field = trackField(axis);
   const order = trackOrder(table[field]);
@@ -4343,6 +4510,56 @@ function setHeader(table, axis, on, count = 1) {
       return [id, isTitle.has(id) ? { ...plain, header: true } : plain];
     }))
   };
+}
+
+// ../math/dist/cellContents.js
+var CELL_ROOM = 8;
+var isConnector = (el) => el.type === "arrow" || el.type === "line";
+var boxOfAll = (elements) => elements.map(boxOf).reduce(boxAround);
+function placeIn(table, box) {
+  const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
+  const [cx, cy] = turnedBack(table, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
+  const cell = cellAt(table, cx - table.x, cy - table.y);
+  const at = cell && cellBox(table, cell);
+  if (!at)
+    return null;
+  const x = cx - width / 2 - table.x - at.x;
+  const y = cy - height / 2 - table.y - at.y;
+  return { cell, x, y, width, height };
+}
+function shapesInCells(table, elements) {
+  const units = /* @__PURE__ */ new Map();
+  for (const el of contentsOf(table, elements)) {
+    const group = el.groupIds?.[0];
+    const joined = isConnector(el) && (el.startBinding || el.endBinding);
+    if (joined && !group)
+      continue;
+    const key = group && !table.groupIds?.includes(group) ? `group:${group}` : el.id;
+    units.set(key, [...units.get(key) ?? [], el]);
+  }
+  return Array.from(units.values()).flatMap((unit) => {
+    const at = placeIn(table, boxOfAll(unit));
+    return at ? [{ elements: unit, ...at }] : [];
+  });
+}
+function withCellSize(table, cell, size) {
+  const at = cellBox(table, cell);
+  if (!at)
+    return table;
+  const merged2 = mergedCells(table).get(cellKey(cell.row, cell.column));
+  const layout = tableLayout(table);
+  let grown = table;
+  const grow = (axis, ids, lacks) => {
+    if (lacks <= 0)
+      return;
+    const last = ids[ids.length - 1];
+    const track = layout[trackField(axis)].find((t) => t.id === last);
+    const to = Math.ceil(track.size + lacks);
+    grown = { ...grown, ...resizeTracks(grown, axis, [last], to) };
+  };
+  grow("column", merged2?.columns ?? [cell.column], size.width - at.width);
+  grow("row", merged2?.rows ?? [cell.row], size.height - at.height);
+  return grown;
 }
 
 // ../math/dist/tableCells.js
@@ -4432,18 +4649,21 @@ function trackAnchor(table, track, side) {
   return track.axis === "row" ? [side === "right" ? 1 : 0, (box.y + box.height * along) / height] : [(box.x + box.width * along) / width, side === "bottom" ? 1 : 0];
 }
 var quoted = (words) => words.replace(/\s+/g, " ").replace(/"/g, "'").trim();
-function trackNamed(table, name) {
+function trackNamed(table, name, axis) {
   const { rows, columns } = tableLayout(table);
   const said = tableWords(table).map((row2) => row2.map(quoted));
   const wanted = quoted(name);
   if (!wanted)
     return null;
+  const at = said[0]?.indexOf(wanted) ?? -1;
+  const column = at < 0 ? null : { axis: "column", id: columns[at].id, along: 0.5 };
+  if (axis === "column")
+    return column;
   const body = rows.flatMap((row2, r) => row2.header ? [] : [{ id: row2.id, words: said[r] }]);
   const row = body.find(({ words }) => words[0] === wanted) ?? body.find(({ words }) => words.includes(wanted));
   if (row)
     return { axis: "row", id: row.id, along: 0.5 };
-  const column = said[0]?.indexOf(wanted) ?? -1;
-  return column < 0 ? null : { axis: "column", id: columns[column].id, along: 0.5 };
+  return axis === "row" ? null : column;
 }
 
 // ../math/dist/links.js
@@ -4740,6 +4960,11 @@ function deserializeScene(markdown, outside) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
       continue;
     }
+    const inCell = readInCell(trimmed);
+    if (inCell) {
+      ctx.putInCell(inCell);
+      continue;
+    }
     const textMatch = line2.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
     if (textMatch) {
       const shape2 = ctx.last;
@@ -4772,6 +4997,28 @@ function readConnection(line2) {
     ...fromRow && { fromRow },
     ...toRow && { toRow }
   };
+}
+var TRACK = '("[^"]+"|\\d+)';
+var NAMES = '("[^"]+"(?:\\s*,\\s*"[^"]+")*)';
+var IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK}\\s*,\\s*${TRACK}\\s*:\\s*${NAMES}$`);
+function readInCell(line2) {
+  const found = IN_CELL.exec(line2);
+  if (!found) return null;
+  const track = (said) => said.startsWith('"') ? said.slice(1, -1) : Number(said);
+  return {
+    row: track(found[1]),
+    column: track(found[2]),
+    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => m[1])
+  };
+}
+function cellNamed(table, { row, column }) {
+  const { rows, columns } = tableLayout(table);
+  const id = (axis, tracks, said) => {
+    if (typeof said === "number") return tracks[said - 1]?.id;
+    return trackNamed(table, said, axis)?.id;
+  };
+  const [r, c] = [id("row", rows, row), id("column", columns, column)];
+  return r && c ? { row: r, column: c } : null;
 }
 function parseConnectedTo(rest) {
   const match = rest.match(/connected to\s+(.+)/);
@@ -4868,6 +5115,10 @@ var ParseContext = class {
       this.addShape("table", titles.join(" \xB7 ") || "Table", []);
     }
     this.last.rows = rows;
+  }
+  putInCell(written) {
+    const last = this.last;
+    if (last && "type" in last && last.type === "table") (last.inCells ??= []).push(written);
   }
   addPortal(label, targetTitle) {
     const id = genId();
@@ -4972,20 +5223,43 @@ var ParseContext = class {
         updatedAt: now
       });
     }
+    const tablesNamed = new Set(this.shapes.filter((s) => s.type === "table").map((s) => s.id));
+    const inCells = /* @__PURE__ */ new Set();
+    const cellsOf2 = (s) => (s.inCells ?? []).map((written) => ({
+      written,
+      // (A shape is in one cell, and a table isn't in another's)
+      ids: written.names.flatMap((name) => {
+        const id = labelToId.get(s.diagramId)?.get(name);
+        if (!id || inCells.has(id) || tablesNamed.has(id)) return [];
+        inCells.add(id);
+        return [id];
+      })
+    }));
+    const held = new Map(this.shapes.map((s) => [s.id, cellsOf2(s)]));
+    const placed = /* @__PURE__ */ new Map();
+    const shapes = [...this.shapes].sort(
+      (a, b) => Number(inCells.has(a.id)) - Number(inCells.has(b.id))
+    );
+    let tableY = 100 + Math.ceil((this.shapes.length + this.portals.length) / 4) * 150 + 100;
     let col = 0;
     let row = 0;
     const GRID_X = 250;
     const GRID_Y = 150;
-    for (const s of this.shapes) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
+    const WIDTH = 180;
+    const TALLEST = 110;
+    const next = () => {
+      const at = { x: 100 + col * GRID_X, y: 100 + row * GRID_Y };
       col++;
       if (col >= 4) {
         col = 0;
         row++;
       }
+      return at;
+    };
+    for (const s of shapes) {
+      const { x, y } = placed.get(s.id) ?? (s.type === "table" ? { x: 100, y: tableY } : next());
       if (s.type === "table") {
-        const table = {
+        let table = {
           ...baseProps,
           ...tableGrid(s),
           id: s.id,
@@ -5002,7 +5276,27 @@ var ParseContext = class {
           boundElements: [],
           ...this.linkOf(s.link)
         };
+        const cells = held.get(s.id).flatMap(({ written, ids }) => {
+          const cell = cellNamed(table, written);
+          return cell && ids.length > 0 ? [{ cell, ids }] : [];
+        });
+        for (const { cell, ids } of cells) {
+          table = withCellSize(table, cell, {
+            width: WIDTH + 2 * CELL_ROOM,
+            height: ids.length * (TALLEST + CELL_ROOM) + CELL_ROOM
+          });
+        }
+        for (const { cell, ids } of cells) {
+          const at = cellBox(table, cell);
+          ids.forEach(
+            (id, i) => placed.set(id, {
+              x: x + at.x + CELL_ROOM,
+              y: y + at.y + CELL_ROOM + i * (TALLEST + CELL_ROOM)
+            })
+          );
+        }
         elements.push(table);
+        tableY += table.height + 100;
         continue;
       }
       const kept = KEPT_SHAPES.has(s.type);
@@ -5013,8 +5307,8 @@ var ParseContext = class {
         diagramId: s.diagramId,
         x,
         y,
-        width: 180,
-        height: s.type === "cylinder" ? 110 : 80,
+        width: WIDTH,
+        height: s.type === "cylinder" ? TALLEST : 80,
         ...kept ? {} : { roundness: 8 },
         ...s.icon ? { icon: s.icon } : {},
         ...s.stencil ? { stencil: s.stencil } : {},
@@ -5051,13 +5345,7 @@ var ParseContext = class {
       return section?.id ?? "";
     };
     for (const p of this.portals) {
-      const x = 100 + col * GRID_X;
-      const y = 100 + row * GRID_Y;
-      col++;
-      if (col >= 4) {
-        col = 0;
-        row++;
-      }
+      const { x, y } = placed.get(p.id) ?? next();
       const portal = {
         ...baseProps,
         id: p.id,
@@ -5172,6 +5460,9 @@ function checkMarkdown(markdown, outside) {
   const connections = [];
   const tables = [/* @__PURE__ */ new Map()];
   const rowEnds = [];
+  const inCells = [];
+  const sizes = [/* @__PURE__ */ new Map()];
+  let lastTable = null;
   let section = null;
   const lines = markdown.split("\n");
   lines.forEach((raw, i) => {
@@ -5187,7 +5478,9 @@ function checkMarkdown(markdown, outside) {
         if (!/^Architecture:/i.test(title)) {
           levels.push(/* @__PURE__ */ new Map());
           tables.push(/* @__PURE__ */ new Map());
+          sizes.push(/* @__PURE__ */ new Map());
         }
+        lastTable = null;
         const name = title.replace(/^Architecture:\s*/i, "");
         headings.add(name);
         titled.set(name, [...titled.get(name) ?? [], levels.length - 1]);
@@ -5203,10 +5496,17 @@ function checkMarkdown(markdown, outside) {
       }
       return;
     }
+    const inCell = section === "elements" ? readInCell(text) : null;
+    if (inCell) {
+      if (lastTable) inCells.push({ ...inCell, table: lastTable, line: line2, level: levels.length - 1 });
+      else problems.push({ line: line2, message: '"in" goes under a [table] and its rows (left out)' });
+      return;
+    }
     if (section === "elements") {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
+      lastTable = type === "table" ? name : null;
       if (type === "frame") {
         problems.push({ line: line2, message: `"${name}": frames aren't drawn from Markdown (left out)` });
         return;
@@ -5220,6 +5520,8 @@ function checkMarkdown(markdown, outside) {
         const rows = markdownTableAt(lines, next)?.rows ?? [];
         const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, " ").trim());
         tables[levels.length - 1].set(name, new Set(words));
+        const titled2 = rows[0]?.some((w) => markdownWords(w).text.trim());
+        sizes[levels.length - 1].set(name, [rows.length - (titled2 ? 0 : 1), rows[0]?.length ?? 0]);
         if (!isMarkdownTableAt(lines, next)) {
           problems.push({
             line: line2,
@@ -5285,6 +5587,24 @@ function checkMarkdown(markdown, outside) {
       message: `connection to "${table}" \u203A "${row}": "${table}" ${why} (joined to it as a whole)`
     });
   }
+  for (const { table, row, column, names, line: line2, level } of inCells) {
+    const [rows, columns] = sizes[level].get(table);
+    for (const [what, said, count] of [
+      ["row", row, rows],
+      ["column", column, columns]
+    ]) {
+      const known = typeof said === "number" ? said >= 1 && said <= count : tables[level].get(table).has(said);
+      if (known) continue;
+      const called = typeof said === "number" ? `${what} ${said}` : `${what} called "${said}"`;
+      problems.push({ line: line2, message: `"${table}" has no ${called} (what's in it goes beside it)` });
+    }
+    for (const name of names.filter((n) => !levels[level].has(n))) {
+      problems.push({
+        line: line2,
+        message: `"${name}" isn't defined on this level, so it's in no cell of "${table}"`
+      });
+    }
+  }
   for (const d of drills) {
     if (!headings.has(d.title)) {
       problems.push({
@@ -5325,7 +5645,7 @@ function rightAngleEnds(boxes, connectors) {
   const sides = connectors.map((c) => {
     const from = byId.get(c.from);
     const to = byId.get(c.to);
-    const [leaving, arriving] = facingSides(from, to);
+    const [leaving, arriving] = openSides(from, to, boxes);
     const start = trackEnd(from, c.fromTrack, leaving, to);
     const end = trackEnd(to, c.toTrack, arriving, from);
     return {
@@ -6923,7 +7243,7 @@ function fittedTable(table) {
   const widths = new Map(
     columns.map(({ id }) => {
       const longest = texts.filter(({ cell }) => cell.column === id && over(cell).columns.length === 1).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
-      const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + TABLE.padX * 2;
       return [id, Math.min(320, Math.max(80, wide))];
     })
   );
@@ -6943,7 +7263,7 @@ function fittedTable(table) {
     const lacks = Math.ceil(height2) - sum(ids, heights);
     if (lacks > 0) heights.set(last, heights.get(last) + lacks);
   }
-  const sized = {
+  const sized2 = {
     columns: Object.fromEntries(
       columns.map(({ id }) => [id, { ...table.columns[id], size: widths.get(id) }])
     ),
@@ -6951,8 +7271,8 @@ function fittedTable(table) {
       rows.map(({ id }) => [id, { ...table.rows[id], size: heights.get(id) }])
     )
   };
-  const { width, height } = tableLayout(sized);
-  return { ...sized, width, height };
+  const { width, height } = tableLayout(sized2);
+  return { ...sized2, width, height };
 }
 function sizeFor(el, label) {
   const stencil = stencilById(stencilOf(el));
@@ -7000,9 +7320,17 @@ function midpointOf(path) {
   return path[0];
 }
 var RANKERS = ["network-simplex", "tight-tree", "longest-path"];
-function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
+function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const labelled = arrows.map((a) => labelOf(a.id)?.text ?? "");
+  const placedAs = (id) => {
+    const at = inCells.get(id);
+    return at ? placedAs(at.table) : id;
+  };
+  const holding = (id) => {
+    const at = inCells.get(id);
+    return at ? [at.table, ...holding(at.table)] : [];
+  };
   const g = new dagre.graphlib.Graph({ multigraph: true });
   g.setGraph({
     rankdir: direction,
@@ -7014,12 +7342,16 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     marginy: 0
   });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of nodes) g.setNode(n.id, { width: n.width, height: n.height });
+  const free = nodes.filter((n) => !inCells.has(n.id));
+  for (const n of free) g.setNode(n.id, { width: n.width, height: n.height });
   arrows.forEach((a, i) => {
     const text = labelled[i];
+    const from = placedAs(a.startBinding.elementId);
+    const to = placedAs(a.endBinding.elementId);
+    if (from === to) return;
     g.setEdge(
-      a.startBinding.elementId,
-      a.endBinding.elementId,
+      from,
+      to,
       text ? { width: estimateTextWidth(text, 14) + 26, height: 14 * 1.25 + 10, labelpos: "c" } : {},
       `e${i}`
     );
@@ -7027,22 +7359,29 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
   dagre.layout(g);
   let minX = Infinity;
   let minY = Infinity;
-  for (const n of nodes) {
+  for (const n of free) {
     const laid = g.node(n.id);
     minX = Math.min(minX, laid.x - n.width / 2);
     minY = Math.min(minY, laid.y - n.height / 2);
   }
   const shift = (p) => ({ x: p.x - minX + origin.x, y: p.y - minY + origin.y });
-  for (const n of nodes) {
+  for (const n of free) {
     const laid = g.node(n.id);
     const at = shift({ x: laid.x - n.width / 2, y: laid.y - n.height / 2 });
     n.x = Math.round(at.x);
     n.y = Math.round(at.y);
+  }
+  for (const [id, { table, x, y }] of inCells) {
+    const n = byId.get(id);
+    const holder = byId.get(table);
+    Object.assign(n, { x: holder.x + x, y: holder.y + y });
+  }
+  for (const n of nodes) {
     const label = labelOf(n.id);
     if (label) Object.assign(label, labelBox(n));
   }
   const ends = rightAngleEnds(
-    nodes.map((n) => isTable(n) ? { ...boxOf(n), table: n } : n),
+    nodes.map((n) => isTable(n) ? { ...boxOf2(n), table: n } : n),
     arrows.map((a) => ({
       from: a.startBinding.elementId,
       to: a.endBinding.elementId,
@@ -7058,7 +7397,8 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding.track);
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding.track);
-    const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
+    const around = /* @__PURE__ */ new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
+    const others = nodes.filter((n) => !around.has(n.id));
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
   arrows.forEach((a, i) => {
@@ -7081,7 +7421,56 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     }
   });
 }
-var boxOf = ({ id, x, y, width, height }) => ({ id, x, y, width, height });
+var boxOf2 = ({ id, x, y, width, height }) => ({ id, x, y, width, height });
+function cellsOf(nodes) {
+  const tables = nodes.filter((n) => isTable(n));
+  if (tables.length === 0) return [];
+  const tableOf = tableOfEach(nodes);
+  return tables.sort((a, b) => a.width * a.height - b.width * b.height).map((table) => ({
+    table: table.id,
+    shapes: shapesInCells({ ...table }, nodes).filter(
+      (shape2) => shape2.elements.every((el) => tableOf.get(el.id) === table.id)
+    )
+  })).filter(({ shapes }) => shapes.length > 0);
+}
+function putInCells(cells, byId) {
+  const placed = /* @__PURE__ */ new Map();
+  for (const { table: id, shapes } of cells) {
+    let table = { ...byId.get(id) };
+    const stacks = /* @__PURE__ */ new Map();
+    for (const { cell, elements } of shapes) {
+      const key = cellKey(cell.row, cell.column);
+      const stack = stacks.get(key) ?? { cell, elements: [] };
+      stack.elements.push(...elements.map((el) => byId.get(el.id)));
+      stacks.set(key, stack);
+    }
+    const words = /* @__PURE__ */ new Map();
+    for (const [key, { cell, elements }] of stacks) {
+      const text = cellText(table, cell);
+      const said = text?.text.trim() ? text : null;
+      if (said) {
+        const lines = wrappedLines(said.text, said.width, said.fontSize);
+        words.set(key, lines * said.fontSize * said.lineHeight + TABLE.padY);
+        const top = { [key]: { verticalAlign: "top" } };
+        table = { ...table, ...changeCells(table, top) };
+      }
+      table = withCellSize(table, cell, {
+        width: Math.max(...elements.map((el) => el.width)) + CELL_ROOM * 2,
+        height: elements.reduce((sum, el) => sum + el.height + CELL_ROOM, CELL_ROOM) + (words.get(key) ?? 0)
+      });
+    }
+    for (const [key, { cell, elements }] of stacks) {
+      const at = cellBox(table, cell);
+      let y = at.y + CELL_ROOM + (words.get(key) ?? 0);
+      for (const el of elements) {
+        placed.set(el.id, { table: id, x: at.x + CELL_ROOM, y });
+        y += el.height + CELL_ROOM;
+      }
+    }
+    Object.assign(byId.get(id), table);
+  }
+  return new Map([...placed].reverse());
+}
 var bindingAt = (elementId, anchor, track) => ({
   elementId,
   gap: END_GAP,
@@ -7143,6 +7532,7 @@ function layoutScene(scene, options = {}) {
       (el) => el.diagramId === diagram.id && !el.isDeleted && NODE_TYPES.has(el.type)
     );
     if (nodes.length === 0) continue;
+    const cells = cellsOf(nodes);
     const nodeIds = new Set(nodes.map((n) => n.id));
     const arrows = elements.filter(
       (el) => el.diagramId === diagram.id && !el.isDeleted && (el.type === "arrow" || el.type === "line") && !!el.startBinding && !!el.endBinding && nodeIds.has(el.startBinding.elementId) && nodeIds.has(el.endBinding.elementId) && el.startBinding.elementId !== el.endBinding.elementId
@@ -7163,6 +7553,7 @@ function layoutScene(scene, options = {}) {
         if (stencilOf(n) === "sticky-note") n.strokeWidth = 0;
       }
     }
+    const inCells = putInCells(cells, byId);
     const candidates = direction === "auto" ? ["TB", "LR"].flatMap(
       (d) => RANKERS.map((ranker) => ({ direction: d, ranker }))
     ) : [{ direction, ranker: "network-simplex" }];
@@ -7189,7 +7580,7 @@ function layoutScene(scene, options = {}) {
         const label = labelOf.get(id);
         return label ? copies.get(label.id) : void 0;
       };
-      layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin);
+      layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin, inCells);
       const found = {
         score: scoreLevel(copyNodes, copyArrows),
         crossings: crossingsOf(copyArrows),

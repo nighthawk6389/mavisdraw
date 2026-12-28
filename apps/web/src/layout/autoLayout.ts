@@ -1,6 +1,6 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
-import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable } from '@mavisdraw/math';
+import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
@@ -91,6 +91,7 @@ const NODE_TYPES = new Set([
   'queue',
   'portal',
   'image',
+  'table',
 ]);
 
 /**
@@ -141,18 +142,20 @@ function labelSize(
   return undefined;
 }
 
-/** The sticky notes no connector is attached to. */
-function looseNotes(
+/** The sticky notes and tables no connector is attached to (nor to what's in their cells). */
+function looseOnes(
   nodes: Map<string, MavisElement>,
   all: Map<string, MavisElement>,
+  tableOf: Map<string, string>,
 ): MavisElement[] {
-  const notes = Array.from(nodes.values()).filter(isNote);
+  const notes = Array.from(nodes.values()).filter((el) => isNote(el) || isTable(el));
   if (notes.length === 0) return notes;
   const joined = new Set<string>();
   for (const el of all.values()) {
     if (el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) continue;
-    if (el.startBinding) joined.add(el.startBinding.elementId);
-    if (el.endBinding) joined.add(el.endBinding.elementId);
+    const ends = [el.startBinding, el.endBinding].flatMap((b) => (b ? [b.elementId] : []));
+    const [from, to] = ends.map((id) => tableOf.get(id) ?? id);
+    if (from !== to) for (const id of [from, to]) if (id) joined.add(id);
   }
   return notes.filter((n) => !joined.has(n.id));
 }
@@ -319,11 +322,25 @@ export async function tidyUpDiagram(
     if (isFrame(el)) frames.set(el.id, el);
     else if (NODE_TYPES.has(el.type)) nodes.set(el.id, el);
   }
+  // What's in a table's cells goes along with the table (picked out without
+  // it, it's what's being arranged)
+  const tableOf = tableOfEach(live);
+  const riding = new Map<string, string>();
+  for (const [id, table] of tableOf) {
+    let outer = table;
+    while (tableOf.has(outer)) outer = tableOf.get(outer)!;
+    if (nodes.has(outer) && !all.get(id)!.isLocked) riding.set(id, outer);
+    else if (all.get(outer)!.isLocked) nodes.delete(id);
+  }
+  for (const id of riding.keys()) {
+    nodes.delete(id);
+    parentOf.delete(id);
+  }
   // Only the frames being laid out hold anything here
   for (const [id, frame] of parentOf) if (!frames.has(frame)) parentOf.delete(id);
-  // Sticky notes nobody joined to anything aren't part of the flow: they stay
-  // where they are (picked out on their own, they're what's being arranged)
-  const notes = looseNotes(nodes, all);
+  // Sticky notes and tables nobody joined to anything aren't part of the flow:
+  // they stay where they are (picked out on their own, they're what's being arranged)
+  const notes = looseOnes(nodes, all, riding);
   if (notes.length < nodes.size) for (const n of notes) nodes.delete(n.id);
   if (nodes.size < 2) return false;
   const aside = notes.filter((n) => !parentOf.has(n.id));
@@ -339,16 +356,25 @@ export async function tidyUpDiagram(
   );
 
   const arrows: LinearElement[] = [];
+  const joins: LinearElement[] = [];
   for (const el of all.values()) {
     if (el.diagramId !== diagramId || el.isDeleted) continue;
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     if (!el.startBinding || !el.endBinding) continue;
-    if (!nodes.has(el.startBinding.elementId) || !nodes.has(el.endBinding.elementId)) continue;
-    arrows.push(el);
+    const { startBinding: from, endBinding: to } = el;
+    if (nodes.has(from.elementId) && nodes.has(to.elementId)) arrows.push(el);
+    // One to a shape in a cell joins its table, as far as what goes where
+    const [start, end] = [from, to].map((b) => riding.get(b.elementId) ?? b.elementId);
+    if (start === end || !nodes.has(start) || !nodes.has(end)) continue;
+    joins.push({
+      ...el,
+      startBinding: { ...from, elementId: start },
+      endBinding: { ...to, elementId: end },
+    });
   }
 
-  const dir = direction ?? (arrows.length > 0 ? inferDirection(nodes, arrows) : 'LR');
-  const positions = await layoutInFrames(nodes, frames, loose, parentOf, arrows, all, dir);
+  const dir = direction ?? (joins.length > 0 ? inferDirection(nodes, joins) : 'LR');
+  const positions = await layoutInFrames(nodes, frames, loose, parentOf, joins, all, dir);
 
   // Keep the layout where the content already was
   let originX = Infinity;
@@ -376,6 +402,11 @@ export async function tidyUpDiagram(
     .filter((p) => !parentOf.has(p.id))
     .map((p) => ({ ...p, x: originX + p.x, y: originY + p.y }));
   updates.push(...clearOf(outermost, onlyIds ? [] : aside));
+  const placedAt = new Map(updates.map((u) => [u.id, u.changes]));
+  for (const [id, table] of riding) {
+    const [el, was, now] = [all.get(id)!, all.get(table)!, placedAt.get(table)];
+    if (now) updates.push({ id, changes: { x: el.x + now.x! - was.x, y: el.y + now.y! - was.y } });
+  }
   // Connectors at right angles (elbow), as an imported map's: each between
   // the sides of its shapes that face each other, several on one side spread
   // along it and fixed there. The editor routes them around what's in the

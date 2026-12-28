@@ -1,5 +1,5 @@
 import type { Bounds, MavisElement } from '@mavisdraw/types';
-import { isFrame, withFrameContents, withoutFrameContents } from '@mavisdraw/math';
+import { isHolder, withContents, withoutContents } from '@mavisdraw/math';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 
 export type Alignment =
@@ -22,25 +22,25 @@ export interface ArrangeUnit {
  * selected (inside an entered group, its members line up on their own).
  * Connectors and labels aren't units: they follow the shapes they belong
  * to. Boxes are what's drawn, so turned shapes line up by how they look.
- * A frame brings what's in it along; picked together with just that, it's
+ * A frame (or a table) brings what's in it along; picked together with just that, it's
  * the contents that are arranged.
  */
 export function arrangeUnits(elements: Map<string, MavisElement>, ids: string[]): ArrangeUnit[] {
   const picked = ids.map((id) => elements.get(id)).filter((el): el is MavisElement => !!el);
-  if (!picked.some(isFrame)) return unitsOf(elements, ids);
+  if (!picked.some(isHolder)) return unitsOf(elements, ids);
   const units = unitsOf(
     elements,
-    withoutFrameContents(picked).map((el) => el.id),
+    withoutContents(picked).map((el) => el.id),
   );
   if (units.length < 2) {
     return unitsOf(
       elements,
-      picked.filter((el) => !isFrame(el)).map((el) => el.id),
+      picked.filter((el) => !isHolder(el)).map((el) => el.id),
     );
   }
   return units.map((unit) => ({
     ...unit,
-    ids: withFrameContents(elements, unit.ids, { moving: true }).filter(
+    ids: withContents(elements, unit.ids, { moving: true }).filter(
       (id) => !elements.get(id)?.isLocked,
     ),
   }));

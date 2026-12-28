@@ -1,12 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
-import {
-  compareFrames,
-  frameContents,
-  frameOfEach,
-  withFrameContents,
-  withoutFrameContents,
-} from '../frames';
+import { contentsOf, frameOfEach, withContents, withoutContents } from '../contents';
+import { compareFrames } from '../frames';
 
 const el = (
   id: string,
@@ -34,7 +29,7 @@ const arrow = (id: string, from: string | null, to: string | null, points: [numb
     endBinding: to && { elementId: to, gap: 5 },
   });
 const frame = el('f', 'frame', [0, 0, 400, 300], { name: 'Payments' });
-const inside = (...els: MavisElement[]) => frameContents(frame, [frame, ...els]).map((e) => e.id);
+const inside = (...els: MavisElement[]) => contentsOf(frame, [frame, ...els]).map((e) => e.id);
 const mapOf = (...els: MavisElement[]) => new Map(els.map((e) => [e.id, e]));
 
 describe('what is in a frame', () => {
@@ -108,21 +103,18 @@ describe('frames in a selection', () => {
   const all = mapOf(frame, nested, box, other);
 
   it('bring what is in them, at any depth', () => {
-    expect(withFrameContents(all, ['f']).sort()).toEqual(['box', 'f', 'n']);
-    expect(withFrameContents(all, ['other'])).toEqual(['other']);
+    expect(withContents(all, ['f']).sort()).toEqual(['box', 'f', 'n']);
+    expect(withContents(all, ['other'])).toEqual(['other']);
   });
 
   it('stay with what is in them when locked, if it is to move', () => {
     const locked = mapOf({ ...frame, isLocked: true }, nested, box);
-    expect(withFrameContents(locked, ['f'], { moving: true })).toEqual(['f']);
-    expect(withFrameContents(locked, ['f'])).toHaveLength(3);
+    expect(withContents(locked, ['f'], { moving: true })).toEqual(['f']);
+    expect(withContents(locked, ['f'])).toHaveLength(3);
   });
 
   it('stand for what is in them', () => {
-    expect(withoutFrameContents([frame, nested, box, other]).map((e) => e.id)).toEqual([
-      'f',
-      'other',
-    ]);
+    expect(withoutContents([frame, nested, box, other]).map((e) => e.id)).toEqual(['f', 'other']);
   });
 
   it('know the innermost frame of each thing', () => {

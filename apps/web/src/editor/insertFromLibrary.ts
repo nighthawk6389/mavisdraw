@@ -8,6 +8,7 @@ import {
   type StencilShape,
 } from '@mavisdraw/export/library';
 import type { ElementType, MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
+import { cellUnder, isTable } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -15,6 +16,7 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
+import { settle } from './settle';
 import { PLAIN_SHAPES } from './shapeChoice';
 
 interface NewShape {
@@ -93,6 +95,7 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
     if (label) next.set(label.id, label);
     return { elements: next };
   });
+  settle([shape.id]);
   useSelectionStore.getState().select(shape.id);
   return shape.id;
 }
@@ -109,10 +112,17 @@ export function freeSpot(
   height: number,
 ): { x: number; y: number } {
   const gap = 40;
-  // Boxes (lines can have negative sizes); labels sit inside their shapes
+  // Boxes (lines can have negative sizes); labels sit inside their shapes,
+  // and one put on a table goes in its cell
+  const middle = { x: start.x + width / 2, y: start.y + height / 2 };
   const others = Array.from(useElementsStore.getState().elements.values())
     .filter(
-      (e) => e.diagramId === diagramId && !e.isDeleted && e.type !== 'text' && e.type !== 'frame',
+      (e) =>
+        e.diagramId === diagramId &&
+        !e.isDeleted &&
+        e.type !== 'text' &&
+        e.type !== 'frame' &&
+        !(isTable(e) && cellUnder(e, middle.x, middle.y)),
     )
     .map((e) => ({
       x: Math.min(e.x, e.x + e.width),

@@ -1,5 +1,5 @@
 import { isMarkdownTableAt, markdownTableAt, markdownWords, webAddress } from '@mavisdraw/math';
-import { readConnection } from './deserialize.js';
+import { readConnection, readInCell, type WrittenInCell } from './deserialize.js';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
 
@@ -49,6 +49,10 @@ export function checkMarkdown(
   /** What each table's cells say, for each level. */
   const tables: Array<Map<string, Set<string>>> = [new Map()];
   const rowEnds: Array<{ table: string; row: string; line: number; level: number }> = [];
+  const inCells: Array<WrittenInCell & { table: string; line: number; level: number }> = [];
+  /** How many rows and columns each has (its row of titles counts when it says something). */
+  const sizes: Array<Map<string, [rows: number, columns: number]>> = [new Map()];
+  let lastTable: string | null = null;
   let section: 'elements' | 'connections' | null = null;
   const lines = markdown.split('\n');
   lines.forEach((raw, i) => {
@@ -65,7 +69,9 @@ export function checkMarkdown(
         if (!/^Architecture:/i.test(title)) {
           levels.push(new Map());
           tables.push(new Map());
+          sizes.push(new Map());
         }
+        lastTable = null;
         const name = title.replace(/^Architecture:\s*/i, '');
         headings.add(name);
         titled.set(name, [...(titled.get(name) ?? []), levels.length - 1]);
@@ -81,10 +87,17 @@ export function checkMarkdown(
       }
       return;
     }
+    const inCell = section === 'elements' ? readInCell(text) : null;
+    if (inCell) {
+      if (lastTable) inCells.push({ ...inCell, table: lastTable, line, level: levels.length - 1 });
+      else problems.push({ line, message: '"in" goes under a [table] and its rows (left out)' });
+      return;
+    }
     if (section === 'elements') {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
       const [, type, name, rest] = el;
+      lastTable = type === 'table' ? name : null;
       if (type === 'frame') {
         problems.push({ line, message: `"${name}": frames aren't drawn from Markdown (left out)` });
         return;
@@ -99,6 +112,8 @@ export function checkMarkdown(
         const rows = markdownTableAt(lines, next)?.rows ?? [];
         const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, ' ').trim());
         tables[levels.length - 1].set(name, new Set(words));
+        const titled = rows[0]?.some((w) => markdownWords(w).text.trim());
+        sizes[levels.length - 1].set(name, [rows.length - (titled ? 0 : 1), rows[0]?.length ?? 0]);
         if (!isMarkdownTableAt(lines, next)) {
           problems.push({
             line,
@@ -164,6 +179,25 @@ export function checkMarkdown(
       line,
       message: `connection to "${table}" › "${row}": "${table}" ${why} (joined to it as a whole)`,
     });
+  }
+  for (const { table, row, column, names, line, level } of inCells) {
+    const [rows, columns] = sizes[level].get(table)!;
+    for (const [what, said, count] of [
+      ['row', row, rows],
+      ['column', column, columns],
+    ] as const) {
+      const known =
+        typeof said === 'number' ? said >= 1 && said <= count : tables[level].get(table)!.has(said);
+      if (known) continue;
+      const called = typeof said === 'number' ? `${what} ${said}` : `${what} called "${said}"`;
+      problems.push({ line, message: `"${table}" has no ${called} (what's in it goes beside it)` });
+    }
+    for (const name of names.filter((n) => !levels[level].has(n))) {
+      problems.push({
+        line,
+        message: `"${name}" isn't defined on this level, so it's in no cell of "${table}"`,
+      });
+    }
   }
   for (const d of drills) {
     if (!headings.has(d.title)) {

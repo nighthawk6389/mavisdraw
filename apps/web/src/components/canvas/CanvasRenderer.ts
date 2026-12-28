@@ -29,6 +29,7 @@ import {
   writtenCells,
   isTable,
   trackBand,
+  type CellRef,
 } from '@mavisdraw/math';
 import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
@@ -172,6 +173,8 @@ export interface RenderState {
   dotsOnOutline?: boolean;
   /** The frame what's being dragged would go into. */
   frameTarget?: MavisElement | null;
+  /** The cells of tables that what's being dragged would go into. */
+  cellTargets?: { table: TableElement; cell: CellRef }[];
   /** The cells picked in the selected table, and the one typing goes into. */
   pickedCells?: { range: Bounds; active: Bounds } | null;
   /** The eraser's recent path, canvas coordinates. */
@@ -827,6 +830,10 @@ export class CanvasRenderer {
 
     // The frame a drag would drop into
     if (state.frameTarget) this.renderFrameTarget(ctx, state.frameTarget, vp.zoom);
+    for (const { table, cell } of state.cellTargets ?? []) {
+      const at = cellBox(table, cell);
+      if (at) this.renderBand(ctx, table, at, vp.zoom);
+    }
 
     // Hover highlight
     if (state.hoveredId && !state.selectedIds.has(state.hoveredId)) {
@@ -2605,15 +2612,29 @@ export class CanvasRenderer {
     }
   }
 
-  /** The row or column of a table that a connector would join, lit. */
-  private renderBand(ctx: CanvasRenderingContext2D, table: MavisElement, band: Bounds): void {
+  /**
+   * The row or column of a table that a connector would join, lit; or the
+   * cell a shape would go in, outlined too (at this `zoom`).
+   */
+  private renderBand(
+    ctx: CanvasRenderingContext2D,
+    table: MavisElement,
+    band: Bounds,
+    zoom?: number,
+  ): void {
     ctx.save();
     const [cx, cy] = [table.x + table.width / 2, table.y + table.height / 2];
     ctx.translate(cx, cy);
     ctx.rotate(table.angle ?? 0);
     ctx.translate(-cx, -cy);
-    ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+    // (A shape on its way in is drawn beneath this)
+    ctx.fillStyle = zoom ? 'rgba(37, 99, 235, 0.06)' : 'rgba(37, 99, 235, 0.14)';
     ctx.fillRect(table.x + band.x, table.y + band.y, band.width, band.height);
+    if (zoom) {
+      ctx.strokeStyle = CanvasRenderer.ACCENT;
+      ctx.lineWidth = 2 / zoom;
+      ctx.strokeRect(table.x + band.x, table.y + band.y, band.width, band.height);
+    }
     ctx.restore();
   }
 

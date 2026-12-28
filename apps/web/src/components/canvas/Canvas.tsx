@@ -59,7 +59,7 @@ import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import ShapeOffer from './ShapeOffer';
 import SelectionToolbar from '../toolbar/SelectionToolbar';
-import { addConnectedShape, shapeAtConnectorEnd } from '../../editor/actions';
+import { addConnectedShape, deleteSelection, shapeAtConnectorEnd } from '../../editor/actions';
 import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { insertImageFile } from '../../utils/imageInsert';
@@ -1038,6 +1038,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.selectionLook = mgr?.getSelectionLook();
         state.dotsOnOutline = mgr?.dotsOnOutline();
         state.frameTarget = mgr?.getFrameTarget() ?? null;
+        state.cellTargets = mgr?.getCellTargets() ?? [];
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
         state.pickedCells = pickedNow();
@@ -1325,13 +1326,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           const selected = useSelectionStore.getState().selectedIds;
           if (ids.some((id) => selected.has(id))) clearSelection();
         },
-        deleteSelectedElements: () => {
-          const ids = Array.from(useSelectionStore.getState().selectedIds);
-          if (ids.length > 0) {
-            deleteElements(ids);
-            clearSelection();
-          }
-        },
+        deleteSelectedElements: deleteSelection,
         pushHistory,
         bindArrow: (...end) => useElementsStore.getState().bindArrow(...end),
         unbindArrow: (arrowId, endpoint, record) => {

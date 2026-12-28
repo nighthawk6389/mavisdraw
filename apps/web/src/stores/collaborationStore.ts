@@ -630,7 +630,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
               // What we did to it and haven't sent yet stays, where they didn't
               const merged = withOwnChanges(element, pending.get(id), next.get(id));
               // (Two people's words in one row: as high as the longer)
-              next.set(id, isTable(merged) ? fitTable(merged, true) : merged);
+              next.set(id, isTable(merged) ? fitTable(merged, { growOnly: true }) : merged);
             }
             return { elements: next };
           }),

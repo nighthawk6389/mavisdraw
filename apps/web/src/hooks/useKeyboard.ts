@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { withFrameContents } from '@mavisdraw/math';
+import { withContents } from '@mavisdraw/math';
 import { useCommentsStore } from '../stores/commentsStore';
 import { useVersionStore } from '../stores/versionStore';
 import { useToolStore, type Tool } from '../stores/toolStore';
@@ -77,7 +77,7 @@ export function nudgeSelection(dx: number, dy: number): void {
   const store = useElementsStore.getState();
   const updates: { id: string; changes: { x: number; y: number } }[] = [];
   // (A frame takes what's in it along)
-  for (const id of withFrameContents(store.elements, ids, { moving: true })) {
+  for (const id of withContents(store.elements, ids, { moving: true })) {
     const el = store.elements.get(id);
     if (!el || el.isDeleted || el.isLocked) continue;
     // A label moves with its shape (re-fitted to it), not on its own

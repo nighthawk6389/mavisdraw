@@ -4,6 +4,7 @@ import {
   hasHeader,
   mergedCells,
   setHeader,
+  shapesInCells,
   tableLayout,
   tableWords,
   textRuns,
@@ -193,6 +194,80 @@ describe('tables in Markdown', () => {
     expect(checkMarkdown(wrong).map((p) => p.message)).toEqual([
       'connection to "Orders" › "client_id": "Orders" has no row called "client_id" (joined to it as a whole)',
       'connection to "Reports" › "id": "Reports" is not a table (joined to it as a whole)',
+    ]);
+  });
+
+  it('say which shapes are in their cells, and are read back with them there', () => {
+    const board = `# Architecture: Sprint
+
+### Elements
+
+- [table] "Board"
+  | Team | To do | Doing |
+  | --- | --- | --- |
+  | Payments |  |  |
+  | Search | To do | Later |
+  - in "Payments", "Doing": "Refunds", "Ledger"
+  - in 3, "To do": "Index"
+- [rectangle] "Refunds" (pattern: sticky-note)
+- [rectangle] "Index"
+- [portal] "Ledger" → drills into "Ledger"
+- [rectangle] "Gateway"
+
+### Connections
+
+- "Gateway" --> "Refunds"
+- "Refunds" --> "Index"
+
+## Ledger
+
+### Elements
+
+- [rectangle] "Entries"
+`;
+    expect(checkMarkdown(board)).toEqual([]);
+    const scene = deserializeScene(board);
+    const table = tableIn(scene);
+    const { rows, columns } = tableLayout(table);
+    const held = shapesInCells(table, scene.elements).map(({ cell, elements: [{ type }] }) => [
+      rows.findIndex((r) => r.id === cell.row),
+      columns.findIndex((c) => c.id === cell.column),
+      type,
+    ]);
+    expect(held.sort()).toEqual([
+      [1, 2, 'portal'],
+      [1, 2, 'rectangle'],
+      [2, 1, 'rectangle'],
+    ]);
+    const written = serializeScene(scene);
+    expect(written).toContain('  - in "Payments", "Doing": "Refunds", "Ledger"');
+    expect(written).toContain('  - in "Search", "To do": "Index"');
+    const again = deserializeScene(written);
+    expect(shapesInCells(tableIn(again), again.elements)).toHaveLength(3);
+  });
+
+  it('are checked for the cells they say things are in', () => {
+    const wrong = `# Architecture: Sprint
+
+### Elements
+
+- [rectangle] "Refunds"
+  - in 1, 1: "Refunds"
+- [table] "Board"
+  | Team | Doing |
+  | --- | --- |
+  | Payments |  |
+  - in "Billing", 3: "Refunds"
+  - in 2, "Doing": "Nothing"
+`;
+    expect(checkMarkdown(wrong)).toEqual([
+      { line: 6, message: '"in" goes under a [table] and its rows (left out)' },
+      { line: 11, message: '"Board" has no row called "Billing" (what\'s in it goes beside it)' },
+      { line: 11, message: '"Board" has no column 3 (what\'s in it goes beside it)' },
+      {
+        line: 12,
+        message: '"Nothing" isn\'t defined on this level, so it\'s in no cell of "Board"',
+      },
     ]);
   });
 });

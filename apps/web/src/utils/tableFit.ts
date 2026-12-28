@@ -45,13 +45,45 @@ function heightNeeded(table: TableElement, cell: CellRef): number {
   return height + 2 * TABLE.padY;
 }
 
-/**
- * The table with every row as high as its words need, and no higher than it
- * was set to. `growOnly`: rows only grow (someone else's screen, or fonts,
- * may have made them higher than they'd be here).
- */
-export function fitTable(table: TableElement, growOnly = false): TableElement {
+/** The least some cells can be, by their keys: for the shapes in them (`roomNeeded`). */
+export type CellRoom = ReadonlyMap<string, { width: number; height: number }>;
+
+interface FitOptions {
+  /**
+   * Rows only grow (someone else's screen, or fonts, may have made them
+   * higher than they'd be here).
+   */
+  growOnly?: boolean;
+  room?: CellRoom;
+}
+
+/** Columns no narrower than what's in their cells; one a merged cell lacks, its last gets. */
+function widened(table: TableElement, room: CellRoom): TableElement {
+  let columns = table.columns;
+  for (const [key, { width }] of room) {
+    const over = mergedCells(table).get(key)?.columns ?? [key.slice(key.indexOf(':') + 1)];
+    if (!over.every((id) => columns[id])) continue;
+    const have = over.reduce((sum, id) => sum + columns[id].size, 0);
+    const last = over[over.length - 1];
+    if (width - have > 0.01) {
+      columns = {
+        ...columns,
+        [last]: { ...columns[last], size: columns[last].size + width - have },
+      };
+    }
+  }
+  return columns === table.columns ? table : { ...table, columns };
+}
+
+/** The table with every row as high as what's in it needs, and no higher than it was set to. */
+export function fitTable(
+  given: TableElement,
+  { growOnly = false, room }: FitOptions = {},
+): TableElement {
+  const table = room?.size ? widened(given, room) : given;
   const { rows, columns } = tableLayout(table);
+  const needed = (cell: CellRef) =>
+    Math.max(heightNeeded(table, cell), room?.get(cellKey(cell.row, cell.column))?.height ?? 0);
   const merged = mergedCells(table);
   const sizes = new Map<string, number>();
   for (const { id, size } of rows) {
@@ -59,7 +91,7 @@ export function fitTable(table: TableElement, growOnly = false): TableElement {
     let need = typeof min === 'number' ? min : TABLE.minRow;
     for (const { id: column } of columns) {
       const over = merged.get(cellKey(id, column))?.rows.length ?? 1;
-      if (over === 1) need = Math.max(need, heightNeeded(table, { row: id, column }));
+      if (over === 1) need = Math.max(need, needed({ row: id, column }));
     }
     sizes.set(id, growOnly && need <= size + 1 ? size : need);
   }
@@ -70,7 +102,7 @@ export function fitTable(table: TableElement, growOnly = false): TableElement {
   over.sort((a, b) => places.get(last(a.rows))! - places.get(last(b.rows))!);
   for (const { cell, rows: ids } of over) {
     const have = ids.reduce((sum, id) => sum + sizes.get(id)!, 0);
-    const lacks = heightNeeded(table, cell) - have;
+    const lacks = needed(cell) - have;
     if (lacks > (growOnly ? 1 : 0)) sizes.set(last(ids), sizes.get(last(ids))! + lacks);
   }
 
@@ -99,8 +131,15 @@ export function widthNeeded(table: TableElement, column: string): number {
   return width ? Math.ceil(width) + 2 * TABLE.padX + 2 : TABLE.column;
 }
 
-/** What a change to one element leaves it as; a table with its size and rows in step. */
-export function fittingTable(before: MavisElement, after: MavisElement): MavisElement {
+/**
+ * What a change to one element leaves it as; a table with its size and rows
+ * in step, and `room` for the shapes in its cells.
+ */
+export function fittingTable(
+  before: MavisElement,
+  after: MavisElement,
+  room?: () => CellRoom,
+): MavisElement {
   if (!isTable(before) || !isTable(after)) return after;
   let next = after.angle ? { ...after, angle: 0 } : after;
   const redrawn = next.rows !== before.rows || next.columns !== before.columns;
@@ -114,7 +153,7 @@ export function fittingTable(before: MavisElement, after: MavisElement): MavisEl
     next.cells === before.cells &&
     next.fontSize === before.fontSize &&
     next.fontFamily === before.fontFamily;
-  return same ? next : fitTable(next);
+  return same ? next : fitTable(next, { room: room?.() });
 }
 
 interface Update {

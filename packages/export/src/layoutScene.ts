@@ -11,15 +11,23 @@ import type {
 } from '@mavisdraw/types';
 import {
   anchorPoint,
+  CELL_ROOM,
+  cellBox,
   cellKey,
+  cellText,
+  changeCells,
   isTable,
   mergedCells,
   routeElbow,
+  shapesInCells,
   sideMidpoint,
   TABLE,
   tableLayout,
+  tableOfEach,
+  withCellSize,
   writtenCells,
   type CellRef,
+  type CellShape,
 } from '@mavisdraw/math';
 import { rightAngleEnds } from './rightAngle.js';
 import { cylinderPaths, queuePaths } from './library.js';
@@ -141,8 +149,8 @@ function fittedTable(table: TableElement): Partial<TableElement> {
       const longest = texts
         .filter(({ cell }) => cell.column === id && over(cell).columns.length === 1)
         .map(({ text }) => estimateTextWidth(text.text, text.fontSize));
-      // (Titles are bold, a little wider)
-      const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
+      // (Titles are bold, a little wider; and a word that doesn't fit breaks)
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + TABLE.padX * 2;
       return [id, Math.min(320, Math.max(80, wide))] as const;
     }),
   );
@@ -241,7 +249,11 @@ function midpointOf(path: Point[]): Point {
 type Ranker = 'network-simplex' | 'tight-tree' | 'longest-path';
 const RANKERS: Ranker[] = ['network-simplex', 'tight-tree', 'longest-path'];
 
-/** One level's shapes placed in layers and its connectors drawn between them (mutates them). */
+/**
+ * One level's shapes placed in layers and its connectors drawn between them
+ * (mutates them). What's in the cells of its tables stays in them: a
+ * connector to one of those pulls the table.
+ */
 function layoutLevel(
   nodes: MavisElement[],
   arrows: LinearElement[],
@@ -249,9 +261,20 @@ function layoutLevel(
   direction: LayoutDirection,
   ranker: Ranker,
   origin: Point,
+  inCells: InCells,
 ): void {
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const labelled = arrows.map((a) => labelOf(a.id)?.text ?? '');
+  /** The shape that's laid out: itself, or the table it's in a cell of. */
+  const placedAs = (id: string): string => {
+    const at = inCells.get(id);
+    return at ? placedAs(at.table) : id;
+  };
+  /** The tables a shape is in. */
+  const holding = (id: string): string[] => {
+    const at = inCells.get(id);
+    return at ? [at.table, ...holding(at.table)] : [];
+  };
   const g = new dagre.graphlib.Graph({ multigraph: true });
   g.setGraph({
     rankdir: direction,
@@ -263,12 +286,16 @@ function layoutLevel(
     marginy: 0,
   });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of nodes) g.setNode(n.id, { width: n.width, height: n.height });
+  const free = nodes.filter((n) => !inCells.has(n.id));
+  for (const n of free) g.setNode(n.id, { width: n.width, height: n.height });
   arrows.forEach((a, i) => {
     const text = labelled[i];
+    const from = placedAs(a.startBinding!.elementId);
+    const to = placedAs(a.endBinding!.elementId);
+    if (from === to) return;
     g.setEdge(
-      a.startBinding!.elementId,
-      a.endBinding!.elementId,
+      from,
+      to,
       text
         ? { width: estimateTextWidth(text, 14) + 26, height: 14 * 1.25 + 10, labelpos: 'c' }
         : {},
@@ -279,17 +306,25 @@ function layoutLevel(
 
   let minX = Infinity;
   let minY = Infinity;
-  for (const n of nodes) {
+  for (const n of free) {
     const laid = g.node(n.id) as { x: number; y: number };
     minX = Math.min(minX, laid.x - n.width / 2);
     minY = Math.min(minY, laid.y - n.height / 2);
   }
   const shift = (p: Point) => ({ x: p.x - minX + origin.x, y: p.y - minY + origin.y });
-  for (const n of nodes) {
+  for (const n of free) {
     const laid = g.node(n.id) as { x: number; y: number };
     const at = shift({ x: laid.x - n.width / 2, y: laid.y - n.height / 2 });
     n.x = Math.round(at.x);
     n.y = Math.round(at.y);
+  }
+  // Then what's in their cells, a table in one before what's in its own
+  for (const [id, { table, x, y }] of inCells) {
+    const n = byId.get(id)!;
+    const holder = byId.get(table)!;
+    Object.assign(n, { x: holder.x + x, y: holder.y + y });
+  }
+  for (const n of nodes) {
     const label = labelOf(n.id);
     if (label) Object.assign(label, labelBox(n));
   }
@@ -319,7 +354,9 @@ function layoutLevel(
     // picked for where the shapes were goes (but not a table's row)
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding!.track);
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding!.track);
-    const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
+    // (A table that one of them is in a cell of is no obstacle)
+    const around = new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
+    const others = nodes.filter((n) => !around.has(n.id));
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
 
@@ -346,6 +383,70 @@ function layoutLevel(
 }
 
 const boxOf = ({ id, x, y, width, height }: MavisElement) => ({ id, x, y, width, height });
+
+/** Where a shape in a table's cell is, from the table's corner. */
+type InCells = Map<string, { table: string; x: number; y: number }>;
+
+/** What's in the cells of a level's tables, the innermost tables first. */
+function cellsOf(nodes: MavisElement[]): { table: string; shapes: CellShape[] }[] {
+  const tables = nodes.filter((n) => isTable(n));
+  if (tables.length === 0) return [];
+  const tableOf = tableOfEach(nodes);
+  return tables
+    .sort((a, b) => a.width * a.height - b.width * b.height)
+    .map((table) => ({
+      table: table.id,
+      shapes: shapesInCells({ ...table }, nodes).filter((shape) =>
+        shape.elements.every((el) => tableOf.get(el.id) === table.id),
+      ),
+    }))
+    .filter(({ shapes }) => shapes.length > 0);
+}
+
+/** Tables with room for what's in their cells: one beneath the other, under the cell's words. */
+function putInCells(cells: ReturnType<typeof cellsOf>, byId: Map<string, MavisElement>): InCells {
+  const placed: InCells = new Map();
+  for (const { table: id, shapes } of cells) {
+    // (Copies: where a table's words go is remembered, and it's about to change)
+    let table = { ...(byId.get(id) as TableElement) };
+    const stacks = new Map<string, { cell: CellRef; elements: MavisElement[] }>();
+    for (const { cell, elements } of shapes) {
+      const key = cellKey(cell.row, cell.column);
+      const stack = stacks.get(key) ?? { cell, elements: [] };
+      stack.elements.push(...elements.map((el) => byId.get(el.id)!));
+      stacks.set(key, stack);
+    }
+    const words = new Map<string, number>();
+    for (const [key, { cell, elements }] of stacks) {
+      const text = cellText(table, cell);
+      const said = text?.text.trim() ? text : null;
+      if (said) {
+        const lines = wrappedLines(said.text, said.width, said.fontSize);
+        words.set(key, lines * said.fontSize * said.lineHeight + TABLE.padY);
+        const top = { [key]: { verticalAlign: 'top' as const } };
+        table = { ...table, ...changeCells(table, top) } as TableElement;
+      }
+      table = withCellSize(table, cell, {
+        width: Math.max(...elements.map((el) => el.width)) + CELL_ROOM * 2,
+        height:
+          elements.reduce((sum, el) => sum + el.height + CELL_ROOM, CELL_ROOM) +
+          (words.get(key) ?? 0),
+      });
+    }
+    // (Once every row and column is as large as it'll be)
+    for (const [key, { cell, elements }] of stacks) {
+      const at = cellBox(table, cell)!;
+      let y = at.y + CELL_ROOM + (words.get(key) ?? 0);
+      for (const el of elements) {
+        placed.set(el.id, { table: id, x: at.x + CELL_ROOM, y });
+        y += el.height + CELL_ROOM;
+      }
+    }
+    Object.assign(byId.get(id)!, table);
+  }
+  // Outer tables first: a table in a cell has its place before what's in it
+  return new Map([...placed].reverse());
+}
 
 const bindingAt = (
   elementId: string,
@@ -432,6 +533,7 @@ export function layoutScene(
       (el) => el.diagramId === diagram.id && !el.isDeleted && NODE_TYPES.has(el.type),
     );
     if (nodes.length === 0) continue;
+    const cells = cellsOf(nodes);
     const nodeIds = new Set(nodes.map((n) => n.id));
     const arrows = elements.filter(
       (el): el is LinearElement =>
@@ -464,6 +566,7 @@ export function layoutScene(
         if (stencilOf(n) === 'sticky-note') n.strokeWidth = 0;
       }
     }
+    const inCells = putInCells(cells, byId);
 
     const candidates: Array<{ direction: LayoutDirection; ranker: Ranker }> =
       direction === 'auto'
@@ -502,7 +605,7 @@ export function layoutScene(
         const label = labelOf.get(id);
         return label ? (copies.get(label.id) as TextElement) : undefined;
       };
-      layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin);
+      layoutLevel(copyNodes, copyArrows, copyLabel, c.direction, c.ranker, origin, inCells);
       const found = {
         score: scoreLevel(copyNodes, copyArrows),
         crossings: crossingsOf(copyArrows),

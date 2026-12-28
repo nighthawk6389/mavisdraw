@@ -13,7 +13,7 @@ import type {
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
 import { patternStyles } from './pattern';
-import { partAt, tableParts } from './tables';
+import { heldInCells, partAt, tableParts } from './tables';
 
 /**
  * Convert MavisDraw elements to draw.io XML format.
@@ -70,9 +70,14 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
 
   // A frame is a container there: its shapes are its children, placed from
   // its corner, so they move with it. Containers come before what's in them.
+  // What stands in a table's cell is that cell's child in the same way.
   const frameOf = frameOfEach(elements);
+  const cellOf = heldInCells(elements);
+  const holding = new Set([...cellOf.values()].map(({ parent }) => parent));
   const byId = new Map(elements.map((el) => [el.id, el]));
   const within = <T extends MavisElement>(el: T): { el: T; parent: string } => {
+    const cell = cellOf.get(el.id);
+    if (cell) return { el: { ...el, x: el.x - cell.x, y: el.y - cell.y }, parent: cell.parent };
     const frame = byId.get(frameOf.get(el.id) ?? '');
     return frame
       ? { el: { ...el, x: el.x - frame.x, y: el.y - frame.y }, parent: frame.id }
@@ -94,7 +99,7 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
       continue;
     }
     if (isTable(el)) {
-      const [table, ...parts] = tableToMxCells(el, parent);
+      const [table, ...parts] = tableToMxCells(el, parent, holding);
       lines.push(withLink(table, el, pages), ...parts);
       continue;
     }
@@ -194,7 +199,11 @@ function frameToMxCell(el: FrameElement, parent: string): string {
 }
 
 /** A table: draw.io's own, with a row for each of its rows and a cell for each of theirs. */
-function tableToMxCells(el: TableElement, parent: string): string[] {
+function tableToMxCells(
+  el: TableElement,
+  parent: string,
+  holding: ReadonlySet<string>,
+): string[] {
   const cell = (
     id: string,
     value: string,
@@ -265,6 +274,8 @@ function tableToMxCells(el: TableElement, parent: string): string[] {
         spacingRight: TABLE.padX,
         ...(whole && whole.rows > 1 ? { rowspan: whole.rows } : {}),
         ...(whole && whole.columns > 1 ? { colspan: whole.columns } : {}),
+        // (One with shapes in it lets them be picked and moved on their own)
+        ...(holding.has(id) ? { container: 1, collapsible: 0 } : {}),
         ...opacity,
       };
       // (draw.io keeps the cells a merged one covers, out of sight)

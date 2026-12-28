@@ -401,7 +401,7 @@ function buildItems(
         id: 'delete-with-contents',
         label: 'Delete frame and contents',
         danger: true,
-        run: actions.deleteFramesWithContents,
+        run: actions.deleteWithContents,
       });
     }
   } else {

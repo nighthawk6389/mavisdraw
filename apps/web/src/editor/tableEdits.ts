@@ -13,10 +13,12 @@ import {
   removeTracks,
   resizeTracks,
   setHeader,
+  shapesInTracks,
   splitCells,
   TABLE,
   tableLayout,
   textRuns,
+  withCellShapes,
   writtenCells,
   type Axis,
   type CellRef,
@@ -89,15 +91,21 @@ export function removePicked(picked: PickedCells, axis: Axis): void {
   const { table } = picked;
   const ids = pickedTracks(picked, axis);
   const left = removeTracks(table, axis, ids);
+  const store = useElementsStore.getState();
   if (!left) {
-    useElementsStore.getState().deleteElements([table.id]);
+    store.deleteElements(withCellShapes(store.elements, [table.id]));
     useSelectionStore.getState().clearSelection();
     return;
   }
   const before = tracksOf(table, axis);
   const at = before.findIndex((t) => t.id === ids[0]);
   const next = (before[at + ids.length] ?? before[at - 1]).id;
+  // What's in the cells that go, goes with them
+  const gone = shapesInTracks(table, store.elements.values(), axis, ids).map((el) => el.id);
+  store.beginHistoryBatch();
+  if (gone.length > 0) store.deleteElements(gone);
   change(table, left);
+  store.endHistoryBatch();
   // The one that took its place, whole as before, so pressing again goes on
   if (picked.whole === axis) pickTracks({ ...table, ...left } as TableElement, axis, next);
   else
