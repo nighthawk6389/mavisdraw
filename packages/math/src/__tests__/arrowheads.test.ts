@@ -58,7 +58,7 @@ describe('arrowheads', () => {
         [0, 0],
         [100, 0],
       ],
-      true,
+      0.5,
     )!;
     expect(Math.abs(bow.end.angle)).toBeGreaterThan(0.3);
     const through = routeEnds(
@@ -67,7 +67,7 @@ describe('arrowheads', () => {
         [50, 60],
         [100, 0],
       ],
-      true,
+      0.5,
     )!;
     expect(through.end.angle).toBeLessThan(0);
     expect(routeEnds([[0, 0]])).toBeNull();

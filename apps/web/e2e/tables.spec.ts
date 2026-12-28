@@ -378,6 +378,67 @@ test.describe('Tables', () => {
     expect((await start()).y).toBe(Math.round(now));
   });
 
+  test('rows point to each other: tables above each other, and one to itself', async ({ page }) => {
+    // Orders above customers, a column narrower
+    await filled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const orders = await table(page);
+    await page.keyboard.press('Shift+T');
+    await page.mouse.click(...(await at(page, orders.x + 230, 560)));
+    await write(page, ['Team', 'Lead', 'Room', 'Search', 'Ada', '4']);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const teams = (await tables(page)).find((t) => t.id !== orders.id)!;
+    const spot = (t: Table, row: number, x: number) => {
+      const rows = inOrder(t.rows);
+      const above = rows.slice(0, row).reduce((sum, r) => sum + r.size, 0);
+      return at(page, t.x + x, t.y + above + rows[row].size / 2);
+    };
+    type End = { elementId: string; anchor: number[]; track: { id: string } };
+    type Arrow = { type: string; startBinding: End; endBinding: End };
+    const last = () =>
+      page.evaluate(() => {
+        const all = (
+          window as unknown as { __MAVISDRAW__: { getActiveElements: () => Arrow[] } }
+        ).__MAVISDRAW__.getActiveElements();
+        const { startBinding: from, endBinding: to } = all.filter((el) => el.type === 'arrow').pop()!; // prettier-ignore
+        return [from, to].map((end) => [end.elementId, end.track?.id, end.anchor?.[0]]);
+      });
+    const rowOf = (t: Table, i: number) => inOrder(t.rows)[i].id;
+
+    // Lin's row, from its right side to anywhere in the row of Lin's team
+    await page.keyboard.press('a');
+    await drag(page, await spot(orders, 2, orders.width), await spot(teams, 1, 60));
+    expect(await last()).toEqual([
+      [orders.id, rowOf(orders, 2), 1],
+      [teams.id, rowOf(teams, 1), 1],
+    ]);
+    await page.keyboard.press('Escape');
+
+    // From Lin's row to Ada's: out of the table's left side, and back in
+    await page.keyboard.press('a');
+    await drag(page, await spot(orders, 2, 0), await spot(orders, 1, 40));
+    expect(await last()).toEqual([
+      [orders.id, rowOf(orders, 2), 0],
+      [orders.id, rowOf(orders, 1), 0],
+    ]);
+    // …beside it, where it can be clicked
+    await page.keyboard.press('Escape');
+    const [, from] = await spot(orders, 2, 0);
+    const [left, to] = await spot(orders, 1, 0);
+    await page.mouse.click(left - 20, (from + to) / 2);
+    await page.keyboard.press('Delete');
+    expect(await last()).toEqual([
+      [orders.id, rowOf(orders, 2), 1],
+      [teams.id, rowOf(teams, 1), 1],
+    ]);
+    await page.keyboard.press('Control+z');
+    expect((await last())[1][0]).toBe(orders.id);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/rows-joined.png` });
+  });
+
   test('a note dropped in a cell is in it: the cell makes room, and takes it along', async ({
     page,
   }) => {

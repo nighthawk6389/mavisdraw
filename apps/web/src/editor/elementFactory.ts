@@ -72,6 +72,7 @@ export function connectElements(
   if (edge.style === 'dotted') arrow.strokeStyle = 'dashed';
   if (edge.style === 'thick') arrow.strokeWidth = 3.5;
   from.boundElements = [...from.boundElements, { id: arrow.id, type: 'arrow' }];
-  to.boundElements = [...to.boundElements, { id: arrow.id, type: 'arrow' }];
+  // (Once, for a table with a row that points to another of its rows)
+  if (to !== from) to.boundElements = [...to.boundElements, { id: arrow.id, type: 'arrow' }];
   return arrow;
 }

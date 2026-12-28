@@ -209,7 +209,11 @@ function serializeDiagram(
 
     for (const el of shapes) {
       const label = labelLine(el, elementMap);
-      const connectedTo = getConnections(el.id, connections, elementMap);
+      // (A table's row pointing to another of its rows says nothing here)
+      const joined = connections.filter(
+        (c) => c.startBinding?.elementId !== c.endBinding?.elementId,
+      );
+      const connectedTo = getConnections(el.id, joined, elementMap);
       let line = `- [${el.type}] "${label}"`;
       // What it stands for: a topic, a cache, a dead-letter queue…
       const pattern = el.type === 'rectangle' ? (el as RectangleElement).stencil : null;

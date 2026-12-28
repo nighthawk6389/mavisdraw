@@ -118,18 +118,19 @@ export function arrowheadParts(
 /** Where a drawn route's two ends are, and the way the line arrives at each. */
 export function routeEnds(
   route: ReadonlyArray<readonly [number, number]>,
-  curved = false,
+  /** How much it curves (`curvatureOf`), for a curved one. */
+  curved: number | false = false,
 ): Record<'start' | 'end', { tip: [number, number]; angle: number }> | null {
   if (route.length < 2) return null;
   const first = route[0];
   const last = route[route.length - 1];
   let afterFirst: readonly [number, number] = route[1];
   let beforeLast: readonly [number, number] = route[route.length - 2];
-  if (curved) {
+  if (curved !== false) {
     // A curve arrives along its last control point
     const points: Point[] = route.map(([x, y]) => ({ x, y }));
     if (points.length === 2) {
-      const [, cp1, cp2] = getCubicControlPoints(points[0], points[1], 0.5);
+      const [, cp1, cp2] = getCubicControlPoints(points[0], points[1], curved);
       afterFirst = [cp1.x, cp1.y];
       beforeLast = [cp2.x, cp2.y];
     } else {

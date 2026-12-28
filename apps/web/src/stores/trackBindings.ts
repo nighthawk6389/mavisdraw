@@ -1,5 +1,12 @@
 import type { ConnectorBinding, LinearElement, MavisElement, Point } from '@mavisdraw/types';
-import { anchorSide, isSideOf, isTable, trackAnchor, type TableSide } from '@mavisdraw/math';
+import {
+  anchorSide,
+  isSideOf,
+  isTable,
+  sideOfBoth,
+  trackAnchor,
+  type TableSide,
+} from '@mavisdraw/math';
 import { turnAbout } from './shapeOutline';
 
 /**
@@ -41,6 +48,45 @@ export function followedBinding(
   return was && was[0] === anchor[0] && was[1] === anchor[1] ? binding : { ...binding, anchor };
 }
 
+/**
+ * The one side both ends of a connector between rows are on when their tables
+ * are above each other: from the right of one to the left of the other, it
+ * would go around both (`sideOfBoth`). Null when they're fine as they are.
+ */
+export function sharedSide(
+  elements: ReadonlyMap<string, MavisElement>,
+  start: ConnectorBinding | null,
+  end: ConnectorBinding | null,
+): TableSide | null {
+  if (!start?.track || !end?.track || start.track.axis !== end.track.axis) return null;
+  if (!start.anchor || !end.anchor || !inMiddle(start) || !inMiddle(end)) return null;
+  const [a, b] = [elements.get(start.elementId), elements.get(end.elementId)];
+  if (!a || !b || !isTable(a) || !isTable(b) || a.angle || b.angle) return null;
+  if (start.fixed || end.fixed || anchorSide(start.anchor) === anchorSide(end.anchor)) return null;
+  return sideOfBoth(a, b, start.track.axis);
+}
+
+/** Whether both ends are at rows (or columns), in the middle, on the same side of their tables. */
+export function besideEachOther(
+  start: ConnectorBinding | null,
+  end: ConnectorBinding | null,
+): boolean {
+  if (!start?.track || !end?.track || start.track.axis !== end.track.axis) return false;
+  if (!start.anchor || !end.anchor || !inMiddle(start) || !inMiddle(end)) return false;
+  return anchorSide(start.anchor) === anchorSide(end.anchor);
+}
+
+/** An end at a row or column, on this side of its table. */
+export function onSide(
+  elements: ReadonlyMap<string, MavisElement>,
+  binding: ConnectorBinding,
+  side: TableSide,
+): ConnectorBinding {
+  const table = elements.get(binding.elementId);
+  const anchor = isTable(table) && binding.track ? trackAnchor(table, binding.track, side) : null;
+  return anchor ? { ...binding, anchor } : binding;
+}
+
 /** A connector with its ends at rows and columns where those are now (itself when nothing changed). */
 export function followTracks(
   elements: ReadonlyMap<string, MavisElement>,
@@ -57,20 +103,25 @@ export function followTracks(
     if (!shape || shape.isDeleted) return at(far);
     return { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
   };
-  const start =
+  let start =
     startBinding &&
     followedBinding(
       elements.get(startBinding.elementId),
       startBinding,
       towards(endBinding, 1, last),
     );
-  const end =
+  let end =
     endBinding &&
     followedBinding(
       elements.get(endBinding.elementId),
       endBinding,
       towards(startBinding, last - 1, 0),
     );
+  const side = sharedSide(elements, start, end);
+  if (side && start && end) {
+    if (anchorSide(start.anchor!) !== side) start = onSide(elements, start, side);
+    if (anchorSide(end.anchor!) !== side) end = onSide(elements, end, side);
+  }
   if (start === startBinding && end === endBinding) return connector;
   return { ...connector, startBinding: start, endBinding: end };
 }

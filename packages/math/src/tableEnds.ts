@@ -83,6 +83,32 @@ export function trackTowards(
     : { axis: 'row', id: cell.row, along: 0.5 };
 }
 
+/** Room a connector needs to run between two tables. */
+const BETWEEN = 16;
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The side both ends of a connector between rows (or columns) of two tables
+ * are on when there's no way between those: from the right of one to the
+ * left of another below it, it would go around both. Where their edges are
+ * closest; null when there is a way between.
+ */
+export function sideOfBoth(a: Box, b: Box, axis: Axis): TableSide | null {
+  const reach = (box: Box) =>
+    axis === 'row' ? [box.x, box.x + box.width] : [box.y, box.y + box.height];
+  const [[a0, a1], [b0, b1]] = [reach(a), reach(b)];
+  if (b0 - a1 >= BETWEEN || a0 - b1 >= BETWEEN) return null;
+  const low = Math.abs(a0 - b0) < Math.abs(a1 - b1);
+  if (axis === 'row') return low ? 'left' : 'right';
+  return low ? 'top' : 'bottom';
+}
+
 /** Where a row or column is in its table, all the way across it: to light it up. */
 export function trackBand(
   table: Grid,
@@ -102,23 +128,27 @@ const quoted = (words: string) => words.replace(/\s+/g, ' ').replace(/"/g, "'").
 /**
  * The row of a table that someone means by a name: the one whose first cell
  * says that, or else any other of its cells; failing that, the column of that
- * title. In the middle of its side. `axis`: one of those only.
+ * title. In capitals or not, when nothing is written just so. In the middle
+ * of its side. `axis`: one of those only.
  */
 export function trackNamed(table: Grid, name: string, axis?: Axis): TrackBinding | null {
   const { rows, columns } = tableLayout(table);
   const said = tableWords(table).map((row) => row.map(quoted));
   const wanted = quoted(name);
   if (!wanted) return null;
-  const at = said[0]?.indexOf(wanted) ?? -1;
-  const column: TrackBinding | null =
-    at < 0 ? null : { axis: 'column', id: columns[at].id, along: 0.5 };
-  if (axis === 'column') return column;
   const body = rows.flatMap((row, r) => (row.header ? [] : [{ id: row.id, words: said[r] }]));
-  const row =
-    body.find(({ words }) => words[0] === wanted) ??
-    body.find(({ words }) => words.includes(wanted));
-  if (row) return { axis: 'row', id: row.id, along: 0.5 };
-  return axis === 'row' ? null : column;
+  const called = (is: (words: string) => boolean): TrackBinding | null => {
+    const row =
+      axis === 'column'
+        ? undefined
+        : (body.find(({ words }) => is(words[0] ?? '')) ??
+          body.find(({ words }) => words.some(is)));
+    if (row) return { axis: 'row', id: row.id, along: 0.5 };
+    const at = axis === 'row' ? -1 : (said[0]?.findIndex(is) ?? -1);
+    return at < 0 ? null : { axis: 'column', id: columns[at].id, along: 0.5 };
+  };
+  const lower = wanted.toLowerCase();
+  return called((words) => words === wanted) ?? called((words) => words.toLowerCase() === lower);
 }
 
 /**
@@ -143,4 +173,5 @@ export function trackName(
   return known.find((name) => !KEY_MARK.test(name)) ?? known[0] ?? null;
 }
 
-const KEY_MARK = /^(?:[PFU]K\d*[\s,/]*)+$/i;
+/** What marks a row of a database table as a key, rather than naming it. */
+export const KEY_MARK = /^(?:[PFU]K\d*[\s,/]*)+$/i;

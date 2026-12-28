@@ -13,6 +13,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
+  anchorSide,
   cellBox,
   cellText,
   shapesInCells,
@@ -20,7 +21,7 @@ import {
   tableLayout,
   writtenCells,
 } from '@mavisdraw/math';
-import { deserializeScene } from '@mavisdraw/llm';
+import { deserializeScene, serializeScene } from '@mavisdraw/llm';
 import { labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
 import { patternColors } from '@mavisdraw/export/stencils';
 // @ts-expect-error: a plain .mjs build script, without types
@@ -212,6 +213,51 @@ describe('laying out a map written in Markdown', () => {
     const [dx, dy] = arrow.points[arrow.points.length - 1];
     const end = { x: arrow.x + dx, y: arrow.y + dy, width: 0, height: 0 } as MavisElement;
     expect(overlaps(end, { ...table, x: table.x - 6, width: width + 12 } as MavisElement)).toBe(true);
+  });
+
+  it('runs connectors between rows down one side: of tables above each other, or of one', () => {
+    const DATA = `# Architecture: Data
+
+### Elements
+
+- [table] "orders · type"
+  | orders | type |
+  | --- | --- |
+  | id | uuid |
+  | customer_id | uuid |
+  | parent_id | uuid |
+- [table] "customers · type"
+  | customers | type |
+  | --- | --- |
+  | id | uuid |
+
+### Connections
+
+- "orders · type" › "parent_id" --> "orders · type" › "id"
+- "orders · type" › "customer_id" --> "customers · type" › "id"
+`;
+    const read = deserializeScene(DATA);
+    expect(serializeScene(read)).toContain('› "parent_id" --> "orders · type" › "id"');
+    expect(serializeScene(read)).toContain('"orders · type" → connected to "customers · type"\n');
+    for (const direction of ['LR', 'TB'] as const) {
+      const { elements } = layoutScene(deserializeScene(DATA), { direction });
+      const [orders, customers] = elements.filter((el) => el.type === 'table');
+      const [own, across] = elements.filter((el) => el.type === 'arrow') as LinearElement[];
+      const side = (b: LinearElement['startBinding']) => anchorSide(b!.anchor!);
+      // Itself: out and back on the side the other one doesn't use
+      expect(side(own.startBinding)).toBe('left');
+      expect(side(own.endBinding)).toBe('left');
+      expect(own.x + Math.min(...own.points.map((p) => p[0]))).toBeLessThan(orders.x - 10);
+      const [from, to] = [side(across.startBinding), side(across.endBinding)];
+      if (direction === 'LR') expect([from, to]).toEqual(['right', 'left']);
+      else {
+        expect(from).toBe(to);
+        const xs = across.points.map((p) => across.x + p[0]);
+        const right = Math.min(orders.x + orders.width, customers.x + customers.width);
+        const left = Math.max(orders.x, customers.x);
+        expect(from === 'right' ? Math.min(...xs) >= right : Math.max(...xs) <= left).toBe(true);
+      }
+    }
   });
 
   it('ends each connector at its shapes, with nothing crossing', () => {

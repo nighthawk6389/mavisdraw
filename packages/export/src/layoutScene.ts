@@ -382,6 +382,10 @@ function layoutLevel(
   });
 }
 
+/** Whether a connector joins two different rows (or columns). */
+const betweenRows = ({ startBinding: a, endBinding: b }: LinearElement) =>
+  !!a?.track && !!b?.track && a.track.axis === b.track.axis && a.track.id !== b.track.id;
+
 const boxOf = ({ id, x, y, width, height }: MavisElement) => ({ id, x, y, width, height });
 
 /** Where a shape in a table's cell is, from the table's corner. */
@@ -544,8 +548,10 @@ export function layoutScene(
         !!(el as LinearElement).endBinding &&
         nodeIds.has((el as LinearElement).startBinding!.elementId) &&
         nodeIds.has((el as LinearElement).endBinding!.elementId) &&
-        (el as LinearElement).startBinding!.elementId !==
-          (el as LinearElement).endBinding!.elementId,
+        ((el as LinearElement).startBinding!.elementId !==
+          (el as LinearElement).endBinding!.elementId ||
+          // (A table's row can point to another of its rows)
+          betweenRows(el as LinearElement)),
     );
 
     // Sizes and colours first: the layout makes room for each shape as it'll be

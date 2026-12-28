@@ -16,6 +16,7 @@ import {
   elbowLane,
   elbowLabelPoint,
   fractionAlongPolyline,
+  curvatureOf,
   getCubicControlPoints,
   cubicPoint,
   pointAlongPolyline,
@@ -174,7 +175,7 @@ function hitTestCurvedLine(canvasPoint: Point, linear: LinearElement, tolerance:
   }));
 
   if (pts.length === 2) {
-    const [p0, cp1, cp2, p3] = getCubicControlPoints(pts[0], pts[1], 0.5);
+    const [p0, cp1, cp2, p3] = getCubicControlPoints(pts[0], pts[1], curvatureOf(linear));
     const SAMPLES = 20;
     let prevPt = p0;
     for (let i = 1; i <= SAMPLES; i++) {
@@ -334,7 +335,11 @@ export function computeElbowPoints(
 /** A two-point curved connector's arc (local coordinates), as drawn. */
 function curveOf(el: LinearElement): [Point, Point, Point, Point] {
   const [a, b] = el.points;
-  return getCubicControlPoints({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, 0.5);
+  return getCubicControlPoints(
+    { x: a[0], y: a[1] },
+    { x: b[0], y: b[1] },
+    curvatureOf(el),
+  );
 }
 
 /**

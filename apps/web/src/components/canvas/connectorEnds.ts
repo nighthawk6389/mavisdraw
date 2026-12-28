@@ -18,13 +18,20 @@ import {
   type CellRef,
 } from '@mavisdraw/math';
 import {
+  acrossOwnTables,
   anchorHolds,
   anchoredPoint,
   attachEnd,
   reglueArrowEndpoints,
 } from '../../stores/elementBindings';
 import { isDotAnchor, outlineSpot } from '../../stores/shapeOutline';
-import { followedBinding, inMiddle } from '../../stores/trackBindings';
+import {
+  besideEachOther,
+  followedBinding,
+  inMiddle,
+  onSide,
+  sharedSide,
+} from '../../stores/trackBindings';
 import {
   ANCHOR_DOT_OFFSET_PX,
   findBindingTarget,
@@ -170,15 +177,29 @@ export function trackJoined(target: EndTarget, toward: Point | null): TrackBindi
   return trackTowards(element, cell, toward && fromCorner(element, toward));
 }
 
+/** Whether an end is at another row of the table that the connector's other end is at. */
+export function atOtherRow(other: EndTarget | ConnectorBinding, end: EndTarget): boolean {
+  const id = 'elementId' in other ? other.elementId : other.element.id;
+  const track = trackJoined(end, null);
+  return (
+    id === end.element.id &&
+    other.track?.axis === 'row' &&
+    track?.axis === 'row' &&
+    track.id !== other.track.id
+  );
+}
+
 /** The target as a connector stores it, `toward` where the connector goes from there. */
 function bindingTo(
   target: EndTarget | ConnectorBinding,
   toward: Point,
   straight: boolean,
+  /** Joins the row it's in, wherever it comes from. */
+  byRow = false,
 ): ConnectorBinding {
   if ('elementId' in target) return target;
   const { element, gap, anchor } = target;
-  const track = trackJoined(target, toward);
+  const track = trackJoined(target, byRow ? null : toward);
   const to = { elementId: element.id, gap, ...(track && { track }) };
   if (!anchor) return followedBinding(element, to, toward);
   const binding: ConnectorBinding = { ...to, anchor };
@@ -210,6 +231,10 @@ export function asSettled(target: EndTarget, binding: ConnectorBinding | null): 
     ...(cell && { cell }),
   };
 }
+
+/** Drawn as one straight line. */
+const straightOnly = ({ routingMode, points }: LinearElement) =>
+  routingMode === 'straight' && points.length === 2;
 
 /**
  * A connector as it will be once let go: attached to `start` and `end`, its
@@ -248,12 +273,35 @@ export function settledConnector(
     const [x, y] = linear.points[straight ? neighbour : far];
     return { x: linear.x + x, y: linear.y + y };
   };
-  if (end) {
-    attachEnd(next, linear.id, 'end', bindingTo(end, towards(start, last - 1, 0), straight));
+  let to = end && bindingTo(end, towards(start, last - 1, 0), straight);
+  let from = start && bindingTo(start, towards(end, 1, last), straight);
+  // From a row of one table into another: to the row it's dropped in there
+  if (from?.track?.axis === 'row' && to?.track?.axis === 'column') {
+    to = bindingTo(end!, towards(start, last - 1, 0), straight, true);
+  } else if (to?.track?.axis === 'row' && from?.track?.axis === 'column') {
+    from = bindingTo(start!, towards(end, 1, last), straight, true);
   }
-  if (start) {
-    attachEnd(next, linear.id, 'start', bindingTo(start, towards(end, 1, last), straight));
+  if (from && to && sharedSide(next, from, to)) {
+    // Rows of tables above each other: an end put on a side stays there, and
+    // the other one comes to that side as well unless it was put elsewhere
+    const [put, putTo] = [start, end].map(
+      (target) => target && 'element' in target && target.anchor,
+    );
+    if (put && putTo) to = { ...to, fixed: true };
+    else if (put) to = onSide(next, to, anchorSide(from.anchor!));
+    else if (putTo) from = onSide(next, from, anchorSide(to.anchor!));
   }
+  if (from && to && besideEachOther(from, to)) {
+    // (Neither has to be held there: they're both on the side that's open)
+    [from, to] = [from, to].map(({ fixed: _, ...binding }) => binding);
+    // A straight line beside a table goes into it, or is on its edge: around it instead
+    const spots = [from, to].map((b) => anchoredPoint(next.get(b.elementId)!, b.anchor!, b.gap));
+    if (straightOnly(linear) && acrossOwnTables(next, from, to, spots)) {
+      next.set(linear.id, { ...loose, routingMode: 'elbow' });
+    }
+  }
+  if (to) attachEnd(next, linear.id, 'end', to);
+  if (from) attachEnd(next, linear.id, 'start', from);
   reglueArrowEndpoints(next, linear.id);
   return next.get(linear.id) as LinearElement;
 }

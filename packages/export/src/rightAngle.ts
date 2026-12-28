@@ -5,6 +5,7 @@ import {
   openSides,
   routeElbow,
   sideMidpoint,
+  sideOfBoth,
   trackAnchor,
   type ConnectionSide,
   type Grid,
@@ -74,12 +75,33 @@ export function rightAngleEnds(
 }> {
   const byId = new Map(boxes.map((b) => [b.id, b] as const));
   const centre = (b: LaidBox) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  /** The side of a table that fewer of its connectors to others leave from. */
+  const freeSide = (id: string, axis: 'row' | 'column'): ConnectionSide => {
+    const table = centre(byId.get(id)!);
+    let after = 0;
+    for (const { from, to } of connectors) {
+      if (from === to || (from !== id && to !== id)) continue;
+      const other = centre(byId.get(from === id ? to : from)!);
+      after += Math.sign(axis === 'row' ? other.x - table.x : other.y - table.y);
+    }
+    if (axis === 'row') return after > 0 ? 'left' : 'right';
+    return after > 0 ? 'top' : 'bottom';
+  };
   const sides = connectors.map((c) => {
     const from = byId.get(c.from)!;
     const to = byId.get(c.to)!;
     const [leaving, arriving] = openSides(from, to, boxes);
-    const start = trackEnd(from, c.fromTrack, leaving, to);
-    const end = trackEnd(to, c.toTrack, arriving, from);
+    let start = trackEnd(from, c.fromTrack, leaving, to);
+    let end = trackEnd(to, c.toTrack, arriving, from);
+    // Between rows of tables above each other (or of one), on the same side of both
+    const axis = c.fromTrack?.axis;
+    if (axis && c.toTrack?.axis === axis && start.anchor && end.anchor) {
+      const side = from === to ? freeSide(c.from, axis) : sideOfBoth(from, to, axis);
+      if (side) {
+        start = trackEnd(from, c.fromTrack, side, to);
+        end = trackEnd(to, c.toTrack, side, from);
+      }
+    }
     return {
       fromSide: start.side,
       toSide: end.side,

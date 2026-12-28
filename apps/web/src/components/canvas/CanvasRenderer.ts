@@ -74,6 +74,7 @@ import { keepInDark } from '../../editor/darkCanvas';
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import {
   arrowheadParts,
+  curvatureOf,
   getCubicControlPoints,
   routeEnds,
   smoothCurveSegments,
@@ -1613,7 +1614,7 @@ export class CanvasRenderer {
     if (points.length === 2) {
       const start: Point = { x: points[0][0], y: points[0][1] };
       const end: Point = { x: points[1][0], y: points[1][1] };
-      const [, cp1, cp2] = getCubicControlPoints(start, end, 0.5);
+      const [, cp1, cp2] = getCubicControlPoints(start, end, curvatureOf(element));
 
       if (renderMode === 'sketchy') {
         this.drawRoughShape(ctx, () => {
@@ -1760,7 +1761,7 @@ export class CanvasRenderer {
   private renderArrowheads(ctx: CanvasRenderingContext2D, element: LinearElement): void {
     const { points, strokeColor, strokeWidth, routingMode } = element;
     const route = routingMode === 'elbow' ? this.getElbowPointsForElement(element) : points;
-    const ends = routeEnds(route, routingMode === 'curved');
+    const ends = routeEnds(route, routingMode === 'curved' && curvatureOf(element));
     if (!ends) return;
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = strokeWidth;

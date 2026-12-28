@@ -78,6 +78,7 @@ import type { WheelIntent } from './wheel';
 import {
   asSettled,
   atDot,
+  atOtherRow,
   endTargetAt,
   settledConnector,
   surrounds,
@@ -3050,6 +3051,7 @@ export class InteractionManager {
     const own = this.endTarget(p, new Set([draft.id]));
     const onStart = own?.element.id === start.element.id;
     if (!onStart) this.leftStart = true;
+    if (own && atOtherRow(start, own)) return { start, end: own };
     if (onStart && !(this.leftStart && own.anchor && start.anchor)) {
       const over = !!outlineSpot(start.element, p)?.inside;
       // Drawn within the shape so far: a line in a box, not one leaving it
@@ -3093,8 +3095,10 @@ export class InteractionManager {
     const index = atStart ? 0 : original.points.length - 1;
     const other = atStart ? original.endBinding : original.startBinding;
     let target = this.endTarget(pointer, new Set([arrow.id]));
-    // Not back onto the shape at its other end, unless to a spot on its edge
-    if (target && !target.anchor && target.element.id === other?.elementId) target = null;
+    // Not back onto the shape at its other end, unless to a spot on its edge (or another row)
+    if (target && !target.anchor && target.element.id === other?.elementId) {
+      if (!atOtherRow(other, target)) target = null;
+    }
     const at = target ? pointer : this.snapConnectorPoint(pointer, original, index);
     if (target) this.currentSmartGuides = [];
     this.draftEnd = target;
@@ -3111,6 +3115,8 @@ export class InteractionManager {
       points: settled.points,
       startBinding: settled.startBinding,
       endBinding: settled.endBinding,
+      // (Between two rows of one table it gets corners)
+      ...(settled.routingMode !== arrow.routingMode && { routingMode: settled.routingMode }),
       // One the app routes goes on being routed
       ...(original.autoRoute && { routingMode: settled.routingMode, autoRoute: true }),
     } as Partial<LinearElement>);

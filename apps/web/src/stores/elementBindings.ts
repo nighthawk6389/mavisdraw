@@ -27,7 +27,7 @@ import {
   stencilInsets,
 } from '@mavisdraw/export/library';
 import { wrappedTextSize } from '../utils/textLayout';
-import { followTracks, inMiddle } from './trackBindings';
+import { besideEachOther, followTracks, inMiddle } from './trackBindings';
 import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from './shapeOutline';
 
 /**
@@ -822,7 +822,7 @@ function glueEndpoints(
     // Attached at a fixed point (a connection dot): it stays there, while
     // that side faces where the connector goes
     const toward = { x: arrow.x + other[0], y: arrow.y + other[1] };
-    if (binding.anchor && pinHolds(target, binding, toward, true)) {
+    if (binding.anchor && (beside || pinHolds(target, binding, toward, true))) {
       const at = anchoredPoint(target, binding.anchor, binding.gap);
       setPoint(index, at.x, at.y);
       return;
@@ -830,6 +830,8 @@ function glueEndpoints(
     const edge = getBindingEdgePoint(target, arrow.x + other[0], arrow.y + other[1], binding.gap);
     setPoint(index, edge.x, edge.y);
   };
+  // Between two rows on the same side of their tables: it says which those are
+  const beside = besideEachOther(arrow.startBinding, arrow.endBinding);
   const last = points.length - 1;
   const start = arrow.startBinding ? targetFor(arrow.startBinding.elementId) : null;
   const end = arrow.endBinding ? targetFor(arrow.endBinding.elementId) : null;
@@ -924,7 +926,12 @@ function glueEndpoints(
     if (s && e) {
       setPoint(0, s.x, s.y);
       setPoint(last, e.x, e.y);
-    } else if ((start || end) && isFloatingStraight(arrow) && (rest = restingEnds(next, arrow))) {
+    } else if (
+      (start || end) &&
+      !beside &&
+      isFloatingStraight(arrow) &&
+      (rest = restingEnds(next, arrow))
+    ) {
       // Both ends face each other, whichever of the shapes moved
       setPoint(0, rest[0].x, rest[0].y);
       setPoint(last, rest[1].x, rest[1].y);
@@ -940,6 +947,26 @@ function glueEndpoints(
     next.set(arrow.id, updated);
     syncConnectorLabels(next, updated);
   }
+}
+
+/**
+ * Whether the straight way between two ends would go across a table one of
+ * them is at a row of: into it, or (between two rows of one) along its edge.
+ */
+export function acrossOwnTables(
+  elements: ReadonlyMap<string, MavisElement>,
+  start: ConnectorBinding,
+  end: ConnectorBinding,
+  [p, q]: Point[],
+): boolean {
+  if (start.elementId === end.elementId) return true;
+  return [start, end].some(({ track, elementId }) => {
+    const el = track && elements.get(elementId);
+    if (!el) return false;
+    const { x, y, width, height } = el;
+    const inner = { width: Math.max(0, width - 6), height: Math.max(0, height - 6) };
+    return segmentCrossesRect(p, q, { x: x + 3, y: y + 3, ...inner });
+  });
 }
 
 /**
@@ -996,8 +1023,9 @@ function rerouteAround(
     endTowards(from, startBinding, centre(to)),
     endTowards(to, endBinding, centre(from)),
   ];
-  let blocked = false;
+  let blocked = acrossOwnTables(next, startBinding, endBinding, straight);
   for (const el of next.values()) {
+    if (blocked) break;
     if (el.id === from.id || el.id === to.id || el.diagramId !== arrow.diagramId) continue;
     // Not a box drawn around either end
     if (!isElbowObstacle(el) || holds(el, centre(from)) || holds(el, centre(to))) continue;

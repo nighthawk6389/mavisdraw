@@ -11,6 +11,9 @@ export * from './richText.js';
 export * from './frames.js';
 export * from './tableLayout.js';
 export {
+  boxAround,
+  boxOn,
+  type Box,
   contentsOf,
   frameOfEach,
   isHolder,

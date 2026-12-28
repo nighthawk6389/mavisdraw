@@ -218,6 +218,36 @@ describe('tables in draw.io files', () => {
     expect(got).toHaveLength(3);
   });
 
+  it('keep a row that points to another of theirs, both ways', () => {
+    const [, first, last] = tableLayout(table).rows;
+    const end = (row: string, y: number) =>
+      ({ elementId: 't', gap: 4, anchor: [0, y], track: { axis: 'row', id: row, along: 0.5 } }) as LinearElement['startBinding']; // prettier-ignore
+    const own = {
+      ...table,
+      id: 'own',
+      type: 'arrow',
+      x: table.x,
+      y: table.y,
+      boundElements: [],
+      points: [[0, 0], [0, -10]], // prettier-ignore
+      routingMode: 'elbow',
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+      startBinding: end(last.id, 0.9),
+      endBinding: end(first.id, 0.5),
+    } as unknown as LinearElement;
+    const { elements: back } = importFromDrawio(
+      exportToDrawio([diagram], new Map([['d', [table, own]]])),
+    );
+    const rows = tableLayout(tableIn(back)).rows;
+    const { startBinding, endBinding, routingMode } = back.find((el) => el.type === 'arrow') as LinearElement; // prettier-ignore
+    expect(startBinding).toMatchObject({ track: { id: rows[2].id } });
+    expect(endBinding).toMatchObject({ track: { id: rows[1].id } });
+    expect([startBinding!.anchor![0], endBinding!.anchor![0]]).toEqual([0, 0]);
+    expect(startBinding!.elementId).toBe(endBinding!.elementId);
+    expect(routingMode).toBe('elbow');
+  });
+
   it('keep merged cells, both ways, as draw.io has them', () => {
     // "Checkout" over two rows; a note under both columns
     const cells = {

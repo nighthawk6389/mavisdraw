@@ -45,6 +45,7 @@ import {
   type TextFormat,
   smoothCurveSegments,
   arrowheadParts,
+  curvatureOf,
   getCubicControlPoints,
   routeEnds,
   type ElbowBox,
@@ -532,7 +533,7 @@ function linear(el: LinearElement, ctx: Ctx): string {
   let body: string;
   if (el.routingMode === 'curved' && pts.length === 2) {
     const [[sx, sy], [ex, ey]] = pts;
-    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, 0.5);
+    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, curvatureOf(el));
     body = ctx.sketchy
       ? roughPaths(
           ctx,
@@ -586,7 +587,7 @@ function linear(el: LinearElement, ctx: Ctx): string {
 
 /** The heads at a connector's ends, exactly as the canvas draws them. */
 function arrowheads(el: LinearElement, route: [number, number][], ctx: Ctx): string {
-  const ends = routeEnds(route, el.routingMode === 'curved');
+  const ends = routeEnds(route, el.routingMode === 'curved' && curvatureOf(el));
   if (!ends) return '';
   const color = strokeOf(el, ctx);
   const width = num(el.strokeWidth);
@@ -708,7 +709,7 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   const t = Math.min(1, Math.max(0, el.labelPosition === undefined ? 0.5 : num(el.labelPosition)));
   if (el.routingMode === 'curved' && el.points.length === 2) {
     const [[sx, sy], [ex, ey]] = el.points.map(([x, y]) => [num(x), num(y)]);
-    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, 0.5);
+    const [, c1, c2] = getCubicControlPoints({ x: sx, y: sy }, { x: ex, y: ey }, curvatureOf(el));
     // On the Bézier it's drawn as
     const u = 1 - t;
     const at = (a: number, b: number, c: number, d: number) =>
