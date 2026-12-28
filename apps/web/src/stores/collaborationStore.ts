@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import * as Y from 'yjs';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
-import { useElementsStore, applyRemoteChanges } from './elementsStore';
-import { diffElementMaps } from './history';
+import { useElementsStore, applyRemoteChanges, tableGridFor } from './elementsStore';
+import { diffElementMaps, withOwnChanges } from './history';
 import { docVersion, readElement, writeElement } from '../collab/ydocElements';
 import { useCommentsStore } from './commentsStore';
 import { useProposalsStore } from './proposalsStore';
@@ -13,6 +13,7 @@ import { useDiagramStore } from './diagramStore';
 import { refreshDiagramList } from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
 import { useNotificationStore } from './notificationStore';
+import { fitTable } from '../utils/tableFit';
 
 /** True while remote changes are being written into the store (no echo back). */
 let applyingRemote = false;
@@ -61,6 +62,7 @@ import { toast } from './toastStore';
 import { navigate } from '../routing';
 import type { LinearElement, MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
 import { stencilById } from '@mavisdraw/export/library';
+import { isTable, newGrid } from '@mavisdraw/math';
 import { personColor } from '../utils/personColor';
 
 /**
@@ -165,8 +167,15 @@ const DRAWN_TYPES = new Set([
   'line',
   'freedraw',
   'frame',
+  'table',
 ]);
 const MAX_DRAWING_POINTS = 2000;
+
+function drawnGrid(width: number, height: number) {
+  let n = 0;
+  const grid = tableGridFor(width, height);
+  return newGrid(() => `n${n++}`, grid, grid);
+}
 
 /**
  * Someone's shape in the making, as they sent it: kept only if it's a shape
@@ -207,6 +216,8 @@ export function drawingFrom(value: unknown): MavisElement | null {
     // A pattern or a sticky note; one we don't know is a box
     stencil: stencilById(v.stencil)?.id ?? null,
     points: points ?? [],
+    // (Its rows and columns follow from its size)
+    ...(v.type === 'table' ? drawnGrid(v.width as number, v.height as number) : {}),
     startBinding: null,
     endBinding: null,
     routingMode: str(v.routingMode, 'straight'),
@@ -612,8 +623,14 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
             const next = new Map(state.elements);
             for (const id of changed) {
               const element = readElement(elementsMap.get(id));
-              if (element) next.set(id, element);
-              else next.delete(id);
+              if (!element) {
+                next.delete(id);
+                continue;
+              }
+              // What we did to it and haven't sent yet stays, where they didn't
+              const merged = withOwnChanges(element, pending.get(id), next.get(id));
+              // (Two people's words in one row: as high as the longer)
+              next.set(id, isTable(merged) ? fitTable(merged, true) : merged);
             }
             return { elements: next };
           }),

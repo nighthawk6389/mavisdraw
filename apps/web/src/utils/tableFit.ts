@@ -1,0 +1,146 @@
+import type { MavisElement, TableCell, TableElement, TextElement } from '@mavisdraw/types';
+import {
+  cellChange,
+  cellKey,
+  cellText,
+  changeCells,
+  isTable,
+  parseCellTextId,
+  scaleTable,
+  settledTable,
+  TABLE,
+  tableLayout,
+  type CellRef,
+} from '@mavisdraw/math';
+import { wrappedTextHeight, wrappedTextSize } from './textLayout';
+
+/**
+ * Tables on this screen: rows as high as their words, and a cell's words
+ * found, and changed, as if they were a text element of their own.
+ */
+
+/** A row's words measured once for each width and font (until a font loads). */
+let heights = new WeakMap<TableCell, Map<string, number>>();
+
+/** A font finished loading: what was measured without it is wrong. */
+export function forgetMeasuredCells(): void {
+  heights = new WeakMap();
+}
+
+/** How high a cell has to be for its words (canvas units). */
+function heightNeeded(table: TableElement, cell: CellRef): number {
+  const content = table.cells?.[cellKey(cell.row, cell.column)];
+  const text = content?.text ? cellText(table, cell) : null;
+  if (!content || !text) return 0;
+  const key = `${text.width}|${text.fontSize}|${text.fontFamily}`;
+  let known = heights.get(content);
+  if (!known) heights.set(content, (known = new Map()));
+  let height = known.get(key);
+  if (height === undefined) {
+    const { fontSize, fontFamily, lineHeight, runs } = text;
+    height = wrappedTextHeight(text.text, text.width, fontSize, fontFamily, lineHeight, runs);
+    known.set(key, height);
+  }
+  return height + 2 * TABLE.padY;
+}
+
+/**
+ * The table with every row as high as its words need, and no higher than it
+ * was set to. `growOnly`: rows only grow (someone else's screen, or fonts,
+ * may have made them higher than they'd be here).
+ */
+export function fitTable(table: TableElement, growOnly = false): TableElement {
+  const { rows, columns } = tableLayout(table);
+  let fitted = table.rows;
+  for (const { id, size } of rows) {
+    const track = table.rows[id];
+    let need = typeof track.min === 'number' ? track.min : TABLE.minRow;
+    for (const { id: column } of columns) {
+      need = Math.max(need, heightNeeded(table, { row: id, column }));
+    }
+    if (growOnly ? need > size + 1 : Math.abs(need - size) > 0.01)
+      fitted = { ...fitted, [id]: { ...track, size: need } };
+  }
+  return settledTable(fitted === table.rows ? table : { ...table, rows: fitted });
+}
+
+/** How wide a column has to be for its longest line, within reason. */
+export function widthNeeded(table: TableElement, column: string): number {
+  let width = 0;
+  for (const { id: row } of tableLayout(table).rows) {
+    const text = cellText(table, { row, column });
+    if (!text?.text) continue;
+    const { fontSize, fontFamily, lineHeight, runs } = text;
+    const { width: own } = wrappedTextSize(text.text, 480, fontSize, fontFamily, lineHeight, runs);
+    width = Math.max(width, own);
+  }
+  // (A little more than measured, so rounding never wraps the last word)
+  return width ? Math.ceil(width) + 2 * TABLE.padX + 2 : TABLE.column;
+}
+
+/** What a change to one element leaves it as; a table with its size and rows in step. */
+export function fittingTable(before: MavisElement, after: MavisElement): MavisElement {
+  if (!isTable(before) || !isTable(after)) return after;
+  let next = after.angle ? { ...after, angle: 0 } : after;
+  const redrawn = next.rows !== before.rows || next.columns !== before.columns;
+  // Given a size: its rows and columns share it
+  if (!redrawn && (next.width !== before.width || next.height !== before.height)) {
+    next = { ...next, ...scaleTable(before, next.width, next.height) };
+  }
+  const same =
+    next.rows === before.rows &&
+    next.columns === before.columns &&
+    next.cells === before.cells &&
+    next.fontSize === before.fontSize &&
+    next.fontFamily === before.fontFamily;
+  return same ? next : fitTable(next);
+}
+
+interface Update {
+  id: string;
+  changes: Partial<MavisElement>;
+}
+
+/** Changes to cells' words as changes to their tables (all of one table's in one). */
+export function intoTables(
+  elements: ReadonlyMap<string, MavisElement>,
+  updates: readonly Update[],
+): Update[] {
+  const cells = new Map<string, Record<string, Partial<TableCell>>>();
+  const others: Update[] = [];
+  for (const update of updates) {
+    const at = parseCellTextId(update.id);
+    if (!at) {
+      others.push(update);
+      continue;
+    }
+    const key = cellKey(at.cell.row, at.cell.column);
+    const known = cells.get(at.tableId) ?? {};
+    const change = cellChange(update.changes as Partial<TextElement>);
+    cells.set(at.tableId, { ...known, [key]: { ...known[key], ...change } });
+  }
+  if (cells.size === 0) return others;
+  for (const [id, changes] of cells) {
+    const table = elements.get(id);
+    if (!isTable(table)) continue;
+    const at = others.findIndex((u) => u.id === id);
+    const own = at < 0 ? {} : others[at].changes;
+    const now = { ...table, ...own } as TableElement;
+    const update = { id, changes: { ...own, ...changeCells(now, changes) } };
+    if (at < 0) others.push(update);
+    else others[at] = update;
+  }
+  return others;
+}
+
+/** The text with this id: an element, or a cell's words. */
+export function textById(
+  elements: ReadonlyMap<string, MavisElement>,
+  id: string,
+): TextElement | null {
+  const el = elements.get(id);
+  if (el) return el.type === 'text' ? el : null;
+  const at = parseCellTextId(id);
+  const table = at && elements.get(at.tableId);
+  return at && isTable(table) ? cellText(table, at.cell) : null;
+}

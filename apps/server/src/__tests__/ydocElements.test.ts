@@ -181,4 +181,48 @@ describe('patchElements (server-side edits, e.g. a rename)', () => {
     expect(byId(peer).t1).toMatchObject({ text: 'Core API', version: 5, x: 0, type: 'rectangle' });
     expect(byId(peer).t2).not.toHaveProperty('text');
   });
+
+  it('merges a table cell by cell and row by row', () => {
+    const table = (extra: Record<string, unknown> = {}) =>
+      el('t', {
+        type: 'table',
+        rows: { r1: { at: 0, size: 40 } },
+        cells: { 'r1:c1': { text: 'a' }, 'r1:c2': { text: 'b' } },
+        ...extra,
+      });
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    seedElements(a, [table()]);
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    writeElement(
+      a.getMap('elements'),
+      table({ version: 2, cells: { 'r1:c1': { text: 'A' }, 'r1:c2': { text: 'b' } } }),
+    );
+    writeElement(
+      b.getMap('elements'),
+      table({
+        version: 2,
+        rows: { r1: { at: 0, size: 40 }, r2: { at: 1, size: 40 } },
+        cells: { 'r1:c1': { text: 'a' } },
+      }),
+    );
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    expect(byId(a).t).toEqual(byId(b).t);
+    expect(byId(a).t).toMatchObject({ rows: { r2: { at: 1 } }, cells: { 'r1:c1': { text: 'A' } } });
+    expect((byId(a).t.cells as Record<string, unknown>)['r1:c2']).toBeUndefined();
+  });
+
+  it('keeps a table whole through a save, a restore and the database', () => {
+    const parts = { cells: { 'r1:c1': { text: 'a' } }, rows: { r1: { at: 0, size: 40 } } };
+    const table = el('t', parts);
+    const doc = new Y.Doc();
+    seedElements(doc, [table]);
+    expect(mergeElements(doc, [{ ...table, version: 2, cells: {} }]).written).toBe(1);
+    expect(byId(doc).t.cells).toEqual({});
+    replaceElements(doc, [table]);
+    const copy = new Y.Doc();
+    applyState(copy, encodeState(doc));
+    expect(byId(copy).t).toMatchObject(parts);
+  });
 });

@@ -1,4 +1,5 @@
 import type { MavisElement } from '@mavisdraw/types';
+import { KEYED_FIELDS, settledTable } from '@mavisdraw/math';
 
 /**
  * Patch-based undo history.
@@ -169,24 +170,67 @@ export function applyValues(
       continue;
     }
 
-    const cur = current as unknown as Record<string, unknown>;
-    const from = mine as unknown as Record<string, unknown>;
-    const to = value as unknown as Record<string, unknown>;
-    const merged: Record<string, unknown> = { ...cur };
-    let changed = false;
-    for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
-      if (IGNORED_KEYS.has(key)) continue;
-      // Only properties this step actually changed…
-      if (sameValue(from[key], to[key])) continue;
-      // …and only if nobody has changed them since
-      if (!sameValue(cur[key], from[key])) continue;
-      if (to[key] === undefined) delete merged[key];
-      else merged[key] = to[key];
-      changed = true;
-    }
-    if (!changed) continue;
+    const merged = threeWay(asRecord(current), asRecord(mine), asRecord(value));
+    if (!merged) continue;
     merged.version = current.version + 1;
     merged.updatedAt = now;
-    next.set(id, merged as unknown as MavisElement);
+    // (A table's rows may be some of theirs and some of ours: as high as all of them)
+    next.set(id, settledTable(merged as unknown as MavisElement));
   }
+}
+
+const asRecord = (value: unknown) => value as Record<string, unknown>;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** `cur` with what changed between `from` and `to`, but for what changed since `from`; null: nothing. */
+function threeWay(
+  cur: Record<string, unknown>,
+  from: Record<string, unknown>,
+  to: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const merged: Record<string, unknown> = { ...cur };
+  let changed = false;
+  for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (IGNORED_KEYS.has(key)) continue;
+    // Only properties this step actually changed…
+    if (sameValue(from[key], to[key])) continue;
+    // (A table's cells, rows and columns one by one: they're shared that way)
+    if (KEYED_FIELDS.has(key) && [cur[key], from[key], to[key]].every(isRecord)) {
+      const entries = threeWay(asRecord(cur[key]), asRecord(from[key]), asRecord(to[key]));
+      if (!entries) continue;
+      merged[key] = entries;
+      changed = true;
+      continue;
+    }
+    // …and only if nobody has changed them since
+    if (!sameValue(cur[key], from[key])) continue;
+    if (to[key] === undefined) delete merged[key];
+    else merged[key] = to[key];
+    changed = true;
+  }
+  return changed ? merged : null;
+}
+
+const BOX = ['x', 'y', 'width', 'height'] as const;
+
+/**
+ * A teammate's newer copy of an element, with our own changes on top that
+ * they haven't been sent yet: made to properties (or a table's cells) that
+ * they left alone.
+ */
+export function withOwnChanges(
+  theirs: MavisElement,
+  before: MavisElement | undefined,
+  ours: MavisElement | undefined,
+): MavisElement {
+  if (!before || !ours || theirs.isDeleted) return theirs;
+  const mine = { ...asRecord(ours) };
+  // Where it is and how big is one value: theirs, once they've moved it
+  if (BOX.some((k) => theirs[k] !== before[k])) for (const k of BOX) mine[k] = before[k];
+  const merged = threeWay(asRecord(theirs), asRecord(before), mine);
+  if (!merged) return theirs;
+  merged.version = Math.max(theirs.version, ours.version) + 1;
+  merged.updatedAt = Date.now();
+  return settledTable(merged as unknown as MavisElement);
 }

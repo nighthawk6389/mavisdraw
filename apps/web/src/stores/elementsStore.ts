@@ -15,9 +15,18 @@ import type {
   ImageElement,
   PortalElement,
   FrameElement,
+  TableElement,
   Point,
 } from '@mavisdraw/types';
-import { FRAME_STROKE, compareFrames, isFrame, withFrameContents } from '@mavisdraw/math';
+import {
+  FRAME_STROKE,
+  TABLE,
+  compareFrames,
+  isFrame,
+  newGrid,
+  withFrameContents,
+} from '@mavisdraw/math';
+import { fittingTable, intoTables, textById } from '../utils/tableFit';
 import { nextFrameName } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
@@ -225,6 +234,7 @@ interface ElementsState {
   updateElementsSilent: (updates: { id: string; changes: Partial<MavisElement> }[]) => void;
 
   // Query
+  /** An element, or (by its text's id) a table cell's words. */
   getElementById: (id: string) => MavisElement | undefined;
   getElementsByDiagram: (diagramId: string) => MavisElement[];
   getVisibleElements: (diagramId: string) => MavisElement[];
@@ -376,12 +386,12 @@ function applyElementUpdate(
     const current = next.get(id);
     if (!current) return prev;
 
-    const merged = {
+    const merged = fittingTable(current, {
       ...current,
       ...handEdited(current, updates),
       version: current.version + 1,
       updatedAt: Date.now(),
-    } as MavisElement;
+    } as MavisElement);
 
     // Keep bound text inside its container (connector labels re-centre instead)
     let containerToSync: string | null = null;
@@ -466,6 +476,21 @@ function moveUnits(
   });
 }
 
+/** The rows and columns of a table drawn this large: near their usual size, filling it. */
+export function tableGridFor(
+  width: number,
+  height: number,
+): { rows: number; columns: number; rowSize: number; columnSize: number } {
+  const columns = Math.min(30, Math.max(1, Math.round(width / TABLE.column)));
+  const rows = Math.min(60, Math.max(1, Math.round(height / TABLE.row)));
+  return {
+    rows,
+    columns,
+    rowSize: Math.max(TABLE.minRow, height / rows),
+    columnSize: Math.max(TABLE.minColumn, width / columns),
+  };
+}
+
 export const useElementsStore = create<ElementsState>((set, get) => ({
   elements: new Map<string, MavisElement>(),
   history: [],
@@ -484,18 +509,23 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   updateElement: (id: string, updates: Partial<MavisElement>) => {
     const state = get();
-    if (!state.elements.has(id)) return;
+    // (A cell's words: a change to its table)
+    const [change] = intoTables(state.elements, [{ id, changes: updates }]);
+    if (!change || !state.elements.has(change.id)) return;
     state.pushHistory();
-    applyElementUpdate(set, id, updates);
+    applyElementUpdate(set, change.id, change.changes);
   },
 
   updateElementSilent: (id: string, updates: Partial<MavisElement>) => {
-    if (!get().elements.has(id)) return;
-    applyElementUpdate(set, id, updates);
+    const { elements } = get();
+    const [change] = intoTables(elements, [{ id, changes: updates }]);
+    if (!change || !elements.has(change.id)) return;
+    applyElementUpdate(set, change.id, change.changes);
   },
 
-  updateElementsSilent: (updates: { id: string; changes: Partial<MavisElement> }[]) => {
+  updateElementsSilent: (changes: { id: string; changes: Partial<MavisElement> }[]) => {
     const state = get();
+    const updates = intoTables(state.elements, changes);
     if (!updates.some((u) => state.elements.has(u.id))) return;
     set((prev) => {
       const next = new Map(prev.elements);
@@ -504,12 +534,15 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       for (const { id, changes } of updates) {
         const current = next.get(id);
         if (!current) continue;
-        next.set(id, {
-          ...current,
-          ...handEdited(current, changes),
-          version: current.version + 1,
-          updatedAt: now,
-        } as MavisElement);
+        next.set(
+          id,
+          fittingTable(current, {
+            ...current,
+            ...handEdited(current, changes),
+            version: current.version + 1,
+            updatedAt: now,
+          } as MavisElement),
+        );
         changed.push(id);
       }
       const connectorsWithLabels = new Set<string>();
@@ -546,8 +579,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     });
   },
 
-  updateElements: (updates: { id: string; changes: Partial<MavisElement> }[]) => {
+  updateElements: (changes: { id: string; changes: Partial<MavisElement> }[]) => {
     const state = get();
+    const updates = intoTables(state.elements, changes);
     if (!updates.some((u) => state.elements.has(u.id))) return;
 
     state.pushHistory();
@@ -556,12 +590,15 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       for (const { id, changes } of updates) {
         const current = next.get(id);
         if (current) {
-          next.set(id, {
-            ...current,
-            ...handEdited(current, changes),
-            version: current.version + 1,
-            updatedAt: Date.now(),
-          } as MavisElement);
+          next.set(
+            id,
+            fittingTable(current, {
+              ...current,
+              ...handEdited(current, changes),
+              version: current.version + 1,
+              updatedAt: Date.now(),
+            } as MavisElement),
+          );
         }
       }
       for (const { id } of updates) syncBoundElements(next, id);
@@ -626,7 +663,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
   },
 
   getElementById: (id: string) => {
-    return get().elements.get(id);
+    const { elements } = get();
+    return elements.get(id) ?? textById(elements, id) ?? undefined;
   },
 
   getElementsByDiagram: (diagramId: string) => {
@@ -884,6 +922,23 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           strokeWidth: 1,
           name: nextFrameName(get().elements.values(), diagramId),
         } as FrameElement;
+
+      case 'table': {
+        // As many cells as fit in what was drawn, sharing it evenly
+        const grid = tableGridFor(width, height);
+        return {
+          ...base,
+          ...DEFAULT_STYLE,
+          type: 'table',
+          strokeColor: TABLE.stroke,
+          backgroundColor: TABLE.background,
+          fillStyle: 'solid',
+          strokeWidth: 1,
+          fontSize: TABLE.fontSize,
+          fontFamily: preferredFont(),
+          ...newGrid(() => nanoid(6), grid, grid),
+        } as TableElement;
+      }
 
       default: {
         const _exhaustive: never = type;

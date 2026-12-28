@@ -17,17 +17,47 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/**
+ * A table's rows, columns and cells: each a Y.Map of its own (id → value),
+ * so two people can write in different cells, or each add a row, and both
+ * stay.
+ * (The client's KEYED_FIELDS, @mavisdraw/math)
+ */
+const KEYED_FIELDS: ReadonlySet<string> = new Set(['columns', 'rows', 'cells']);
+
+/** Write one of those: only the entries that changed. */
+function writeKeyed(into: Y.Map<unknown>, field: string, value: Record<string, unknown>): void {
+  const existing = into.get(field);
+  if (!(existing instanceof Y.Map)) {
+    const map = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) map.set(k, v);
+    into.set(field, map);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined && !sameValue(existing.get(k), v)) existing.set(k, v);
+  }
+  for (const k of Array.from(existing.keys())) if (value[k] === undefined) existing.delete(k);
+}
+
+const isKeyed = (field: string, value: unknown): value is Record<string, unknown> =>
+  KEYED_FIELDS.has(field) && !!value && typeof value === 'object' && !Array.isArray(value);
+
 /** Write one element into the map, touching only properties that changed. */
 export function writeElement(elements: Y.Map<unknown>, el: ElementJSON): void {
   const existing = elements.get(el.id);
   if (!(existing instanceof Y.Map)) {
     const map = new Y.Map<unknown>();
-    for (const [k, v] of Object.entries(el)) map.set(k, v);
+    for (const [k, v] of Object.entries(el)) {
+      if (isKeyed(k, v)) writeKeyed(map, k, v);
+      else map.set(k, v);
+    }
     elements.set(el.id, map);
     return;
   }
   for (const [k, v] of Object.entries(el)) {
-    if (!sameValue(existing.get(k), v)) existing.set(k, v);
+    if (isKeyed(k, v)) writeKeyed(existing, k, v);
+    else if (!sameValue(existing.get(k), v)) existing.set(k, v);
   }
   for (const k of Array.from(existing.keys())) {
     if (!(k in el)) existing.delete(k);

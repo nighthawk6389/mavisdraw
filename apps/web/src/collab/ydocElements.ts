@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { MavisElement } from '@mavisdraw/types';
+import { KEYED_FIELDS, settledTable } from '@mavisdraw/math';
 
 /**
  * Client mirror of the server's Y.Doc element helpers
@@ -13,13 +14,40 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/*
+ * A table's rows, columns and cells: each a Y.Map of its own (id → value),
+ * so two people can write in different cells, or each add a row, and both
+ * stay.
+ */
+
+/** Write one of those: only the entries that changed. */
+function writeKeyed(into: Y.Map<unknown>, field: string, value: Record<string, unknown>): void {
+  const existing = into.get(field);
+  if (!(existing instanceof Y.Map)) {
+    const map = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) map.set(k, v);
+    into.set(field, map);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined && !sameValue(existing.get(k), v)) existing.set(k, v);
+  }
+  for (const k of Array.from(existing.keys())) if (value[k] === undefined) existing.delete(k);
+}
+
+const isKeyed = (field: string, value: unknown): value is Record<string, unknown> =>
+  KEYED_FIELDS.has(field) && !!value && typeof value === 'object' && !Array.isArray(value);
+
 const BOX = ['x', 'y', 'width', 'height'];
 
 export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
   const existing = elements.get(el.id);
   if (!(existing instanceof Y.Map)) {
     const map = new Y.Map<unknown>();
-    for (const [k, v] of Object.entries(el)) if (v !== undefined) map.set(k, v);
+    for (const [k, v] of Object.entries(el)) {
+      if (isKeyed(k, v)) writeKeyed(map, k, v);
+      else if (v !== undefined) map.set(k, v);
+    }
     elements.set(el.id, map);
     return;
   }
@@ -32,6 +60,10 @@ export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
   );
   for (const [k, v] of Object.entries(record)) {
     if (v === undefined) continue;
+    if (isKeyed(k, v)) {
+      writeKeyed(existing, k, v);
+      continue;
+    }
     if ((boxChanged && BOX.includes(k)) || !sameValue(existing.get(k), v)) existing.set(k, v);
   }
   for (const k of Array.from(existing.keys())) {
@@ -40,7 +72,8 @@ export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
 }
 
 export function readElement(value: unknown): MavisElement | null {
-  if (value instanceof Y.Map) return value.toJSON() as MavisElement;
+  // (A table two people added rows to is as high as all of them)
+  if (value instanceof Y.Map) return settledTable(value.toJSON() as MavisElement);
   return null;
 }
 

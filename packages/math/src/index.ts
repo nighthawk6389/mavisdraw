@@ -8,5 +8,7 @@ export * from './elbow.js';
 export * from './text.js';
 export * from './richText.js';
 export * from './frames.js';
+export * from './tables.js';
+export * from './tableText.js';
 export * from './links.js';
 export { arrowheadParts, routeEnds, type HeadPart } from './arrowheads.js';

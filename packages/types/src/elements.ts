@@ -11,7 +11,8 @@ export type ElementType =
   | 'text'
   | 'image'
   | 'portal'
-  | 'frame';
+  | 'frame'
+  | 'table';
 
 export type FillStyle = 'solid' | 'hachure' | 'cross-hatch' | 'none';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -317,6 +318,50 @@ export interface FrameElement extends BaseElement {
   name: string;
 }
 
+/** A row or a column of a table. */
+export interface TableTrack {
+  /** Where it comes among the others: any number, the smaller first. */
+  at: number;
+  /** How high (a row) or wide (a column) it is drawn. */
+  size: number;
+  /** A row's height as set by hand: it grows past it when its words need more. */
+  min?: number;
+  /** Titles: drawn on a tint. */
+  header?: boolean;
+}
+
+/** What's in a cell, and how it looks where that isn't as the rest of the table. */
+export interface TableCell {
+  /** Its words, and their format, as in a text (`TextElement`). */
+  text: string;
+  runs?: TextRun[];
+  /** Behind the words; the table's when absent. */
+  backgroundColor?: string;
+  /** Of the words. */
+  strokeColor?: string;
+  fontSize?: number;
+  fontFamily?: FontFamily;
+  textAlign?: TextAlign;
+  verticalAlign?: VerticalAlign;
+}
+
+/**
+ * A table. Rows, columns and cells are kept by id, not by position, and are
+ * shared one by one in a live room (collab/ydocElements.ts): two people can
+ * write in different cells, or each add a row, and both stay. Read it with
+ * `tableLayout` (@mavisdraw/math, tables.ts), which puts them in order.
+ */
+export interface TableElement extends BaseElement {
+  type: 'table';
+  columns: Record<string, TableTrack>;
+  rows: Record<string, TableTrack>;
+  /** By `cellKey(row, column)`; an empty cell that looks like the rest isn't there. */
+  cells: Record<string, TableCell>;
+  /** How cells are written unless they say otherwise. */
+  fontSize: number;
+  fontFamily: FontFamily;
+}
+
 export type MavisElement =
   | RectangleElement
   | EllipseElement
@@ -328,4 +373,5 @@ export type MavisElement =
   | TextElement
   | ImageElement
   | PortalElement
-  | FrameElement;
+  | FrameElement
+  | TableElement;
