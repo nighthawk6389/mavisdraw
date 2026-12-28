@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { MavisElement, RectangleElement } from '@mavisdraw/types';
+import type { MavisElement, RectangleElement, TableElement } from '@mavisdraw/types';
+import { onCanvas } from '@mavisdraw/math';
 import {
   normalizeAngle,
   resizeRotatedBox,
@@ -261,5 +262,83 @@ describe('rotating with the handle', () => {
     h.mgr.onPointerUp(br.x, br.y + 40);
     expect(h.el('a').width).toBeCloseTo(240);
     expect(h.el('a').angle).toBeCloseTo(90 * DEG);
+  });
+
+  describe('a table', () => {
+    /** Two columns of 100, two rows of 50. */
+    const table = (angle = 0) => {
+      const { roundness: _roundness, ...box } = rect('t', 100, 100, 200, 100, angle);
+      return {
+        ...box,
+        type: 'table',
+        fontSize: 16,
+        fontFamily: 'sans-serif',
+        columns: { a: { at: 0, size: 100 }, b: { at: 1, size: 100 } },
+        rows: { x: { at: 0, size: 50, min: 50 }, y: { at: 1, size: 50, min: 50 } },
+        cells: {},
+      } as TableElement;
+    };
+
+    it('turns with what’s in its cells', () => {
+      const note = { ...rect('note', 220, 160, 40, 30), backgroundColor: '#fff' };
+      const h = harness([table(), note, rect('beside', 400, 100, 40, 30)], ['t']);
+      h.mgr.onPointerDown(handle.x, handle.y, { button: 0, shiftKey: false });
+      const p = rotatePoint(handle, { x: 200, y: 150 }, 90 * DEG);
+      h.mgr.onPointerMove(p.x, p.y);
+      h.mgr.onPointerUp(p.x, p.y);
+      expect(h.el('t').angle).toBeCloseTo(90 * DEG);
+      expect(h.el('note').angle).toBeCloseTo(90 * DEG);
+      // Its middle was 40 right of the table's and 25 below: now 25 left, 40 below
+      expect(h.el('note').x + 20).toBeCloseTo(175);
+      expect(h.el('note').y + 15).toBeCloseTo(190);
+      expect(h.el('beside')).toMatchObject({ x: 400, y: 100, angle: 0 });
+    });
+
+    it.each([
+      ['its right side', [204, 20], [40, 0], [0, 0], [240, 100]],
+      ['its left side', [-4, 20], [-40, 0], [1, 0], [240, 100]],
+      ['its top left corner', [-4, -4], [-40, -20], [1, 1], [240, 120]],
+      ['its bottom side', [60, 104], [0, 20], [0, 0], [200, 120]],
+    ] as const)('turned, resizes by %s; what’s across from it stays', (_, from, by, held, size) => {
+      const was = table(30 * DEG);
+      const h = harness([was], ['t']);
+      const start = onCanvas(was, { x: from[0], y: from[1] });
+      const end = onCanvas(was, { x: from[0] + by[0], y: from[1] + by[1] });
+      h.mgr.onPointerDown(start.x, start.y, { button: 0, shiftKey: false });
+      expect(h.mgr.getMode()).toBe('resizing');
+      h.mgr.onPointerMove(end.x, end.y);
+      h.mgr.onPointerUp(end.x, end.y);
+      const { rows, columns, x, y } = h.el('t') as TableElement;
+      const total = (tracks: TableElement['rows']) =>
+        Object.values(tracks).reduce((sum, { size: s }) => sum + s, 0);
+      const [width, height] = [total(columns), total(rows)];
+      expect([width, height].map(Math.round)).toEqual(size);
+      const now = { ...was, x, y, width, height };
+      const spot = onCanvas(now, { x: width * held[0], y: height * held[1] });
+      const stays = onCanvas(was, { x: 200 * held[0], y: 100 * held[1] });
+      expect(spot.x).toBeCloseTo(stays.x, 6);
+      expect(spot.y).toBeCloseTo(stays.y, 6);
+    });
+
+    it('in its columns’ and rows’ cursors, too', () => {
+      const cursorAt = (angle: number, x: number, y: number) => {
+        const t = table(angle * DEG);
+        const h = harness([t], ['t']);
+        const p = onCanvas(t, { x, y });
+        h.mgr.onPointerMove(p.x, p.y);
+        return h.mgr.getCursor();
+      };
+      expect([0, 45, 90, 135].map((a) => cursorAt(a, 100, 20))).toEqual([
+        'col-resize',
+        'nwse-resize',
+        'row-resize',
+        'nesw-resize',
+      ]);
+      expect([0, 45, 90].map((a) => cursorAt(a, 50, 50))).toEqual([
+        'row-resize',
+        'nesw-resize',
+        'col-resize',
+      ]);
+    });
   });
 });

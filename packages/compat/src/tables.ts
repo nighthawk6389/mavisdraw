@@ -1,5 +1,14 @@
 import type { MavisElement, RectangleElement, TableElement, TextElement } from '@mavisdraw/types';
-import { cellBox, cellFill, cellText, isCovered, isTable, tableLayout } from '@mavisdraw/math';
+import {
+  cellBox,
+  cellFill,
+  cellText,
+  isCovered,
+  isTable,
+  placedOn,
+  TABLE,
+  tableLayout,
+} from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
 
 /**
@@ -19,7 +28,7 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
     y: table.y,
     width,
     height,
-    angle: 0,
+    angle: table.angle ?? 0,
     opacity: table.opacity,
     strokeColor: table.strokeColor,
     backgroundColor: table.backgroundColor,
@@ -56,25 +65,26 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
       const said = text.text.trim() !== '';
       out.push(
         box(id, {
-          ...at,
-          x: table.x + at.x,
-          y: table.y + at.y,
+          ...placedOn(table, at),
           backgroundColor: cellFill(table, cell),
           boundElements: said ? [{ id: `${id}-text`, type: 'text' }] : [],
         }),
       );
-      if (said) out.push(placed({ ...text, id: `${id}-text`, containerId: id, groupIds }));
+      if (!said) continue;
+      const words = { ...text, id: `${id}-text`, containerId: id, groupIds };
+      out.push({ ...words, ...placeOfWords(table, at, text) });
     }
   }
   return out;
 }
 
 /** A cell's words where they're drawn in it, on the lines they wrap onto. */
-function placed(text: TextElement): TextElement {
+function placeOfWords(table: TableElement, at: { x: number; y: number }, text: TextElement) {
   const high = wrappedText(text).split('\n').length * text.fontSize * text.lineHeight;
   const room = Math.max(0, text.height - high);
   const down = text.verticalAlign === 'top' ? 0 : text.verticalAlign === 'bottom' ? room : room / 2;
-  return { ...text, y: text.y + down, height: high };
+  const [x, y] = [at.x + TABLE.padX, at.y + TABLE.padY + down];
+  return placedOn(table, { x, y, width: text.width, height: high });
 }
 
 /**

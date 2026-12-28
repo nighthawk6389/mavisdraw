@@ -1,4 +1,5 @@
 export * from './point.js';
+export * from './turned.js';
 export * from './vector.js';
 export * from './bounds.js';
 export * from './intersection.js';
@@ -14,7 +15,6 @@ export {
   frameOfEach,
   isHolder,
   tableOfEach,
-  turnedBack,
   withContents,
   withoutContents,
 } from './contents.js';

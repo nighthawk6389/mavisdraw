@@ -4,6 +4,7 @@ import {
   cellKey,
   cellText,
   changeCells,
+  heldAt,
   isTable,
   mergedCells,
   parseCellTextId,
@@ -133,7 +134,8 @@ export function widthNeeded(table: TableElement, column: string): number {
 
 /**
  * What a change to one element leaves it as; a table with its size and rows
- * in step, and `room` for the shapes in its cells.
+ * in step, and `room` for the shapes in its cells. A turned one that's only
+ * given a size, or other rows, keeps its top left corner where it is.
  */
 export function fittingTable(
   before: MavisElement,
@@ -141,7 +143,7 @@ export function fittingTable(
   room?: () => CellRoom,
 ): MavisElement {
   if (!isTable(before) || !isTable(after)) return after;
-  let next = after.angle ? { ...after, angle: 0 } : after;
+  let next = after;
   const redrawn = next.rows !== before.rows || next.columns !== before.columns;
   // Given a size: its rows and columns share it
   if (!redrawn && (next.width !== before.width || next.height !== before.height)) {
@@ -153,7 +155,10 @@ export function fittingTable(
     next.cells === before.cells &&
     next.fontSize === before.fontSize &&
     next.fontFamily === before.fontFamily;
-  return same ? next : fitTable(next, { room: room?.() });
+  const fitted = same ? next : fitTable(next, { room: room?.() });
+  if (!fitted.angle || fitted.x !== before.x || fitted.y !== before.y) return fitted;
+  if (fitted.width === before.width && fitted.height === before.height) return fitted;
+  return { ...fitted, ...heldAt(before, fitted) };
 }
 
 interface Update {

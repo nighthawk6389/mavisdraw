@@ -176,7 +176,7 @@ export interface RenderState {
   /** The cells of tables that what's being dragged would go into. */
   cellTargets?: { table: TableElement; cell: CellRef }[];
   /** The cells picked in the selected table, and the one typing goes into. */
-  pickedCells?: { range: Bounds; active: Bounds } | null;
+  pickedCells?: { table: TableElement; range: Bounds; active: Bounds } | null;
   /** The eraser's recent path, canvas coordinates. */
   eraserTrail?: Point[];
   /** The lasso being drawn, canvas coordinates. */
@@ -1208,13 +1208,22 @@ export class CanvasRenderer {
     }
   }
 
+  /** Draws from a table's corner, turned with it. */
+  private ontoPage(ctx: CanvasRenderingContext2D, table: MavisElement): void {
+    const [halfWidth, halfHeight] = [table.width / 2, table.height / 2];
+    ctx.translate(table.x + halfWidth, table.y + halfHeight);
+    ctx.rotate(table.angle ?? 0);
+    ctx.translate(-halfWidth, -halfHeight);
+  }
+
   /** The cells picked in the selected table, and the one that typing goes into. */
   private renderPickedCells(
     ctx: CanvasRenderingContext2D,
-    { range, active }: { range: Bounds; active: Bounds },
+    { table, range, active }: { table: TableElement; range: Bounds; active: Bounds },
     zoom: number,
   ): void {
     ctx.save();
+    this.ontoPage(ctx, table);
     ctx.fillStyle = CanvasRenderer.ACCENT;
     ctx.globalAlpha = 0.1;
     if (range.width > active.width || range.height > active.height) {
@@ -2623,17 +2632,14 @@ export class CanvasRenderer {
     zoom?: number,
   ): void {
     ctx.save();
-    const [cx, cy] = [table.x + table.width / 2, table.y + table.height / 2];
-    ctx.translate(cx, cy);
-    ctx.rotate(table.angle ?? 0);
-    ctx.translate(-cx, -cy);
+    this.ontoPage(ctx, table);
     // (A shape on its way in is drawn beneath this)
     ctx.fillStyle = zoom ? 'rgba(37, 99, 235, 0.06)' : 'rgba(37, 99, 235, 0.14)';
-    ctx.fillRect(table.x + band.x, table.y + band.y, band.width, band.height);
+    ctx.fillRect(band.x, band.y, band.width, band.height);
     if (zoom) {
       ctx.strokeStyle = CanvasRenderer.ACCENT;
       ctx.lineWidth = 2 / zoom;
-      ctx.strokeRect(table.x + band.x, table.y + band.y, band.width, band.height);
+      ctx.strokeRect(band.x, band.y, band.width, band.height);
     }
     ctx.restore();
   }

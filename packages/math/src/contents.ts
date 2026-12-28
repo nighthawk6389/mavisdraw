@@ -1,6 +1,8 @@
 import type { LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
 import { compareFrames, isFrame } from './frames.js';
+import { rotate } from './point.js';
 import { isTable } from './tableLayout.js';
+import { turnedBack } from './turned.js';
 
 /**
  * What holds other shapes: a frame those on it, and a table those in its
@@ -36,12 +38,25 @@ export const boxAround = (a: Box, b: Box): Box => ({
   y1: Math.max(a.y1, b.y1),
 });
 
-/** A spot on the canvas as it is on the page of a turned shape: turned back about its middle. */
-export function turnedBack(el: MavisElement, x: number, y: number): [number, number] {
-  if (!el.angle) return [x, y];
-  const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
-  const [cos, sin] = [Math.cos(-el.angle), Math.sin(-el.angle)];
-  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+/** The box round an element as it's drawn, on the page of a holder (turned back with it). */
+export function boxOn(holder: MavisElement, el: MavisElement): Box {
+  if (!holder.angle && !el.angle) return boxOf(el);
+  const middle = { x: el.x + el.width / 2, y: el.y + el.height / 2 };
+  const spots =
+    isLinear(el) && el.points?.length > 0
+      ? el.points.map(([x, y]) => ({ x: el.x + x, y: el.y + y }))
+      : [0, 1].flatMap((right) =>
+          [0, 1].map((down) => {
+            const corner = { x: el.x + el.width * right, y: el.y + el.height * down };
+            return el.angle ? rotate(corner, middle, el.angle) : corner;
+          }),
+        );
+  return spots
+    .map(({ x, y }): Box => {
+      const [px, py] = turnedBack(holder, x, y);
+      return { x0: px, y0: py, x1: px, y1: py };
+    })
+    .reduce(boxAround);
 }
 
 /**
@@ -52,6 +67,8 @@ export function turnedBack(el: MavisElement, x: number, y: number): [number, num
  */
 export function contentsOf(holder: MavisElement, elements: Iterable<MavisElement>): MavisElement[] {
   const outer = boxOf(holder);
+  /** Everything as it is on its page, should it be turned. */
+  const on = (el: MavisElement) => boxOn(holder, el);
   const inTable = isTable(holder);
   const connectors: LinearElement[] = [];
   const rest: MavisElement[] = [];
@@ -71,16 +88,14 @@ export function contentsOf(holder: MavisElement, elements: Iterable<MavisElement
     const group = el.groupIds?.[0];
     if (group && !holder.groupIds?.includes(group)) {
       const all = groups.get(group);
-      groups.set(group, all ? boxAround(all, boxOf(el)) : boxOf(el));
+      groups.set(group, all ? boxAround(all, on(el)) : on(el));
     }
     if (el.type === 'arrow' || el.type === 'line') connectors.push(el);
     else rest.push(el);
   }
 
-  const contains = (x: number, y: number) => {
-    const [px, py] = turnedBack(holder, x, y);
-    return px >= outer.x0 && px <= outer.x1 && py >= outer.y0 && py <= outer.y1;
-  };
+  const contains = (x: number, y: number) =>
+    x >= outer.x0 && x <= outer.x1 && y >= outer.y0 && y <= outer.y1;
   const area = (b: Box) => (b.x1 - b.x0) * (b.y1 - b.y0);
   /** In it by where its middle is, and small enough to be. */
   const holds = (box: Box) =>
@@ -97,15 +112,16 @@ export function contentsOf(holder: MavisElement, elements: Iterable<MavisElement
     return all && holds(all);
   };
   for (const el of rest) {
-    const box = groups.get(el.groupIds?.[0] ?? '') ?? boxOf(el);
-    const whole = contains(el.x, el.y) && contains(el.x + el.width, el.y + el.height);
+    const own = on(el);
+    const box = groups.get(el.groupIds?.[0] ?? '') ?? own;
+    const whole = contains(own.x0, own.y0) && contains(own.x1, own.y1);
     if (holds(box) && (!isFrame(el) || whole)) take(el);
   }
   for (const el of connectors) {
     const end = (binding: LinearElement['startBinding'], point: [number, number] | undefined) =>
       binding
         ? ids.has(binding.elementId) || (inTable && binding.elementId === holder.id)
-        : !!point && contains(el.x + point[0], el.y + point[1]);
+        : !!point && contains(...turnedBack(holder, el.x + point[0], el.y + point[1]));
     // (One with both its ends on the table is on it, not in it)
     const own = [el.startBinding, el.endBinding].every((b) => b?.elementId === holder.id);
     if (

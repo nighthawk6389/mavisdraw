@@ -49,6 +49,7 @@ import {
   cellText,
   changeCells,
   CONNECTOR_LABEL_WIDTH,
+  fromCorner,
   isTable,
   linkInk,
   parseCellTextId,
@@ -2184,6 +2185,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
               ? 'flex-end'
               : 'flex-start',
         alignItems: onConnector ? 'center' : 'stretch',
+        // Turned as its shape is, about the same middle
+        ...(textEl.angle &&
+          !onConnector && {
+            transform: `rotate(${textEl.angle}rad)`,
+            transformOrigin: `${(textEl.width / 2) * zoom}px ${(textEl.height / 2) * zoom}px`,
+          }),
         pointerEvents: 'none',
         zIndex: 100,
       },
@@ -2360,7 +2367,8 @@ function withoutWords(table: TableElement, cell: CellRef): TableElement {
 function pickCellForMenu(hit: MavisElement | null, at: Point): void {
   const table = openTable();
   if (!table || hit?.id !== table.id) return;
-  const cell = cellAt(table, at.x - table.x, at.y - table.y);
+  const on = fromCorner(table, at);
+  const cell = cellAt(table, on.x, on.y);
   const picked = pickedIn(table);
   if (!cell || (picked?.rows.includes(cell.row) && picked.columns.includes(cell.column))) return;
   pickCell(table, cell);

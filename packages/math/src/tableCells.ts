@@ -10,6 +10,7 @@ import {
   tableLayout,
   type CellRef,
 } from './tableLayout.js';
+import { placedOn } from './turned.js';
 
 /** What's in a table's cells: their words, as texts, and their colours. */
 
@@ -45,15 +46,18 @@ export function cellText(table: TableElement, at: CellRef): TextElement | null {
   const box = cellBox(table, cell);
   if (!box) return null;
   const content: Partial<TableCell> = table.cells?.[cellKey(cell.row, cell.column)] ?? {};
+  const place = placedOn(table, {
+    x: box.x + TABLE.padX,
+    y: box.y + TABLE.padY,
+    width: Math.max(1, box.width - 2 * TABLE.padX),
+    height: Math.max(1, box.height - 2 * TABLE.padY),
+  });
   const text: TextElement = {
     id,
     type: 'text',
     diagramId: table.diagramId,
-    x: table.x + box.x + TABLE.padX,
-    y: table.y + box.y + TABLE.padY,
-    width: Math.max(1, box.width - 2 * TABLE.padX),
-    height: Math.max(1, box.height - 2 * TABLE.padY),
-    angle: 0,
+    ...place,
+    angle: table.angle ?? 0,
     opacity: table.opacity,
     strokeColor: content.strokeColor ?? '#1e1e1e',
     backgroundColor: content.backgroundColor ?? 'transparent',

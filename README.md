@@ -243,7 +243,8 @@ A cell has its own colour, alignment and text formatting. Copy cells from Excel 
 paste them into a table, or onto the canvas for a new one. Two people can fill in one table at once.
 Draw a connector to a row or column (`customer_id` in Orders to `id` in Customers) and it stays there as
 rows come, go and move. Drop a note or any shape in a cell and it's in it: the cell makes room, and the
-shape goes along when the table, its row or its column does.
+shape goes along when the table, its row or its column does. A table turns like any shape, with what's
+in its cells, and works the same turned.
 Tables go to and from draw.io and Markdown, and are drawn in every picture and embed.
 
 ### Architecture shapes, patterns and icons

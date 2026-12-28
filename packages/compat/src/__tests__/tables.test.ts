@@ -5,6 +5,8 @@ import {
   cellBox,
   cellFill,
   hasHeader,
+  onCanvas,
+  placedOn,
   shapesInCells,
   tableLayout,
   tableWords,
@@ -315,6 +317,73 @@ describe('tables in draw.io files', () => {
     ]);
   });
 
+  it('turn as draw.io turns one, with what’s in it, both ways', () => {
+    const angle = Math.PI / 6;
+    const cells = { ...table.cells, 'y:b': { text: 'Both', to: 'z:b' } };
+    const turned = { ...table, cells, angle };
+    const note = {
+      ...base,
+      id: 'note',
+      type: 'rectangle',
+      ...placedOn(turned, { x: 10, y: 50, width: 60, height: 24 }),
+      angle,
+    } as unknown as MavisElement;
+    const arrow = {
+      ...elements[2],
+      endBinding: {
+        elementId: 't',
+        gap: 0,
+        anchor: [0, 0.4839],
+        track: { axis: 'row', id: 'y', along: 0.5 },
+      },
+    } as MavisElement;
+    const xml = exportToDrawio(
+      [diagram],
+      new Map([['d', [elements[0], turned as MavisElement, note, arrow]]]),
+    );
+    const cellOf = (id: string) => {
+      const [, style, x, y] = new RegExp(
+        `<mxCell id="${id}" value="[^"]*" style="([^"]*)"[^>]*>\\s*<mxGeometry x="([^"]+)" y="([^"]+)"`,
+      ).exec(xml)!;
+      return { style, x: Number(x), y: Number(y) };
+    };
+    // Every part is turned, and its middle has gone round that of what it's in
+    for (const id of ['t', 't-x', 't-y-a', 'note']) {
+      expect(cellOf(id).style).toContain('rotation=30;');
+    }
+    const row = cellOf('t-x');
+    const middle = onCanvas(turned, { x: 150, y: 20 });
+    expect(row.x + 150).toBeCloseTo(middle.x - turned.x, 1);
+    expect(row.y + 20).toBeCloseTo(middle.y - turned.y, 1);
+    // (draw.io would have the lines upright: they're the cells' own)
+    expect(cellOf('t').style).toContain('rowLines=0;columnLines=0;');
+    expect(cellOf('t-x-a').style).toMatch(/bottom=1;right=1;/);
+    expect(cellOf('t-y-b').style).toMatch(/bottom=0;right=0;/);
+
+    const got = importFromDrawio(xml).elements;
+    const read = tableIn(got)!;
+    expect(read.angle).toBeCloseTo(angle, 6);
+    expect([read.x, read.y, read.width, read.height]).toEqual([400, 100, 300, 124]);
+    expect(tableWords(read)).toEqual(tableWords(turned));
+    const { rows, columns } = tableLayout(read);
+    const [held] = shapesInCells(read, got);
+    expect(held.cell).toEqual({ row: rows[1].id, column: columns[0].id });
+    expect([held.x, held.y].map(Math.round)).toEqual([10, 10]);
+    const end = (got.find((el) => el.type === 'arrow') as LinearElement).endBinding;
+    expect(end?.track).toEqual({ axis: 'row', id: rows[1].id, along: 0.5 });
+    expect(end?.anchor?.[1]).toBeCloseTo(0.4839, 3);
+  });
+
+  it('stay upright when only their edge is turned, as they’re drawn there', () => {
+    const { elements: got } = drawio(`
+      <mxCell id="t" value="" style="shape=table;startSize=0;rotation=20;" vertex="1" parent="1"><mxGeometry width="200" height="40" as="geometry"/></mxCell>
+      <mxCell id="r" value="" style="shape=tableRow;" vertex="1" parent="t"><mxGeometry width="200" height="40" as="geometry"/></mxCell>
+      <mxCell id="a" value="One" style="" vertex="1" parent="r"><mxGeometry width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="b" value="Two" style="" vertex="1" parent="r"><mxGeometry x="100" width="100" height="40" as="geometry"/></mxCell>`);
+    expect(tableIn(got)).toMatchObject({ angle: 0, width: 200 });
+    expect(tableWords(tableIn(got))).toEqual([['One', 'Two']]);
+  });
+
   it('leave a flowchart drawn in lanes as shapes', () => {
     const { elements: got } = drawio(`
       <mxCell id="t" value="" style="shape=table;startSize=0;childLayout=tableLayout;" vertex="1" parent="1"><mxGeometry width="300" height="100" as="geometry"/></mxCell>
@@ -363,6 +432,21 @@ describe('tables in apps without them', () => {
       'Takes the order',
       'Takes the\norder and\ncharges',
     ]);
+  });
+
+  it('have every box turned about the table’s middle, when it’s turned', () => {
+    const turned = { ...table, angle: Math.PI / 6 };
+    const boxes = tableAsBoxes(turned);
+    expect(new Set(boxes.map((el) => el.angle))).toEqual(new Set([Math.PI / 6]));
+    const cell = boxes.find((el) => el.id === 't-y-b')!;
+    const at = cellBox(turned, { row: 'y', column: 'b' })!;
+    const middle = onCanvas(turned, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+    expect(cell.x + cell.width / 2).toBeCloseTo(middle.x, 6);
+    expect(cell.y + cell.height / 2).toBeCloseTo(middle.y, 6);
+    // One line of words: in the middle of its cell, turned with it
+    const words = boxes.find((el) => el.id === 't-y-b-text')!;
+    expect(words.x + words.width / 2).toBeCloseTo(middle.x, 6);
+    expect(words.y + words.height / 2).toBeCloseTo(middle.y, 6);
   });
 
   it('go to Miro as a box for every cell', () => {

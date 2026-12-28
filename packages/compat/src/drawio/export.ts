@@ -1,5 +1,12 @@
 import { labelHtml } from '../html';
-import { compareFrames, frameOfEach, isTable, parseLink, TABLE } from '@mavisdraw/math';
+import {
+  compareFrames,
+  frameOfEach,
+  isTable,
+  parseLink,
+  placedOn,
+  TABLE,
+} from '@mavisdraw/math';
 import type {
   Arrowhead,
   MavisElement,
@@ -237,10 +244,19 @@ function tableToMxCells(
   /** Its lines are the table's. */
   const plain = { strokeColor: 'inherit', top: 0, left: 0, bottom: 0, right: 0 };
 
+  // Turned as draw.io turns one: each of its parts too, moved about what it's
+  // in. (It has the lines between them upright all the same: the cells of a
+  // turned one draw their own.)
+  turned(look, el);
+  const turn: Record<string, string> = look.has('rotation')
+    ? { rotation: look.get('rotation')! }
+    : {};
+  if (turn.rotation) look.set('rowLines', '0').set('columnLines', '0');
   const out = [
     cell(el.id, '', parent, Object.fromEntries(look), [el.x, el.y, el.width, el.height]),
   ];
-  for (const row of tableParts(el)) {
+  const rows = tableParts(el);
+  for (const [r, row] of rows.entries()) {
     const rowStyle = {
       shape: 'tableRow',
       horizontal: 0,
@@ -253,9 +269,13 @@ function tableToMxCells(
       fillColor: 'none',
       points: '[[0,0.5],[1,0.5]]',
       portConstraint: 'eastwest',
+      ...turn,
     };
-    out.push(cell(row.id, '', el.id, rowStyle, [0, row.y, el.width, row.height]));
-    for (const { id, x, own, whole, text, fill } of row.cells) {
+    const line = placedOn(el, { x: 0, y: row.y, width: el.width, height: row.height });
+    const from = (of: { x: number; y: number }, corner: { x: number; y: number }) =>
+      [round(of.x - corner.x), round(of.y - corner.y)] as const;
+    out.push(cell(row.id, '', el.id, rowStyle, [...from(line, el), line.width, line.height]));
+    for (const [c, { id, x, own, whole, text, fill }] of row.cells.entries()) {
       const words = new Map<string, string>();
       labelLook(words, text);
       const cellStyle = {
@@ -277,17 +297,25 @@ function tableToMxCells(
         // (One with shapes in it lets them be picked and moved on their own)
         ...(holding.has(id) ? { container: 1, collapsible: 0 } : {}),
         ...opacity,
+        ...turn,
+        ...(turn.rotation && {
+          right: c + (whole?.columns ?? 1) < row.cells.length ? 1 : 0,
+          bottom: r + (whole?.rows ?? 1) < rows.length ? 1 : 0,
+        }),
       };
       // (draw.io keeps the cells a merged one covers, out of sight)
       const { width, height } = whole ?? own;
       const merged = !whole || whole.rows * whole.columns > 1;
       const more = merged ? { hidden: !whole, own } : {};
       const said = whole ? htmlValue(text) : '';
-      out.push(cell(id, said, row.id, cellStyle, [x, 0, width, height], more));
+      const at = from(placedOn(el, { x, y: row.y, width, height }), line);
+      out.push(cell(id, said, row.id, cellStyle, [...at, width, height], more));
     }
   }
   return out;
 }
+
+const round = (n: number) => Math.round(n * 100) / 100;
 
 /** How far round a shape is, as draw.io says it (whole degrees or so, clockwise). */
 function turned(styles: Map<string, string>, el: MavisElement): void {

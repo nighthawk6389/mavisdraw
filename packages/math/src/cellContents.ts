@@ -1,5 +1,5 @@
 import type { LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
-import { boxAround, boxOf, contentsOf, turnedBack, withContents, type Box } from './contents.js';
+import { boxAround, boxOn, contentsOf, withContents, type Box } from './contents.js';
 import { rotate } from './point.js';
 import {
   cellAt,
@@ -15,6 +15,7 @@ import {
   type PlacedTrack,
 } from './tableLayout.js';
 import { resizeTracks } from './tableChanges.js';
+import { onCanvas, turnedBack } from './turned.js';
 
 /**
  * Shapes in a table's cells. Each stays where it is in its cell as rows and
@@ -40,18 +41,17 @@ const ROOM = CELL_ROOM;
 const isConnector = (el: MavisElement): el is LinearElement =>
   el.type === 'arrow' || el.type === 'line';
 
-const boxOfAll = (elements: MavisElement[]): Box => elements.map(boxOf).reduce(boxAround);
-
-/** Where a box is in the table: the cell its middle is in, and how far from that one's corner. */
-function placeIn(table: TableElement, box: Box): Omit<CellShape, 'elements'> | null {
+/** Where shapes are in the table: the cell their middle is in, and how far from that one's corner. */
+function placeIn(
+  table: TableElement,
+  elements: readonly MavisElement[],
+): Omit<CellShape, 'elements'> | null {
+  const box = elements.map((el): Box => boxOn(table, el)).reduce(boxAround);
+  const [left, top] = [box.x0 - table.x, box.y0 - table.y];
   const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
-  const [cx, cy] = turnedBack(table, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
-  const cell = cellAt(table, cx - table.x, cy - table.y);
+  const cell = cellAt(table, left + width / 2, top + height / 2);
   const at = cell && cellBox(table, cell);
-  if (!at) return null;
-  const x = cx - width / 2 - table.x - at.x;
-  const y = cy - height / 2 - table.y - at.y;
-  return { cell, x, y, width, height };
+  return at ? { cell, x: left - at.x, y: top - at.y, width, height } : null;
 }
 
 /** What's in a table's cells: shapes, whole groups, and lines that join nothing. */
@@ -65,7 +65,7 @@ export function shapesInCells(table: TableElement, elements: Iterable<MavisEleme
     units.set(key, [...(units.get(key) ?? []), el]);
   }
   return Array.from(units.values()).flatMap((unit) => {
-    const at = placeIn(table, boxOfAll(unit));
+    const at = placeIn(table, unit);
     return at ? [{ elements: unit, ...at }] : [];
   });
 }
@@ -127,10 +127,6 @@ export function movedWithCells(
 ): Map<string, { dx: number; dy: number }> {
   const moves = new Map<string, { dx: number; dy: number }>();
   const tracks = tableLayout(after);
-  const middle = (table: TableElement, x: number, y: number) => {
-    const centre = { x: table.x + table.width / 2, y: table.y + table.height / 2 };
-    return rotate({ x: table.x + x, y: table.y + y }, centre, table.angle ?? 0);
-  };
   for (const { elements, cell, x, y, width, height } of shapes) {
     const from = cellBox(before, cell);
     // (Its own row and column, though the cell may be merged into another now;
@@ -141,8 +137,8 @@ export function movedWithCells(
     const row = first(tracks.rows, merged?.rows ?? [cell.row]);
     const column = first(tracks.columns, merged?.columns ?? [cell.column]);
     if (!from || !row || !column) continue;
-    const was = middle(before, from.x + x + width / 2, from.y + y + height / 2);
-    const now = middle(after, column.start + x + width / 2, row.start + y + height / 2);
+    const was = onCanvas(before, { x: from.x + x + width / 2, y: from.y + y + height / 2 });
+    const now = onCanvas(after, { x: column.start + x + width / 2, y: row.start + y + height / 2 });
     const [dx, dy] = [now.x - was.x, now.y - was.y];
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
     for (const el of elements) moves.set(el.id, { dx, dy });
@@ -159,8 +155,7 @@ export function sitsInCell(table: TableElement, elements: readonly MavisElement[
     (el) => el.type !== 'text' && (el.fillStyle === 'none' || el.backgroundColor === 'transparent'),
   );
   if (!see) return true;
-  const box = boxOfAll([...elements]);
-  const at = placeIn(table, box);
+  const at = placeIn(table, elements);
   if (!at) return false;
   const own = cellBox(table, at.cell)!;
   const [left, top] = [own.x + at.x, own.y + at.y];
@@ -204,7 +199,7 @@ export function settledIn(
   table: TableElement,
   elements: readonly MavisElement[],
 ): { table: TableElement; dx: number; dy: number } | null {
-  const shape = placeIn(table, boxOfAll([...elements]));
+  const shape = placeIn(table, elements);
   if (!shape) return null;
   const { cell, x, y, width, height } = shape;
   const at = cellBox(table, cell)!;

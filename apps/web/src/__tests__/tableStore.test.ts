@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TableElement, TextElement } from '@mavisdraw/types';
-import { cellKey, cellTextId, tableLayout, tableWords, TABLE } from '@mavisdraw/math';
+import {
+  cellKey,
+  cellTextId,
+  insertTracks,
+  onCanvas,
+  placedOn,
+  tableLayout,
+  tableWords,
+  TABLE,
+} from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { widthNeeded } from '../utils/tableFit';
 
@@ -70,12 +79,43 @@ describe('a table in the editor', () => {
     expect(table().height).toBe(132);
   });
 
-  it('given a size, its rows and columns share it; it doesn’t turn', () => {
-    store().updateElement('t', { width: 840, height: 264, angle: 1 });
+  it('given a size, its rows and columns share it', () => {
+    store().updateElement('t', { width: 840, height: 264 });
     const { rows, columns } = tableLayout(table());
     expect(columns.map((c) => c.size)).toEqual([280, 280, 280]);
     expect(rows.map((r) => r.size)).toEqual([88, 88, 88]);
-    expect(table().angle).toBe(0);
+  });
+
+  it('turned, it grows from its top left corner, and what’s in it goes along', () => {
+    const angle = Math.PI / 3;
+    store().updateElement('t', { angle });
+    const place = placedOn(table(), { x: 10, y: 50, width: 60, height: 24 });
+    const note = store().createElement('rectangle', 'd', place.x, place.y, 60, 24);
+    store().addElement({ ...note, id: 'note', angle, backgroundColor: '#ffec99' });
+    const corner = () => {
+      const { x, y } = onCanvas(table(), { x: 0, y: 0 });
+      return [x, y].map((n) => Math.round(n * 1000) / 1000);
+    };
+    const inCell = () => {
+      const { x, y } = store().elements.get('note')!;
+      const spot = placedOn(table(), { x: 10, y: 50, width: 60, height: 24 });
+      return [x - spot.x, y - spot.y].map((n) => Math.round(n * 1000) / 1000 + 0);
+    };
+    const stays = corner();
+    const long = 'many words that go on and on over several lines of a cell';
+    store().updateElementSilent(id(2, 0), { text: long } as Partial<TextElement>);
+    expect(table().height).toBeGreaterThan(132);
+    expect(corner()).toEqual(stays);
+    expect(inCell()).toEqual([0, 0]);
+    // A row above it: it goes down the turned page by as much
+    store().updateElement('t', insertTracks(table(), 'row', 1, ['new']));
+    expect(corner()).toEqual(stays);
+    const down = placedOn(table(), { x: 10, y: 50 + 44, width: 60, height: 24 });
+    expect(store().elements.get('note')!.x).toBeCloseTo(down.x, 3);
+    expect(store().elements.get('note')!.y).toBeCloseTo(down.y, 3);
+    // Moved, it's where it's put
+    store().updateElement('t', { x: 500, y: 600 });
+    expect(table()).toMatchObject({ x: 500, y: 600, angle });
   });
 
   it('a column can be as wide as its longest line', () => {

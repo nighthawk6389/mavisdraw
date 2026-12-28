@@ -11,6 +11,7 @@ type Table = {
   y: number;
   width: number;
   height: number;
+  angle: number;
   rows: Record<string, Track>;
   columns: Record<string, Track>;
   cells: Record<string, { text: string; backgroundColor?: string; runs?: { bold?: boolean }[] }>;
@@ -41,12 +42,19 @@ async function at(page: Page, x: number, y: number) {
   const box = (await page.locator('canvas').last().boundingBox())!;
   return [box.x + x, box.y + y] as const;
 }
+/** Where a spot of the table (from its corner) is on the canvas, turned as it is. */
+function onTable(t: Table, x: number, y: number) {
+  const [cx, cy] = [t.width / 2, t.height / 2];
+  const [cos, sin] = [Math.cos(t.angle), Math.sin(t.angle)];
+  const [dx, dy] = [x - cx, y - cy];
+  return [t.x + cx + dx * cos - dy * sin, t.y + cy + dx * sin + dy * cos] as const;
+}
 /** The middle of a cell, on the page (the view starts at the canvas's origin, at 100%). */
 async function middle(page: Page, row: number, column: number) {
   const t = await table(page);
   const start = (tracks: Track[], i: number) =>
     tracks.slice(0, i).reduce((sum, track) => sum + track.size, 0) + tracks[i].size / 2;
-  return at(page, t.x + start(inOrder(t.columns), column), t.y + start(inOrder(t.rows), row));
+  return at(page, ...onTable(t, start(inOrder(t.columns), column), start(inOrder(t.rows), row)));
 }
 async function drag(page: Page, from: readonly [number, number], to: readonly [number, number]) {
   await page.mouse.move(...from);
@@ -427,7 +435,7 @@ test.describe('Tables', () => {
     await inCell(2, 1);
   });
 
-  test('moves as one, resizes with its cells, and never turns', async ({ page }) => {
+  test('moves as one, and resizes with its cells', async ({ page }) => {
     await filled(page);
     const before = await table(page);
     // By its corner while cells are picked, by anywhere on it otherwise
@@ -445,6 +453,87 @@ test.describe('Tables', () => {
     const larger = await table(page);
     expect(Math.round(larger.width)).toBe(Math.round(now.width + 210));
     expect(new Set(await widths(page)).size).toBe(1);
+  });
+
+  test('turns with what’s in its cells, and works the same turned', async ({ page }) => {
+    await filled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const note = () =>
+      page.evaluate(() =>
+        (window as unknown as { __MAVISDRAW__: { getActiveElements: () => Table[] } }).__MAVISDRAW__
+          .getActiveElements()
+          .find((el) => el.type === 'rectangle')!,
+      );
+    // A note in "Search"
+    await page.keyboard.press('n');
+    await page.mouse.click(...(await at(page, 150, 560)));
+    await page.keyboard.press('Escape');
+    const [nx, ny] = await at(page, 150, 560);
+    await drag(page, [nx, ny], await middle(page, 2, 1));
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...(await middle(page, 0, 0)));
+    const before = await table(page);
+
+    // By the handle off its bottom left corner, in steps of 15°
+    const about = async (t: Table, x: number, y: number) => at(page, ...onTable(t, x, y));
+    const handle = await about(before, -22, before.height + 22);
+    const to = await about({ ...before, angle: Math.PI / 6 }, -22, before.height + 22);
+    await page.keyboard.down('Shift');
+    await drag(page, handle, to);
+    await page.keyboard.up('Shift');
+    const turned = await table(page);
+    expect(turned.angle).toBeCloseTo(Math.PI / 6, 5);
+    expect([turned.x, turned.y].map(Math.round)).toEqual([before.x, before.y].map(Math.round));
+    const held = await note();
+    expect(held.angle).toBeCloseTo(Math.PI / 6, 5);
+    const centre = await at(page, held.x + held.width / 2, held.y + held.height / 2);
+    const cell = await middle(page, 2, 1);
+    expect(Math.hypot(centre[0] - cell[0], centre[1] - cell[1])).toBeLessThan(3);
+
+    // A cell is picked, and written in, where it's drawn
+    const ada = await middle(page, 1, 0);
+    await page.mouse.click(...ada);
+    await page.waitForTimeout(500);
+    await page.mouse.click(...ada);
+    await expect(editor(page)).toBeFocused();
+    const box = (await editor(page).boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - ada[0])).toBeLessThan(6);
+    expect(Math.abs(box.y + box.height / 2 - ada[1])).toBeLessThan(6);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Grace');
+    await page.keyboard.press('Escape');
+    expect((await words(page))[1]).toEqual(['Grace', 'Payments', 'Mon']);
+
+    // Its lines, + buttons and handles go with it, and its top left corner stays put
+    const corner = async () => onTable(await table(page), 0, 0).map(Math.round);
+    const stays = await corner();
+    const [first, ...others] = await widths(page);
+    const now = await table(page);
+    await drag(page, await about(now, first, 20), await about(now, first + 50, 20));
+    expect(await widths(page)).toEqual([first + 50, ...others]);
+    expect(await corner()).toEqual(stays);
+    await grip(page, 'Add a row at the end').click();
+    expect((await words(page)).length).toBe(4);
+    expect(await corner()).toEqual(stays);
+
+    // Carried by its handle, a row goes where it's let go on the turned page
+    const row = (await grip(page, 'Row 2').boundingBox())!;
+    const from = [row.x + row.width / 2, row.y + row.height / 2] as const;
+    const t = await table(page);
+    await drag(page, from, await about(t, -12, t.height - 4));
+    expect((await words(page)).map((r) => r[0])).toEqual(['Name', 'Lin', '', 'Grace']);
+
+    // Resized by its right side, its left one stays
+    const whole = await table(page);
+    await page.keyboard.press('Escape');
+    const side = await about(whole, whole.width + 4, 90);
+    await drag(page, side, await about(whole, whole.width + 104, 90));
+    const larger = await table(page);
+    expect([larger.width, larger.height].map(Math.round)).toEqual(
+      [whole.width + 100, whole.height].map(Math.round),
+    );
+    expect(await corner()).toEqual(stays);
   });
 
   test('colours go on the picked cells, or on the table', async ({ page }) => {

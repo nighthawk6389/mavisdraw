@@ -25,6 +25,8 @@ import {
   cellKey,
   cellText,
   dividerAt,
+  fromCorner,
+  heldAt,
   isFrame,
   isHolder,
   isTable,
@@ -338,6 +340,14 @@ const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
 function resizeCursor(handle: ResizeHandle, angle: number): string {
   const degrees = HANDLE_DIRECTION_DEG[handle] + (angle * 180) / Math.PI;
   return RESIZE_CURSORS[((Math.round(degrees / 45) % 4) + 4) % 4];
+}
+
+/** The cursor over a line between two of a table's rows (or columns), turned with the table. */
+function dividerCursor(axis: 'row' | 'column', angle: number): string {
+  const eighths = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+  const across = axis === 'column';
+  if (eighths % 2 === 0) return across === (eighths === 0) ? 'col-resize' : 'row-resize';
+  return resizeCursor(across ? 'middle-right' : 'bottom-center', angle);
 }
 
 /**
@@ -1062,7 +1072,8 @@ export class InteractionManager {
           this.rotationCentre = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
           this.rotationBase = frame.angle;
           this.turnedTo = frame.angle;
-          this.captureElementPositions(elements, selectedIds);
+          // What's in a table's cells turns with it
+          this.captureElementPositions(elements, selectedIds, true);
           this.callbacks.pushHistory();
           return;
         }
@@ -1353,7 +1364,8 @@ export class InteractionManager {
       case 'picking-cells': {
         const table = this.openTable();
         if (!table || !this.pickingFrom) break;
-        const to = cellAt(table, canvasPoint.x - table.x, canvasPoint.y - table.y);
+        const at = fromCorner(table, canvasPoint);
+        const to = cellAt(table, at.x, at.y);
         if (!to) break;
         const { row, column } = this.pickingFrom;
         if (to.row !== row || to.column !== column) this.pressedCell = null;
@@ -2273,7 +2285,8 @@ export class InteractionManager {
   private editLabelOf(element: MavisElement, elements: MavisElement[], at?: Point): boolean {
     if (element.isLocked) return false;
     if (isTable(element)) {
-      const cell = at && cellAt(element, at.x - element.x, at.y - element.y);
+      const on = at && fromCorner(element, at);
+      const cell = on && cellAt(element, on.x, on.y);
       const text = cell && cellText(element, cell);
       if (!text) return false;
       this.callbacks.select(element.id);
@@ -2318,7 +2331,8 @@ export class InteractionManager {
   /** The line between two rows or columns of it under a point. */
   private dividerUnder(table: TableElement, point: Point, zoom: number) {
     const reach = DIVIDER_PX / Math.max(0.1, zoom);
-    return dividerAt(table, point.x - table.x, point.y - table.y, reach);
+    const at = fromCorner(table, point);
+    return dividerAt(table, at.x, at.y, reach);
   }
 
   /**
@@ -2346,7 +2360,8 @@ export class InteractionManager {
       return true;
     }
     if (isDoubleClick) return false;
-    const cell = cellAt(table, point.x - table.x, point.y - table.y);
+    const at = fromCorner(table, point);
+    const cell = cellAt(table, at.x, at.y);
     const picked = this.callbacks.pickedCell?.(table);
     if (!cell || (!picked && this.mods.shiftKey)) return false;
     if (!picked) {
@@ -2370,10 +2385,9 @@ export class InteractionManager {
     const field = axis === 'row' ? 'rows' : 'columns';
     if (!now?.[field][id]) return;
     const track = tableLayout(table)[field].find((t) => t.id === id)!;
-    const edge = axis === 'row' ? point.y - table.y : point.x - table.x;
-    const grabbed =
-      axis === 'row' ? this.startCanvasPoint.y - table.y : this.startCanvasPoint.x - table.x;
-    const size = Math.round(track.size + edge - grabbed);
+    const along = axis === 'row' ? 'y' : 'x';
+    const grabbed = fromCorner(table, this.startCanvasPoint)[along];
+    const size = Math.round(track.size + fromCorner(table, point)[along] - grabbed);
     this.callbacks.updateElementSilent(table.id, resizeTracks(now, axis, [id], size));
     this.callbacks.invalidateStatic();
   }
@@ -3227,13 +3241,29 @@ export class InteractionManager {
       const table = isTable(hit) ? this.openTable() : null;
       if (table && table.id === hit?.id) {
         const divider = this.dividerUnder(table, canvasPoint, zoom);
-        if (divider) return divider.axis === 'row' ? 'row-resize' : 'col-resize';
+        if (divider) return dividerCursor(divider.axis, table.angle);
         if (this.callbacks.pickedCell?.(table)) return 'cell';
       }
     }
     if (hit) return hit.isLocked ? 'not-allowed' : 'move';
     if (frame && !hasLocked && this.frameContains(frame, canvasPoint, zoom)) return 'move';
     return 'default';
+  }
+
+  /**
+   * A table resized to about this: its rows and columns share the change,
+   * none too small for its words, or for the shapes in its cells.
+   */
+  private tableOfSize(table: TableElement, wide: number, high: number) {
+    this.resizeRoom ??= new Map();
+    let room = this.resizeRoom.get(table.id);
+    if (!room) {
+      room = roomNeeded(table, shapesInCells(table, this.callbacks.getElements()));
+      this.resizeRoom.set(table.id, room);
+    }
+    const scaled = { ...table, ...scaleTable(table, wide, high) };
+    const { rows, columns, width, height } = fitTable(scaled, { room });
+    return { rows, columns, width, height };
   }
 
   // ─── Rotating ──────────────────────────────────────────────
@@ -3411,6 +3441,15 @@ export class InteractionManager {
         noFlip,
       });
       const original = this.gestureOriginals.get(id);
+      if (isTable(original)) {
+        const { rows, columns, ...size } = this.tableOfSize(original, box.width, box.height);
+        const held = fromCenter
+          ? ([0.5, 0.5] as const)
+          : ([handle.includes('left') ? 1 : 0, handle.includes('top') ? 1 : 0] as const);
+        const changes = { ...heldAt(original, size, held), rows, columns };
+        this.callbacks.updateElementsSilent([{ id, changes: changes as Partial<MavisElement> }]);
+        return;
+      }
       const changes: Partial<MavisElement> =
         original && isFreeText(original)
           ? { ...box, ...scaledText(original as TextElement, box.height / Math.max(1, sb.height)) }
@@ -3512,17 +3551,9 @@ export class InteractionManager {
         continue;
       }
       if (isTable(original)) {
-        // Its rows and columns share the change, none too small for its words;
-        // or for the shapes in its cells; the edge that isn't dragged stays where it is
-        this.resizeRoom ??= new Map();
-        let room = this.resizeRoom.get(id);
-        if (!room) {
-          room = roomNeeded(original, shapesInCells(original, this.callbacks.getElements()));
-          this.resizeRoom.set(id, room);
-        }
-        const scaled = { ...original, ...scaleTable(original, next.width, next.height) };
-        const fitted = fitTable(scaled, { room });
-        const { rows, columns, width, height } = fitted;
+        // The edge that isn't dragged stays where it is
+        const sized = this.tableOfSize(original, next.width, next.height);
+        const { rows, columns, width, height } = sized;
         const x = !together && handle.includes('left') ? next.x + next.width - width : next.x;
         const y = !together && handle.includes('top') ? next.y + next.height - height : next.y;
         updates.push({ id, changes: { x, y, rows, columns } as Partial<MavisElement> });

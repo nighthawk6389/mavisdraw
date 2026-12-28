@@ -11,10 +11,13 @@ import {
   cellKey,
   cellText,
   firstCell,
+  fromCorner,
+  heldAt,
   isCovered,
   isTable,
   mergeAreas,
   mergedCells,
+  placedOn,
   shapesInCells,
   TABLE,
   tableLayout,
@@ -28,16 +31,30 @@ import { parseDrawioStyle } from './mapping';
 /**
  * draw.io's tables: a `shape=table` holding a `shape=tableRow` for each row,
  * which holds a cell for each column. A title along the top (an entity's
- * name) is on the table itself.
+ * name) is on the table itself. Turned, each of its parts is turned as much,
+ * and has moved about the middle of what it's in.
  */
 
 /** What a page's tables are made of: their cells, row by row, and which cells those are. */
 export interface DrawioTable {
   table: DrawioCell;
   rows: { row: DrawioCell; cells: DrawioCell[] }[];
+  /** How far round it is, its rows with it (radians). */
+  angle: number;
 }
 
 const shapeOf = (cell: DrawioCell) => parseDrawioStyle(cell.style).get('shape');
+const turnOf = (cell: DrawioCell) =>
+  ((parseFloat(parseDrawioStyle(cell.style).get('rotation') ?? '') || 0) * Math.PI) / 180;
+
+/** Where the corner of a table's row or cell is from the table's own, as if neither were turned. */
+function cornerIn({ table, angle }: Pick<DrawioTable, 'table' | 'angle'>, part: DrawioCell) {
+  const [whole, own] = [table.geometry, part.geometry];
+  if (!whole || !own) return { x: 0, y: 0 };
+  const middle = { x: own.x + own.width / 2, y: own.y + own.height / 2 };
+  const at = fromCorner({ ...whole, angle }, middle);
+  return { x: at.x - own.width / 2, y: at.y - own.height / 2 };
+}
 
 /**
  * The tables on a page, by the id of the table's cell. Not one with names on
@@ -51,13 +68,20 @@ export function drawioTables(cells: readonly DrawioCell[]): Map<string, DrawioTa
   const found = new Map<string, DrawioTable>();
   for (const table of cells) {
     if (!table.vertex || shapeOf(table) !== 'table') continue;
-    const rows = (inside.get(table.id) ?? [])
-      .filter((row) => shapeOf(row) === 'tableRow')
-      .map((row) => ({ row, cells: across(inside.get(row.id) ?? []) }))
-      .sort((a, b) => (a.row.geometry?.y ?? 0) - (b.row.geometry?.y ?? 0));
+    const parts = (inside.get(table.id) ?? []).filter((row) => shapeOf(row) === 'tableRow');
+    // (One turned without its rows has only its edge turned)
+    const angle = parts.length > 0 ? turnOf(parts[0]) : 0;
+    const along = (side: 'x' | 'y', of: DrawioCell[]) => {
+      const at = new Map(of.map((part) => [part, cornerIn({ table, angle }, part)[side]]));
+      return [...of].sort((a, b) => at.get(a)! - at.get(b)!);
+    };
+    const rows = along('y', parts).map((row) => ({
+      row,
+      cells: along('x', inside.get(row.id) ?? []),
+    }));
     const lanes = rows.some(({ row }) => readLabelHtml(row.value).text.trim() !== '');
     if (rows.length === 0 || rows[0].cells.length === 0 || lanes) continue;
-    found.set(table.id, { table, rows });
+    found.set(table.id, { table, rows, angle });
   }
   return found;
 }
@@ -106,22 +130,20 @@ export function partAt(
 
 /** Where on a table's box a spot on one of its rows or cells is (each 0–1 across). */
 export function spotOnTable(
-  table: DrawioCell,
+  found: DrawioTable,
   part: DrawioCell,
   [x, y]: readonly [number, number],
 ): [number, number] {
-  const whole = table.geometry;
+  const whole = found.table.geometry;
   const own = part.geometry;
   if (!whole || !own) return [x, y];
   const within = (n: number) => Math.min(1, Math.max(0, Math.round(n * 10000) / 10000));
+  const corner = cornerIn(found, part);
   return [
-    within((own.x + own.width * x - whole.x) / (whole.width || 1)),
-    within((own.y + own.height * y - whole.y) / (whole.height || 1)),
+    within((corner.x + own.width * x) / (whole.width || 1)),
+    within((corner.y + own.height * y) / (whole.height || 1)),
   ];
 }
-
-const across = (cells: DrawioCell[]) =>
-  [...cells].sort((a, b) => (a.geometry?.x ?? 0) - (b.geometry?.x ?? 0));
 
 const columnId = (i: number) => `c${i}`;
 const rowId = (i: number) => `r${i}`;
@@ -143,7 +165,7 @@ const hex = (color: string | undefined) =>
  * A table's lines and colours. One with a title along its top has its own
  * colour behind that, and another behind the rest.
  */
-export function drawioTableLook({ table, rows }: DrawioTable) {
+export function drawioTableLook({ table, rows }: Pick<DrawioTable, 'table' | 'rows'>) {
   const style = parseDrawioStyle(table.style);
   const titled = readLabelHtml(table.value).text.trim() !== '';
   const fill = style.get(titled ? 'swimlaneFillColor' : 'fillColor');
@@ -160,7 +182,7 @@ export function drawioTableLook({ table, rows }: DrawioTable) {
 
 /** A draw.io table as one of ours. `read` says what a cell says and how it looks. */
 export function readDrawioTable(
-  { table, rows }: DrawioTable,
+  { table, rows, angle }: DrawioTable,
   base: Omit<TableElement, 'type' | 'rows' | 'columns' | 'cells' | 'fontSize' | 'fontFamily'>,
   read: (cell: DrawioCell) => ReadCell,
 ): TableElement {
@@ -252,7 +274,7 @@ export function readDrawioTable(
   const made: TableElement = {
     ...base,
     type: 'table',
-    angle: 0,
+    angle,
     fontSize: usual.fontSize ?? TABLE.fontSize,
     fontFamily: usual.fontFamily ?? 'sans-serif',
     columns: Object.fromEntries(
@@ -295,7 +317,7 @@ export function readDrawioTable(
     ),
   );
   const { width, height } = tableLayout(made);
-  return { ...made, width, height };
+  return { ...made, width, height, ...heldAt(made, { width, height }) };
 }
 
 /** How most of its cells are written. */
@@ -326,10 +348,8 @@ export function heldInCells(
     .sort((a, b) => b.width * b.height - a.width * a.height);
   for (const table of tables) {
     for (const { elements: shapes, cell } of shapesInCells(table, elements)) {
-      const at = cellBox(table, cell)!;
-      for (const { id } of shapes) {
-        held.set(id, { parent: cellId(table, cell), x: table.x + at.x, y: table.y + at.y });
-      }
+      const { x, y } = placedOn(table, cellBox(table, cell)!);
+      for (const { id } of shapes) held.set(id, { parent: cellId(table, cell), x, y });
     }
   }
   return held;

@@ -132,6 +132,37 @@ test.describe('Editing text', () => {
     await expect(editor(page)).toHaveCount(0);
   });
 
+  test('a turned box’s label is written, and stays, turned with it', async ({ page }) => {
+    await page.keyboard.press('r');
+    const area = (await page.locator('canvas').last().boundingBox())!;
+    await page.mouse.move(area.x + 300, area.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 500, area.y + 300, { steps: 4 });
+    await page.mouse.up();
+    // By the handle off its bottom left corner, 45° about its middle
+    const [cx, cy] = [area.x + 400, area.y + 250];
+    const [dx, dy] = [-120, 70];
+    const turn = Math.SQRT1_2;
+    await page.keyboard.down('Shift');
+    await page.mouse.move(cx + dx, cy + dy);
+    await page.mouse.down();
+    await page.mouse.move(cx + (dx - dy) * turn, cy + (dx + dy) * turn, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await page.keyboard.type('Checkout');
+    const frame = page.getByTestId('text-editor-frame');
+    await expect(frame).toHaveCSS('transform', /^matrix\(0\.707/);
+    const box = (await frame.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - cx)).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height / 2 - cy)).toBeLessThan(2);
+    await page.keyboard.press('Escape');
+    const label = (await state(page)).elements.find((e) => e.type === 'text') as El & {
+      angle: number;
+    };
+    expect(label.text).toBe('Checkout');
+    expect(label.angle).toBeCloseTo(Math.PI / 4, 5);
+  });
+
   test('a URL breaks to stay inside its box, and the box can’t be shrunk below its label', async ({
     page,
   }) => {

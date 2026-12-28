@@ -9,7 +9,9 @@ import {
   anchorSide,
   cellAt,
   cellBox,
+  fromCorner,
   isTable,
+  onCanvas,
   trackAnchor,
   trackAtSide,
   trackTowards,
@@ -21,7 +23,7 @@ import {
   attachEnd,
   reglueArrowEndpoints,
 } from '../../stores/elementBindings';
-import { isDotAnchor, outlineSpot, turnAbout } from '../../stores/shapeOutline';
+import { isDotAnchor, outlineSpot } from '../../stores/shapeOutline';
 import { followedBinding, inMiddle } from '../../stores/trackBindings';
 import {
   ANCHOR_DOT_OFFSET_PX,
@@ -148,8 +150,8 @@ export function endTargetAt(
   const reach = Math.min(INSIDE_PX / zoom, Math.min(element.width, element.height) * INSIDE_SHARE);
   if (spot.inside && spot.distance > reach) {
     if (!isTable(element)) return { element, gap: 0 };
-    const at = turnAbout(element, p, true);
-    const cell = cellAt(element, at.x - element.x, at.y - element.y);
+    const at = fromCorner(element, p);
+    const cell = cellAt(element, at.x, at.y);
     return { element, gap: 0, ...(cell && { cell }) };
   }
   // Close to the middle of a side: that, exactly
@@ -165,8 +167,7 @@ export function endTargetAt(
 export function trackJoined(target: EndTarget, toward: Point | null): TrackBinding | null {
   const { element, cell, track } = target;
   if (track || !cell || !isTable(element)) return track ?? null;
-  const from = toward && turnAbout(element, toward, true);
-  return trackTowards(element, cell, from && { x: from.x - element.x, y: from.y - element.y });
+  return trackTowards(element, cell, toward && fromCorner(element, toward));
 }
 
 /** The target as a connector stores it, `toward` where the connector goes from there. */
@@ -191,8 +192,7 @@ function cellMiddle(end: EndTarget | ConnectorBinding, element: MavisElement): P
   const cell = 'cell' in end && end.cell;
   const box = cell && isTable(element) ? cellBox(element, cell) : null;
   if (!box) return null;
-  const x = element.x + box.x + box.width / 2;
-  return turnAbout(element, { x, y: element.y + box.y + box.height / 2 });
+  return onCanvas(element, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
 }
 
 /** What an end attaches to, just as `settledConnector` attached it. */

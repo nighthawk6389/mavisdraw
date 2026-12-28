@@ -6,9 +6,11 @@ import {
   cellRange,
   cellText,
   firstCell,
+  getBounds,
   isCovered,
   isTable,
   mergedCells,
+  placedOn,
   TABLE,
   tableLayout,
   trackRange,
@@ -163,7 +165,9 @@ export function stepCell(
 /** Bring a cell into view, if it isn't. */
 export function showCell(table: TableElement, cell: CellRef): void {
   const box = cellBox(table, cell);
-  if (box) getCanvasController()?.panInto?.({ ...box, x: box.x + table.x, y: box.y + table.y });
+  if (!box) return;
+  const { angle } = table;
+  getCanvasController()?.panInto?.(getBounds([{ ...placedOn(table, box), angle }]));
 }
 
 const strip = ({ tableId, from, to, whole }: CellSelection): CellSelection => ({
@@ -173,7 +177,7 @@ const strip = ({ tableId, from, to, whole }: CellSelection): CellSelection => ({
   whole,
 });
 
-/** Where the picked cells are on the diagram, and the one typing goes into. */
+/** Where the picked cells are in their table, and the one typing goes into. */
 export function pickedBoxes(picked: PickedCells) {
   const { table, rows, columns } = picked;
   const layout = tableLayout(table);
@@ -184,15 +188,10 @@ export function pickedBoxes(picked: PickedCells) {
   };
   const down = span(layout.rows, rows);
   const across = span(layout.columns, columns);
-  const active = cellBox(table, picked.from)!;
   return {
-    range: {
-      x: table.x + across.start,
-      y: table.y + down.start,
-      width: across.size,
-      height: down.size,
-    },
-    active: { ...active, x: active.x + table.x, y: active.y + table.y },
+    table,
+    range: { x: across.start, y: down.start, width: across.size, height: down.size },
+    active: cellBox(table, picked.from)!,
   };
 }
 

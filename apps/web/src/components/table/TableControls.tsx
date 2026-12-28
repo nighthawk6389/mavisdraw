@@ -9,7 +9,14 @@ import {
 } from 'react';
 import { GripVertical, Plus } from 'lucide-react';
 import type { TableElement } from '@mavisdraw/types';
-import { isTable, tableLayout, type Axis, type PlacedTrack } from '@mavisdraw/math';
+import {
+  fromCorner,
+  isTable,
+  onCanvas,
+  tableLayout,
+  type Axis,
+  type PlacedTrack,
+} from '@mavisdraw/math';
 import { openTable, pickedCells, pickedIn, pickTracks, unpickCells } from '../../editor/cells';
 import { addTrack, canAddTrack, placeTracks } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
@@ -72,7 +79,9 @@ function Controls({
   /** Where what's being carried would go: before the row or column at `index`. */
   const [drop, setDrop] = useState<{ axis: Axis; index: number } | null>(null);
   const layout = tableLayout(table);
-  const { x, y } = table;
+  // They're placed from its corner, wherever turning it took that
+  const { x, y } = onCanvas(table, { x: 0, y: 0 });
+  const { angle } = table;
 
   // Follow the view without rendering
   useLayoutEffect(() => {
@@ -80,13 +89,14 @@ function Controls({
       const wrapper = wrapperRef.current;
       if (!wrapper) return;
       const { zoom, scrollX, scrollY } = useViewportStore.getState();
-      wrapper.style.transform = `translate(${x * zoom + scrollX}px, ${y * zoom + scrollY}px)`;
+      const at = `translate(${x * zoom + scrollX}px, ${y * zoom + scrollY}px)`;
+      wrapper.style.transform = angle ? `${at} rotate(${angle}rad)` : at;
       wrapper.style.setProperty('--zoom', String(zoom));
       wrapper.style.display = zoom < MIN_ZOOM ? 'none' : '';
     };
     place();
     return useViewportStore.subscribe(place);
-  }, [x, y]);
+  }, [x, y, angle]);
 
   // Scrolling and pinching over them move the map, as beside them
   useEffect(() => {
@@ -122,12 +132,12 @@ function Controls({
         const canvas = canvasRef.current?.getBoundingClientRect();
         if (!live || !canvas) return;
         const { zoom, scrollX, scrollY } = useViewportStore.getState();
-        const at =
-          axis === 'row'
-            ? (ev.clientY - canvas.top - scrollY) / zoom - live.y
-            : (ev.clientX - canvas.left - scrollX) / zoom - live.x;
+        const at = fromCorner(live, {
+          x: (ev.clientX - canvas.left - scrollX) / zoom,
+          y: (ev.clientY - canvas.top - scrollY) / zoom,
+        });
         const { rows, columns } = tableLayout(live);
-        index = dropIndex(axis === 'row' ? rows : columns, at);
+        index = axis === 'row' ? dropIndex(rows, at.y) : dropIndex(columns, at.x);
         setDrop({ axis, index });
       };
       const done = (ev: Event) => {

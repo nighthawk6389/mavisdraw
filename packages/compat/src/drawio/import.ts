@@ -14,7 +14,7 @@ import type {
   PortalElement,
   TrackBinding,
 } from '@mavisdraw/types';
-import { diagramLink, pointAlongPolyline, webLink } from '@mavisdraw/math';
+import { diagramLink, fromCorner, pointAlongPolyline, webLink } from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
@@ -35,6 +35,7 @@ import {
   partCells,
   readDrawioTable,
   spotOnTable,
+  type DrawioTable,
   type ReadCell,
 } from './tables';
 
@@ -266,13 +267,13 @@ function convertDrawioFile(file: DrawioFile): {
     // A table is one thing here: its rows and cells are in it, and what's
     // joined to one of them is joined to it
     const tables = drawioTables(dioDiag.cells);
-    const tableOfPart = new Map<string, DrawioCell>();
+    const tableOfPart = new Map<string, DrawioTable>();
     const tracks = new Map<string, { row: string; column?: string }>();
     for (const found of tables.values()) {
       const { table, rows } = found;
       for (const [id, at] of partCells(found)) tracks.set(id, at);
       for (const part of rows.flatMap(({ row, cells }) => [row, ...cells])) {
-        tableOfPart.set(part.id, table);
+        tableOfPart.set(part.id, found);
         idMap.set(part.id, idMap.get(table.id)!);
       }
     }
@@ -755,13 +756,16 @@ function pinOf(style: Map<string, string>, end: 'exit' | 'entry'): Partial<Conne
 function pinToTables(
   connector: LinearElement,
   edge: DrawioCell,
-  tableOfPart: ReadonlyMap<string, DrawioCell>,
+  tableOfPart: ReadonlyMap<string, DrawioTable>,
   tracks: ReadonlyMap<string, { row: string; column?: string }>,
   cells: ReadonlyMap<string, DrawioCell>,
 ): void {
-  const middle = (id: string | undefined) => {
-    const box = cells.get(id ?? '')?.geometry;
-    return box && box.x + box.width / 2;
+  /** Whether a shape is to the right of the middle of a table (turned back, if it's turned). */
+  const isRight = ({ table, angle }: DrawioTable, id: string | undefined) => {
+    const [box, of] = [cells.get(id ?? '')?.geometry, table.geometry];
+    if (!box || !of) return true;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return fromCorner({ ...of, angle }, middle).x >= of.width / 2;
   };
   for (const [end, id, other] of [
     ['startBinding', edge.source, edge.target],
@@ -772,7 +776,7 @@ function pinToTables(
     const binding = connector[end];
     const at = tracks.get(id ?? '');
     if (!part || !table || !binding || !at) continue;
-    const right = (middle(other) ?? Infinity) >= (middle(table.id) ?? 0);
+    const right = isRight(table, other);
     const [x, y] = binding.anchor ?? [right ? 1 : 0, 0.5];
     const down = at.column !== undefined && (y === 0 || y === 1) && x > 0 && x < 1;
     const track: TrackBinding = down

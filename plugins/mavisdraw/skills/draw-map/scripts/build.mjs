@@ -3532,6 +3532,35 @@ var require_dagre = __commonJS({
 // src/draw/drawCli.ts
 import { readFileSync, writeFileSync } from "node:fs";
 
+// ../math/dist/point.js
+function rotate(p, center, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = p.x - center.x;
+  const dy = p.y - center.y;
+  return {
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos
+  };
+}
+
+// ../math/dist/turned.js
+var middleOf = (el) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+function turnedBack(el, x, y) {
+  if (!el.angle)
+    return [x, y];
+  const at = rotate({ x, y }, middleOf(el), -el.angle);
+  return [at.x, at.y];
+}
+function onCanvas(el, { x, y }) {
+  const at = { x: el.x + x, y: el.y + y };
+  return el.angle ? rotate(at, middleOf(el), el.angle) : at;
+}
+function placedOn(el, { x, y, width, height }) {
+  const middle = onCanvas(el, { x: x + width / 2, y: y + height / 2 });
+  return { x: middle.x - width / 2, y: middle.y - height / 2, width, height };
+}
+
 // ../math/dist/elbow.js
 var EDGE_SLACK = 1e-6;
 function getConnectionSide(px, py, x, y, width, height) {
@@ -4291,15 +4320,22 @@ var boxAround = (a, b) => ({
   x1: Math.max(a.x1, b.x1),
   y1: Math.max(a.y1, b.y1)
 });
-function turnedBack(el, x, y) {
-  if (!el.angle)
-    return [x, y];
-  const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
-  const [cos, sin] = [Math.cos(-el.angle), Math.sin(-el.angle)];
-  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+function boxOn(holder, el) {
+  if (!holder.angle && !el.angle)
+    return boxOf(el);
+  const middle = { x: el.x + el.width / 2, y: el.y + el.height / 2 };
+  const spots = isLinear(el) && el.points?.length > 0 ? el.points.map(([x, y]) => ({ x: el.x + x, y: el.y + y })) : [0, 1].flatMap((right) => [0, 1].map((down) => {
+    const corner = { x: el.x + el.width * right, y: el.y + el.height * down };
+    return el.angle ? rotate(corner, middle, el.angle) : corner;
+  }));
+  return spots.map(({ x, y }) => {
+    const [px, py] = turnedBack(holder, x, y);
+    return { x0: px, y0: py, x1: px, y1: py };
+  }).reduce(boxAround);
 }
 function contentsOf(holder, elements) {
   const outer = boxOf(holder);
+  const on = (el) => boxOn(holder, el);
   const inTable = isTable(holder);
   const connectors = [];
   const rest = [];
@@ -4322,17 +4358,14 @@ function contentsOf(holder, elements) {
     const group = el.groupIds?.[0];
     if (group && !holder.groupIds?.includes(group)) {
       const all = groups.get(group);
-      groups.set(group, all ? boxAround(all, boxOf(el)) : boxOf(el));
+      groups.set(group, all ? boxAround(all, on(el)) : on(el));
     }
     if (el.type === "arrow" || el.type === "line")
       connectors.push(el);
     else
       rest.push(el);
   }
-  const contains = (x, y) => {
-    const [px, py] = turnedBack(holder, x, y);
-    return px >= outer.x0 && px <= outer.x1 && py >= outer.y0 && py <= outer.y1;
-  };
+  const contains = (x, y) => x >= outer.x0 && x <= outer.x1 && y >= outer.y0 && y <= outer.y1;
   const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
   const holds = (box) => contains((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2) && area(box) < area(outer);
   const inside = [];
@@ -4346,13 +4379,14 @@ function contentsOf(holder, elements) {
     return all && holds(all);
   };
   for (const el of rest) {
-    const box = groups.get(el.groupIds?.[0] ?? "") ?? boxOf(el);
-    const whole = contains(el.x, el.y) && contains(el.x + el.width, el.y + el.height);
+    const own = on(el);
+    const box = groups.get(el.groupIds?.[0] ?? "") ?? own;
+    const whole = contains(own.x0, own.y0) && contains(own.x1, own.y1);
     if (holds(box) && (!isFrame(el) || whole))
       take(el);
   }
   for (const el of connectors) {
-    const end = (binding, point) => binding ? ids.has(binding.elementId) || inTable && binding.elementId === holder.id : !!point && contains(el.x + point[0], el.y + point[1]);
+    const end = (binding, point) => binding ? ids.has(binding.elementId) || inTable && binding.elementId === holder.id : !!point && contains(...turnedBack(holder, el.x + point[0], el.y + point[1]));
     const own = [el.startBinding, el.endBinding].every((b) => b?.elementId === holder.id);
     if (groupIn(el) || !own && end(el.startBinding, el.points[0]) && end(el.endBinding, el.points.at(-1))) {
       take(el);
@@ -4515,17 +4549,13 @@ function setHeader(table, axis, on, count = 1) {
 // ../math/dist/cellContents.js
 var CELL_ROOM = 8;
 var isConnector = (el) => el.type === "arrow" || el.type === "line";
-var boxOfAll = (elements) => elements.map(boxOf).reduce(boxAround);
-function placeIn(table, box) {
+function placeIn(table, elements) {
+  const box = elements.map((el) => boxOn(table, el)).reduce(boxAround);
+  const [left, top] = [box.x0 - table.x, box.y0 - table.y];
   const [width, height] = [box.x1 - box.x0, box.y1 - box.y0];
-  const [cx, cy] = turnedBack(table, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
-  const cell = cellAt(table, cx - table.x, cy - table.y);
+  const cell = cellAt(table, left + width / 2, top + height / 2);
   const at = cell && cellBox(table, cell);
-  if (!at)
-    return null;
-  const x = cx - width / 2 - table.x - at.x;
-  const y = cy - height / 2 - table.y - at.y;
-  return { cell, x, y, width, height };
+  return at ? { cell, x: left - at.x, y: top - at.y, width, height } : null;
 }
 function shapesInCells(table, elements) {
   const units = /* @__PURE__ */ new Map();
@@ -4538,7 +4568,7 @@ function shapesInCells(table, elements) {
     units.set(key, [...units.get(key) ?? [], el]);
   }
   return Array.from(units.values()).flatMap((unit) => {
-    const at = placeIn(table, boxOfAll(unit));
+    const at = placeIn(table, unit);
     return at ? [{ elements: unit, ...at }] : [];
   });
 }
@@ -4578,15 +4608,18 @@ function cellText(table, at) {
   if (!box)
     return null;
   const content = table.cells?.[cellKey(cell.row, cell.column)] ?? {};
+  const place2 = placedOn(table, {
+    x: box.x + TABLE.padX,
+    y: box.y + TABLE.padY,
+    width: Math.max(1, box.width - 2 * TABLE.padX),
+    height: Math.max(1, box.height - 2 * TABLE.padY)
+  });
   const text = {
     id,
     type: "text",
     diagramId: table.diagramId,
-    x: table.x + box.x + TABLE.padX,
-    y: table.y + box.y + TABLE.padY,
-    width: Math.max(1, box.width - 2 * TABLE.padX),
-    height: Math.max(1, box.height - 2 * TABLE.padY),
-    angle: 0,
+    ...place2,
+    angle: table.angle ?? 0,
     opacity: table.opacity,
     strokeColor: content.strokeColor ?? "#1e1e1e",
     backgroundColor: content.backgroundColor ?? "transparent",

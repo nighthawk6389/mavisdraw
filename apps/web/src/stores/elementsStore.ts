@@ -1090,6 +1090,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       containerId,
       lineHeight: 1.25,
       ...DEFAULT_STYLE,
+      // Turned with its shape from the start (a connector's stays level)
+      angle: connector ? 0 : (container.angle ?? 0),
       seed: newSeed(),
       layerId: container.layerId,
       zIndex: container.zIndex,
