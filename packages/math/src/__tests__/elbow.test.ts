@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { getConnectionSide, calculateElbowRoute, facingSides, sideMidpoint } from '../elbow';
+import {
+  getConnectionSide,
+  calculateElbowRoute,
+  facingSides,
+  openSides,
+  sideMidpoint,
+} from '../elbow';
 
 describe('getConnectionSide', () => {
   // Rectangle at (100, 100) with width=200, height=100
@@ -170,5 +176,36 @@ describe('facingSides', () => {
   it('gives the middle of a side, a gap outside it', () => {
     expect(sideMidpoint(box(0, 0), 'right', 4)).toEqual([104, 30]);
     expect(sideMidpoint(box(0, 0), 'top')).toEqual([50, 0]);
+  });
+});
+
+describe('openSides', () => {
+  const box = (x: number, y: number, width = 100, height = 60) => ({ x, y, width, height });
+  const a = box(0, 0);
+  const below = box(0, 300);
+
+  it('are the ones facing each other, with room to come out there', () => {
+    expect(openSides(a, below, [a, below])).toEqual(['bottom', 'top']);
+    // Clear of the middle, or far enough down
+    expect(openSides(a, below, [box(60, 68), box(-90, 68, 100, 60)])).toEqual(['bottom', 'top']);
+    expect(openSides(a, below, [box(0, 110)])).toEqual(['bottom', 'top']);
+  });
+
+  it('are the next ones when something’s right against them, toward the other end first', () => {
+    const under = box(0, 68);
+    expect(openSides(a, box(40, 300), [under])).toEqual(['right', 'top']);
+    expect(openSides(a, box(-40, 300), [under])).toEqual(['left', 'top']);
+    expect(openSides(a, box(40, 300), [under, box(108, 0)])).toEqual(['left', 'top']);
+    expect(openSides(below, a, [box(0, 232)])).toEqual(['right', 'bottom']);
+  });
+
+  it('stay when there’s no way out, and for what the ends are in', () => {
+    const shut = [box(0, 68), box(108, 0), box(-108, 0)];
+    expect(openSides(a, below, shut)).toEqual(['bottom', 'top']);
+    // (A table it's in a cell of, and what's in a table's own cells)
+    expect(openSides(a, below, [box(-20, -20, 400, 100)])).toEqual(['bottom', 'top']);
+    expect(openSides(a, below, [box(30, 38, 40, 21)])).toEqual(['bottom', 'top']);
+    // An end that isn't at a shape has no sides to choose from
+    expect(openSides(a, box(50, 300, 0, 0), [box(0, 270, 100, 20)])).toEqual(['bottom', 'top']);
   });
 });

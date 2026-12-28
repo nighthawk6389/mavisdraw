@@ -155,3 +155,36 @@ describe('elbow routes', () => {
     expect(computeElbowPoints(across, next)).toBe(first);
   });
 });
+
+describe('an elbow connector to a stack of shapes', () => {
+  it('comes in beside the one under it, and from below again once that’s gone', () => {
+    const upper = addRect(400, 0);
+    const lower = addRect(400, 68);
+    const from = addRect(200, 300);
+    const arrow = {
+      ...store().createElement('arrow', D, 0, 0, 0, 0),
+      points: [
+        [0, 0],
+        [1, 1],
+      ],
+      routingMode: 'elbow',
+      autoRoute: false,
+      startBinding: { elementId: from.id, gap: 0 },
+      endBinding: { elementId: upper.id, gap: 0 },
+    } as LinearElement;
+    store().addElement(arrow);
+    for (const { id } of [from, upper]) {
+      store().updateElement(id, { boundElements: [{ id: arrow.id, type: 'arrow' }] });
+    }
+    const end = () => {
+      const { x, y, points } = get(arrow.id) as LinearElement;
+      const [dx, dy] = points[points.length - 1];
+      return [x + dx, y + dy];
+    };
+    store().updateElement(from.id, { x: 210 });
+    expect(end()).toEqual([400, 30]);
+    store().updateElement(lower.id, { x: 900 });
+    store().updateElement(from.id, { x: 200 });
+    expect(end()).toEqual([450, 60]);
+  });
+});

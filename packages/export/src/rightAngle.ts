@@ -1,8 +1,8 @@
 import type { TrackBinding } from '@mavisdraw/types';
 import {
   anchorPoint,
-  facingSides,
   isSideOf,
+  openSides,
   routeElbow,
   sideMidpoint,
   trackAnchor,
@@ -55,7 +55,8 @@ function trackEnd(
 
 /**
  * Where each connector between laid-out shapes attaches for right-angle
- * (elbow) routing: the sides of its two shapes that face each other, and,
+ * (elbow) routing: the sides of its two shapes that face each other (or the
+ * next, when something stands right against one of those), and,
  * where several connectors share a side, a fixed point along it for each
  * (spread over its middle, in the order of where they go) so they don't
  * share a stub or stack their labels. One alone on a side has no fixed
@@ -76,7 +77,7 @@ export function rightAngleEnds(
   const sides = connectors.map((c) => {
     const from = byId.get(c.from)!;
     const to = byId.get(c.to)!;
-    const [leaving, arriving] = facingSides(from, to);
+    const [leaving, arriving] = openSides(from, to, boxes);
     const start = trackEnd(from, c.fromTrack, leaving, to);
     const end = trackEnd(to, c.toTrack, arriving, from);
     return {

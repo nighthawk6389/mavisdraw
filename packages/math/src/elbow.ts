@@ -79,6 +79,56 @@ export function facingSides(a: ElbowBox, b: ElbowBox): [ConnectionSide, Connecti
   return bcy >= acy ? ['bottom', 'top'] : ['top', 'bottom'];
 }
 
+/**
+ * The sides an elbow connector between two boxes goes by: the ones that face
+ * each other, but where another box stands right against the middle of one,
+ * leaving no room to come out there (a note under a note), the side next to
+ * it, toward the other end first. Boxes drawn round an end don't count.
+ */
+export function openSides(
+  a: ElbowBox,
+  b: ElbowBox,
+  others: Iterable<ElbowBox>,
+): [ConnectionSide, ConnectionSide] {
+  const [leaving, arriving] = facingSides(a, b);
+  const centre = (box: ElbowBox) => [box.x + box.width / 2, box.y + box.height / 2] as const;
+  const within = (box: ElbowBox, [x, y]: readonly [number, number]) =>
+    x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
+  const boxes = Array.from(others);
+  const isShut = (box: ElbowBox, side: ConnectionSide) => {
+    // (The way out: as far as a route needs to turn, a few pixels wide)
+    const [mx, my] = sideMidpoint(box, side);
+    const [ox, oy] = sideMidpoint(box, side, 2 * MARGIN - 1);
+    const [px, py] = isVertical(side) ? [4, 0] : [0, 4];
+    const [x0, x1] = [Math.min(mx, ox) - px, Math.max(mx, ox) + px];
+    const [y0, y1] = [Math.min(my, oy) - py, Math.max(my, oy) + py];
+    return boxes.some(
+      (o) =>
+        o !== a &&
+        o !== b &&
+        o.x < x1 &&
+        o.x + o.width > x0 &&
+        o.y < y1 &&
+        o.y + o.height > y0 &&
+        !within(o, centre(box)) &&
+        !within(box, centre(o)),
+    );
+  };
+  const open = (box: ElbowBox, other: ElbowBox, facing: ConnectionSide): ConnectionSide => {
+    if (box.width <= 0 || box.height <= 0 || !isShut(box, facing)) return facing;
+    const [[bx, by], [ox, oy]] = [centre(box), centre(other)];
+    const beside: ConnectionSide[] = isVertical(facing)
+      ? ox < bx
+        ? ['left', 'right']
+        : ['right', 'left']
+      : oy < by
+        ? ['top', 'bottom']
+        : ['bottom', 'top'];
+    return beside.find((side) => !isShut(box, side)) ?? facing;
+  };
+  return [open(a, b, leaving), open(b, a, arriving)];
+}
+
 /** The side a fixed attachment point (0–1 across a box) is on: the nearest edge. */
 export function anchorSide(anchor: [number, number]): ConnectionSide {
   return getConnectionSide(anchor[0], anchor[1], 0, 0, 1, 1);

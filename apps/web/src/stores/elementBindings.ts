@@ -9,9 +9,9 @@ import type {
 import {
   anchorPoint,
   anchorSide,
-  facingSides,
   getConnectionSide,
   isElbowObstacle,
+  openSides,
   pointAlongPolyline,
   segmentCrossesRect,
   sideMidpoint,
@@ -512,6 +512,13 @@ function isFloatingStraight(el: MavisElement | undefined): el is LinearElement {
   );
 }
 
+/** The shapes on a connector's diagram that it goes around. */
+function* obstaclesOf(next: Map<string, MavisElement>, arrow: LinearElement) {
+  for (const el of next.values()) {
+    if (el.diagramId === arrow.diagramId && isElbowObstacle(el)) yield el;
+  }
+}
+
 /**
  * Where a connector joined at both ends would rest without a lane: an end
  * at a connection dot on its dot, any other where it's glued (an elbow
@@ -539,7 +546,7 @@ function restingEnds(next: Map<string, MavisElement>, l: LinearElement): [Point,
   const pa = dot(a, l.startBinding!, b);
   const pb = dot(b, l.endBinding!, a);
   if (elbow) {
-    const [fa, fb] = facingSides(a, b);
+    const [fa, fb] = openSides(a, b, obstaclesOf(next, l));
     const ma = laneEdgePoint(a, fa, 0, l.startBinding!.gap);
     const mb = laneEdgePoint(b, fb, 0, l.endBinding!.gap);
     return [pa ?? { x: ma[0], y: ma[1] }, pb ?? { x: mb[0], y: mb[1] }];
@@ -846,7 +853,11 @@ function glueEndpoints(
       width: 0,
       height: 0,
     });
-    const [fromSide, toSide] = facingSides(startShape ?? looseEnd(0), endShape ?? looseEnd(last));
+    const [fromSide, toSide] = openSides(
+      startShape ?? looseEnd(0),
+      endShape ?? looseEnd(last),
+      obstaclesOf(next, arrow),
+    );
     // An end attached at a connection dot keeps it (while that side faces
     // the other end); the other faces it
     const centreOf = (box: { x: number; y: number; width: number; height: number }) => ({
@@ -1000,7 +1011,7 @@ function rerouteAround(
   if (blocked && !from.angle && !to.angle) {
     // Leaving and arriving through the sides that face each other, as an
     // elbow connector does; its route around the rest is worked out as drawn
-    const [fromSide, toSide] = facingSides(from, to);
+    const [fromSide, toSide] = openSides(from, to, obstaclesOf(next, arrow));
     const endAt = (
       shape: MavisElement,
       binding: ConnectorBinding,
