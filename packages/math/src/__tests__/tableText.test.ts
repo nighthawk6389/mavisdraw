@@ -172,6 +172,8 @@ describe('a cell’s formats in Markdown', () => {
     const looks = ['bold', 'italic', 'strike', 'code'] as const; // prettier-ignore
     let seed = 7;
     const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    // (One `expect` for all of them: thousands take longer than the work)
+    const wrong: string[] = [];
     for (let i = 0; i < 3000; i++) {
       const runs = Array.from({ length: 1 + pick(4) }, (): TextRun => {
         const run: TextRun = { text: Array.from({ length: 1 + pick(3) }, () => words[pick(words.length)]).join('') };
@@ -181,11 +183,12 @@ describe('a cell’s formats in Markdown', () => {
       }); // prettier-ignore
       const once = toMarkdown(formatted(runs));
       const read = markdownWords(once);
-      expect(read.text).toBe(plainText(runs));
-      expect(toMarkdown(read)).toBe(once);
-      expect(toMarkdown(markdownWords(toMarkdown(read)))).toBe(once);
+      const twice = toMarkdown(read);
+      const same = twice === once && toMarkdown(markdownWords(twice)) === once;
+      if (read.text !== plainText(runs) || !same) wrong.push(once);
     }
-  });
+    expect(wrong).toEqual([]);
+  }, 30_000);
 
   it('a column’s alignment goes there and back', () => {
     const written = toMarkdownTable(

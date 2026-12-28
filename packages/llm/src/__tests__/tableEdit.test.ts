@@ -189,7 +189,7 @@ describe('a table changed to say what’s written', () => {
       expect(tableMarkdown(after)).toBe(tableMarkdown(want));
       expect(tableEdit(after, want, ids('new')).edit).toBeNull();
     }
-  });
+  }, 30_000);
 
   it('is not hurt by a proposal that makes no sense', () => {
     const odd = { rows: { order: ['a:b', 4, 'r0'], added: ['a:b', '__proto__'] }, cells: [{ row: 'zz', column: 'c0', words: 'x' }, { row: 'r1', column: 'c0', words: 5 }], aligned: { c0: 'up' }, said: [], total: 0 }; // prettier-ignore
