@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useMemo } from 'react';
 import { followedViewportKey, useCollaborationStore } from '../stores/collaborationStore';
 import { useAuthStore } from '../stores/authStore';
+import { useCellStore } from '../stores/cellStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
@@ -59,6 +60,12 @@ export function useCollaboration(diagramId: string | null) {
     if (connectionStatus !== 'connected') return;
     useCollaborationStore.getState().updateSelection(Array.from(selectedIds));
   }, [selectedIds, connectionStatus]);
+
+  const picked = useCellStore((s) => s.picked);
+  useEffect(() => {
+    if (connectionStatus !== 'connected') return;
+    useCollaborationStore.getState().updatePickedCells(picked);
+  }, [picked, connectionStatus]);
 
   // Derive followed user's viewport during render (not in an effect)
   const followedViewport = useMemo(

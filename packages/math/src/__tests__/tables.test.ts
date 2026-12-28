@@ -8,6 +8,7 @@ import {
   cellFill,
   cellKey,
   cellRange,
+  rangeBox,
   cellText,
   changeCells,
   dividerAt,
@@ -117,6 +118,15 @@ describe('where things are in a table', () => {
     expect(nextCell(t, { row: 'r2', column: 'c1' }, true)).toEqual({ row: 'r1', column: 'c2' });
     expect(nextCell(t, { row: 'r3', column: 'c2' })).toBeNull();
     expect(nextCell(t, { row: 'r1', column: 'c1' }, true)).toBeNull();
+    const [from, to] = [cellBox(t, { row: 'r2', column: 'c1' })!, cellBox(t, { row: 'r3', column: 'c2' })!]; // prettier-ignore
+    const picked = cellRange(t, { row: 'r3', column: 'c1' }, { row: 'r2', column: 'c2' });
+    expect(rangeBox(t, picked)).toEqual({
+      x: from.x,
+      y: from.y,
+      width: to.x + to.width - from.x,
+      height: to.y + to.height - from.y,
+    });
+    expect(rangeBox(t, { rows: ['gone'], columns: ['c1'] })).toBeNull();
     expect(cellRange(t, { row: 'r3', column: 'c1' }, { row: 'r2', column: 'c2' })).toEqual({
       rows: ['r2', 'r3'],
       columns: ['c1', 'c2'],

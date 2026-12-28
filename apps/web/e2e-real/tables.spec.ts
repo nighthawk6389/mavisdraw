@@ -117,6 +117,76 @@ test('two people write in one table while a third thing moves: all of it is kept
   await ctxB.close();
 });
 
+test('each sees which cells the other has picked, and is typing in', async ({ browser }) => {
+  const { ctxA, ctxB, a, b } = await twoPeople(browser, 'editor');
+  await drawTable(a, ['Service', 'Owner', 'Notes', 'Checkout']);
+  await expect.poll(async () => (await words(b))?.[1]?.[0]).toBe('Checkout');
+  /** The other person's cells, as this page has them: [row, column] of both ends. */
+  const theirs = (page: Page) =>
+    page.evaluate(() => {
+      type Ref = { row: string; column: string };
+      const m = (
+        window as unknown as {
+          __MAVISDRAW__: {
+            getActiveElements: () => (Table & { id: string })[];
+            getPeople: () => {
+              pickedCells: { tableId: string; from: Ref; to: Ref } | null;
+              editingElementId: string | null;
+            }[];
+          };
+        }
+      ).__MAVISDRAW__;
+      const [person] = m.getPeople();
+      const table = m.getActiveElements().find((el) => el.type === 'table')!;
+      const at = ({ row, column }: Ref) => [table.rows[row].at, table.columns[column].at];
+      const cells = person?.pickedCells;
+      return {
+        cells: cells && [at(cells.from), at(cells.to)],
+        typing: person?.editingElementId === table.id,
+      };
+    });
+  await expect
+    .poll(() => theirs(b))
+    .toEqual({
+      cells: [
+        [1, 0],
+        [1, 0],
+      ],
+      typing: false,
+    });
+  await a.keyboard.press('ArrowRight');
+  await a.keyboard.press('Shift+ArrowDown');
+  await a.keyboard.press('Shift+ArrowRight');
+  await expect
+    .poll(async () => (await theirs(b)).cells)
+    .toEqual([
+      [1, 1],
+      [2, 2],
+    ]);
+  await b.screenshot({ path: process.env.SHOT ? `${process.env.SHOT}/peer-range.png` : undefined });
+  // Typing goes into the first of them: only that one, then
+  await a.keyboard.type('Pay');
+  await expect
+    .poll(() => theirs(b))
+    .toEqual({
+      cells: [
+        [1, 1],
+        [1, 1],
+      ],
+      typing: true,
+    });
+  await b.screenshot({
+    path: process.env.SHOT ? `${process.env.SHOT}/peer-typing.png` : undefined,
+  });
+
+  // Out of the cells, and out of the table: nothing's marked any more
+  await a.keyboard.press('Escape');
+  await a.keyboard.press('Escape');
+  await expect.poll(() => theirs(b)).toEqual({ cells: null, typing: false });
+  await ctxA.close();
+  await ctxB.close();
+});
+
 test('someone who can only look can’t get into the cells', async ({ browser }) => {
   const { ctxA, ctxB, a, b } = await twoPeople(browser, 'viewer');
   await drawTable(a, ['Service', 'Owner']);

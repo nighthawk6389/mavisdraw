@@ -110,7 +110,7 @@ import { fittedText, isBlank, writtenChange } from '../../editor/textFormat';
 import { openTable, pickCell, pickedBoxes, pickedCells, pickedIn, showCell } from '../../editor/cells';
 import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
 import { forgetMeasuredCells } from '../../utils/tableFit';
-import { useCellStore } from '../../stores/cellStore';
+import { useCellStore, type CellSelection } from '../../stores/cellStore';
 import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -315,17 +315,18 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       string | null,
       string | null,
       boolean,
+      CellSelection | null,
     ][];
     const selections: RemoteSelectionInfo[] = [];
     const inPortals = new Map<string, number>();
-    for (const [userId, userName, color, selected, diagramId, editingId, cursor] of others) {
+    for (const [userId, userName, color, selected, diagramId, editingId, cursor, cells] of others) {
       // What they're typing into shows as theirs, selected or not
       const elementIds =
         editingId && !selected.includes(editingId) ? [...selected, editingId] : selected;
       if (elementIds.length > 0) {
         // Their cursor, here, already says who they are
         const hasCursor = cursor && diagramId === activeDiagramIdRef.current;
-        selections.push({ userId, userName, color, elementIds, editingId, hasCursor });
+        selections.push({ userId, userName, color, elementIds, editingId, hasCursor, cells });
       }
       if (diagramId) inPortals.set(diagramId, (inPortals.get(diagramId) ?? 0) + 1);
     }
@@ -1001,6 +1002,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           name: u.name,
           editingElementId: u.editingElementId ?? null,
           drawing: u.drawing?.type ?? null,
+          pickedCells: u.pickedCells ?? null,
         })),
     });
 

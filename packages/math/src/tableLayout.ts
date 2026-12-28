@@ -1,4 +1,4 @@
-import type { MavisElement, TableElement, TableTrack } from '@mavisdraw/types';
+import type { Bounds, MavisElement, TableElement, TableTrack } from '@mavisdraw/types';
 
 /**
  * Tables: where their rows, columns and cells are. Changes people make to
@@ -335,6 +335,23 @@ export function trackRange(
     rows: between(layout.rows, from.row, to.row),
     columns: between(layout.columns, from.column, to.column),
   };
+}
+
+/** What rows and columns (as `cellRange` gives them) take up of a table, from its corner. */
+export function rangeBox(
+  table: Grid,
+  { rows, columns }: { rows: string[]; columns: string[] },
+): Bounds | null {
+  const layout = tableLayout(table);
+  const span = (tracks: PlacedTrack[], ids: string[]) => {
+    const first = tracks.find((t) => t.id === ids[0]);
+    const last = tracks.find((t) => t.id === ids[ids.length - 1]);
+    return first && last && { start: first.start, size: last.start + last.size - first.start };
+  };
+  const down = span(layout.rows, rows);
+  const across = span(layout.columns, columns);
+  if (!down || !across) return null;
+  return { x: across.start, y: down.start, width: across.size, height: down.size };
 }
 
 // ─── What's drawn ────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CellRef } from '@mavisdraw/math';
 import * as Y from 'yjs';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { useElementsStore, applyRemoteChanges, tableGridFor } from './elementsStore';
@@ -13,6 +14,7 @@ import { useDiagramStore } from './diagramStore';
 import { refreshDiagramList } from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
 import { useNotificationStore } from './notificationStore';
+import type { CellSelection } from './cellStore';
 import { fitTable } from '../utils/tableFit';
 
 /** True while remote changes are being written into the store (no echo back). */
@@ -154,6 +156,8 @@ export interface CollaborationUser {
   editingElementId?: string | null;
   /** The shape they're drawing right now (not yet in the diagram), if any. */
   drawing?: MavisElement | null;
+  /** The cells they've picked in the table they're in, if any. */
+  pickedCells?: CellSelection | null;
 }
 
 const DRAWN_TYPES = new Set([
@@ -253,8 +257,23 @@ export function othersOnCanvasKey(users: CollaborationUser[]): string {
       u.editingElementId ?? null,
       // Whether their cursor is shown (it carries their name), not where it is
       u.cursor !== null,
+      u.pickedCells ?? null,
     ]),
   );
+}
+
+/** The cells someone says they've picked, or null: theirs is another program's word. */
+export function pickedFrom(value: unknown): CellSelection | null {
+  if (!value || typeof value !== 'object') return null;
+  const { tableId, from, to, whole } = value as Record<string, unknown>;
+  const id = (v: unknown): v is string => typeof v === 'string' && v.length <= 64;
+  const cell = (v: unknown): CellRef | null => {
+    const { row, column } = (v ?? {}) as Record<string, unknown>;
+    return id(row) && id(column) ? { row, column } : null;
+  };
+  const [a, b] = [cell(from), cell(to)];
+  if (!id(tableId) || !a || !b) return null;
+  return { tableId, from: a, to: b, whole: whole === 'row' || whole === 'column' ? whole : null };
 }
 
 /**
@@ -304,6 +323,8 @@ interface CollaborationState {
   switchRoom: (newDiagramId: string) => void;
   updateCursor: (x: number, y: number) => void;
   updateSelection: (elementIds: string[]) => void;
+  /** Show the others the cells picked in a table (null: none). */
+  updatePickedCells: (picked: CellSelection | null) => void;
   /** Tell the others whose words we're typing (null: done). */
   updateEditing: (elementId: string | null) => void;
   /** Show the others the shape being drawn (null: finished or dropped). */
@@ -422,6 +443,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
           diagramId: remoteDiagramId ?? null,
           editingElementId: editing,
           drawing,
+          pickedCells: pickedFrom(state.pickedCells),
         });
 
         if (cursor?.x != null && cursor?.y != null) {
@@ -774,6 +796,12 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     const { provider } = get();
     if (!provider) return;
     provider.setAwarenessField('selectedElementIds', elementIds);
+  },
+
+  updatePickedCells: (picked: CellSelection | null) => {
+    const { provider } = get();
+    // (Picking by dragging goes over many)
+    if (provider) throttledAwareness(provider, 'pickedCells', picked);
   },
 
   updateEditing: (elementId: string | null) => {

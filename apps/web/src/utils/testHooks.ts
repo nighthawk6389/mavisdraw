@@ -34,6 +34,8 @@ export interface MavisDrawTestHooks {
     editingElementId: string | null;
     /** The kind of shape they're drawing right now, if any. */
     drawing: string | null;
+    /** The cells they've picked in a table, if any. */
+    pickedCells: { from: object; to: object } | null;
   }>;
 }
 

@@ -245,7 +245,7 @@ its lines. Right-click a column to sort by it (numbers by size, dates by time; t
 press `Mod+D` to copy the picked rows, or fill the picked cells from the first.
 Copy cells from Excel or Google Sheets, colours and all, and paste them into a table, or onto the canvas
 for a new one; or drop a CSV file there, and save a table as one from its menu. Two people can fill in
-one table at once.
+one table at once, each seeing which cells the other is in.
 Draw a connector to a row or column (`customer_id` in Orders to `id` in Customers) and it stays there as
 rows come, go and move. Drop a note or any shape in a cell and it's in it: the cell makes room, and the
 shape goes along when the table, its row or its column does. A table turns like any shape, with what's

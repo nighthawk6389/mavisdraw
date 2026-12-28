@@ -11,6 +11,7 @@ import {
   isTable,
   mergedCells,
   placedOn,
+  rangeBox,
   TABLE,
   tableLayout,
   trackRange,
@@ -179,20 +180,8 @@ const strip = ({ tableId, from, to, whole }: CellSelection): CellSelection => ({
 
 /** Where the picked cells are in their table, and the one typing goes into. */
 export function pickedBoxes(picked: PickedCells) {
-  const { table, rows, columns } = picked;
-  const layout = tableLayout(table);
-  const span = (tracks: { id: string; start: number; size: number }[], ids: string[]) => {
-    const first = tracks.find((t) => t.id === ids[0])!;
-    const last = tracks.find((t) => t.id === ids[ids.length - 1])!;
-    return { start: first.start, size: last.start + last.size - first.start };
-  };
-  const down = span(layout.rows, rows);
-  const across = span(layout.columns, columns);
-  return {
-    table,
-    range: { x: across.start, y: down.start, width: across.size, height: down.size },
-    active: cellBox(table, picked.from)!,
-  };
+  const { table } = picked;
+  return { table, range: rangeBox(table, picked)!, active: cellBox(table, picked.from)! };
 }
 
 /** Whether a merged cell is among those picked. */

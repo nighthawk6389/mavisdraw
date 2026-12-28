@@ -19,7 +19,10 @@ import type {
 } from '@mavisdraw/types';
 import {
   cellBox,
+  cellRange,
   hasEdge,
+  placedOn,
+  rangeBox,
   tableFills,
   FRAME_TITLE,
   frameInk,
@@ -30,8 +33,10 @@ import {
   writtenCells,
   isTable,
   trackBand,
+  trackRange,
   type CellRef,
 } from '@mavisdraw/math';
+import type { CellSelection } from '../../stores/cellStore';
 import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
@@ -127,6 +132,8 @@ export interface RemoteSelectionInfo {
   editingId?: string | null;
   /** Their cursor is on this diagram, with their name: the selection needs none. */
   hasCursor?: boolean;
+  /** The cells they've picked in a table: marked instead of all of it. */
+  cells?: CellSelection | null;
 }
 
 function portalUsersKey(users: Map<string, number> | undefined): string {
@@ -891,7 +898,9 @@ export class CanvasRenderer {
                 : remote.hasCursor
                   ? ''
                   : remote.userName;
-            this.renderRemoteSelectionBorder(ctx, el, remote.color, tag);
+            const cells = remote.cells?.tableId === el.id && isTable(el) ? remote.cells : null;
+            const box = cells && this.remoteCells(ctx, el as TableElement, cells, remote.color);
+            this.renderRemoteSelectionBorder(ctx, box ?? el, remote.color, tag, box ? 0 : 4);
           }
         }
       }
@@ -1241,6 +1250,30 @@ export class CanvasRenderer {
     ctx.lineWidth = 2 / zoom;
     ctx.strokeRect(active.x, active.y, active.width, active.height);
     ctx.restore();
+  }
+
+  /**
+   * The cells a teammate has picked, tinted: where they are on the canvas, as
+   * the table's turned. Null once they're gone from it.
+   */
+  private remoteCells(
+    ctx: CanvasRenderingContext2D,
+    table: TableElement,
+    { from, to, whole }: CellSelection,
+    color: string,
+  ): (Bounds & { angle: number }) | null {
+    const range = (whole ? trackRange : cellRange)(table, from, to);
+    const box = rangeBox(table, range);
+    if (!box) return null;
+    if (range.rows.length > 1 || range.columns.length > 1) {
+      ctx.save();
+      this.ontoPage(ctx, table);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.1;
+      ctx.fillRect(box.x, box.y, box.width, box.height);
+      ctx.restore();
+    }
+    return { ...placedOn(table, box), angle: table.angle };
   }
 
   /** The frame a drag would drop into: its edge lit, its area faintly. */
@@ -2458,12 +2491,12 @@ export class CanvasRenderer {
    */
   renderRemoteSelectionBorder(
     ctx: CanvasRenderingContext2D,
-    element: MavisElement,
+    element: Bounds & { angle?: number },
     color: string,
     userName: string,
+    padding = 4,
   ): void {
     const zoom = this.viewport.getViewport().zoom;
-    const padding = 4;
     const angle = element.angle ?? 0;
     const cx = element.x + element.width / 2;
     const cy = element.y + element.height / 2;
