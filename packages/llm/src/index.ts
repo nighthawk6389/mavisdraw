@@ -1,13 +1,27 @@
 export { readWrittenLink, serializeScene, writtenLink } from './serialize.js';
 export {
+  getBoundLabel,
   getBoundText,
   getElementLabel,
   getGivenLabel,
   labelDetails,
   labelName,
+  labelParts,
   nameIn,
   renamedLabel,
 } from './labels.js';
+export {
+  nameKey,
+  readLabel,
+  readName,
+  relabelled,
+  withBullets,
+  writtenDetails,
+  writtenLabel,
+  writtenName,
+  writtenOnConnection,
+  type LabelEdit,
+} from './labelMarkdown.js';
 export { toStructurizrDsl, type StructurizrOptions } from './structurizr.js';
 export { deserializeScene } from './deserialize.js';
 export { tableMarkdown } from './tables.js';

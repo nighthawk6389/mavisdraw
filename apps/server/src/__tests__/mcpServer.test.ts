@@ -195,7 +195,7 @@ describe('MCP server', () => {
       ],
     });
     expect(isError).toBe(false);
-    expect(text).toContain('waiting for review');
+    expect(text).toContain('on "Shop": 2 to add, 2 connections to add. It\'s waiting for review');
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({
       projectId: 'p1',
@@ -691,14 +691,13 @@ describe('propose_map', () => {
           label: 'orders.placed',
           properties: { stencil: 'topic' },
         },
-        // The unlabelled connector, drawn again with its label; the one to the database, gone
-        { action: 'delete', elementId: 'a1' },
+        // The unlabelled connector, now with a label; the one to the database, gone
+        { action: 'modify', elementId: 'a1', label: 'HTTPS' },
         { action: 'delete', elementId: 'a2' },
       ]),
     );
     expect(top.changes).toHaveLength(3);
     expect(top.connections).toEqual([
-      { fromLabel: 'Web App', toLabel: 'API', label: 'HTTPS' },
       { fromLabel: 'API', toLabel: 'orders.placed', label: 'publishes' },
     ]);
     expect(inside.changes).toEqual([

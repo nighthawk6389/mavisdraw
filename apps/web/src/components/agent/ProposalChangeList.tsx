@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type {
   MavisElement,
   ProposedChange,
@@ -13,7 +13,9 @@ import { stencilById } from '@mavisdraw/export/library';
 import { ArrowUpRight, Link2 } from 'lucide-react';
 import { shownLink, type ShownLink } from '../../editor/links';
 import { useDiagramStore } from '../../stores/diagramStore';
+import { isLinear } from '../../stores/elementBindings';
 import { useElementsStore } from '../../stores/elementsStore';
+import Words from './Words';
 
 function changeIcon(change: ProposedChange): string {
   switch (change.action) {
@@ -48,18 +50,58 @@ function drawnAsWords(change: Extract<ProposedChange, { action: 'modify' }>): st
   return change.properties?.stencil === null ? 'a plain box' : null;
 }
 
+/** What something's called, or a connection says, in its formats. */
+const said = ({ label, written }: { label?: string; written?: string }): ReactNode =>
+  written ? <Words markdown={written} /> : label;
+
 /** Names the element by label when the change carries one, otherwise by id. */
-function changeLabel(change: ProposedChange, names?: Map<string, string>): string {
+function changeLabel(
+  change: ProposedChange,
+  names: Map<string, string> | undefined,
+  onConnector: boolean,
+): ReactNode {
   switch (change.action) {
     case 'add':
       if (change.elementType === 'table') return `Add a table, "${change.label}"`;
-      return change.componentId
-        ? `Show "${change.label}" here too${change.drawnOn ? ` (already on ${change.drawnOn})` : ''}`
-        : `Add "${change.label}" (${change.elementType === 'portal' ? 'nested system' : change.elementType})`;
+      if (change.componentId) {
+        return `Show "${change.label}" here too${change.drawnOn ? ` (already on ${change.drawnOn})` : ''}`;
+      }
+      return (
+        <>
+          Add &quot;{said(change)}&quot; (
+          {change.elementType === 'portal' ? 'nested system' : change.elementType})
+        </>
+      );
     case 'modify': {
       const current = names?.get(change.elementId);
-      if (current && change.label) return `Rename "${current}" to "${change.label}"`;
+      if (onConnector && change.label !== undefined) {
+        const joins = `"${current ?? change.elementId}"`;
+        if (!change.label) return `Remove the label of ${joins}`;
+        return (
+          <>
+            Label {joins}: &quot;{said(change)}&quot;
+          </>
+        );
+      }
+      const now = (current ?? change.elementId).replace(/\s+/g, ' ');
+      if (change.label && change.written && now.toLowerCase() === change.label.toLowerCase()) {
+        return (
+          <>
+            Format &quot;{now}&quot; as &quot;{said(change)}&quot;
+          </>
+        );
+      }
+      if (current && change.label) {
+        return (
+          <>
+            Rename &quot;{current}&quot; to &quot;{said(change)}&quot;
+          </>
+        );
+      }
       const name = change.label ?? current ?? change.elementId;
+      if (change.under !== undefined && !change.label) {
+        return `${change.under ? 'Change' : 'Remove'} the text under "${name}"`;
+      }
       if (change.table) return `Change the table "${current ?? name}"`;
       const as = drawnAsWords(change);
       if (!as && !change.properties && change.link !== undefined) {
@@ -94,6 +136,37 @@ function Contents({ contents }: { contents: ProposedContents }) {
       {contents.shapes.join(', ')}
       {more > 0 && ` and ${more} more`}
     </p>
+  );
+}
+
+/** What's to be under a name, the first lines of it. */
+function Under({ text }: { text: string }) {
+  const lines = text.split('\n');
+  const more = lines.length - SHOWN_LINES;
+  return (
+    <div className="mb-1 ml-5 text-ui-subtle" data-testid="proposed-text">
+      {lines.slice(0, SHOWN_LINES).map((line, i) => (
+        <p key={i}>
+          <Words markdown={line} />
+        </p>
+      ))}
+      {more > 0 && <p>and {more} more</p>}
+    </div>
+  );
+}
+const SHOWN_LINES = 8;
+
+/** One change, in a line. */
+function Change({ change, names }: { change: ProposedChange; names?: Map<string, string> }) {
+  const onConnector = useElementsStore((s) => {
+    const el = change.action === 'modify' ? s.elements.get(change.elementId) : undefined;
+    return !!el && isLinear(el);
+  });
+  return (
+    <div className={`flex items-baseline gap-1 ${changeColor(change)}`}>
+      <span className="w-4 shrink-0 text-center font-mono text-xs">{changeIcon(change)}</span>
+      <span className="min-w-0">{changeLabel(change, names, onConnector)}</span>
+    </div>
   );
 }
 
@@ -223,10 +296,8 @@ export default function ProposalChangeList({
     <ul className={`space-y-1 ${className}`}>
       {changes.map((change, i) => (
         <li key={i}>
-          <div className={`flex items-center gap-1 ${changeColor(change)}`}>
-            <span className="w-4 text-center font-mono text-xs">{changeIcon(change)}</span>
-            <span>{changeLabel(change, names)}</span>
-          </div>
+          <Change change={change} names={names} />
+          {change.action !== 'delete' && change.under && <Under text={change.under} />}
           {change.action !== 'delete' && change.contents && <Contents contents={change.contents} />}
           {change.action === 'add' && change.table && (
             <NewRows table={change.table} names={names} />
@@ -243,7 +314,7 @@ export default function ProposalChangeList({
             <span className="w-4 text-center font-mono text-xs">&rarr;</span>
             <span>
               {endName(conn.fromLabel, conn.fromRow)} &rarr; {endName(conn.toLabel, conn.toRow)}
-              {conn.label && <span className="text-ui-subtle"> ({conn.label})</span>}
+              {conn.label && <span className="text-ui-subtle"> ({said(conn)})</span>}
               {(conn.fromComponentId || conn.toComponentId) && (
                 <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>
               )}

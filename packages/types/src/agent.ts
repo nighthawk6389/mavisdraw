@@ -68,7 +68,12 @@ export interface ProposedChangeAdd {
   elementType: string; // 'rectangle' | 'ellipse' | 'diamond' | 'portal' | 'arrow' | 'table'
   /** With 'table': its rows. */
   table?: ProposedTable;
+  /** What it's called: words alone. */
   label: string;
+  /** Its name in Markdown, when it has formats (or lines): `Orders **API**`. */
+  written?: string;
+  /** What its label says under its name, as lines of Markdown (a list as `• item`). */
+  under?: string;
   properties?: Record<string, unknown>;
   /**
    * Show a component the map already has (drawn on another diagram) here, as
@@ -86,9 +91,14 @@ export interface ProposedChangeAdd {
 
 export interface ProposedChangeModify {
   action: 'modify';
-  /** A shape, or (for its link) a connector. */
+  /** A shape, or (for its link and what it says) a connector. */
   elementId: string;
+  /** What it's called from now on, words alone ('': a connector says nothing). */
   label?: string;
+  /** That in Markdown, when it's to have formats; without it they stay on the words that stay. */
+  written?: string;
+  /** What's under a shape's name from now on, as lines of Markdown ('': nothing). */
+  under?: string;
   /** Draw it as this type from now on ('cylinder'; 'portal' makes it a system to open). */
   elementType?: string;
   /** With 'portal': what's inside it. */
@@ -122,6 +132,8 @@ export interface ProposedConnection {
   fromId?: string;
   toId?: string;
   label?: string;
+  /** What it says in Markdown, when that has formats. */
+  written?: string;
   /** What it opens, as an element's `link` is kept. */
   link?: string;
   /**

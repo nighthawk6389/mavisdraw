@@ -7,12 +7,16 @@ import type {
 import {
   deserializeScene,
   diagramLink,
+  getBoundLabel,
   getBoundText,
-  labelDetails,
   getElementLabel,
   heldLine,
   indexComponents,
+  labelParts,
+  nameKey as key,
   parseLink,
+  readLabel,
+  readName,
   readWrittenLink,
   serializeScene,
   sameCell,
@@ -20,7 +24,10 @@ import {
   tableMarkdown,
   tableWords,
   trackName,
+  writtenDetails,
+  writtenLabel,
   writtenLink,
+  writtenOnConnection,
   type ComponentInfo,
   type TableMatch,
 } from '@mavisdraw/llm';
@@ -30,7 +37,7 @@ import {
   type ProposalRequest,
   type ShapeName,
 } from './proposalInput.js';
-import { findTarget, nameKey as key, shapeCalled } from './proposalLinks.js';
+import { findTarget, shapeCalled } from './proposalLinks.js';
 import { findRenames, type LevelSide } from './mapRenames.js';
 import { tablesOn, type TableInfo } from './proposalTables.js';
 
@@ -138,11 +145,45 @@ function edgesOf(
   return edges;
 }
 
-/** The list under a component's name, comparable between a scene and one read from Markdown. */
-function listOf(scene: MavisDrawScene, elementId: string): string {
+/** What a label says, in Markdown: its name, and each line under that. */
+interface Said {
+  name: string;
+  under: string[];
+}
+
+/** What each shape and connector of a scene says. */
+function saidIn(scene: MavisDrawScene): (elementId: string) => Said {
   const byId = new Map(scene.elements.map((el) => [el.id, el]));
-  const el = byId.get(elementId);
-  return key(labelDetails((el && getBoundText(el, byId)) ?? ''));
+  return (elementId) => {
+    const el = byId.get(elementId);
+    const label = el && getBoundLabel(el, byId);
+    if (!label) return { name: '', under: [] };
+    if (el.type === 'arrow' || el.type === 'line') {
+      return { name: writtenOnConnection(label), under: [] };
+    }
+    return { name: writtenLabel(labelParts(label).name), under: writtenDetails(label) };
+  };
+}
+
+/**
+ * Words given other formats. Written without any, they're only named: that
+ * says nothing about those they have on the map.
+ */
+const reformatted = (now: string, then: string): boolean => {
+  const flat = (written: string) => written.replace(/\s+|<br>/g, ' ');
+  return !!readLabel(then).runs && flat(now) !== flat(then);
+};
+
+/** What's under a name from now on, if that's something else: lines that stay keep their formats. */
+function newLines(now: string[], then: string[]): string[] | null {
+  const free = [...now];
+  const words = (line: string) => readLabel(line).text;
+  const lines = then.map((line) => {
+    const at = free.findIndex((l) => words(l) === words(line));
+    const [was] = at < 0 ? [] : free.splice(at, 1);
+    return was !== undefined && !reformatted(was, line) ? was : line;
+  });
+  return lines.join('\n') === now.join('\n') ? null : lines;
 }
 
 /**
@@ -234,7 +275,8 @@ function levelsFrom(scene: MavisDrawScene, diagramId: string): Set<string> {
  * (which `read_architecture` lists, and reading it back makes boxes of).
  */
 function asides(markdown: string): string[] {
-  return Array.from(markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm), (m) => m[1]);
+  const lines = markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm);
+  return Array.from(lines, (m) => readName(m[1]));
 }
 
 /**
@@ -293,6 +335,7 @@ export function diffMap(
   // (Written as part of a map, it can link to the rest of it)
   const desired = deserializeScene(markdown, (to) => findTarget(scene, to)?.link ?? null);
   const linkChange = linkChanges(scene, desired, rootId);
+  const [saysNow, saysThen] = [saidIn(scene), saidIn(desired)];
   const have = indexComponents(scene);
   // Not components: free text, pictures, and shapes without a name (which
   // are written as "rectangle_1a2b3c"). They're left as they are
@@ -411,6 +454,7 @@ export function diffMap(
       remove: [],
       restyle: [],
       rename: [],
+      relabel: [],
       tables: [],
       connect: [],
       disconnect: [],
@@ -429,7 +473,8 @@ export function diffMap(
     };
 
     for (const [h, w] of renames) {
-      request.rename!.push({ component: h.elementId, to: w.label });
+      const to = w.type === 'portal' ? w.label : saysThen(w.elementId).name;
+      request.rename!.push({ component: h.elementId, to });
       if (!told.has(h)) {
         notes.push(
           `On ${path.join(' › ')}, "${h.label}" is proposed as renamed to "${w.label}". If "${w.label}" is another component in its place, have that proposal dismissed and call propose_map again with \`renamed: []\`.`,
@@ -445,11 +490,16 @@ export function diffMap(
       if (h && (link.link || (change !== 'same' && 'link' in change))) {
         request.relink!.push({ component: h.elementId, link: link.link ?? null });
       }
-      const list = listOf(desired, w.elementId);
-      if (w.type !== 'portal' && list !== (h ? listOf(scene, h.elementId) : '')) {
-        notes.push(
-          `"${w.label}" on ${path.join(' › ')}: a proposal can't change the text under its name. Change it in the editor.`,
-        );
+      const says = saysThen(w.elementId);
+      if (h && h.type !== 'portal' && w.type !== 'portal') {
+        const now = saysNow(h.elementId);
+        // (One with a new name comes with its formats)
+        if (!renames.has(h) && reformatted(now.name, says.name)) {
+          request.rename!.push({ component: h.elementId, to: says.name });
+        }
+        const lines = newLines(now.under, says.under);
+        if (lines)
+          request.relabel!.push({ component: h.elementId, text: lines.join('\n') || null });
       }
       if (!h) {
         if (w.type === 'portal') {
@@ -464,7 +514,13 @@ export function diffMap(
           const shape = (SHAPE_NAMES as readonly string[]).includes(w.type)
             ? (w.type as ShapeName)
             : 'rectangle';
-          request.add!.push({ name: w.label, shape, ...(pattern ? { pattern } : {}), ...link });
+          request.add!.push({
+            name: says.name,
+            shape,
+            ...(pattern ? { pattern } : {}),
+            ...(says.under.length > 0 ? { text: says.under.join('\n') } : {}),
+            ...link,
+          });
         }
         continue;
       }
@@ -474,7 +530,7 @@ export function diffMap(
       if (w.type === 'portal' && !h.drillsInto) {
         // A box that's a system now, or a system nobody had opened yet
         const contents = contentsOf(w);
-        if (h.type !== 'portal' && listOf(scene, h.elementId)) {
+        if (h.type !== 'portal' && saysNow(h.elementId).under.length > 0) {
           notes.push(
             `"${h.label}" on ${path.join(' › ')} has a list under its name, which a system has no room for: make it a system in the editor.`,
           );
@@ -572,36 +628,38 @@ export function diffMap(
       to: e.to.elementId,
       elementId: e.elementId,
     });
+    // Those that say what they said first; one labelled differently is the same connector still
+    const wasEdge = new Map<Edge, Edge>();
+    for (const alike of [true, false]) {
+      for (const e of wantEdges) {
+        const between = wasEdge.has(e) ? [] : (unmatched.get(edgeKey(e, 'want')) ?? []);
+        const at = between.findIndex((h) => !alike || key(h.label ?? '') === key(e.label ?? ''));
+        if (at >= 0) wasEdge.set(e, between.splice(at, 1)[0]);
+      }
+    }
     for (const e of wantEdges) {
-      const same = unmatched.get(edgeKey(e, 'want')) ?? [];
-      const exact = same.findIndex((h) => key(h.label ?? '') === key(e.label ?? ''));
+      const h = wasEdge.get(e);
       const nameOf = (end: End) =>
         `"${(end.component && was(end.component)?.label) ?? end.label}"${end.track ? ` › "${end.track.name}"` : ''}`;
       const called = `${nameOf(e.from)} → ${nameOf(e.to)}`;
-      if (exact >= 0) {
-        const [h] = same.splice(exact, 1);
+      if (h) {
+        const [now, says] = [saysNow(h.elementId).name, saysThen(e.elementId).name];
+        if (key(h.label ?? '') !== key(e.label ?? '') || reformatted(now, says)) {
+          request.relabel!.push({ ...taken(h), text: says || null });
+        }
         const change = linkChange(e.elementId, h.elementId);
         const { link } = newLink(called, change);
         if (link || (change !== 'same' && 'link' in change)) {
-          request.relink!.push({
-            from: h.from.elementId,
-            to: h.to.elementId,
-            elementId: h.elementId,
-            link: link ?? null,
-          });
+          request.relink!.push({ ...taken(h), link: link ?? null });
         }
         continue;
-      }
-      if (same.length > 0) {
-        // The same connector, labelled differently: drawn again with its new label
-        request.disconnect!.push(taken(same.shift()!));
       }
       request.connect!.push({
         from: endOf(e.from),
         to: endOf(e.to),
         ...(e.from.track ? { fromRow: e.from.track.name } : {}),
         ...(e.to.track ? { toRow: e.to.track.name } : {}),
-        ...(e.label ? { label: e.label } : {}),
+        ...(e.label ? { label: saysThen(e.elementId).name } : {}),
         ...newLink(called, linkChange(e.elementId, null)),
       });
     }
@@ -618,6 +676,7 @@ export function diffMap(
       request.remove!.length +
       request.restyle!.length +
       request.rename!.length +
+      request.relabel!.length +
       request.tables!.length +
       request.connect!.length +
       request.disconnect!.length +

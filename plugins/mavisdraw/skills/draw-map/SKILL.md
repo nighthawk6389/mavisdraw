@@ -137,6 +137,10 @@ A box can say more under its name, one indented line each: `  - text: • takes 
 (`   • ` for an item inside another, `1. ` for a numbered one). Keep it to two or three short lines; the
 name in quotes stays the name alone, and connections use that.
 
+Names, those lines and connection labels take `**bold**`, `*italic*`, `` `code` `` and
+`[links](https://…)`, and `<br>` breaks a line: `"Orders API<br>*(Java 21)*"`. Use them sparingly (code
+for a name out of the code, say). Connections name a shape plainly, without them: `"Orders API (Java 21)"`.
+
 The full syntax, including GitHub links on portals, is in MavisDraw's `docs/llm-markdown-syntax.md`.
 
 ## 5. Build it and read the report

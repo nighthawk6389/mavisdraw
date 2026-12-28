@@ -74,6 +74,39 @@ it('says where the links it sets go, and which it removes', () => {
   ]);
 });
 
+it('shows what names, text and labels will say, in their formats', () => {
+  const changes: DiagramProposal['changes'] = [
+    {
+      action: 'add',
+      elementType: 'rectangle',
+      label: 'Orders API',
+      written: 'Orders **API**',
+      under: '• takes [payments](https://acme.com/pay)\n• `ships`',
+    },
+    { action: 'modify', elementId: 'Billing', label: 'Billing', written: '*Billing*' },
+    { action: 'modify', elementId: 'Jobs', under: '• a\n'.repeat(12).trim() },
+    { action: 'modify', elementId: 'Web', under: '' },
+  ];
+  const connections = [
+    { fromLabel: 'Web', toLabel: 'Orders API', label: 'HTTPS', written: '**HTTPS**' },
+  ];
+  act(() => root.render(<ProposalCard proposal={{ ...proposal, changes, connections }} />));
+  const items = Array.from(container.querySelectorAll('li'));
+  expect(items.map((li) => li.textContent)).toEqual([
+    '+Add "Orders API" (rectangle)• takes payments (acme.com/pay)• ships',
+    '~Format "Billing" as "Billing"',
+    `~Change the text under "Jobs"${'• a'.repeat(8)}and 4 more`,
+    '~Remove the text under "Web"',
+    '→"Web" → "Orders API" (HTTPS)',
+  ]);
+  expect(items[0].querySelector('strong')?.textContent).toBe('API');
+  expect(items[0].querySelector('code')?.textContent).toBe('ships');
+  expect(items[1].querySelector('em')?.textContent).toBe('Billing');
+  expect(items[4].querySelector('strong')?.textContent).toBe('HTTPS');
+  // Nothing in it can be followed by accident
+  expect(container.querySelector('a')).toBeNull();
+});
+
 const button = (name: string) =>
   Array.from(container.querySelectorAll('button')).find((b) => b.textContent === name);
 

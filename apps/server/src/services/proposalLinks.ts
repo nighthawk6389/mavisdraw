@@ -2,6 +2,7 @@ import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
 import {
   diagramLink,
   getElementLabel,
+  nameKey,
   parseLink,
   readWrittenLink,
   webAddress,
@@ -12,10 +13,6 @@ import {
  * as an element keeps it; or why it can't be one.
  */
 export type LinkResolver = (written: string) => { link: string } | { error: string };
-
-/** Names compared as the Markdown writes them: on one line, in single quotes. */
-export const nameKey = (s: string) =>
-  s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/"/g, "'");
 
 /** The link to a diagram of a map, or a shape on it, by their names (null: neither). */
 export function findTarget(

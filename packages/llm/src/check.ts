@@ -1,5 +1,12 @@
-import { isMarkdownTableAt, markdownTableAt, markdownWords, webAddress } from '@mavisdraw/math';
+import {
+  isMarkdownTableAt,
+  markdownTableAt,
+  markdownWords,
+  webAddress,
+  webLink,
+} from '@mavisdraw/math';
 import { readConnection, readInCell, type WrittenInCell } from './deserialize.js';
+import { readName } from './labelMarkdown.js';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
 import { leftOut } from './tables.js';
@@ -19,6 +26,8 @@ const SHAPE_TYPES = new Set([
   'queue',
   'table',
 ]);
+const LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;
+
 export interface MarkdownProblem {
   line: number;
   message: string;
@@ -94,6 +103,16 @@ export function checkMarkdown(
       }
       return;
     }
+    // Words that link somewhere: only to the web
+    for (const [, words, to] of section ? text.matchAll(LINKED_WORDS) : []) {
+      if (webLink(to)) continue;
+      const message = `"${words}" links to ${to}: not a web address, as https://… (left out)`;
+      problems.push({ line, message });
+    }
+    if (section === 'elements' && /^-\s*text:/.test(text)) {
+      if (textless) problems.push({ line, message: `${textless} (left out)` });
+      return;
+    }
     const inCell = section === 'elements' ? readInCell(text) : null;
     if (inCell) {
       if (lastTable) inCells.push({ ...inCell, table: lastTable, line, level: levels.length - 1 });
@@ -103,8 +122,15 @@ export function checkMarkdown(
     if (section === 'elements') {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
-      const [, type, name, rest] = el;
+      const [, type, written, rest] = el;
+      const name = readName(written);
       lastTable = type === 'table' ? name : null;
+      textless =
+        type === 'portal'
+          ? `"${name}" is a system, which has no room for text under its name`
+          : type === 'table'
+            ? `"${name}" is a table: text goes in its cells`
+            : null;
       if (type === 'frame') {
         problems.push({ line, message: `"${name}": frames aren't drawn from Markdown (left out)` });
         return;
@@ -122,7 +148,7 @@ export function checkMarkdown(
         if (missing) {
           problems.push({ line, message: `"${name}": ${missing}; the rest is left out` });
         }
-        const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, ' ').trim());
+        const words = rows.flat().map((w) => readName(w));
         tables[levels.length - 1].set(name, new Set(words));
         const titled = rows[0]?.some((w) => markdownWords(w).text.trim());
         sizes[levels.length - 1].set(name, [rows.length - (titled ? 0 : 1), rows[0]?.length ?? 0]);

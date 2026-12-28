@@ -25,6 +25,7 @@ import {
   trackOrder,
   type Axis,
 } from '@mavisdraw/math';
+import { carriedOver } from './labelMarkdown.js';
 import { cellMarkdown, columnAlign } from './tables.js';
 
 /**
@@ -389,7 +390,9 @@ export function withTableEdit(table: TableElement, edit: ProposedTableEdit): Tab
   for (const { row, column, words } of cells) {
     if (typeof words !== 'string') continue;
     const isTitle = next.rows[row]?.header || next.columns[column]?.header;
-    const says = markdownWords(words);
+    // (Its colours, and all that Markdown can't say, stay on the words that do)
+    const now = next.cells[cellKey(row, column)];
+    const says = carriedOver({ text: now?.text ?? '', runs: now?.runs }, markdownWords(words));
     written[cellKey(row, column)] = {
       runs: undefined,
       ...(isTitle ? formatted(formatRange(textRuns(says), { bold: true })) : says),

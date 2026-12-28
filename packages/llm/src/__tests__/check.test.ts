@@ -37,6 +37,34 @@ describe('checkMarkdown', () => {
   });
 });
 
+describe('names with formats', () => {
+  it('are the same name in formats or not', () => {
+    const map = MAP.replace('"API" (pattern', '"**API**<br>(v2)" (pattern').replace(
+      '- "API" --> "Orders"',
+      '- "API (v2)" -->[see [docs](https://acme.com)] "*Orders*"',
+    );
+    expect(checkMarkdown(map)).toEqual([]);
+    expect(checkMarkdown(map.replace('- "API (v2)"', '- "API"')).map((p) => p.message)).toEqual([
+      'connection to "API", which isn\'t defined (dropped)',
+    ]);
+  });
+
+  it('say what’s left out: links to nowhere, and text where there’s no room', () => {
+    const map = MAP.replace('"API"', '"[API](runbook.md)"').replace(
+      '→ drills into "Orders"',
+      '$&\n  - text: • takes [orders](javascript:alert)',
+    );
+    expect(checkMarkdown(map)).toEqual([
+      { line: 5, message: expect.stringContaining('"API" links to runbook.md: not a web address') },
+      { line: 7, message: expect.stringContaining('"orders" links to javascript:alert') },
+      {
+        line: 7,
+        message: '"Orders" is a system, which has no room for text under its name (left out)',
+      },
+    ]);
+  });
+});
+
 describe('deserializeScene', () => {
   it('gives each nested diagram the portal that opens into it', () => {
     const scene = deserializeScene(MAP);

@@ -550,6 +550,92 @@ test.describe('Coding agents (MCP)', () => {
       .toEqual(['Fulfilment Jobs', 'Orders API']);
   });
 
+  test('an agent formats names, writes under them and changes labels, reviewed and applied', async ({
+    context,
+    page,
+  }) => {
+    const user = await registerUser(context, 'Copy Editor');
+    const res = await context.request.post(`${API_URL}/api/tokens`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: { name: 'Claude Code' },
+    });
+    const { token } = (await res.json()) as { token: string };
+    const agent = await connectAgent(token);
+    const made = await callTool(agent, 'create_map', {
+      name: 'Shop',
+      markdown: `# Architecture: Shop
+
+### Elements
+
+- [rectangle] "Orders API"
+  - text: • takes orders
+- [cylinder] "Orders DB"
+- [rectangle] "Web"
+
+### Connections
+
+- "Orders API" -->[SQL] "Orders DB"
+- "Web" --> "Orders API"
+`,
+    });
+    expect(made.isError, made.text).toBe(false);
+    await openProject(page, 'Shop');
+    await isConnected(page);
+    await expect.poll(async () => (await getActiveElements(page)).length).toBeGreaterThan(6);
+    const before = await getActiveElements(page);
+
+    const proposed = await callTool(agent, 'propose_update', {
+      project: 'Shop',
+      description: 'Say more',
+      rename: [{ component: 'Orders API', to: '**Orders** API' }],
+      relabel: [
+        { component: 'Orders API', text: '- takes [orders](https://acme.example/o)\n- `ships`' },
+        { from: 'Orders API', to: 'Orders DB', text: 'reads, *writes*' },
+        { from: 'Web', to: 'Orders API', text: 'HTTPS' },
+      ],
+    });
+    expect(proposed.isError, proposed.text).toBe(false);
+    expect(proposed.text).toContain('3 labels to change');
+
+    await page.getByRole('button', { name: 'Proposals · 1' }).click();
+    const card = page.getByTestId('proposal');
+    await expect(card).toContainText('Format "Orders API" as "Orders API"');
+    await expect(card.locator('strong', { hasText: 'Orders' })).toBeVisible();
+    await expect(card).toContainText('takes orders (acme.example/o)');
+    await expect(card).toContainText('Label "Orders API → Orders DB": "reads, writes"');
+    await expect(card).toContainText('Label "Web → Orders API": "HTTPS"');
+    await card.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('toast')).toContainText('Applied');
+
+    // The same shapes and connectors, saying something else
+    const after = await getActiveElements(page);
+    const ids = (els: typeof before, type: string) =>
+      els
+        .filter((e) => e.type === type)
+        .map((e) => e.id)
+        .sort();
+    for (const type of ['rectangle', 'cylinder', 'arrow'])
+      expect(ids(after, type)).toEqual(ids(before, type));
+    expect(labelsOf(after)).toEqual(
+      expect.arrayContaining(['Orders API\n• takes orders\n• ships', 'reads, writes', 'HTTPS']),
+    );
+    const read = () => callTool(agent, 'read_architecture', { project: 'Shop' });
+    await expect.poll(async () => (await read()).text).toContain('- [rectangle] "**Orders** API"');
+    const { text } = await read();
+    expect(text).toContain(
+      '  - text: • takes [orders](https://acme.example/o)\n  - text: • `ships`',
+    );
+    expect(text).toContain('- "Orders API" -->[reads, *writes*] "Orders DB"');
+
+    // The same again changes nothing
+    const again = await callTool(agent, 'propose_map', {
+      project: 'Shop',
+      description: 'Again',
+      markdown: text,
+    });
+    expect(again.text).toContain('nothing to propose');
+  });
+
   test('an agent changes a board, moves its cards and adds a table, reviewed and applied', async ({
     context,
     page,

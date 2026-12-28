@@ -22,11 +22,13 @@ import {
   tableLayout,
   trackNamed,
   type CellRef,
+  type FormattedText,
   type MarkdownTable,
   webAddress,
   withCellSize,
 } from '@mavisdraw/math';
-import { labelName } from './labels.js';
+import { labelWith, readDetails, readLabel, readName } from './labelMarkdown.js';
+import { nameIn } from './labels.js';
 import { readWrittenLink } from './serialize.js';
 import { isStencilId } from './stencils.js';
 import { gridFrom } from './tables.js';
@@ -96,7 +98,7 @@ export function deserializeScene(
       continue;
     }
 
-    // Element line: - [type] "label" (pattern: name) (icon: name) ...
+    // Element line: - [type] "**label**" (pattern: name) (icon: name) ...
     const elementMatch = trimmed.match(
       /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/,
     );
@@ -109,10 +111,9 @@ export function deserializeScene(
 
       if (type === 'portal') {
         const drillMatch = rest.match(/drills into "([^"]+)"/);
-        ctx.addPortal(label, drillMatch?.[1] ?? null);
+        ctx.addPortal(readName(label), drillMatch?.[1] ?? null);
       } else {
-        const connectedTo = parseConnectedTo(rest);
-        ctx.addShape(type, label, connectedTo, icon, pattern);
+        ctx.addShape(type, readLabel(label), icon, pattern);
       }
       continue;
     }
@@ -150,7 +151,7 @@ export function deserializeScene(
     const textMatch = line.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
     if (textMatch) {
       const shape = ctx.last;
-      if (shape && 'connectedTo' in shape) {
+      if (shape && 'type' in shape) {
         (shape.details ??= []).push(textMatch[1] ?? '');
       }
       continue;
@@ -173,7 +174,8 @@ export function deserializeScene(
 /** An end of a connection as it's written: a shape's name, and a row's when it's at one of a table. */
 const WRITTEN_END = '"([^"]+)"(?:\\s*[›>]\\s*"([^"]+)")?';
 const CONNECTION = new RegExp(
-  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[([^\\]]*)\\])?\\s*${WRITTEN_END}\\s*$`,
+  // (A label can have a link in it, or brackets of its own)
+  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`,
 );
 
 /** A connection as a line of Markdown writes it, or null when it isn't one. */
@@ -182,12 +184,12 @@ export function readConnection(line: string): WrittenConnection | null {
   if (!found) return null;
   const [, fromLabel, fromRow, arrow, label, toLabel, toRow] = found;
   return {
-    fromLabel,
-    toLabel,
-    label: label ?? null,
+    fromLabel: readName(fromLabel),
+    toLabel: readName(toLabel),
+    label: label || null,
     heads: arrow === '<-->' ? 2 : arrow.includes('>') ? 1 : 0,
-    ...(fromRow && { fromRow }),
-    ...(toRow && { toRow }),
+    ...(fromRow && { fromRow: readName(fromRow) }),
+    ...(toRow && { toRow: readName(toRow) }),
   };
 }
 
@@ -205,11 +207,12 @@ const IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK}\\s*,\\s*${TRACK}\\s*:\\s*${NAME
 export function readInCell(line: string): WrittenInCell | null {
   const found = IN_CELL.exec(line);
   if (!found) return null;
-  const track = (said: string) => (said.startsWith('"') ? said.slice(1, -1) : Number(said));
+  const track = (said: string) => 
+    said.startsWith('"') ? readName(said.slice(1, -1)) : Number(said);
   return {
     row: track(found[1]),
     column: track(found[2]),
-    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => m[1]),
+    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => readName(m[1])),
   };
 }
 
@@ -224,13 +227,6 @@ export function cellNamed(table: TableElement, { row, column }: WrittenInCell): 
   return r && c ? { row: r, column: c } : null;
 }
 
-function parseConnectedTo(rest: string): string[] {
-  const match = rest.match(/connected to\s+(.+)/);
-  if (!match) return [];
-  // Split by comma, strip quotes
-  return match[1].split(',').map((s) => s.trim().replace(/^"|"$/g, ''));
-}
-
 // ── Parse Context ───────────────────────────────────────────
 
 let nextId = 1;
@@ -241,14 +237,16 @@ function genId(): string {
 interface ParsedShape {
   id: string;
   type: string;
+  /** What connections and links call it. */
   label: string;
-  connectedTo: string[];
+  /** …and how its label says that. */
+  name: FormattedText;
   diagramId: string;
   icon?: string;
   stencil?: StencilId;
   /** As written: an address, or a diagram's title in quotes (and a shape's). */
   link?: string;
-  /** Lines under its name: a list. */
+  /** Lines under its name, as they're written: a list. */
   details?: string[];
   /** A table's, titles first. */
   rows?: string[][];
@@ -256,14 +254,6 @@ interface ParsedShape {
   aligned?: MarkdownTable['aligned'];
   /** …and which shapes are in its cells. */
   inCells?: WrittenInCell[];
-}
-
-/** All a shape's label says: its name and what's under it (whose first item may be the name). */
-function labelText({ label, details }: ParsedShape): string {
-  const under = details?.join('\n') ?? '';
-  if (!under.trim()) return label;
-  const plain = (s: string) => s.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
-  return plain(labelName(under)) === plain(label) ? under : `${label}\n${under}`;
 }
 
 /** A table's rows, columns and words; one with nothing under it has its name for titles. */
@@ -287,6 +277,7 @@ interface ParsedPortal {
 interface WrittenConnection {
   fromLabel: string;
   toLabel: string;
+  /** What it says, as it's written. */
   label: string | null;
   /** How many arrowheads: a line (`---`), an arrow (`-->`) or one both ways (`<-->`). */
   heads: 0 | 1 | 2;
@@ -357,20 +348,21 @@ class ParseContext {
 
   addShape(
     type: string,
-    label: string,
-    connectedTo: string[],
+    name: FormattedText,
     icon?: string,
     pattern?: string,
   ): void {
+    // Only a pattern there is, on a box
+    const stencil = type === 'rectangle' && isStencilId(pattern) ? pattern : undefined;
+    const called = nameIn({ type, stencil } as MavisElement, name.text) ?? name.text;
     const shape: ParsedShape = {
       id: genId(),
       type,
-      label,
-      connectedTo,
+      label: readName(called),
+      name,
       diagramId: this.currentDiagramId,
       ...(icon ? { icon } : {}),
-      // Only a pattern there is, on a box
-      ...(type === 'rectangle' && isStencilId(pattern) ? { stencil: pattern } : {}),
+      ...(stencil ? { stencil } : {}),
     };
     this.shapes.push(shape);
     this.last = shape;
@@ -382,7 +374,7 @@ class ParseContext {
     const last = this.last;
     if (!last || !('type' in last) || last.type !== 'table' || last.rows) {
       const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
-      this.addShape('table', titles.join(' · ') || 'Table', []);
+      this.addShape('table', { text: titles.join(' · ') || 'Table' });
     }
     Object.assign(this.last as ParsedShape, { rows, aligned });
   }
@@ -625,7 +617,7 @@ class ParseContext {
         y: y + 20,
         width: 160,
         height: 40,
-        text: labelText(s),
+        ...labelWith(s.name, readDetails(s.details ?? [])),
         fontSize: 16,
         fontFamily: 'sans-serif',
         textAlign: 'center',
@@ -729,7 +721,7 @@ class ParseContext {
           y: 0,
           width: 100,
           height: 20,
-          text: c.label,
+          ...readLabel(c.label),
           fontSize: 14,
           fontFamily: 'sans-serif',
           textAlign: 'center',

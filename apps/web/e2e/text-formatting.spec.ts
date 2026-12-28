@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { choose } from './helpers/select';
 
 /** Bold, italic and lists: while writing, and on what's selected. */
 
@@ -352,6 +354,72 @@ test('a page’s words pasted on the canvas come with their look', async ({ page
     text: 'Plan\n• pay',
     runs: [{ text: 'Plan', bold: true }, { text: '\n• pay' }],
   });
+});
+
+test('a map in Markdown brings its names’ and labels’ formats, and is written with them', async ({
+  page,
+}) => {
+  await mockAuthAndOpenEditor(page);
+  const MAP = `### Elements
+
+- [rectangle] "**Orders** API<br>*(Java 21)*"
+  - text: • takes [payments](https://acme.com/pay)
+- [cylinder] "\`orders\` DB"
+- [portal] "Billing"
+
+### Connections
+
+- "Orders API (Java 21)" -->[**SQL**, \`read-only\`] "orders DB"
+`;
+  await page.locator('canvas').last().hover();
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, MAP);
+  await expect(page.getByTestId('toast')).toContainText('Imported 3 shapes');
+  const words = async (text: string) =>
+    (await elements(page)).find((el) => el.type === 'text' && el.text === text)?.runs;
+  expect(await words('Orders API\n(Java 21)\n• takes payments')).toEqual([
+    { text: 'Orders', bold: true },
+    { text: ' API\n' },
+    { text: '(Java 21)', italic: true },
+    { text: '\n• takes ' },
+    { text: 'payments', link: 'https://acme.com/pay' },
+  ]);
+  expect(await words('SQL, read-only')).toEqual([
+    { text: 'SQL', bold: true },
+    { text: ', ' },
+    { text: 'read-only', code: true },
+  ]);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press(`${mod}+Shift+E`);
+  const dialog = page.getByRole('dialog');
+  await choose(page.getByTestId('export-format'), 'LLM-Readable Text (.md)');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: /^Export/ }).click();
+  const written = await readFile(await (await download).path(), 'utf8');
+  for (const line of MAP.split('\n').filter((l) => l.trim().startsWith('- '))) {
+    expect(written).toContain(line.replace(/^(- \[portal\].*)$/, '- [portal] "Billing"'));
+  }
+
+  // What's in the system wasn't written: it opens, and there's nothing there yet
+  await page.keyboard.press('Escape');
+  const portal = (await elements(page)).find((el) => el.type === 'portal')!;
+  const at = await page.evaluate(() =>
+    (
+      window as unknown as {
+        __MAVISDRAW__: { getViewport: () => { scrollX: number; scrollY: number; zoom: number } };
+      }
+    ).__MAVISDRAW__.getViewport(),
+  );
+  const canvas = (await page.locator('canvas').last().boundingBox())!;
+  await page.mouse.dblclick(
+    canvas.x + (portal.x + portal.width / 2) * at.zoom + at.scrollX,
+    canvas.y + (portal.y + portal.height / 2) * at.zoom + at.scrollY,
+  );
+  await expect.poll(async () => (await elements(page)).length).toBe(0);
 });
 
 test('list lines are as wide and tall while written as when drawn', async ({ page }) => {

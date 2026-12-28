@@ -114,6 +114,80 @@ describe('buildProposal', () => {
   });
 });
 
+describe('what labels say in a proposal', () => {
+  const links = linksOn(shopScene(), 'root');
+  const build = (request: Omit<ProposalRequest, 'description'>) =>
+    buildProposal({ description: 'x', ...request }, root, undefined, links);
+  const changesOf = (request: Omit<ProposalRequest, 'description'>) => {
+    const result = build(request);
+    if (!result.ok) throw new Error(result.error);
+    return result.proposal.changes;
+  };
+
+  it('has formats, and lines under the name', () => {
+    expect(
+      changesOf({
+        add: [{ name: 'Audit **log**', shape: 'rectangle', text: '• who\n• *when*\n' }],
+        rename: [{ component: '**Web** App', to: 'Web `shop`' }],
+        relabel: [
+          { component: 'web app', text: '• browse' },
+          { component: 'Orders DB', text: null },
+          { from: 'Web App', to: 'API', text: '[HTTPS](https://acme.com/api)' },
+        ],
+      }),
+    ).toEqual([
+      {
+        action: 'add',
+        elementType: 'rectangle',
+        label: 'Audit log',
+        written: 'Audit **log**',
+        under: '• who\n• *when*',
+      },
+      {
+        action: 'modify',
+        elementId: 'web',
+        label: 'Web shop',
+        written: 'Web `shop`',
+        under: '• browse',
+      },
+      { action: 'modify', elementId: 'db', under: '' },
+      {
+        action: 'modify',
+        elementId: 'a1',
+        label: 'HTTPS',
+        written: '[HTTPS](https://acme.com/api)',
+      },
+    ]);
+  });
+
+  it('named as it is already, is to look as it’s written', () => {
+    expect(changesOf({ rename: [{ component: 'web', to: 'Web App' }] })).toEqual([
+      { action: 'modify', elementId: 'web', label: 'Web App', written: 'Web App' },
+    ]);
+    // (Another name says nothing about formats)
+    expect(changesOf({ rename: [{ component: 'web', to: 'Shop "2"' }] })).toEqual([
+      { action: 'modify', elementId: 'web', label: 'Shop "2"' },
+    ]);
+  });
+
+  it('can’t be under a system’s name, and that’s said', () => {
+    expect(build({ relabel: [{ component: 'API', text: '• REST' }] })).toEqual({
+      ok: false,
+      error: '"API" is a system, which has no room for text under its name.',
+    });
+    expect(build({ rename: [{ component: 'API', to: '**API**' }] })).toMatchObject({
+      error: expect.stringContaining("a system's name can't have formats"),
+    });
+    expect(build({ add: [{ name: 'Billing', kind: 'system', text: '• x' }] })).toMatchObject({
+      ok: true,
+      notes: [expect.stringContaining('"Billing" is a system')],
+    });
+    expect(build({ relabel: [{ from: 'API', to: 'Web App', text: 'x' }] })).toMatchObject({
+      error: expect.stringContaining('No connection "API" → "Web App" on this diagram to label.'),
+    });
+  });
+});
+
 describe('buildProposal with the architecture model', () => {
   const model = buildProjectModel(shopScene());
 

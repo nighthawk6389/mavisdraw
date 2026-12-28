@@ -5,7 +5,17 @@ import { z } from 'zod';
 import { nanoid } from 'nanoid';
 import { getTokenForHost, getRepoTree, getFileContent } from './githubService.js';
 import { findLinkedRepo, type LinkedRepo } from './agentRepos.js';
-import { cellNumber, readTable, tableMarkdown } from '@mavisdraw/llm';
+import {
+  cellNumber,
+  labelParts,
+  readLabel,
+  readName,
+  readTable,
+  tableMarkdown,
+  withBullets,
+  writtenDetails,
+  writtenLabel,
+} from '@mavisdraw/llm';
 import type { DiagramProposal, ProposedChange } from '@mavisdraw/types';
 
 // ── Model ──────────────────────────────────────────────────
@@ -103,6 +113,9 @@ const readFileSchema = z.object({
 const TABLE_HELP =
   'All of its rows as a Markdown table, titles first (| Service | Owner |, then | --- | --- |, then the rows). Shapes in its cells are lines under it: - in "Payments", "Doing": "Refunds" (row, column, shape).';
 
+const LABEL_HELP =
+  'Markdown formats are kept (**bold**, *italic*, ~~struck~~, `code`, [words](https://…)); a list under the name is a line for each item, "• item".';
+
 const proposeChangesSchema = z.object({
   description: z.string().describe('Brief description of what this proposal does'),
   changes: z.array(
@@ -125,14 +138,19 @@ const proposeChangesSchema = z.object({
           ),
         label: z
           .string()
-          .describe('Label text for the element (of a table: its titles, joined with " · ")'),
+          .describe(
+            `Label text for the element (of a table: its titles, joined with " · "). ${LABEL_HELP}`,
+          ),
         table: z.string().max(20_000).optional().describe(TABLE_HELP),
         properties: z.record(z.unknown()).optional(),
       }),
       z.object({
         action: z.literal('modify'),
         elementId: z.string().describe('ID of the element to modify'),
-        label: z.string().optional().describe('New label text'),
+        label: z
+          .string()
+          .optional()
+          .describe(`New label text. ${LABEL_HELP} Without a list, the one it has stays.`),
         table: z
           .string()
           .max(20_000)
@@ -192,12 +210,28 @@ async function linkedAccess(
   return { repo, token };
 }
 
+/** What a label is to say, as the editor applies it: its name, its formats and what's under it. */
+function saidAs(label: string): { label: string; written?: string; under?: string } {
+  const read = readLabel(withBullets(label));
+  const { name } = labelParts(read);
+  const under = writtenDetails(read).join('\n');
+  return {
+    label: name.text.replace(/\s+/g, ' ').trim() || label.trim(),
+    ...(name.runs || name.text.includes('\n') ? { written: writtenLabel(name) } : {}),
+    ...(under ? { under } : {}),
+  };
+}
+
 /** A change as the editor applies it: a table's rows with what stands in its cells. */
-function withTable(
+function changeFrom(
   change: z.infer<typeof proposeChangesSchema>['changes'][number],
 ): ProposedChange | { error: string } {
   if (change.action === 'delete') return change;
-  const { table, ...rest } = change;
+  const { table, label, ...given } = change;
+  const rest = { ...given, ...(label === undefined ? {} : saidAs(label)) } as Exclude<
+    ProposedChange,
+    { action: 'delete' }
+  >;
   if (table === undefined) {
     const missing = rest.action === 'add' && rest.elementType === 'table';
     return missing ? { error: `The table "${rest.label}": give its rows as \`table\`.` } : rest;
@@ -301,7 +335,7 @@ export function buildTools(userId: string, diagramMarkdown: string, repos: Linke
         changes,
         connections,
       }: z.infer<typeof proposeChangesSchema>): Promise<DiagramProposal | { error: string }> => {
-        const read = changes.map(withTable);
+        const read = changes.map(changeFrom);
         // (Said, so that it's written again)
         const wrong = read.flatMap((c) => ('error' in c ? [c.error] : []));
         if (wrong.length > 0) return { error: wrong.join('\n') };
@@ -309,7 +343,12 @@ export function buildTools(userId: string, diagramMarkdown: string, repos: Linke
           proposalId: nanoid(),
           description,
           changes: read as ProposedChange[],
-          connections,
+          connections: connections.map((c) => ({
+            ...c,
+            fromLabel: readName(c.fromLabel),
+            toLabel: readName(c.toLabel),
+            ...(c.label === undefined ? {} : saidAs(c.label.replace(/\s+/g, ' '))),
+          })),
           status: 'pending',
         };
       },

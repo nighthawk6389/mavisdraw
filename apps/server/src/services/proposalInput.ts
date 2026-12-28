@@ -3,9 +3,13 @@ import {
   isStencilId,
   isTable,
   labelName,
+  nameKey as key,
+  readLabel,
   STENCIL_KIND,
   tableName,
   trackNamed,
+  withBullets,
+  writtenLabel,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -23,6 +27,7 @@ import type {
   ProjectModel,
   ProposedChange,
   ProposedChangeAdd,
+  ProposedChangeModify,
   ProposedConnection,
   ProposedContents,
   TableElement,
@@ -71,7 +76,10 @@ export interface ProposalRequest {
   description: string;
   /** `codePath`: the repository folder a new system stands for (PR checks know it). */
   add?: Array<{
+    /** In Markdown, as every name: `Orders **API**`. */
     name: string;
+    /** What's under its name, as lines of Markdown. */
+    text?: string;
     kind?: ComponentKind;
     codePath?: string;
     /**
@@ -117,6 +125,8 @@ export interface ProposalRequest {
     contents?: string;
   }>;
   rename?: Array<{ component: string; to: string }>;
+  /** What's under a component's name, or what a connection says, from now on (null: nothing). */
+  relabel?: Array<LinkRef & { component?: string; text: string | null }>;
   /** `everywhere`: every shape of it, on any diagram (it's gone from the code; checks only). */
   remove?: Array<{ component: string; everywhere?: boolean }>;
 }
@@ -193,15 +203,25 @@ export const PROPOSAL_LIMITS = {
   disconnect: 60,
   restyle: 30,
   rename: 30,
+  relabel: 60,
   remove: 30,
   relink: 60,
   tables: 20,
   link: 2048,
   name: 100,
+  /** A name with its formats, in Markdown. */
+  written: 400,
+  /** What's under a name. */
+  text: 2_000,
   description: 1000,
 } as const;
 
-const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+/** A name as a proposal says it: the words alone, and in Markdown when it's more than those. */
+function named(written: string): { label: string; written?: string } {
+  const read = readLabel(written);
+  const label = read.text.replace(/\s+/g, ' ').trim() || written.trim();
+  return read.runs || read.text.includes('\n') ? { label, written: writtenLabel(read) } : { label };
+}
 
 /** The most a new system's contents may hold: a map of its own is created with create_map. */
 export const MAX_CONTENTS = { diagrams: 30, elements: 2_000 } as const;
@@ -256,6 +276,7 @@ export function buildProposal(
   const disconnect = request.disconnect ?? [];
   const restyle = request.restyle ?? [];
   const rename = request.rename ?? [];
+  const relabel = request.relabel ?? [];
   const remove = request.remove ?? [];
   const relink = request.relink ?? [];
   const written = request.tables ?? [];
@@ -265,6 +286,7 @@ export function buildProposal(
       disconnect.length +
       restyle.length +
       rename.length +
+      relabel.length +
       remove.length +
       relink.length +
       written.length ===
@@ -273,7 +295,7 @@ export function buildProposal(
     return {
       ok: false,
       error:
-        'Nothing to propose: give at least one of add, tables, connect, disconnect, restyle, rename, relink or remove.',
+        'Nothing to propose: give at least one of add, tables, connect, disconnect, restyle, rename, relabel, relink or remove.',
     };
   }
 
@@ -339,7 +361,7 @@ export function buildProposal(
   const added = new Map<string, string>();
 
   for (const a of add) {
-    const name = a.name.trim();
+    const { label: name, written: formats } = named(a.name);
     if (!name) {
       errors.push('A component to add has an empty name.');
       continue;
@@ -381,6 +403,14 @@ export function buildProposal(
         ? explicitLook(name, a.shape, a.pattern)
         : lookOf(name, a.kind ?? 'component', a.resource);
     const change: ProposedChangeAdd = { action: 'add', elementType: look.elementType, label };
+    const isSystem = look.elementType === 'portal';
+    if (formats && !isSystem && key(label) === key(name)) change.written = formats;
+    if (a.text?.trim() && !isSystem) change.under = withBullets(a.text).trimEnd();
+    else if (a.text?.trim()) {
+      notes.push(
+        `"${label}" is a system, which has no room for text under its name: that was left out. Its description, or a note beside it, can say it.`,
+      );
+    }
     if (other) {
       // The same component, shown here too
       change.componentId = other.id;
@@ -420,7 +450,22 @@ export function buildProposal(
       );
       continue;
     }
-    changes.push({ action: 'modify', elementId: target.elementId, label: r.to.trim() });
+    const to = named(r.to);
+    // (Written again as it's called already, its formats are what changes)
+    const same = target.label.replace(/\s+/g, ' ') === to.label;
+    const formats = to.written ?? (same ? r.to.trim() : undefined);
+    if (same && target.type === 'portal') {
+      errors.push(
+        `"${target.label}" is called that already${to.written ? ", and a system's name can't have formats" : ''}.`,
+      );
+      continue;
+    }
+    changes.push({
+      action: 'modify',
+      elementId: target.elementId,
+      label: to.label,
+      ...(formats && target.type !== 'portal' ? { written: formats } : {}),
+    });
     renamed.set(key(r.to), target.elementId);
   }
 
@@ -561,6 +606,46 @@ export function buildProposal(
     changes.push({ action: 'delete', elementId: link.elementId });
   }
 
+  /** The connection a request means, of those not in `had`, and how it's said. */
+  const connectionOf = (r: LinkRef, had: Set<string>) => {
+    const [from, to] = [find(r.from ?? ''), find(r.to ?? '')];
+    const between = joining(r).filter((l) => !had.has(l.elementId));
+    const on = r.elementId ? between.find((l) => l.elementId === r.elementId) : between[0];
+    const name = `${endSaid(from?.label ?? r.from, r.fromRow)} → ${endSaid(to?.label ?? r.to, r.toRow)}`;
+    if (on) had.add(on.elementId);
+    return { elementId: on?.elementId, name };
+  };
+
+  const relabelled = new Set<string>();
+  for (const r of relabel) {
+    if (r.component === undefined) {
+      const { elementId, name } = connectionOf(r, relabelled);
+      if (!elementId) errors.push(`No connection ${name} on this diagram to label.`);
+      else changes.push({ action: 'modify', elementId, ...named(r.text ?? '') });
+      continue;
+    }
+    const target = find(r.component);
+    if (!target) {
+      errors.push(`No component "${r.component}" to change the text of.`);
+      continue;
+    }
+    if (tableAt(target.elementId) || target.type === 'portal') {
+      errors.push(
+        target.type === 'portal'
+          ? `"${target.label}" is a system, which has no room for text under its name.`
+          : `"${target.label}" is a table: change what its cells say in \`tables\`.`,
+      );
+      continue;
+    }
+    const under = withBullets(r.text ?? '').trimEnd();
+    // (With its new name, if it's given one)
+    const edit = changes.find(
+      (c) => c.action === 'modify' && c.elementId === target.elementId && c.label !== undefined,
+    ) as ProposedChangeModify | undefined;
+    if (edit) edit.under = under;
+    else changes.push({ action: 'modify', elementId: target.elementId, under });
+  }
+
   const linked = new Set<string>();
   for (const r of relink) {
     let target: { elementId: string; name: string } | undefined;
@@ -569,11 +654,8 @@ export function buildProposal(
       if (c) target = { elementId: c.elementId, name: `"${c.label}"` };
       else errors.push(`No component "${r.component}" to link.`);
     } else {
-      const [from, to] = [find(r.from ?? ''), find(r.to ?? '')];
-      const between = joining(r).filter((l) => !linked.has(l.elementId));
-      const on = r.elementId ? between.find((l) => l.elementId === r.elementId) : between[0];
-      const name = `${endSaid(from?.label ?? r.from, r.fromRow)} → ${endSaid(to?.label ?? r.to, r.toRow)}`;
-      if (on) target = { elementId: on.elementId, name };
+      const { elementId, name } = connectionOf(r, linked);
+      if (elementId) target = { elementId, name };
       else errors.push(`No connection ${name} on this diagram to link.`);
     }
     if (!target) continue;
@@ -635,8 +717,8 @@ export function buildProposal(
       continue;
     }
     const conn: ProposedConnection = { fromLabel: from.label, toLabel: to.label };
-    const label = c.label?.trim();
-    if (label) conn.label = label;
+    const { label, written: formats } = named(c.label ?? '');
+    if (label) Object.assign(conn, { label }, formats && { written: formats });
     for (const [end, name, id, row] of [
       [from, c.fromRow, 'fromId', 'fromRow'],
       [to, c.toRow, 'toId', 'toRow'],

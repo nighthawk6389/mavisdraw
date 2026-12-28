@@ -79,7 +79,7 @@ This sub-heading marks the start of the element list for the current diagram.
 | Part | Required | Description |
 |------|----------|-------------|
 | `[{type}]` | Yes | Element type in square brackets |
-| `"{label}"` | Yes | Element name in double quotes |
+| `"{label}"` | Yes | Element name in double quotes. `<br>` is a new line, and `**bold**`, `*italic*`, `~~struck~~`, `` `code` `` and `[links](https://…)` are formats (see [Formats](#formats)) |
 | `(pattern: {pattern})` | No | On a `rectangle`: the pattern it's drawn as, e.g. `topic`, `dead-letter`, `cache`, `external-system` (the ids in [patterns.md](patterns.md)), or a general shape (`hexagon`, `cloud`, `document`, `star`…). Unknown names are ignored. |
 | `(icon: {icon})` | No | Its icon, by id (`database`, `credit-card`…) |
 | `→ connected to ...` | No | Inline hint listing outgoing connections. Informational — the `Connections` section is authoritative. |
@@ -149,7 +149,7 @@ Portals represent drill-down sub-diagrams and/or links to GitHub repositories:
 | Part | Required | Description |
 |------|----------|-------------|
 | `"{label}"` | Yes | Portal display name |
-| `→ drills into "{title}"` | No | Links to a nested diagram section (matched by title) |
+| `→ drills into "{title}"` | No | Links to a nested diagram section (matched by title). Without one, it opens into an empty diagram |
 | `github: ...` | No | Links to a GitHub repository (see below) |
 
 A portal can have both a nested diagram link and a GitHub link simultaneously.
@@ -201,6 +201,33 @@ Any element or connection can open a web page, another diagram of the map or a s
 | `"{Diagram title}"` | Another diagram of the map, by its title. For what's *inside* an element, use a portal instead. |
 | `"{Diagram title}" › "{Name}"` | A shape on that diagram, by its name there (`>` works too). When there's none of that name, the link goes to the diagram. Written only when no other shape there has the name. |
 
+### Formats
+
+What a shape, a note, a connection or a table's cell says can have formats, in the usual Markdown:
+
+```markdown
+- [rectangle] "**Orders** API<br>*(Java 21)*"
+  - text: • takes [payments](https://acme.com/pay)
+- [cylinder] "`orders` DB"
+
+- "Orders API (Java 21)" -->[**SQL**, `read-only`] "orders DB"
+```
+
+| Written | Is |
+|---------|----|
+| `**bold**`, `*italic*`, `~~struck~~`, `` `code` `` | That format (`_` works as `*` does, round whole words) |
+| `[words](https://…)` | Words that open a web page. Only `http`, `https` and `mailto` addresses; other links are left as they're written |
+| `<br>` | A new line, in a name, a connection's label or a cell |
+| `\*`, `\_`, `\[`, `` \` ``… | The character itself. Names like `order_items` need none: marks count only where Markdown says they do |
+
+**Wherever a name is referred to** (connections, `→ connected to`, `in` lines, links to a shape), it's
+written plain, on one line: `"Orders API (Java 21)"`. One written with its formats is understood as well,
+and capitals and extra spaces make no difference.
+
+A nested system's name, a frame's and a heading are plain text. Underline, colours, the marker pen and
+links on words to another diagram have no Markdown, so they aren't said; a coding agent's proposal that
+changes the words around them keeps them on the words that stay.
+
 ### Text under a name
 
 A shape's name is its label's title. A list under it (and any lines after that) goes below the element, a line each:
@@ -212,7 +239,9 @@ A shape's name is its label's title. A list under it (and any lines after that) 
   - text: • ships orders
 ```
 
-List items start with `• ` or `1. `, and are nested by three spaces. Connections use the name alone.
+List items start with `• ` (or `- `) or `1. `, and are nested by three spaces. They take the same
+[formats](#formats). Connections use the name alone. A note is all name: its lines are in its quotes,
+with `<br>` between them.
 
 ### Connections Section
 
@@ -233,7 +262,7 @@ This sub-heading marks the start of the connection list.
 |------|----------|-------------|
 | `"{from}"` | Yes | Source element label (must match an element in the Elements section) |
 | `-->` | Yes | Directed arrow (creates an arrow element with arrowhead) |
-| `[{label}]` | No | Connection label in square brackets (e.g., `[REST]`, `[gRPC]`, `[HTTP/2]`) |
+| `[{label}]` | No | Connection label in square brackets (e.g., `[REST]`, `[gRPC]`, `[HTTP/2]`), with [formats](#formats) and brackets of its own as long as they're in pairs: `[see [the docs](https://…)]` |
 | `"{to}"` | Yes | Target element label |
 
 `<-->` is an arrow both ways. An end at a table can be at one of its rows, called by what its first cell
@@ -277,7 +306,7 @@ element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , n
 in-line         = "  - in " , track , ", " , track , ": " , label-list , newline  (* a table's row and column *)
 track           = "\"" , row , "\"" | number
 type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "cylinder" | "queue" | "table" | "portal"
-label           = text  (* no double quotes *)
+label           = text  (* no double quotes; formats where a shape is defined, plain where it's referred to *)
 connection-hint = " → connected to " , label-list
                 | " → drills into \"" , text , "\""
 label-list      = "\"" , label , "\"" , { ", \"" , label , "\"" }
@@ -305,14 +334,14 @@ blank-line      = newline
 When MavisDraw **exports** a diagram to this format:
 
 1. **Deleted elements are excluded** — elements with `isDeleted: true` are omitted.
-2. **Element labels come from bound text** — shapes use the text of their bound text element. Falls back to `{type}_{id}` if no text.
+2. **Element labels come from bound text** — shapes use the text of their bound text element, with its bold, italic, struck-through, code and web links; underline, colours, sizes and links to another diagram aren't kept. A double quote in a name is written as a single one. Falls back to `{type}_{id}` if no text.
 3. **Portal labels use the portal's label property**.
 4. **GitHub refs `main` and `HEAD` are omitted** for brevity.
 5. **Only bound connections are listed** — arrows must have both `startBinding` and `endBinding` to appear in the Connections section.
 6. **Nested diagrams are rendered recursively** — portals with `targetDiagramId` trigger rendering of the child diagram as a sub-section.
 7. **Freedraw elements are excluded** — hand-drawn paths don't have meaningful topology.
 8. **Tables are written as Markdown tables** — their words with bold, italic, struck-through, code and web links, merged cells and each column's alignment; colours, underline and sizes aren't kept.
-9. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line.
+9. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line, with the same formats.
 10. **The `→ connected to` hint on element lines is informational** — it summarizes outgoing connections but the Connections section is the source of truth.
 
 ## Deserialization Rules
@@ -322,7 +351,7 @@ When MavisDraw **imports** from this format:
 1. **Shapes keep their type** — `[ellipse]`, `[diamond]`, `[cylinder]`, `[queue]` and `[table]` are drawn as such, `[portal]` as a portal, anything else as a rectangle; `(pattern: …)` on a `[rectangle]` draws that pattern (topic, gateway, cache…).
 2. **Each level is laid out in layers along its connections** (`layoutScene` in `@mavisdraw/export`, the same layout the draw-map skill uses): each pattern at its own size and in its colours, left to right unless top to bottom crosses fewer connectors, and connectors at right angles (straight when the shapes line up), routed around shapes in the way and spread along a side when several share it. `deserializeScene` alone places shapes in a 4-column grid (250px by 150px from (100, 100)); importing in the app lays them out.
 3. **Connection labels create bound text elements** on the arrow.
-4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title.
+4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title; a portal without one opens into an empty diagram.
 5. **Unresolved labels in connections are silently skipped** — if a connection references a label that doesn't exist in the Elements section, the arrow is not created.
 6. **Frames are said, not drawn** — `- [frame] "Payments" around "API", "Ledger"` in a map's Markdown says which shapes a frame is drawn round; Markdown has no places, so the line is left out when it's read back.
 7. **The parser is line-based and lenient** — blank lines, extra whitespace, and minor formatting variations are tolerated.

@@ -267,7 +267,9 @@ const INLINE = new RegExp(
   'u',
 );
 /** Characters that can start or end a format, as they're written when they don't. */
-const MARKS = /[*`~[\]_]|&(?=#\d+;)/g;
+const MARKS = /[*`~[\]_]|&(?=#\d+;)|<(?=br\s*\/?>)/gi;
+/** What's a new line where words are written on one. */
+const LINE_BREAK = /<br\s*\/?>/i;
 const asCode = (mark: string) => `&#${mark.charCodeAt(0)};`;
 const WRITTEN_MARKS = /&#(38|42|96|126|91|93|95|60|94);/g;
 
@@ -301,18 +303,22 @@ export function markdownWords(written: string): FormattedText {
   );
 }
 
+/** Whether a way to write something will do where it goes (between brackets, say). */
+export type Fits = (written: string) => boolean;
+
 /** Plain words for a cell of a Markdown table: any that would be read as a format, as they are. */
-export function plainMarkdown(words: string): string {
+export function plainMarkdown(words: string, fits: Fits = () => true): string {
   if ([MERGED_LEFT, MERGED_UP].includes(words.trim())) return words.replace(/[<^]/, asCode);
   const read = markdownWords(words);
-  return read.runs || read.text !== words ? words.replace(MARKS, asCode) : words;
+  const asIs = !read.runs && read.text === words && !LINE_BREAK.test(words) && fits(words);
+  return asIs ? words : words.replace(MARKS, asCode);
 }
 
 /** The looks Markdown has a way to write, on each word: what's underlined or coloured isn't said. */
 function sayable(label: FormattedText): TextRun[] {
   const runs = textRuns(label).map(({ text, bold, italic, strike, code, link }): TextRun => {
     if (!text.trim()) return { text };
-    const url = webLink(link)?.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
+    const url = webLink(link)?.replace(/[()[\]]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
     return {
       text,
       ...(bold && { bold }),
@@ -354,14 +360,15 @@ function markedUp(run: TextRun, line: string, escaped: Escaped): string {
 }
 
 /** What a cell says as Markdown writes it, bold, italic, code and links included: `markdownWords` reads it. */
-export function toMarkdown(label: FormattedText): string {
+export function toMarkdown(label: FormattedText, fits: Fits = () => true): string {
   const runs = sayable(label);
-  if (runs.every((run) => Object.keys(run).length === 1)) return plainMarkdown(label.text);
+  if (runs.every((run) => Object.keys(run).length === 1)) return plainMarkdown(label.text, fits);
   let out = '';
   for (const escaped of ['none', 'words', 'code too'] as const) {
     const written = ({ text, ...look }: TextRun) =>
       text.split('\n').map((line) => markedUp({ text, ...look }, line, escaped));
     out = runs.map((run) => written(run).join('\n')).join('');
+    if (LINE_BREAK.test(out) || !fits(out)) continue;
     if (saidIn(sayable(markdownWords(out))) === saidIn(runs)) break;
   }
   return out;

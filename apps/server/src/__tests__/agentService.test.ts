@@ -120,6 +120,52 @@ describe('agentService', () => {
       expect(result.proposalId).toBeTruthy();
     });
 
+    it('propose_changes reads formats and lists in what labels say', async () => {
+      const { propose_changes } = buildTools('user-1', '# Test');
+      const result = (await propose_changes.execute!(
+        {
+          description: 'Say more',
+          changes: [
+            {
+              action: 'add' as const,
+              elementType: 'rectangle' as const,
+              label: 'Orders **API**\n- takes `payments`\n- ships',
+            },
+            { action: 'modify' as const, elementId: 'Auth', label: 'Auth\nservice' },
+          ],
+          connections: [{ fromLabel: '**Orders** API', toLabel: 'Auth', label: '*asks*\nfirst' }],
+        },
+        {
+          toolCallId: 'tc4',
+          messages: [] as never,
+          abortSignal: new AbortController().signal,
+        },
+      )) as DiagramProposal;
+      expect(result.changes).toEqual([
+        {
+          action: 'add',
+          elementType: 'rectangle',
+          label: 'Orders API',
+          written: 'Orders **API**',
+          under: '• takes `payments`\n• ships',
+        },
+        {
+          action: 'modify',
+          elementId: 'Auth',
+          label: 'Auth service',
+          written: 'Auth<br>service',
+        },
+      ]);
+      expect(result.connections).toEqual([
+        {
+          fromLabel: 'Orders API',
+          toLabel: 'Auth',
+          label: 'asks first',
+          written: '*asks* first',
+        },
+      ]);
+    });
+
     it('propose_changes takes tables as Markdown, and says when it can’t read one', async () => {
       const tools = buildTools('user-1', '# Test');
       const propose = (table: string) =>

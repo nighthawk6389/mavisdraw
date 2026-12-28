@@ -3724,17 +3724,17 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
     return laneRoute(start, end, startBox, endBox, obstacles, lane);
   const startDir = startBox ? sideOf(start, startBox) : null;
   const endDir = endBox ? sideOf(end, endBox) : null;
-  const joined = [startBox, endBox].filter((b) => !!b);
+  const joined2 = [startBox, endBox].filter((b) => !!b);
   const from = startDir ? departPoint(start, startDir) : start;
   const to = endDir ? departPoint(end, endDir) : end;
-  const others = obstaclesInTheWay(from, to, joined, obstacles);
+  const others = obstaclesInTheWay(from, to, joined2, obstacles);
   if (others.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others);
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined2, others);
     if (around)
       return around;
   }
-  if (joined.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, []);
+  if (joined2.length > 0) {
+    const around = routeAroundBoxes(start, startDir, end, endDir, joined2, []);
     if (around)
       return around;
   }
@@ -3780,7 +3780,7 @@ function offsetRoute(route, lane, along, start, end) {
   moved[moved.length - 1] = end;
   return simplifyRoute(moved);
 }
-function obstaclesInTheWay(from, to, joined, obstacles) {
+function obstaclesInTheWay(from, to, joined2, obstacles) {
   if (obstacles.length === 0)
     return [];
   const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
@@ -3797,7 +3797,7 @@ function obstaclesInTheWay(from, to, joined, obstacles) {
       continue;
     if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0)
       continue;
-    if (joined.some((j) => j === b || overlaps(j, b)))
+    if (joined2.some((j) => j === b || overlaps(j, b)))
       continue;
     if (holds(b, from[0], from[1]) || holds(b, to[0], to[1]))
       continue;
@@ -3848,8 +3848,8 @@ var Frontier = class {
     return top;
   }
 };
-function routeAroundBoxes(start, startDir, end, endDir, joined, others) {
-  const boxes = [...joined, ...others];
+function routeAroundBoxes(start, startDir, end, endDir, joined2, others) {
+  const boxes = [...joined2, ...others];
   if (boxes.length === 0)
     return null;
   const pad = MARGIN - 1;
@@ -4586,8 +4586,8 @@ function shapesInCells(table, elements) {
   const units = /* @__PURE__ */ new Map();
   for (const el of contentsOf(table, elements)) {
     const group = el.groupIds?.[0];
-    const joined = isConnector(el) && (el.startBinding || el.endBinding);
-    if (joined && !group)
+    const joined2 = isConnector(el) && (el.startBinding || el.endBinding);
+    if (joined2 && !group)
       continue;
     const key = group && !table.groupIds?.includes(group) ? `group:${group}` : el.id;
     units.set(key, [...units.get(key) ?? [], el]);
@@ -4911,6 +4911,7 @@ function markdownWords(written) {
 }
 
 // ../llm/src/labels.ts
+var isNote = (el) => el.type === "rectangle" && el.stencil === "sticky-note";
 function titleEnd(text) {
   let at = 0;
   for (const line2 of text.split("\n")) {
@@ -4919,15 +4920,48 @@ function titleEnd(text) {
   }
   return text.length;
 }
-function labelName(text) {
+function trimmed(text, from, to) {
+  const words = text.slice(from, to);
+  const start = from + words.length - words.trimStart().length;
+  return [start, Math.max(start, from + words.trimEnd().length)];
+}
+function nameRange(text) {
   const end = titleEnd(text);
-  if (end > 0) return text.slice(0, end).trim();
+  if (end > 0) return trimmed(text, 0, end);
+  let at = 0;
   for (const line2 of text.split("\n")) {
     const marker = listMarker(line2);
-    const words = line2.slice(marker?.length ?? 0).trim();
-    if (words) return marker?.kind === "number" ? line2.trim() : words;
+    const words = trimmed(text, at + (marker?.length ?? 0), at + line2.length);
+    if (words[1] > words[0]) {
+      return marker?.kind === "number" ? trimmed(text, at, at + line2.length) : words;
+    }
+    at += line2.length + 1;
   }
-  return "";
+  return [0, 0];
+}
+var labelName = (text) => text.slice(...nameRange(text));
+function nameIn(el, text) {
+  return (isNote(el) ? text?.trim() : text && labelName(text)) || null;
+}
+
+// ../llm/src/labelMarkdown.ts
+var LINE_BREAKS = /<br\s*\/?>/gi;
+var oneLine = (text) => text.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+function readLabel(written) {
+  return markdownWords(written.trim().replace(LINE_BREAKS, "\n"));
+}
+function readName(written) {
+  const plain = /[*_~`[&<]/.test(written) ? readLabel(written).text : written;
+  return oneLine(plain) || oneLine(written);
+}
+var nameKey = (name) => readName(name).toLowerCase();
+var readDetails = (lines) => lines.map(markdownWords);
+var joined = (lines) => formatted(lines.flatMap((line2, i) => [...i > 0 ? [{ text: "\n" }] : [], ...textRuns(line2)]));
+function labelWith(name, lines) {
+  const details = joined(lines);
+  if (!details.text.trim()) return name;
+  if (!name.text.trim() || nameKey(labelName(details.text)) === nameKey(name.text)) return details;
+  return joined([name, details]);
 }
 
 // ../llm/src/stencils.ts
@@ -5025,7 +5059,7 @@ function gridFrom(rows, aligned, id) {
 // ../llm/src/serialize.ts
 function readWrittenLink(written) {
   const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
-  if (both) return { title: both[1], shape: both[2] };
+  if (both) return { title: both[1], shape: readName(both[2]) };
   const title = /^"(.+)"$/.exec(written)?.[1];
   return title === void 0 ? null : { title };
 }
@@ -5034,16 +5068,19 @@ function readWrittenLink(written) {
 function deserializeScene(markdown, outside) {
   const lines = markdown.split("\n");
   const ctx = new ParseContext(outside);
+  let begun = false;
   for (let i = 0; i < lines.length; i++) {
     const line2 = lines[i];
-    const trimmed = line2.trim();
-    if (!trimmed) continue;
-    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+    const trimmed2 = line2.trim();
+    if (!trimmed2) continue;
+    const headingMatch = trimmed2.match(/^(#{1,6})\s+(.+)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const title = headingMatch[2];
+      const first = !begun;
+      begun = true;
       if (title === "Elements" || title === "Connections") continue;
-      if (title.startsWith("Architecture:")) {
+      if (first || title.startsWith("Architecture:")) {
         ctx.rootTitle = title.replace("Architecture:", "").trim();
         continue;
       }
@@ -5051,16 +5088,17 @@ function deserializeScene(markdown, outside) {
       continue;
     }
     const rows = markdownTableAt(lines, i);
+    begun ||= !!rows || trimmed2.startsWith("- ");
     if (rows) {
       ctx.addRows(rows);
       i += rows.lines - 1;
       continue;
     }
-    if (/^-\s+\[frame\]/.test(trimmed)) {
+    if (/^-\s+\[frame\]/.test(trimmed2)) {
       ctx.last = null;
       continue;
     }
-    const elementMatch = trimmed.match(
+    const elementMatch = trimmed2.match(
       /^-\s+\[(\w+)\]\s+"([^"]+)"(?:\s+\(pattern:\s*([\w-]+)\))?(?:\s+\(icon:\s*([\w-]+)\))?(?:\s+→\s+(.+))?$/
     );
     if (elementMatch) {
@@ -5071,14 +5109,13 @@ function deserializeScene(markdown, outside) {
       const rest = elementMatch[5] ?? "";
       if (type === "portal") {
         const drillMatch = rest.match(/drills into "([^"]+)"/);
-        ctx.addPortal(label, drillMatch?.[1] ?? null);
+        ctx.addPortal(readName(label), drillMatch?.[1] ?? null);
       } else {
-        const connectedTo = parseConnectedTo(rest);
-        ctx.addShape(type, label, connectedTo, icon, pattern);
+        ctx.addShape(type, readLabel(label), icon, pattern);
       }
       continue;
     }
-    const githubMatch = trimmed.match(
+    const githubMatch = trimmed2.match(
       /^-\s+github:\s+([^/\s]+)\/([^\s@]+)(?:\s+@\s+([^\s(]+))?(?:\s+\(([^)]+)\))?$/
     );
     if (githubMatch) {
@@ -5090,12 +5127,12 @@ function deserializeScene(markdown, outside) {
       });
       continue;
     }
-    const linkMatch = trimmed.match(/^-\s+link:\s+(.+)$/);
+    const linkMatch = trimmed2.match(/^-\s+link:\s+(.+)$/);
     if (linkMatch) {
       if (ctx.last) ctx.last.link = linkMatch[1].trim();
       continue;
     }
-    const inCell = readInCell(trimmed);
+    const inCell = readInCell(trimmed2);
     if (inCell) {
       ctx.putInCell(inCell);
       continue;
@@ -5103,12 +5140,12 @@ function deserializeScene(markdown, outside) {
     const textMatch = line2.match(/^\s*-\s+text:(?: (.*?))?\s*$/);
     if (textMatch) {
       const shape2 = ctx.last;
-      if (shape2 && "connectedTo" in shape2) {
+      if (shape2 && "type" in shape2) {
         (shape2.details ??= []).push(textMatch[1] ?? "");
       }
       continue;
     }
-    const connection = readConnection(trimmed);
+    const connection = readConnection(trimmed2);
     if (connection) {
       ctx.addConnection(connection);
       continue;
@@ -5118,19 +5155,20 @@ function deserializeScene(markdown, outside) {
 }
 var WRITTEN_END = '"([^"]+)"(?:\\s*[\u203A>]\\s*"([^"]+)")?';
 var CONNECTION = new RegExp(
-  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[([^\\]]*)\\])?\\s*${WRITTEN_END}\\s*$`
+  // (A label can have a link in it, or brackets of its own)
+  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`
 );
 function readConnection(line2) {
   const found = CONNECTION.exec(line2);
   if (!found) return null;
   const [, fromLabel, fromRow, arrow2, label, toLabel, toRow] = found;
   return {
-    fromLabel,
-    toLabel,
-    label: label ?? null,
+    fromLabel: readName(fromLabel),
+    toLabel: readName(toLabel),
+    label: label || null,
     heads: arrow2 === "<-->" ? 2 : arrow2.includes(">") ? 1 : 0,
-    ...fromRow && { fromRow },
-    ...toRow && { toRow }
+    ...fromRow && { fromRow: readName(fromRow) },
+    ...toRow && { toRow: readName(toRow) }
   };
 }
 var TRACK = '("[^"]+"|\\d+)';
@@ -5139,11 +5177,11 @@ var IN_CELL = new RegExp(`^-\\s*in\\s+${TRACK}\\s*,\\s*${TRACK}\\s*:\\s*${NAMES}
 function readInCell(line2) {
   const found = IN_CELL.exec(line2);
   if (!found) return null;
-  const track = (said) => said.startsWith('"') ? said.slice(1, -1) : Number(said);
+  const track = (said) => said.startsWith('"') ? readName(said.slice(1, -1)) : Number(said);
   return {
     row: track(found[1]),
     column: track(found[2]),
-    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => m[1])
+    names: Array.from(found[3].matchAll(/"([^"]+)"/g), (m) => readName(m[1]))
   };
 }
 function cellNamed(table, { row, column }) {
@@ -5155,21 +5193,9 @@ function cellNamed(table, { row, column }) {
   const [r, c] = [id("row", rows, row), id("column", columns, column)];
   return r && c ? { row: r, column: c } : null;
 }
-function parseConnectedTo(rest) {
-  const match = rest.match(/connected to\s+(.+)/);
-  if (!match) return [];
-  return match[1].split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
-}
 var nextId = 1;
 function genId() {
   return `parsed_${nextId++}`;
-}
-function labelText({ label, details }) {
-  const under = details?.join("\n") ?? "";
-  if (!under.trim()) return label;
-  const plain = (s) => s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
-  return plain(labelName(under)) === plain(label) ? under : `${label}
-${under}`;
 }
 function tableGrid({ label, rows, aligned }) {
   const titles = label.split(" \xB7 ");
@@ -5211,16 +5237,17 @@ var ParseContext = class {
     this.diagramStack.push({ id, level });
     this.currentDiagramId = id;
   }
-  addShape(type, label, connectedTo, icon, pattern) {
+  addShape(type, name, icon, pattern) {
+    const stencil = type === "rectangle" && isStencilId(pattern) ? pattern : void 0;
+    const called = nameIn({ type, stencil }, name.text) ?? name.text;
     const shape2 = {
       id: genId(),
       type,
-      label,
-      connectedTo,
+      label: readName(called),
+      name,
       diagramId: this.currentDiagramId,
       ...icon ? { icon } : {},
-      // Only a pattern there is, on a box
-      ...type === "rectangle" && isStencilId(pattern) ? { stencil: pattern } : {}
+      ...stencil ? { stencil } : {}
     };
     this.shapes.push(shape2);
     this.last = shape2;
@@ -5231,7 +5258,7 @@ var ParseContext = class {
     const last = this.last;
     if (!last || !("type" in last) || last.type !== "table" || last.rows) {
       const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
-      this.addShape("table", titles.join(" \xB7 ") || "Table", []);
+      this.addShape("table", { text: titles.join(" \xB7 ") || "Table" });
     }
     Object.assign(this.last, { rows, aligned });
   }
@@ -5444,7 +5471,7 @@ var ParseContext = class {
         y: y + 20,
         width: 160,
         height: 40,
-        text: labelText(s),
+        ...labelWith(s.name, readDetails(s.details ?? [])),
         fontSize: 16,
         fontFamily: "sans-serif",
         textAlign: "center",
@@ -5527,7 +5554,7 @@ var ParseContext = class {
           y: 0,
           width: 100,
           height: 20,
-          text: c.label,
+          ...readLabel(c.label),
           fontSize: 14,
           fontFamily: "sans-serif",
           textAlign: "center",
@@ -5568,6 +5595,7 @@ var SHAPE_TYPES = /* @__PURE__ */ new Set([
   "queue",
   "table"
 ]);
+var LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;
 function checkMarkdown(markdown, outside) {
   const problems = [];
   const patterns = new Set(Object.keys(STENCIL_KIND));
@@ -5582,19 +5610,24 @@ function checkMarkdown(markdown, outside) {
   const inCells = [];
   const sizes = [/* @__PURE__ */ new Map()];
   let lastTable = null;
+  let textless = null;
   let section = null;
+  let begun = false;
   const lines = markdown.split("\n");
   lines.forEach((raw, i) => {
     const line2 = i + 1;
     const text = raw.trim();
+    begun ||= text.startsWith("- ");
     const heading = /^(#{1,6})\s+(.*)$/.exec(text);
     if (heading) {
       const title = heading[2].trim();
+      const first = !begun;
+      begun = true;
       if (/^elements$/i.test(title)) section = "elements";
       else if (/^connections$/i.test(title)) section = "connections";
       else {
         section = null;
-        if (!/^Architecture:/i.test(title)) {
+        if (!/^Architecture:/i.test(title) && !first) {
           levels.push(/* @__PURE__ */ new Map());
           tables.push(/* @__PURE__ */ new Map());
           sizes.push(/* @__PURE__ */ new Map());
@@ -5615,6 +5648,15 @@ function checkMarkdown(markdown, outside) {
       }
       return;
     }
+    for (const [, words, to] of section ? text.matchAll(LINKED_WORDS) : []) {
+      if (webLink(to)) continue;
+      const message = `"${words}" links to ${to}: not a web address, as https://\u2026 (left out)`;
+      problems.push({ line: line2, message });
+    }
+    if (section === "elements" && /^-\s*text:/.test(text)) {
+      if (textless) problems.push({ line: line2, message: `${textless} (left out)` });
+      return;
+    }
     const inCell = section === "elements" ? readInCell(text) : null;
     if (inCell) {
       if (lastTable) inCells.push({ ...inCell, table: lastTable, line: line2, level: levels.length - 1 });
@@ -5624,8 +5666,10 @@ function checkMarkdown(markdown, outside) {
     if (section === "elements") {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
-      const [, type, name, rest] = el;
+      const [, type, written, rest] = el;
+      const name = readName(written);
       lastTable = type === "table" ? name : null;
+      textless = type === "portal" ? `"${name}" is a system, which has no room for text under its name` : type === "table" ? `"${name}" is a table: text goes in its cells` : null;
       if (type === "frame") {
         problems.push({ line: line2, message: `"${name}": frames aren't drawn from Markdown (left out)` });
         return;
@@ -5636,13 +5680,13 @@ function checkMarkdown(markdown, outside) {
       if (type === "table") {
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? "-")) next += 1;
-        const written = markdownTableAt(lines, next);
-        const rows = written?.rows ?? [];
-        const missing = written && leftOut(written);
+        const written2 = markdownTableAt(lines, next);
+        const rows = written2?.rows ?? [];
+        const missing = written2 && leftOut(written2);
         if (missing) {
           problems.push({ line: line2, message: `"${name}": ${missing}; the rest is left out` });
         }
-        const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, " ").trim());
+        const words = rows.flat().map((w) => readName(w));
         tables[levels.length - 1].set(name, new Set(words));
         const titled2 = rows[0]?.some((w) => markdownWords(w).text.trim());
         sizes[levels.length - 1].set(name, [rows.length - (titled2 ? 0 : 1), rows[0]?.length ?? 0]);

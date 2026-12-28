@@ -18,9 +18,17 @@ import type {
   GitHubLink,
   RectangleElement,
   TableElement,
+  TextElement,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
-import { getBoundText, getElementLabel, isNote, labelDetails } from './labels.js';
+import {
+  writtenDetails,
+  writtenLabel,
+  writtenName,
+  writtenOnConnection,
+  readName,
+} from './labelMarkdown.js';
+import { getBoundLabel, getElementLabel, isNote, labelParts } from './labels.js';
 import { isStencilId } from './stencils.js';
 import { tableMarkdown } from './tables.js';
 
@@ -30,7 +38,7 @@ import { tableMarkdown } from './tables.js';
  * Serialize a MavisDraw scene to LLM-readable structured Markdown.
  *
  * Topology-only: element names, types, connections, and GitHub links.
- * No coordinates, sizes, or styling information.
+ * No coordinates, sizes, or styling, but for words in bold and such.
  */
 /** A shape's or connector's own label: it's said with what it labels, not again on its own. */
 function isLabel(el: MavisElement, elementMap: Map<string, MavisElement>): boolean {
@@ -104,16 +112,29 @@ export function serializeScene(
   return lines.join('\n');
 }
 
-/** Names can run over lines (a list), or quote things: here they're on one line, in quotes. */
+/** Titles can run over lines, or quote things: here they're on one line, in quotes. */
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
 
+/** What an element is called, plain: where it's said again. */
 const labelLine = (el: MavisElement, elementMap: Map<string, MavisElement>) =>
-  oneLine(getElementLabel(el, elementMap));
+  writtenName(getElementLabel(el, elementMap));
+
+/** …and where it's defined, with its formats and line breaks. */
+function nameLine(el: MavisElement, elementMap: Map<string, MavisElement>): string {
+  const label =
+    el.type === 'text'
+      ? { text: (el as TextElement).text, runs: (el as TextElement).runs }
+      : isTable(el)
+        ? null
+        : getBoundLabel(el, elementMap);
+  const name = label && (el.type === 'text' || isNote(el) ? label : labelParts(label).name);
+  return (name?.text.trim() && writtenLabel(name)) || labelLine(el, elementMap);
+}
 
 /** The row (or column) of a table that a connection is at, by its name: ` › "customer_id"`. */
 function rowOf(binding: LinearElement['startBinding'], shape: MavisElement): string {
   const name = binding?.track && isTable(shape) ? trackName(shape, binding.track) : null;
-  return name ? ` › "${name}"` : '';
+  return name ? ` › "${writtenName(name)}"` : '';
 }
 
 /** What's in each of a table's cells, by the row's and the column's name (or number, from 1). */
@@ -126,7 +147,7 @@ function inCells(
   const called = (axis: 'row' | 'column', id: string) => {
     const name = trackName(table, { axis, id }, true);
     const at = (axis === 'row' ? rows : columns).findIndex((track) => track.id === id);
-    return name ? `"${name}"` : String(at + 1);
+    return name ? `"${writtenName(name)}"` : String(at + 1);
   };
   const cells = new Map<string, { cell: CellRef; names: string[] }>();
   for (const { cell, elements: held } of shapesInCells(table, elements)) {
@@ -208,7 +229,7 @@ function serializeDiagram(
     lines.push('');
 
     for (const el of shapes) {
-      const label = labelLine(el, elementMap);
+      const label = nameLine(el, elementMap);
       // (A table's row pointing to another of its rows says nothing here)
       const joined = connections.filter(
         (c) => c.startBinding?.elementId !== c.endBinding?.elementId,
@@ -229,14 +250,13 @@ function serializeDiagram(
         for (const held of inCells(el, diagramElements, elementMap)) lines.push(`  ${held}`);
       }
       // The list under its name
-      const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
-      const details = text ? labelDetails(text) : '';
-      if (details) for (const said of details.split('\n')) lines.push(`  - text: ${said}`);
+      const said = el.type === 'text' || isNote(el) ? null : getBoundLabel(el, elementMap);
+      for (const under of said ? writtenDetails(said) : []) lines.push(`  - text: ${under}`);
     }
 
     for (const portal of portals) {
       const targetDiagram = diagramMap.get(portal.targetDiagramId);
-      let line = `- [portal] "${oneLine(portal.label)}"`;
+      let line = `- [portal] "${writtenName(portal.label)}"`;
       if (targetDiagram) {
         line += ` → drills into "${oneLine(targetDiagram.title)}"`;
       }
@@ -277,7 +297,8 @@ function serializeDiagram(
         const to = `"${labelLine(toEl, elementMap)}"${rowOf(conn.endBinding, toEl)}`;
 
         // Check for bound text label on the arrow
-        const arrowLabel = oneLine(getBoundText(conn, elementMap) ?? '');
+        const said = getBoundLabel(conn, elementMap);
+        const arrowLabel = said && writtenOnConnection(said);
         const arrowType = arrowOf(conn);
 
         if (arrowLabel) {
@@ -347,7 +368,7 @@ export function writtenLink(
 /** A diagram (and a shape on it) as `writtenLink` names them, or null for anything else. */
 export function readWrittenLink(written: string): { title: string; shape?: string } | null {
   const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
-  if (both) return { title: both[1], shape: both[2] };
+  if (both) return { title: both[1], shape: readName(both[2]) };
   const title = /^"(.+)"$/.exec(written)?.[1];
   return title === undefined ? null : { title };
 }

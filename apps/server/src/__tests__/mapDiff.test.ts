@@ -97,6 +97,125 @@ describe('the map as it is', () => {
   });
 });
 
+describe('what labels say', () => {
+  const SAID = MAP.replace(
+    '- [rectangle] "Orders"',
+    '- [rectangle] "**Orders**"\n  - text: • takes [payments](https://acme.com/pay)\n  - text: • ships',
+  ).replace('-->[SQL]', '-->[*SQL*]');
+  const said = deserializeScene(SAID);
+  const id = (label: string) => indexComponents(said).find((c) => c.label === label)!.elementId;
+  const against = (markdown: string) => {
+    const { levels, notes } = diffMap(markdown, said, said.rootDiagramId, 'why');
+    expect(notes).toEqual([]);
+    return levels.map(({ request: { description: _d, ...lists } }) =>
+      Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0)),
+    );
+  };
+  const built = (markdown: string) => {
+    const [level] = diffMap(markdown, said, said.rootDiagramId, 'why').levels;
+    const here = indexComponents(said).filter((c) => c.diagramId === level.diagramId);
+    const result = buildProposal(level.request, here, undefined, linksOn(said, level.diagramId));
+    if (!result.ok) throw new Error(result.error);
+    return result.proposal;
+  };
+
+  it('is the same with its formats, or without them', () => {
+    expect(against(SAID)).toEqual([]);
+    expect(against(serializeScene(said))).toEqual([]);
+    const plain = SAID.replace('**Orders**', 'Orders')
+      .replace('[payments](https://acme.com/pay)', 'payments')
+      .replace('*SQL*', 'SQL');
+    expect(against(plain)).toEqual([]);
+  });
+
+  it('changes by the name, by the line and on the connection', () => {
+    const edited = SAID.replace('"**Orders**"', '"*Orders*"')
+      .replace('• ships', '• refunds\n  - text: • **ships**')
+      .replace('[payments](https://acme.com/pay)', 'payments')
+      .replace('*SQL*', 'reads, writes')
+      .replace('- "Payments" --> "Stripe"', '- "Payments" -->[`charge()`] "Stripe"');
+    const text = '• takes [payments](https://acme.com/pay)\n• refunds\n• **ships**';
+    expect(against(edited)).toEqual([
+      {
+        rename: [{ component: id('Orders'), to: '*Orders*' }],
+        relabel: [
+          { component: id('Orders'), text },
+          expect.objectContaining({ from: id('Orders'), text: 'reads, writes' }),
+          expect.objectContaining({ from: id('Payments'), text: '`charge()`' }),
+        ],
+      },
+    ]);
+    const { changes, connections } = built(edited);
+    expect(connections).toEqual([]);
+    expect(changes).toEqual([
+      {
+        action: 'modify',
+        elementId: id('Orders'),
+        label: 'Orders',
+        written: '*Orders*',
+        under: text,
+      },
+      { action: 'modify', elementId: expect.any(String), label: 'reads, writes' },
+      {
+        action: 'modify',
+        elementId: expect.any(String),
+        label: 'charge()',
+        written: '`charge()`',
+      },
+    ]);
+  });
+
+  it('goes', () => {
+    const edited = SAID.replace(/ {2}- text: .*\n/g, '').replace('[*SQL*]', '');
+    expect(built(edited).changes).toEqual([
+      { action: 'modify', elementId: id('Orders'), under: '' },
+      { action: 'modify', elementId: expect.any(String), label: '' },
+    ]);
+  });
+
+  it('comes with what’s new, or has a new name', () => {
+    const edited = SAID.replace('"**Orders**"', '"**Sales** desk"')
+      .replaceAll('"Orders"', '"Sales desk"')
+      .replace(
+        '- [rectangle] "Payments"',
+        '- [cylinder] "`jobs`<br>(new)"\n  - text: • one a minute\n$&',
+      )
+      .replace('- "Web" --> "Gateway"', '$&\n- "Gateway" -->[**adds**] "jobs (new)"');
+    const { levels } = diffMap(edited, said, said.rootDiagramId, 'why', [
+      { component: 'Orders', to: 'Sales desk' },
+    ]);
+    expect(levels[0].request.rename).toEqual([{ component: id('Orders'), to: '**Sales** desk' }]);
+    const { changes, connections } = built(edited);
+    expect(changes).toContainEqual({
+      action: 'add',
+      elementType: 'cylinder',
+      label: 'jobs (new)',
+      written: '`jobs`<br>(new)',
+      under: '• one a minute',
+    });
+    expect(connections).toContainEqual({
+      fromLabel: 'Gateway',
+      toLabel: 'jobs (new)',
+      label: 'adds',
+      written: '**adds**',
+    });
+  });
+
+  it('of two connections alike, on the one that said it', () => {
+    const two = deserializeScene(
+      '### Elements\n- [rectangle] "A"\n- [rectangle] "B"\n### Connections\n- "A" -->[reads] "B"\n- "A" -->[writes] "B"',
+    );
+    const edited = serializeScene(two).replace('[reads]', '[lists]');
+    const reads = two.elements.find((el) => el.type === 'arrow')!.id;
+    for (const written of [edited, edited.replace(/(- "A" .*)\n(- "A" .*)/, '$2\n$1')]) {
+      const { levels } = diffMap(written, two, two.rootDiagramId, 'why');
+      expect(levels[0].request.relabel).toEqual([
+        expect.objectContaining({ elementId: reads, text: 'lists' }),
+      ]);
+    }
+  });
+});
+
 describe('tables', () => {
   const OWNED = MAP.replace(
     '- [rectangle] "Orders"\n',
@@ -584,9 +703,9 @@ describe('links', () => {
     expect(notes).toEqual([]);
     expect(levels[0].request).toMatchObject({
       add: [{ name: 'Jobs', shape: 'queue', link: `diagram:${level('Billing')}` }],
-      connect: [
-        { from: 'Payments', to: 'Stripe', label: 'charges', link: 'https://stripe.com/docs' },
-      ],
+      connect: [],
+      disconnect: [],
+      relabel: [{ from: id('Payments'), to: id('Stripe'), text: 'charges' }],
       relink: [],
     });
   });

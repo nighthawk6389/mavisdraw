@@ -9,6 +9,7 @@ import {
   type CellRef,
 } from '@mavisdraw/math';
 import { cellNamed, deserializeScene, readInCell } from './deserialize.js';
+import { writtenName } from './labelMarkdown.js';
 import { leftOut } from './tables.js';
 
 /** One table on its own, as an agent writes it, and what stands in a table's cells. */
@@ -77,7 +78,7 @@ export function cellNumbered(table: TableElement, { row, column }: CellRef): Cel
 /** A line that says what's in a cell, by the numbers of its row and column. */
 export function heldLine(table: TableElement, cell: CellRef, names: readonly string[]): string {
   const { row, column } = cellNumber(table, cell);
-  const quoted = names.map((name) => `"${name}"`).join(', ');
+  const quoted = names.map((name) => `"${writtenName(name)}"`).join(', ');
   return `- in ${row}, ${column}: ${quoted}`;
 }
 

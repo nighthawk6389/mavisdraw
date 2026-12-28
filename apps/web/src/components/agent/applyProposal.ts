@@ -12,8 +12,15 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { deserializeScene, nameIn, renamedLabel } from '@mavisdraw/llm';
-import { isTable, tableName, trackNamed } from '@mavisdraw/math';
+import {
+  deserializeScene,
+  isNote,
+  nameIn,
+  nameKey,
+  relabelled,
+  type LabelEdit,
+} from '@mavisdraw/llm';
+import { isTable, tableName, trackNamed, type FormattedText } from '@mavisdraw/math';
 import { shownLink } from '../../editor/links';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -25,8 +32,9 @@ import { showChanges } from '../../editor/showChanges';
 import { connectElements, makeLabel } from '../../editor/elementFactory';
 import { colourNewShape, recolourFor } from '../../editor/patternStyle';
 import { drawnAs, grownTo, labelOfShape, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { fittedText, writtenChange } from '../../editor/textFormat';
 import { lastStep } from '../../editor/undoAction';
-import { reglueArrowEndpoints } from '../../stores/elementBindings';
+import { isLinear, reglueArrowEndpoints, sizeToFitLabel } from '../../stores/elementBindings';
 import { remapImport } from '../../import/remapImport';
 import { getCanvasController } from '../canvas/canvasController';
 import { measureText } from '../../utils/fonts';
@@ -105,6 +113,12 @@ function labelOf(el: MavisElement, elements: Map<string, MavisElement>): string 
   return null;
 }
 
+/** What a proposal says about a label: its name, its formats and what's under it. */
+function editOf(change: { label?: unknown; written?: unknown; under?: unknown }): LabelEdit {
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  return { name: text(change.label), written: text(change.written), under: text(change.under) };
+}
+
 /** The size most shapes' names are on a diagram; the usual one when it has none. */
 function labelSizeOn(here: MavisElement[], elements: Map<string, MavisElement>): number {
   const sizes = new Map<number, number>();
@@ -116,6 +130,28 @@ function labelSizeOn(here: MavisElement[], elements: Map<string, MavisElement>):
   }
   const [most] = Array.from(sizes).sort((a, b) => b[1] - a[1]);
   return most?.[0] ?? 20;
+}
+
+/** Changes what a shape or a connector says, on the canvas: a label it hasn't got is made. */
+function relabel(id: string, edit: LabelEdit, fontSize: number) {
+  if (Object.values(edit).every((value) => value === undefined)) return;
+  const { elements, createBoundText, updateElement, deleteElements } = useElementsStore.getState();
+  const el = elements.get(id);
+  if (!el) return;
+  const had = labelOfShape(el, elements);
+  const connector = isLinear(el);
+  // (All that a note or a connector says is its name; a shape has one)
+  const name = connector ? edit.name : edit.name || undefined;
+  const says = relabelled(had ?? { text: '' }, { ...edit, name }, connector || isNote(el));
+  if (!says.text.trim()) {
+    if (had) deleteElements([had.id]);
+    return;
+  }
+  const label = had ?? createBoundText(id, says.text);
+  const change = writtenChange(label, says);
+  if (!had && !connector) Object.assign(change, { fontSize });
+  // Its shape grows for what doesn't fit, as it does when it's typed
+  for (const { id: changed, changes } of fittedText(label, change)) updateElement(changed, changes);
 }
 
 /** What makes a shape a system that opens into `diagramId`: its name goes on its card. */
@@ -208,13 +244,13 @@ async function applyTo(
   const byLabel = new Map<string, MavisElement>();
   for (const el of existing) {
     const label = labelOf(el, elements);
-    if (label) byLabel.set(label.toLowerCase(), el);
+    if (label) byLabel.set(nameKey(label), el);
   }
   const resolveExisting = (ref: string | undefined): MavisElement | undefined => {
     if (!ref) return undefined;
     const byId = elements.get(ref);
     if (byId && byId.diagramId === diagramId && !byId.isDeleted) return byId;
-    return byLabel.get(ref.trim().toLowerCase());
+    return byLabel.get(nameKey(ref));
   };
 
   /** A link that opens something (an address, or a diagram that's here still). */
@@ -242,7 +278,7 @@ async function applyTo(
   const newTables: { id: string; held: Held[] }[] = [];
   /** What goes inside the systems it makes, on diagrams of their own. */
   const nested: MavisElement[] = [];
-  const resolve = (ref: string) => newByLabel.get(ref.trim().toLowerCase()) ?? resolveExisting(ref);
+  const resolve = (ref: string) => newByLabel.get(nameKey(ref)) ?? resolveExisting(ref);
 
   /** The nested diagram a new system opens into, with what the proposal puts in it. */
   const openInto = async (portalId: string, name: string, contents?: ProposedContents) => {
@@ -280,7 +316,7 @@ async function applyTo(
         ? existing.find((el) => el.componentId === change.componentId)
         : undefined);
     if (already) {
-      newByLabel.set(change.label.trim().toLowerCase(), already);
+      newByLabel.set(nameKey(change.label), already);
       continue;
     }
     if (type === 'table') {
@@ -289,11 +325,12 @@ async function applyTo(
       if (opens(change.link)) made.table.link = change.link;
       created.push(made.table);
       newShapes.push(made.table);
-      newByLabel.set(change.label.trim().toLowerCase(), made.table);
+      newByLabel.set(nameKey(change.label), made.table);
       newTables.push({ id: made.table.id, held: made.held });
       continue;
     }
-    const text = measureText(change.label, labelSize, 'hand-drawn', 1.25);
+    const says = relabelled({ text: '' }, editOf(change));
+    const text = measureText(says.text, labelSize, 'hand-drawn', 1.25, says.runs);
     const width =
       type === 'portal' ? PORTAL_SIZE.width : Math.min(300, Math.max(140, text.width + 48));
     const height = type === 'portal' ? PORTAL_SIZE.height : Math.max(70, text.height + 36);
@@ -327,14 +364,15 @@ async function applyTo(
         portal.targetDiagramId = await openInto(portal.id, change.label, change.contents);
       }
     } else {
-      const label = makeLabel(diagramId, shape, change.label, labelSize);
+      const label = makeLabel(diagramId, shape, says.text, labelSize, says.runs);
+      if (change.under) Object.assign(shape, sizeToFitLabel(shape, label));
       shape.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
     if (opens(change.link)) shape.link = change.link;
     created.push(shape);
     newShapes.push(shape);
-    newByLabel.set(change.label.trim().toLowerCase(), shape);
+    newByLabel.set(nameKey(change.label), shape);
   }
 
   /** Shapes it makes systems of → the diagram each opens into. */
@@ -362,7 +400,7 @@ async function applyTo(
     if (!made) continue;
     tableChanges.push(made);
     // Its new titles are what it's called from now on
-    const name = tableName(made.table)?.toLowerCase();
+    const name = nameKey(tableName(made.table) ?? '');
     if (name && !byLabel.has(name)) byLabel.set(name, table);
   }
   const inCells = new Set([...newTables, ...tableChanges].flatMap((t) => t.held.map((h) => h.id)));
@@ -533,7 +571,9 @@ async function applyTo(
     for (const el of created) {
       if (el.type === 'text' && el.containerId) {
         const container = newShapes.find((s) => s.id === el.containerId);
-        if (container) Object.assign(el, makeLabel(diagramId, container, el.text, el.fontSize), { id: el.id });
+        if (!container) continue;
+        const { text, fontSize, runs, id } = el;
+        Object.assign(el, makeLabel(diagramId, container, text, fontSize, runs), { id });
       }
     }
   }
@@ -590,7 +630,8 @@ async function applyTo(
       arrow.endBinding = atRow(arrow.endBinding, toNow, conn.toRow);
       const toAdd: MavisElement[] = [arrow];
       if (conn.label) {
-        const label = makeLabel(diagramId, arrow, conn.label, 16);
+        const says = relabelled({ text: '' }, editOf(conn), true);
+        const label = makeLabel(diagramId, arrow, says.text, 16, says.runs);
         arrow.boundElements = [{ id: label.id, type: 'text' }];
         toAdd.push(label);
       }
@@ -639,22 +680,13 @@ async function applyTo(
         }
         const words = opensInto ? labelOfShape(target, elements) : undefined;
         if (words) useElementsStore.getState().deleteElements([words.id]);
-        if (change.label) {
-          if (target.type === 'portal' || opensInto) {
+        if (target.type === 'portal' || opensInto) {
+          if (change.label) {
             useElementsStore
               .getState()
               .updateElement(target.id, { label: change.label } as Partial<MavisElement>);
-          } else {
-            const labelRef = target.boundElements.find((b) => b.type === 'text');
-            if (labelRef) {
-              const { elements: now, updateElement } = useElementsStore.getState();
-              const label = now.get(labelRef.id) as TextElement | undefined;
-              // (The list under its name stays)
-              const text = renamedLabel(label?.text ?? '', change.label);
-              updateElement(labelRef.id, { text } as Partial<MavisElement>);
-            }
           }
-        }
+        } else if (!isTable(target)) relabel(target.id, editOf(change), labelSize);
         result.modified++;
       } else if (change.action === 'delete') {
         const target = resolveExisting(change.elementId);
