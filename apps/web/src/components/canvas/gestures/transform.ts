@@ -1,4 +1,4 @@
-import type { Bounds, Point } from '@mavisdraw/types';
+import type { Bounds, LinearElement, MavisElement, Point } from '@mavisdraw/types';
 import { TABLE } from '@mavisdraw/math';
 import { STICKY_NOTE } from '@mavisdraw/export/library';
 
@@ -80,6 +80,42 @@ export function normalizeAngle(angle: number): number {
   if (a < 0) a += full;
   if (Math.abs(a) < 1e-9 || Math.abs(a - full) < 1e-9) return 0;
   return a;
+}
+
+/**
+ * What changes when an element is turned about a point: where it is, and its
+ * angle. Connectors and ink have their points turned instead (their
+ * hit-testing and bindings work on points).
+ */
+export function turnedAbout(el: MavisElement, centre: Point, by: number): Partial<MavisElement> {
+  if (el.type !== 'arrow' && el.type !== 'line' && el.type !== 'freedraw') {
+    const middle = { x: el.x + el.width / 2, y: el.y + el.height / 2 };
+    const at = rotatePoint(middle, centre, by);
+    return {
+      x: at.x - el.width / 2,
+      y: at.y - el.height / 2,
+      angle: normalizeAngle((el.angle ?? 0) + by),
+    };
+  }
+  const points = (el as LinearElement).points.map(([px, py]) =>
+    rotatePoint({ x: el.x + px, y: el.y + py }, centre, by),
+  );
+  if (points.length === 0) return {};
+  const from = (x: number, y: number) => points.map((p) => [p.x - x, p.y - y] as [number, number]);
+  if (el.type !== 'freedraw') {
+    const [{ x, y }] = points;
+    return { x, y, points: from(x, y) } as Partial<LinearElement>;
+  }
+  // Ink keeps its origin at the top-left of its points
+  const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    x,
+    y,
+    width: Math.max(...xs) - x,
+    height: Math.max(...ys) - y,
+    points: from(x, y),
+  } as Partial<MavisElement>;
 }
 
 /**

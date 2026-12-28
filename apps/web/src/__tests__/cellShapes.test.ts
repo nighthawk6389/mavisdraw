@@ -24,6 +24,7 @@ import {
 import { settle } from '../editor/settle';
 import { tidyUpDiagram } from '../layout/autoLayout';
 import { raisedAbove } from '../utils/cellDrops';
+import { turnedAbout } from '../components/canvas/gestures/transform';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
@@ -221,6 +222,24 @@ describe('a shape in a cell', () => {
     expect(live()).toHaveLength(0);
     store().undo();
     expect(live()).toHaveLength(2);
+  });
+
+  it('leans the other way with a turned table that’s flipped', () => {
+    put('a', [1, 1]);
+    const by = Math.PI / 6;
+    const middle = { x: table().x + table().width / 2, y: table().y + table().height / 2 };
+    store().updateElementsSilent([
+      { id: 't', changes: { angle: by } },
+      { id: 'a', changes: turnedAbout(get('a'), middle, by) },
+    ]);
+    expect(where('a')).toEqual([1, 1, 10, 8]);
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      pick('t');
+      actions.flip(axis);
+      expect(where('a')).toEqual([1, 1, 10, 8]);
+      expect(get('a').angle).toBeCloseTo(table().angle);
+      expect(table().angle).toBeCloseTo(axis === 'horizontal' ? Math.PI * 2 - by : by);
+    }
   });
 
   it('is what is on top of the table, not a panel behind it', () => {

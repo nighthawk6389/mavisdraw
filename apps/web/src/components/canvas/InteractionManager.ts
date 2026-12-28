@@ -93,14 +93,13 @@ import {
   handleSides,
   lockToAxis,
   placedBox,
-  normalizeAngle,
   resizeBox,
   resizeRotatedBox,
   resizeSnapCandidates,
-  rotatePoint,
   rotationDelta,
   scaleElementBox,
   snapVectorAngle,
+  turnedAbout,
 } from './gestures/transform';
 import {
   SNAP_DISTANCE_PX,
@@ -3276,9 +3275,8 @@ export class InteractionManager {
 
   /**
    * Turn the selection around the centre of its frame. A single shape gets
-   * a new `angle`; in a multi-selection every shape also orbits the centre.
-   * Connectors and ink have their points turned instead (their hit-testing
-   * and bindings work on points). Shift snaps to 15° steps.
+   * a new `angle`; in a multi-selection every shape also orbits the centre
+   * (`turnedAbout`). Shift snaps to 15° steps.
    */
   private performRotation(canvasPoint: Point): void {
     const centre = this.rotationCentre;
@@ -3292,53 +3290,7 @@ export class InteractionManager {
     this.turnedTo = this.rotationBase + delta;
     const updates: ElementUpdate[] = [];
     for (const [id, original] of this.gestureOriginals) {
-      if (isLinearType(original.type)) {
-        const points = (original as LinearElement).points.map(([px, py]) =>
-          rotatePoint({ x: original.x + px, y: original.y + py }, centre, delta),
-        );
-        if (points.length === 0) continue;
-        if (original.type === 'freedraw') {
-          // Ink keeps its origin at the top-left of its points
-          const minX = Math.min(...points.map((p) => p.x));
-          const minY = Math.min(...points.map((p) => p.y));
-          const maxX = Math.max(...points.map((p) => p.x));
-          const maxY = Math.max(...points.map((p) => p.y));
-          updates.push({
-            id,
-            changes: {
-              x: minX,
-              y: minY,
-              width: maxX - minX,
-              height: maxY - minY,
-              points: points.map((p) => [p.x - minX, p.y - minY] as [number, number]),
-            } as Partial<MavisElement>,
-          });
-        } else {
-          const origin = points[0];
-          updates.push({
-            id,
-            changes: {
-              x: origin.x,
-              y: origin.y,
-              points: points.map((p) => [p.x - origin.x, p.y - origin.y] as [number, number]),
-            } as Partial<MavisElement>,
-          });
-        }
-        continue;
-      }
-      const ownCentre = rotatePoint(
-        { x: original.x + original.width / 2, y: original.y + original.height / 2 },
-        centre,
-        delta,
-      );
-      updates.push({
-        id,
-        changes: {
-          x: ownCentre.x - original.width / 2,
-          y: ownCentre.y - original.height / 2,
-          angle: normalizeAngle((original.angle ?? 0) + delta),
-        },
-      });
+      updates.push({ id, changes: turnedAbout(original, centre, delta) });
     }
     if (updates.length > 0) this.callbacks.updateElementsSilent(updates);
   }

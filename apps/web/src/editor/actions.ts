@@ -52,6 +52,7 @@ import { deleteWithContents } from './frames';
 import { settle } from './settle';
 
 export { deleteWithContents, frameSelection } from './frames';
+import { turnedAbout } from '../components/canvas/gestures/transform';
 import { flipChanges, type FlipAxis } from './flip';
 import { newShape, sameShape, shapeOf, sizeOfShape, type ShapeChoice } from './shapeChoice';
 
@@ -453,8 +454,15 @@ export function flip(axis: FlipAxis): void {
   for (const [id, table] of inCells) {
     const [el, was, now] = [elements.get(id)!, elements.get(table)!, flipped.get(table)];
     if (!now || el.isLocked) continue;
-    const { x = was.x, y = was.y } = now;
-    updates.push({ id, changes: { x: el.x + x - was.x, y: el.y + y - was.y } });
+    // (One that's turned leans the other way now, and they do with it)
+    const { x = was.x, y = was.y, angle = 0 } = now;
+    const middle = { x: was.x + was.width / 2, y: was.y + was.height / 2 };
+    const turned = turnedAbout(el, middle, angle - (was.angle ?? 0));
+    const [dx, dy] = [x - was.x, y - was.y];
+    updates.push({
+      id,
+      changes: { ...turned, x: (turned.x ?? el.x) + dx, y: (turned.y ?? el.y) + dy },
+    });
   }
   if (updates.length === 0) return;
   const store = useElementsStore.getState();
