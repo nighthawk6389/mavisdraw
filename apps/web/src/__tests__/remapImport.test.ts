@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Diagram, MavisElement, TableElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, PortalElement, TableElement } from '@mavisdraw/types';
 import { remapImport } from '../import/remapImport';
 
 /** An imported file's content brought into the open project (ImportHandler). */
@@ -70,6 +70,31 @@ describe('remapImport', () => {
     expect(byOld.get('a')!.diagramId).toBe(nested.id);
     // No id survives: a second import of the same file can't collide with the first
     for (const e of out.elements) expect(file.elements.map((f) => f.id)).not.toContain(e.id);
+  });
+
+  it('a system whose inside the file leaves out opens into an empty diagram, not into this one', () => {
+    const system = (id: string, inside?: string) =>
+      el(id, 'src-root', { type: 'portal', targetDiagramId: inside, label: `${id}\nservice` });
+    const out = remapImport(
+      { ...file, elements: [system('Billing', ''), system('Web', 'gone'), system('Shop', 'gone')] },
+      target,
+      ids,
+    );
+    const [billing, web, shop] = out.elements as PortalElement[];
+    const opened = (portal: PortalElement) =>
+      out.diagrams.find((d) => d.id === portal.targetDiagramId);
+    expect(opened(billing)).toMatchObject({
+      title: 'Billing service',
+      projectId: 'my-project',
+      parentDiagramId: 'here',
+      parentPortalId: billing.id,
+      createdBy: 'me',
+    });
+    expect(opened(web)?.parentPortalId).toBe(web.id);
+    expect(opened(web)?.id).not.toBe(billing.targetDiagramId);
+    // Two ways into the same one still are
+    expect(shop.targetDiagramId).toBe(web.targetDiagramId);
+    expect(opened(web)?.layers).toHaveLength(1);
   });
 
   it('rewires portals, bindings, labels and groups to the new ids', () => {

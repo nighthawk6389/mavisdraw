@@ -1,4 +1,4 @@
-import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, PortalElement } from '@mavisdraw/types';
 import { diagramLink, parseLink } from '@mavisdraw/math';
 
 /**
@@ -11,7 +11,8 @@ import { diagramLink, parseLink } from '@mavisdraw/math';
  * top-level diagram is merged into `target` (the diagram on screen), its
  * nested diagrams become new diagrams of this project, and every element,
  * diagram and group gets a fresh id, with the references between them
- * (portals, links, bindings, labels, groups) rewired.
+ * (portals, links, bindings, labels, groups) rewired. A system whose inside
+ * isn't in the file opens into an empty diagram, as a newly drawn one does.
  */
 export function remapScene(
   file: { diagrams: Diagram[]; elements: MavisElement[]; rootDiagramId?: string },
@@ -53,6 +54,42 @@ export function remapScene(
       updatedAt: now,
     }));
 
+  const empty = new Map<string, string>();
+  /** What a system opens into: the copy of its diagram, or one with nothing on it yet. */
+  const insideOf = (portal: PortalElement): string => {
+    const { targetDiagramId: inside, label } = portal;
+    const known = diagramIds.get(inside) ?? empty.get(inside);
+    if (known) return known;
+    const id = newId();
+    if (inside) empty.set(inside, id);
+    const like = file.diagrams.find((d) => d.id === portal.diagramId) ?? file.diagrams[0];
+    diagrams.push({
+      viewBackgroundColor: like?.viewBackgroundColor ?? '#ffffff',
+      gridEnabled: like?.gridEnabled ?? true,
+      gridSize: like?.gridSize ?? 20,
+      renderMode: like?.renderMode ?? 'sketchy',
+      layers: [
+        {
+          id: 'default',
+          name: 'Default',
+          isVisible: true,
+          isLocked: false,
+          opacity: 100,
+          order: 0,
+        },
+      ],
+      id,
+      title: label?.replace(/\s+/g, ' ').trim() || 'New Diagram',
+      projectId: target.projectId,
+      parentDiagramId: diagramFor(portal.diagramId),
+      parentPortalId: elementIds.get(portal.id)!,
+      createdBy: target.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return id;
+  };
+
   // A link to another diagram (or a shape on it): the copy of it, if it came along
   const linkFor = (value: unknown): unknown => {
     const link = parseLink(value);
@@ -91,8 +128,8 @@ export function remapScene(
           : null;
     }
     if (source.containerId) out.containerId = ref(source.containerId) ?? null;
-    if (el.type === 'portal' && typeof source.targetDiagramId === 'string') {
-      out.targetDiagramId = diagramFor(source.targetDiagramId);
+    if (el.type === 'portal' && !el.isDeleted) {
+      out.targetDiagramId = insideOf(el as PortalElement);
     }
     if (source.link !== undefined) {
       const link = linkFor(source.link);
