@@ -1,10 +1,4 @@
-import type {
-  LinearElement,
-  MavisElement,
-  Point,
-  TableElement,
-  TextElement,
-} from '@mavisdraw/types';
+import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import {
   useElementsStore,
   type AlignmentType,

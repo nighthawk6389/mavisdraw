@@ -24,7 +24,6 @@ import {
   trackField,
   trackOrder,
   type Axis,
-  type Grid,
 } from '@mavisdraw/math';
 import { cellMarkdown, columnAlign } from './tables.js';
 

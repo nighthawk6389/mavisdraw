@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { TableElement } from '@mavisdraw/types';
 import {
   cellFill,
-  cellKey,
   columnKind,
   duplicateTracks,
   fillCells,

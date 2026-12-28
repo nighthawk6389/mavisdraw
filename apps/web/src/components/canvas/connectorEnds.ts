@@ -12,7 +12,6 @@ import {
   fromCorner,
   isTable,
   onCanvas,
-  trackAnchor,
   trackAtSide,
   trackTowards,
   type CellRef,

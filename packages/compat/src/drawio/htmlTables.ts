@@ -1,7 +1,7 @@
 import type { LinearElement } from '@mavisdraw/types';
 import { cellSpace, formatRange, formatted, TABLE, textRuns } from '@mavisdraw/math';
 import { estimateTextWidth, wrapWords } from '@mavisdraw/export/layout';
-import { hexColour, readLabelHtml } from '../html';
+import { hexColour } from '../html';
 import { cellGrid, colour, lookOfCell, sideOf } from '../htmlTable';
 import { inferElementType, parseDrawioStyle } from './mapping';
 import { patternOf } from './pattern';
