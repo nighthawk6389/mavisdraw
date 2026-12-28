@@ -38,7 +38,7 @@ export function newGrid(
   } = {},
 ): Grid & { width: number; height: number } {
   const count = (n: number, most: number) => Math.min(most, Math.max(1, Math.round(n)));
-  const columnCount = count(size.columns, 200);
+  const columnCount = count(size.columns, TABLE.maxColumns);
   const rowCount = count(size.rows, Math.floor(TABLE.maxCells / columnCount) || 1);
   const { columnSize = TABLE.column, rowSize = TABLE.row, header = true, words } = options;
   const columnIds = Array.from({ length: columnCount }, id);
@@ -112,7 +112,10 @@ function placesAt(ats: number[], index: number, count: number): number[] | null 
 }
 
 /** Tracks with places 0, 1, 2…, in the order they have. */
-function renumbered(tracks: Record<string, TableTrack>, ids: string[]): Record<string, TableTrack> {
+export function reordered(
+  tracks: Record<string, TableTrack>,
+  ids: string[],
+): Record<string, TableTrack> {
   return Object.fromEntries(ids.map((id, i) => [id, { ...tracks[id], at: i }]));
 }
 
@@ -137,7 +140,7 @@ export function insertTracks(
     ids.length,
   );
   if (!places) {
-    tracks = renumbered(tracks, order);
+    tracks = reordered(tracks, order);
     places = placesAt(
       order.map((_, i) => i),
       at,
@@ -206,7 +209,7 @@ export function moveTracks(
     before.length,
     moving.length,
   );
-  if (!places) return { [field]: renumbered(table[field], next), ...merged };
+  if (!places) return { [field]: reordered(table[field], next), ...merged };
   const tracks = { ...table[field] };
   moving.forEach((id, i) => (tracks[id] = { ...tracks[id], at: places[i] }));
   return { [field]: tracks, ...merged };
@@ -386,11 +389,16 @@ export function scaleTable(table: Grid, width: number, height: number): TableCha
   });
 }
 
-/** Whether the first row (or column) has titles. */
-export function hasHeader(table: Pick<Grid, 'rows' | 'columns'>, axis: Axis): boolean {
-  const layout = tableLayout(table);
-  return (axis === 'row' ? layout.rows : layout.columns)[0]?.header === true;
+/** How many of the first rows (or columns) have titles. */
+export function titleCount(table: Pick<Grid, 'rows' | 'columns'>, axis: Axis): number {
+  const tracks = tableLayout(table)[trackField(axis)];
+  const body = tracks.findIndex((track) => !track.header);
+  return body < 0 ? tracks.length : body;
 }
+
+/** Whether the first row (or column) has titles. */
+export const hasHeader = (table: Pick<Grid, 'rows' | 'columns'>, axis: Axis): boolean =>
+  titleCount(table, axis) > 0;
 
 /**
  * Titles in the first rows (or columns), or none: as many as asked, and as

@@ -142,15 +142,33 @@ export function cellFill(table: TableElement, at: CellRef): string {
   const own = table.cells?.[cellKey(cell.row, cell.column)]?.backgroundColor;
   if (own) return own;
   const titles = table.rows[cell.row]?.header || table.columns[cell.column]?.header;
-  return titles ? titleFill(table.backgroundColor) : table.backgroundColor;
+  // Titles stand out from the rest, and every other row a little
+  if (titles) return deeper(table.backgroundColor, 0.88, TABLE.header);
+  return table.striped && stripedRows(table).has(cell.row)
+    ? deeper(table.backgroundColor, 0.95, TABLE.stripe)
+    : table.backgroundColor;
 }
 
-/** Titles stand out from the rest: grey on white, a deeper shade of a coloured table. */
-function titleFill(background: string): string {
-  if (!/^#[0-9a-f]{6}$/i.test(background) || /^#f{6}$/i.test(background)) return TABLE.header;
+/** A deeper shade of a coloured table's background; on white (or none), a grey. */
+function deeper(background: string, by: number, onWhite: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(background) || /^#f{6}$/i.test(background)) return onWhite;
   const n = parseInt(background.slice(1), 16);
-  const shade = [16, 8, 0].map((bits) => Math.round(((n >> bits) & 255) * 0.88));
+  const shade = [16, 8, 0].map((bits) => Math.round(((n >> bits) & 255) * by));
   return `#${shade.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+const stripes = new WeakMap<object, ReadonlySet<string>>();
+
+/** Every other row, from the second under the titles on. */
+function stripedRows(table: TableElement): ReadonlySet<string> {
+  const layout = tableLayout(table);
+  let found = stripes.get(layout);
+  if (!found) {
+    const body = layout.rows.filter((row) => !row.header);
+    found = new Set(body.filter((_, i) => i % 2 === 1).map((row) => row.id));
+    stripes.set(layout, found);
+  }
+  return found;
 }
 
 export interface CellPaint {

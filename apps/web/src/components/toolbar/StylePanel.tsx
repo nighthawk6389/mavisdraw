@@ -17,12 +17,13 @@ import ColorPicker from './ColorPicker';
 import CommitField from './CommitField';
 import IconPicker from './IconPicker';
 import PatternPicker from './PatternPicker';
+import TableLook from './TableLook';
 import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
 import { commonShape } from '../../editor/shapeChoice';
 import { cellTargets, pickedIn, pickedTexts } from '../../editor/cells';
-import { toggleHeader } from '../../editor/tableEdits';
+import { titlesOffered, toggleHeader } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
-import { hasHeader, isTable } from '@mavisdraw/math';
+import { isTable, titleCount } from '@mavisdraw/math';
 import { Choice } from './styleControls';
 import { isNote } from '../../editor/notes';
 import { applyFont, commonFormat, formatTexts, inkChange } from '../../editor/textFormat';
@@ -202,6 +203,7 @@ export default function StylePanel({
   const table = targets.length === 1 && isTable(targets[0]) ? targets[0] : null;
   // Cells picked in a table: colours and text are theirs
   const cells = useMemo(() => table && pickedIn(table, pickedInTable), [table, pickedInTable]);
+  const tables = useMemo(() => (targets.every(isTable) ? targets.filter(isTable) : []), [targets]);
   const fillTargets = useMemo(
     (): MavisElement[] => (cells ? pickedTexts(cells) : targets),
     [cells, targets],
@@ -538,17 +540,27 @@ export default function StylePanel({
       {table && (
         <Section label="Titles">
           <div className="flex gap-1">
-            {(['row', 'column'] as const).map((axis) => (
-              <Choice
-                key={axis}
-                label={`First ${axis} is titles`}
-                pressed={hasHeader(table, axis)}
-                onClick={() => toggleHeader(table, axis)}
-              >
-                First {axis}
-              </Choice>
-            ))}
+            {(['row', 'column'] as const).map((axis) => {
+              const count = titlesOffered(table, axis, cells);
+              const has = titleCount(table, axis);
+              return (
+                <Choice
+                  key={axis}
+                  label={count > 1 ? `First ${count} ${axis}s are titles` : `First ${axis} is titles`}
+                  pressed={count > 1 ? has === count : has > 0}
+                  onClick={() => toggleHeader(table, axis, count)}
+                >
+                  First {count > 1 ? `${count} ${axis}s` : axis}
+                </Choice>
+              );
+            })}
           </div>
+        </Section>
+      )}
+
+      {tables.length > 0 && (
+        <Section label="Lines">
+          <TableLook tables={tables} />
         </Section>
       )}
 

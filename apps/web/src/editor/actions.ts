@@ -1,4 +1,10 @@
-import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  Point,
+  TableElement,
+  TextElement,
+} from '@mavisdraw/types';
 import {
   useElementsStore,
   type AlignmentType,
@@ -31,7 +37,7 @@ import {
 import { writtenChange } from './textFormat';
 import { pasteCells } from './cellPaste';
 import { pickedCells, type PickedCells } from './cells';
-import { clearPicked, removePicked } from './tableEdits';
+import { clearPicked, lookOfCell, paintCells, removePicked, type CellPaint } from './tableEdits';
 import { copiedCells, readCells } from './cellClipboard';
 import { pastedText } from './pastedText';
 import { deleteWithContents } from './frames';
@@ -177,7 +183,8 @@ export async function paste(at: Point | undefined = pasteAnchor()): Promise<void
     const { text, html } = await readSystemClipboard(!!picked);
     const envelope = text ? parseClipboardEnvelope(text) : null;
     if (picked && !envelope) {
-      if (text.trim()) pasteCells(picked, readCells(text, html) ?? [[pastedText(text, html)]]);
+      const cells = readCells(text, html, { one: true });
+      if (cells || text.trim()) pasteCells(picked, cells ?? [[pastedText(text, html)]]);
       return;
     }
     if (envelope) useElementsStore.getState().setClipboardFromEnvelope(envelope);
@@ -453,6 +460,11 @@ let copiedStyle: StylePrefs | null = null;
 /** Bold, italic…, when all of its text is, or none of it has a format. Not its links. */
 let copiedFormat: Omit<TextFormat, 'link'> | null = null;
 
+/** Which lines a table it was copied from has. */
+let copiedLines: Pick<TableElement, 'lines' | 'striped'> | null = null;
+/** A cell's look, when it was copied from one. */
+let copiedCell: CellPaint | null = null;
+
 function labelOf(el: MavisElement): TextElement | undefined {
   const elements = useElementsStore.getState().elements;
   for (const b of el.boundElements) {
@@ -469,7 +481,21 @@ function labelOf(el: MavisElement): TextElement | undefined {
 export function copyStyle(): boolean {
   const source = selectedElements().find((el) => !(el.type === 'text' && el.containerId));
   if (!source) return false;
+  copiedLines = isTable(source) ? { lines: source.lines, striped: source.striped } : null;
   const style = pick(source as unknown as Record<string, unknown>);
+  // Of a cell, when that's picked
+  const cells = pickedCells();
+  copiedCell = cells && lookOfCell(cells);
+  if (cells && copiedCell) {
+    const { backgroundColor, fontSize, fontFamily } = copiedCell.look;
+    copiedStyle = {
+      ...pick({ fontSize: fontSize ?? cells.table.fontSize }),
+      ...pick({ fontFamily: fontFamily ?? cells.table.fontFamily }),
+      ...(backgroundColor ? { backgroundColor, fillStyle: 'solid' as const } : {}),
+    };
+    copiedFormat = copiedCell.format;
+    return true;
+  }
   // A note has no outline: a shape given its look keeps its own
   if (isNote(source)) {
     delete style.strokeColor;
@@ -499,6 +525,14 @@ export function copyStyle(): boolean {
 export function pasteStyle(): void {
   const style = copiedStyle;
   if (!style) return;
+  const cells = pickedCells();
+  if (cells) {
+    const { backgroundColor, fillStyle, fontSize, fontFamily } = style;
+    const filled = backgroundColor !== 'transparent' && fillStyle !== 'none';
+    const look = { ...(filled ? { backgroundColor } : {}), fontSize, fontFamily };
+    paintCells(cells, copiedCell ?? { look, format: copiedFormat });
+    return;
+  }
   const font: StylePrefs = { fontFamily: style.fontFamily, fontSize: style.fontSize };
   const updates: { id: string; changes: Partial<MavisElement> }[] = [];
   const done = new Set<string>();
@@ -526,7 +560,7 @@ export function pasteStyle(): void {
                 ? { backgroundColor }
                 : {}),
             })
-          : styleFor(el.type, style),
+          : { ...styleFor(el.type, style), ...(isTable(el) ? copiedLines : null) },
     );
     const label = labelOf(el);
     if (label) add(label, pick(font as Record<string, unknown>));

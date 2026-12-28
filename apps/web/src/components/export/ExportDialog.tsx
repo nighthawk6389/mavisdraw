@@ -27,6 +27,7 @@ import {
 } from '@mavisdraw/compat';
 import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
 import { useModelStore } from '../../stores/modelStore';
+import { downloadBlob } from '../../utils/download';
 import type { ExportFormat } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
@@ -60,17 +61,6 @@ const WHOLE_PROJECT: ReadonlySet<ExportFormat> = new Set<ExportFormat>([
   'drawio',
   'llm-text',
 ]);
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
 
 /** The format picked last time (per browser); a picture to start with. */
 const FORMAT_KEY = 'mavisdraw:export-format';

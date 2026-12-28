@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { mockAuthAndOpenEditor } from './helpers/auth';
 
 /** Tables: rows and columns of words, written in and rearranged as in a spreadsheet. */
@@ -580,6 +581,83 @@ test.describe('Tables', () => {
       ['Bolt', '8', 'in stock'],
       ['', '9', 'ordered'],
     ]);
+  });
+
+  test('a CSV file dropped on the canvas is a table; sorted, striped, and saved again', async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['Part,Qty\nBolt,120\nNut,9\nCog,35\n'], 'parts.csv'));
+      const canvas = document.querySelector('canvas')!;
+      const { left, top } = canvas.getBoundingClientRect();
+      const at = { clientX: left + 500, clientY: top + 300, bubbles: true, cancelable: true };
+      canvas.dispatchEvent(new DragEvent('drop', { ...at, dataTransfer: data }));
+    });
+    await expect.poll(async () => (await tables(page)).length).toBe(1);
+    const t = await table(page);
+    const [x, y] = await at(page, t.x + t.width / 2, t.y + t.height / 2);
+    const box = (await page.locator('canvas').first().boundingBox())!;
+    expect([Math.round(x - box.x), Math.round(y - box.y)]).toEqual([500, 300]);
+
+    // By its numbers, not their letters; the titles stay on top
+    await page.getByRole('button', { name: 'Column 2', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Sort smallest first' }).click();
+    expect((await words(page)).map((row) => row[0])).toEqual(['Part', 'Nut', 'Cog', 'Bolt']);
+
+    await page.getByRole('button', { name: 'Row 2', exact: true }).click();
+    await page.keyboard.press('Control+d');
+    expect((await words(page)).map((row) => row[0])).toEqual(['Part', 'Nut', 'Nut', 'Cog', 'Bolt']);
+
+    await page.getByRole('toolbar').getByRole('button', { name: 'All styles' }).click();
+    await page.getByRole('button', { name: 'Shade every other row' }).click();
+    await page.getByRole('button', { name: 'Lines between rows' }).click();
+    expect(await table(page)).toMatchObject({ striped: true, lines: 'rows' });
+
+    await page.getByRole('button', { name: 'Row 3', exact: true }).click({ button: 'right' });
+    const saving = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'Save as CSV' }).click();
+    const file = await saving;
+    expect(file.suggestedFilename()).toBe('Part-Qty.csv');
+    const saved = await readFile(await file.path(), 'utf8');
+    expect(saved.replace(/\r\n/g, '|')).toBe('\uFEFFPart,Qty|Nut,9|Nut,9|Cog,35|Bolt,120|');
+  });
+
+  test('cells keep their colours from Excel, and between tables here', async ({ page }) => {
+    // As Excel has it: by class, with a picture of the cells beside them
+    await page.mouse.move(...(await at(page, 520, 320)));
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'Part\tQty\nBolt\t12');
+      data.setData(
+        'text/html',
+        '<html><head><style><!--td {color:black;} .xl65 {background:yellow;color:red;font-weight:700;}--></style></head>' +
+          '<body><table><tr><td>Part</td><td>Qty</td></tr>' +
+          '<tr><td class=xl65>Bolt</td><td align=right>12</td></tr></table></body></html>',
+      );
+      data.items.add(new File([new Uint8Array([1])], 'image.png', { type: 'image/png' }));
+      document.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    const cell = async (text: string) =>
+      Object.values((await table(page)).cells).filter((c) => c.text === text);
+    await expect.poll(async () => (await tables(page)).length).toBe(1);
+    expect(await cell('Bolt')).toEqual([
+      expect.objectContaining({ backgroundColor: '#ffff00', strokeColor: '#ff0000' }),
+    ]);
+    expect(await cell('12')).toEqual([{ text: '12', textAlign: 'right' }]);
+
+    // Through the clipboard, onto the cell beside it
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+v');
+    await expect.poll(async () => (await cell('Bolt')).length).toBe(2);
+    const [from, to] = await cell('Bolt');
+    expect(to).toEqual(from);
   });
 
   test('a word in a table is found, and its cell picked', async ({ page }) => {

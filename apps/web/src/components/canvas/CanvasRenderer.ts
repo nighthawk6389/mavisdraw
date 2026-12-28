@@ -19,6 +19,7 @@ import type {
 } from '@mavisdraw/types';
 import {
   cellBox,
+  hasEdge,
   tableFills,
   FRAME_TITLE,
   frameInk,
@@ -1176,9 +1177,11 @@ export class CanvasRenderer {
           roughness: Math.min(1, table.roughness),
           bowing: 0.5,
         });
-        this.drawRoughShape(ctx, () =>
-          this.roughCanvas.generator.rectangle(0, 0, width, height, options()),
-        );
+        if (hasEdge(table)) {
+          this.drawRoughShape(ctx, () =>
+            this.roughCanvas.generator.rectangle(0, 0, width, height, options()),
+          );
+        }
         for (const { x1, y1, x2, y2, nth } of lines) {
           this.drawRoughShape(ctx, () =>
             this.roughCanvas.generator.line(x1, y1, x2, y2, options(nth + 1)),
@@ -1192,8 +1195,10 @@ export class CanvasRenderer {
           ctx.lineTo(x2, y2);
         }
         ctx.stroke();
-        outline();
-        ctx.stroke();
+        if (hasEdge(table)) {
+          outline();
+          ctx.stroke();
+        }
       }
       ctx.setLineDash([]);
     }

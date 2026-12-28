@@ -30,6 +30,7 @@ import {
   plainText,
   sliceRuns,
   TABLE,
+  hasEdge,
   tableFills,
   tableLayout,
   tableLines,
@@ -879,7 +880,9 @@ function table(given: TableElement, ctx: Ctx): string {
           roughness: Math.min(1, num(el.roughness)),
         }) as MavisElement;
       parts.push(
-        roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, { ...o, bowing: 0.5 }), line(0)),
+        hasEdge(el)
+          ? roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, { ...o, bowing: 0.5 }), line(0))
+          : '',
         ...lines.map(([x1, y1, x2, y2, nth]) =>
           roughPaths(ctx, (g, o) => g.line(x1, y1, x2, y2, { ...o, bowing: 0.5 }), line(nth + 1)),
         ),
@@ -888,7 +891,9 @@ function table(given: TableElement, ctx: Ctx): string {
       const d = lines.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('');
       parts.push(
         d && `<path d="${d}" fill="none" ${strokeAttrs(el, ctx)} />`,
-        `<rect width="${w}" height="${h}" rx="${radius}" fill="none" ${strokeAttrs(el, ctx)} />`,
+        hasEdge(el)
+          ? `<rect width="${w}" height="${h}" rx="${radius}" fill="none" ${strokeAttrs(el, ctx)} />`
+          : '',
       );
     }
   }

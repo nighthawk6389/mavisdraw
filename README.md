@@ -216,6 +216,7 @@ See `.github/workflows/ci.yml` for the full configuration.
 | `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
 | `Tab` while writing on a sticky note | Another note beside it |
 | `Tab` / `Enter` in a table's cell | The next cell / the one below; past the last one, a new row (`Shift+Enter`: a new line in the cell) |
+| `Mod+D` with a table's rows, columns or cells picked | Copy the rows or columns beside themselves; fill the cells from the first |
 | `Mod+B` `Mod+I` `Mod+U` | Bold, italic, underline: while writing, or the selection's text (colours and marker pens are in the bar above it) |
 | `T`, then click or drag | Text as wide as its words, or a box they wrap in |
 | `Mod+Shift+8` `Mod+Shift+7` | Bulleted, numbered list (or start a line with `- ` or `1. `; `Tab` nests an item) |
@@ -239,8 +240,12 @@ The **table button** in the toolbar draws one: click for three columns and three
 many as fit. Click the table, then a cell, and type. Drag the lines between columns and rows to size
 them (double-click fits a column to its words), the grips to reorder them, and use the **+** between
 or after them to add more; right-click has the rest, titles along the top or down the side included.
-A cell has its own colour, alignment and text formatting. Copy cells from Excel or Google Sheets and
-paste them into a table, or onto the canvas for a new one. Two people can fill in one table at once.
+A cell has its own colour, alignment and text formatting; a table can be striped, and have only some of
+its lines. Right-click a column to sort by it (numbers by size, dates by time; titles stay on top), or
+press `Mod+D` to copy the picked rows, or fill the picked cells from the first.
+Copy cells from Excel or Google Sheets, colours and all, and paste them into a table, or onto the canvas
+for a new one; or drop a CSV file there, and save a table as one from its menu. Two people can fill in
+one table at once.
 Draw a connector to a row or column (`customer_id` in Orders to `id` in Customers) and it stays there as
 rows come, go and move. Drop a note or any shape in a cell and it's in it: the cell makes room, and the
 shape goes along when the table, its row or its column does. A table turns like any shape, with what's

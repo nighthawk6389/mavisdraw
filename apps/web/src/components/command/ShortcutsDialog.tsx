@@ -74,6 +74,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ['Arrows', 'From cell to cell (Shift: pick more)'],
       [`${k('Shift+Space')} · ${k('Ctrl+Space')}`, 'The whole row, the whole column'],
       [k('Alt+Arrow'), 'Move the row or column picked'],
+      [k('Mod+D'), 'Fill the cells from the first · copy the row or column'],
       ['Delete', 'Empty the cells · remove the row or column'],
       ['Esc', 'Back to the table'],
     ],

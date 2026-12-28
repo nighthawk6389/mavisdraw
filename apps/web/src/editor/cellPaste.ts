@@ -64,13 +64,13 @@ export function tableOf(cells: readonly (readonly PastedCell[])[], at: { x: numb
   const { rows, columns } = tableLayout(table);
   table = { ...table, ...changeCells(table, placed(cells, rows, columns)) };
   // Titles as far as one merged from the first row reaches
-  table = { ...table, ...setHeader(table, 'row', true) } as TableElement;
+  table = boldTitles({ ...table, ...setHeader(table, 'row', true) } as TableElement);
   // Columns as wide as their words, but not so wide that nobody reads across
   for (const { id } of tableLayout(table).columns) {
     const width = Math.min(320, Math.max(80, widthNeeded(table, id)));
     table = { ...table, ...resizeTracks(table, 'column', [id], width) } as TableElement;
   }
-  table = fitTable(boldTitles(table));
+  table = fitTable(table);
   return { ...table, x: at.x - table.width / 2, y: at.y - table.height / 2 };
 }
 

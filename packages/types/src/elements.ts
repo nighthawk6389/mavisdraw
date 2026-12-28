@@ -367,6 +367,9 @@ export interface TableCell {
   verticalAlign?: VerticalAlign;
 }
 
+/** Which of a table's lines are drawn: those between its rows, its columns, both; and its edge. */
+export type TableLines = 'all' | 'rows' | 'columns' | 'outline' | 'none';
+
 /**
  * A table. Rows, columns and cells are kept by id, not by position, and are
  * shared one by one in a live room (collab/ydocElements.ts): two people can
@@ -379,6 +382,10 @@ export interface TableElement extends BaseElement {
   rows: Record<string, TableTrack>;
   /** By `cellKey(row, column)`; an empty cell that looks like the rest isn't there. */
   cells: Record<string, TableCell>;
+  /** All of them when absent. Only `none` leaves out the edge too. */
+  lines?: TableLines;
+  /** Every other row on a tint, titles aside. */
+  striped?: boolean;
   /** How cells are written unless they say otherwise. */
   fontSize: number;
   fontFamily: FontFamily;

@@ -2,31 +2,40 @@ import type { MavisElement, TableCell, TableElement } from '@mavisdraw/types';
 import {
   cellKey,
   changeCells,
+  duplicateTracks,
+  fillCells,
   firstCell,
   formatRange,
   formatted,
-  hasHeader,
   insertTracks,
   mergeCells,
   moveTracks,
   nextCell,
+  rangeFormat,
   removeTracks,
   resizeTracks,
+  rotate,
   setHeader,
   shapesInTracks,
+  sortRows,
   splitCells,
   TABLE,
   tableLayout,
+  tableName,
+  tableWords,
   textRuns,
+  titleCount,
+  toCsv,
   withCellShapes,
   writtenCells,
   type Axis,
   type CellRef,
-  type TableChange,
+  type TextFormat,
 } from '@mavisdraw/math';
 import { nanoid } from 'nanoid';
 import { useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
+import { downloadBlob } from '../utils/download';
 import { widthNeeded } from '../utils/tableFit';
 import { pickCell, pickedIn, pickTracks, type PickedCells } from './cells';
 
@@ -35,7 +44,7 @@ import { pickCell, pickedIn, pickTracks, type PickedCells } from './cells';
  * and sized, cells merged and emptied, titles. Each is one undo step.
  */
 
-function change(table: TableElement, by: TableChange | null): void {
+function change(table: TableElement, by: Partial<TableElement> | null): void {
   if (!by) return;
   useElementsStore.getState().updateElement(table.id, by as Partial<MavisElement>);
 }
@@ -60,7 +69,7 @@ export function canAddTrack(table: TableElement, axis: Axis, count = 1): boolean
   const { rows, columns } = tableLayout(table);
   const [r, c] = [rows.length, columns.length];
   const cells = axis === 'row' ? (r + count) * c : r * (c + count);
-  return cells <= TABLE.maxCells && c + (axis === 'column' ? count : 0) <= 200;
+  return cells <= TABLE.maxCells && c + (axis === 'column' ? count : 0) <= TABLE.maxColumns;
 }
 
 /** An empty row or column before the one at `index`, its first cell (or the one in line) picked. */
@@ -136,6 +145,89 @@ export function movePicked(picked: PickedCells, axis: Axis, by: -1 | 1): boolean
   return true;
 }
 
+/** Picked rows or columns again right after them, cells and all. The copies are picked. */
+export function duplicatePicked(picked: PickedCells, axis: Axis): void {
+  const { table } = picked;
+  const ids = pickedTracks(picked, axis);
+  if (!canAddTrack(table, axis, ids.length)) return;
+  const copies = ids.map(() => nanoid(6));
+  const doubled = duplicateTracks(table, axis, ids, copies);
+  if (!doubled) return;
+  const store = useElementsStore.getState();
+  const held = shapesInTracks(table, store.elements.values(), axis, ids).map((el) => el.id);
+  store.beginHistoryBatch();
+  change(table, doubled);
+  if (held.length > 0) {
+    // As far on as the copies are from what they're of
+    const [tracks, along] = [tracksOf(table, axis), axis === 'row' ? 'y' : 'x'];
+    const size = tracks.filter((t) => ids.includes(t.id)).reduce((sum, t) => sum + t.size, 0);
+    const by = rotate({ x: 0, y: 0, [along]: size }, { x: 0, y: 0 }, table.angle ?? 0);
+    store.duplicateElements(held, by);
+  }
+  store.endHistoryBatch();
+  const now = { ...table, ...doubled } as TableElement;
+  pickTracks(now, axis, copies[0], copies[copies.length - 1]);
+}
+
+/** The first of the picked rows (or columns) in all of them, or one like the one before it. */
+export function fillPicked(picked: PickedCells, axis: Axis): void {
+  change(picked.table, fillCells(picked.table, picked, axis));
+}
+
+/** The rows by what a column says; titles stay on top. */
+export function sortBy(table: TableElement, column: string, descending: boolean): void {
+  change(table, sortRows(table, column, descending));
+}
+
+/** A table as a CSV file, called by its titles. */
+export function saveTableAsCsv(table: TableElement): void {
+  const name = (tableName(table) ?? 'Table').replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60);
+  // (The mark first tells Excel it's UTF-8)
+  const file = `\uFEFF${toCsv(tableWords(table))}`;
+  downloadBlob(new Blob([file], { type: 'text/csv;charset=utf-8' }), `${name || 'Table'}.csv`);
+}
+
+/** How a cell looks (`undefined`: as its table does), and how its words are written. */
+export interface CellPaint {
+  look: Partial<Omit<TableCell, 'text' | 'runs' | 'to'>>;
+  /** Null when they're in several formats. */
+  format: Omit<TextFormat, 'link'> | null;
+}
+
+/** The look of the first of the picked cells. */
+export function lookOfCell({ table, from }: PickedCells): CellPaint {
+  const cell = table.cells[cellKey(from.row, from.column)] ?? { text: '' };
+  const { backgroundColor, strokeColor, fontSize, fontFamily, textAlign, verticalAlign } = cell;
+  const { link: _link, ...format } = rangeFormat(textRuns(cell));
+  return {
+    look: { backgroundColor, strokeColor, fontSize, fontFamily, textAlign, verticalAlign },
+    format: cell.text.trim() ? format : null,
+  };
+}
+
+/** The picked cells with that look; what they say stays. */
+export function paintCells({ table, cells }: PickedCells, { look, format }: CellPaint): void {
+  const changes: Record<string, Partial<TableCell>> = {};
+  for (const { row, column } of cells) {
+    const key = cellKey(row, column);
+    const cell = table.cells[key];
+    const written = format && cell?.text ? formatRange(textRuns(cell), format) : null;
+    changes[key] = { ...look, ...(written ? { runs: formatted(written).runs } : {}) };
+  }
+  change(table, changeCells(table, changes));
+}
+
+/** Which lines are drawn, or stripes, on these tables. */
+export function lookOfTables(
+  tables: readonly TableElement[],
+  look: Pick<TableElement, 'lines'> | Pick<TableElement, 'striped'>,
+): void {
+  const store = useElementsStore.getState();
+  store.beginHistoryBatch();
+  for (const table of tables) if (!table.isLocked) change(table, look);
+  store.endHistoryBatch();
+}
+
 /** The words gone from these cells; how they look stays. */
 export function clearPicked(picked: PickedCells): void {
   const cells: Record<string, Partial<TableCell>> = {};
@@ -167,10 +259,22 @@ export function splitPicked(picked: PickedCells): void {
   pickCell(picked.table, ends(0), ends(-1));
 }
 
-/** Titles in the first row or column (on a tint, in bold), or not. */
-export function toggleHeader(table: TableElement, axis: Axis): void {
-  const on = !hasHeader(table, axis);
-  const titled = setHeader(table, axis, on);
+/**
+ * How many of the first rows (or columns) can be made titles together: as
+ * many as are picked from the first on, else just the first.
+ */
+export function titlesOffered(table: TableElement, axis: Axis, picked: PickedCells | null): number {
+  const ids = picked && picked.whole === axis ? pickedTracks(picked, axis) : [];
+  const tracks = tracksOf(table, axis);
+  return ids[0] === tracks[0].id && ids.length < tracks.length ? ids.length : 1;
+}
+
+/** Titles in the first rows or columns (on a tint, in bold), or not. */
+export function toggleHeader(table: TableElement, axis: Axis, count = 1): void {
+  const has = titleCount(table, axis);
+  // (Several are titles: the first being one is taken away with the rest)
+  const on = count > 1 ? has !== count : has === 0;
+  const titled = setHeader(table, axis, on, count);
   const after = { ...table, ...titled } as TableElement;
   const cells: Record<string, Partial<TableCell>> = {};
   for (const { cell, text } of writtenCells(table)) {

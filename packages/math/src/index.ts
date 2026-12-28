@@ -21,6 +21,8 @@ export {
 export * from './cellContents.js';
 export * from './tableChanges.js';
 export * from './tableCells.js';
+export * from './tableCopies.js';
+export * from './tableSort.js';
 export * from './tableEnds.js';
 export * from './tableText.js';
 export * from './links.js';

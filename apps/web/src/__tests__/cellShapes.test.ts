@@ -1,12 +1,26 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
-import { cellBox, resizeTracks, shapesInCells, tableLayout, type Axis } from '@mavisdraw/math';
+import {
+  cellBox,
+  placedOn,
+  resizeTracks,
+  shapesInCells,
+  tableLayout,
+  type Axis,
+} from '@mavisdraw/math';
 import * as actions from '../editor/actions';
 import { tableOf } from '../editor/cellPaste';
 import { pickCell, pickedCells, pickTracks } from '../editor/cells';
 import { dropFromLibrary, libraryDragData } from '../editor/insertFromLibrary';
 import { addNoteBeside, newNote } from '../editor/notes';
-import { addBeside, mergePicked, movePicked, removePicked } from '../editor/tableEdits';
+import {
+  addBeside,
+  duplicatePicked,
+  mergePicked,
+  movePicked,
+  removePicked,
+  sortBy,
+} from '../editor/tableEdits';
 import { settle } from '../editor/settle';
 import { tidyUpDiagram } from '../layout/autoLayout';
 import { raisedAbove } from '../utils/cellDrops';
@@ -76,6 +90,46 @@ beforeEach(() => {
 });
 
 describe('a shape in a cell', () => {
+  it('is copied with its row, and goes with it when the rows are sorted', () => {
+    const say = (r: number, text: string) =>
+      store().updateElement(`t#${id('row', r)}:${id('column', 0)}`, { text } as never);
+    say(1, 'b');
+    say(2, 'a');
+    put('n', [1, 1]);
+    pickTracks(table(), 'row', id('row', 1));
+    duplicatePicked(pickedCells()!, 'row');
+    const copy = live().find((el) => el.type === 'rectangle' && el.id !== 'n')!;
+    expect([where('n'), where(copy.id)]).toEqual([
+      [1, 1, 10, 8],
+      [2, 1, 10, 8],
+    ]);
+    sortBy(table(), id('column', 0), false);
+    expect([where('n'), where(copy.id)]).toEqual([
+      [2, 1, 10, 8],
+      [3, 1, 10, 8],
+    ]);
+    store().undo();
+    store().undo();
+    expect(live().filter((el) => el.type === 'rectangle')).toHaveLength(1);
+    expect(where('n')).toEqual([1, 1, 10, 8]);
+  });
+
+  it('is copied to the right place of a turned table', () => {
+    const angle = Math.PI / 3;
+    store().updateElement('t', { angle });
+    const at = cellBox(table(), cell(1, 1))!;
+    const box = placedOn(table(), { x: at.x + 10, y: at.y + 8, width: 60, height: 28 });
+    const note = newNote('root-diagram', box.x, box.y, 60, 28);
+    store().addElement({ ...note, id: 'n', angle } as MavisElement);
+    pickTracks(table(), 'column', id('column', 1));
+    duplicatePicked(pickedCells()!, 'column');
+    const copy = live().find((el) => el.type === 'rectangle' && el.id !== 'n')!;
+    expect([where('n'), where(copy.id)]).toEqual([
+      [1, 1, 10, 8],
+      [1, 2, 10, 8],
+    ]);
+  });
+
   it('goes where its row and column go, as one undo step', () => {
     put('a', [1, 1]);
     put('b', [2, 0]);

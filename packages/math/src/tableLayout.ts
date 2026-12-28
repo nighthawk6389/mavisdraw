@@ -21,10 +21,13 @@ export const TABLE = {
   stroke: '#adb5bd',
   background: '#ffffff',
   header: '#e9ecef',
+  /** Behind every other row, when it's striped. */
+  stripe: '#f3f5f7',
   /** Rounded corners. */
   corner: 6,
   /** More than this many cells is a spreadsheet, not a diagram. */
   maxCells: 2000,
+  maxColumns: 200,
 } as const;
 
 /** What's shared one by one (by key) in a live room, and undone one by one. */
@@ -345,9 +348,14 @@ export interface TableLine {
   nth: number;
 }
 
-/** The lines between cells, not the edge round them: none through a merged cell. */
-export function tableLines(table: Grid): TableLine[] {
+/** Whether a table's edge is drawn round it. */
+export const hasEdge = (table: Partial<Pick<TableElement, 'lines'>>): boolean =>
+  table.lines !== 'none';
+
+/** The lines between cells that are drawn, not the edge round them: none through a merged cell. */
+export function tableLines(table: Grid & Partial<Pick<TableElement, 'lines'>>): TableLine[] {
   const { rows, columns, width, height } = tableLayout(table);
+  const drawn = (axis: 'rows' | 'columns') => ['all', axis].includes(table.lines ?? 'all');
   const found = mergedCells(table);
   const lines: TableLine[] = [];
   /** One line, along `along`, in as many parts as merged cells leave of it. */
@@ -372,7 +380,8 @@ export function tableLines(table: Grid): TableLine[] {
     }
     if (from !== null) lines.push({ ...line(from, length), nth });
   };
-  columns.slice(1).forEach(({ id, start: x }, i) =>
+  const [across, down] = [drawn('rows') ? rows : [], drawn('columns') ? columns : []];
+  down.slice(1).forEach(({ id, start: x }, i) =>
     add(
       i,
       rows,
@@ -384,7 +393,7 @@ export function tableLines(table: Grid): TableLine[] {
       (y1, y2) => ({ x1: x, y1, x2: x, y2 }),
     ),
   );
-  rows.slice(1).forEach(({ id, start: y }, i) =>
+  across.slice(1).forEach(({ id, start: y }, i) =>
     add(
       columns.length - 1 + i,
       columns,

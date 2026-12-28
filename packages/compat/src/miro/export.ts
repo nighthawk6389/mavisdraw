@@ -41,7 +41,7 @@ import {
  * A table goes as boxes: the REST API can't make one.
  */
 export function exportToMiro(given: MavisElement[]): MiroBoardExport {
-  const elements = withoutTables(given);
+  const elements = withoutTables(given, false);
   const items: MiroItem[] = [];
   // A shape's label is part of the shape in Miro
   const labels = new Map<string, TextElement>();
@@ -134,9 +134,9 @@ function convertShape(el: MavisElement, label?: TextElement): MiroShapeItem | nu
     style: {
       fillColor: el.backgroundColor === 'transparent' ? '#ffffff' : el.backgroundColor,
       fillOpacity: String(el.opacity / 100),
-      borderColor: el.strokeColor,
+      borderColor: el.strokeColor === 'transparent' ? '#ffffff' : el.strokeColor,
       borderWidth: String(el.strokeWidth),
-      borderOpacity: '1.0',
+      borderOpacity: el.strokeColor === 'transparent' ? '0.0' : '1.0',
       borderStyle: mapStrokeStyleToMiro(el.strokeStyle),
       fontFamily: mapFontToMiro(label?.fontFamily ?? 'sans-serif'),
       fontSize: String(Math.round(label?.fontSize ?? 14)),

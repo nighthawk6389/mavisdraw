@@ -215,7 +215,7 @@ const asRun = (text: string, { color, highlight, link, ...marks }: TextFormat): 
 const MARKED = '#ffec99';
 
 /** The first colour in a CSS value (or a <font color>), as hex; none for see-through ones. */
-function hexColour(value: string | null | undefined): string | null {
+export function hexColour(value: string | null | undefined): string | null {
   const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(value ?? '')?.[1];
   if (hex) return `#${hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex}`.toLowerCase();
   const rgb = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?/i.exec(value ?? '');

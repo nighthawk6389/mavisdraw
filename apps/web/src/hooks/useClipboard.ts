@@ -144,14 +144,16 @@ export function useClipboard(enabled = true): void {
       const data = e.clipboardData;
       e.preventDefault();
 
+      // (Excel puts a picture of its cells beside them)
+      const html = data?.getData('text/html');
       const image = Array.from(data?.files ?? []).find((f) => f.type.startsWith('image/'));
-      if (image) {
+      const text = data?.getData('text/plain') ?? '';
+      if (image && !(html && readCells(text, html, { one: true }))) {
         const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
         void insertImageFile(image, at);
         return;
       }
 
-      const text = data?.getData('text/plain') ?? '';
       const envelope = parseClipboardEnvelope(text);
       const inPlace = performance.now() < inPlaceUntil;
       inPlaceUntil = 0;
@@ -161,11 +163,15 @@ export function useClipboard(enabled = true): void {
         else pasteInternal();
         return;
       }
+      const picked = pickedCells();
+      // (An empty cell is something to paste too: it empties those it goes on)
+      const cells = picked && readCells(text, html, { one: true });
+      if (picked && (cells || text.trim())) {
+        pasteCells(picked, cells ?? [[pastedText(text, html ?? '')]]);
+        return;
+      }
       if (text.trim()) {
-        const html = data?.getData('text/html');
-        const picked = pickedCells();
-        if (picked) pasteCells(picked, readCells(text, html) ?? [[pastedText(text, html ?? '')]]);
-        else pasteText(text, html);
+        pasteText(text, html);
         return;
       }
       if (inPlace) pasteInPlace();

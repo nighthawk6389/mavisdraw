@@ -2,6 +2,7 @@ import { labelHtml } from '../html';
 import {
   compareFrames,
   frameOfEach,
+  hasEdge,
   isTable,
   parseLink,
   placedOn,
@@ -235,9 +236,13 @@ function tableToMxCells(
     ['collapsible', '0'],
     ['childLayout', 'tableLayout'],
     ['fillColor', filled ? el.backgroundColor : 'none'],
-    ['strokeColor', el.strokeWidth > 0 ? el.strokeColor : 'none'],
+    ['strokeColor', el.strokeWidth > 0 && hasEdge(el) ? el.strokeColor : 'none'],
     ['strokeWidth', String(Math.max(1, el.strokeWidth))],
   ]);
+  const { lines = 'all' } = el;
+  const [across, down] = [['all', 'rows'], ['all', 'columns']].map((on) => on.includes(lines));
+  if (!across) look.set('rowLines', '0');
+  if (!down) look.set('columnLines', '0');
   dashes(look, el);
   if (el.opacity < 100) look.set('opacity', String(el.opacity));
   const opacity: Record<string, number> = el.opacity < 100 ? { opacity: el.opacity } : {};
@@ -299,8 +304,8 @@ function tableToMxCells(
         ...opacity,
         ...turn,
         ...(turn.rotation && {
-          right: c + (whole?.columns ?? 1) < row.cells.length ? 1 : 0,
-          bottom: r + (whole?.rows ?? 1) < rows.length ? 1 : 0,
+          right: down && c + (whole?.columns ?? 1) < row.cells.length ? 1 : 0,
+          bottom: across && r + (whole?.rows ?? 1) < rows.length ? 1 : 0,
         }),
       };
       // (draw.io keeps the cells a merged one covers, out of sight)

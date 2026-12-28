@@ -3,20 +3,23 @@ import {
   cellKey,
   formatRange,
   formatted,
+  fromCsv,
   fromMarkdownTable,
   fromTsv,
   isCovered,
   looksLikeCells,
   markdownWords,
   mergedCells,
+  numberIn,
   TABLE,
   textRuns,
   toTsv,
   writtenAreas,
 } from '@mavisdraw/math';
-import { labelHtml } from '@mavisdraw/compat/html';
+import { labelHtml, readLabelHtml } from '@mavisdraw/compat/html';
 import { toast } from '../stores/toastStore';
 import type { PickedCells } from './cells';
+import { lookAttributes, lookOfCell, ownLook, sheetStyles, type ReadLook } from './cellLooks';
 import { pastedText } from './pastedText';
 
 /** A cell from the clipboard: `over` how many rows and columns, when it was merged. */
@@ -50,7 +53,10 @@ export function copiedCells({ table, rows, columns }: PickedCells): { text: stri
   const html = cells
     .map((row, r) => {
       const tds = row.map((cell, c) => {
-        if (cell) return `<td${spans(r, c)}>${labelHtml(cell, TAGS)}</td>`;
+        if (cell) {
+          const look = lookAttributes(table, { row: rows[r], column: columns[c] }, cell);
+          return `<td${spans(r, c)}${look}>${labelHtml(cell, TAGS)}</td>`;
+        }
         return elsewhere(r, c) ? '<td></td>' : '';
       });
       return `<tr>${tds.join('')}</tr>`;
@@ -58,13 +64,14 @@ export function copiedCells({ table, rows, columns }: PickedCells): { text: stri
     .join('');
   return {
     text: toTsv(cells.map((row) => row.map((cell) => cell?.text ?? ''))),
-    html: `<table>${html}</table>`,
+    html: `<table style="border-collapse: collapse">${html}</table>`,
   };
 }
 
 /** Rows as wide as the widest, and no more of them than a table holds. */
 function squared(rows: Cells): Cells | null {
-  const wide = Math.min(TABLE.maxCells, Math.max(0, ...rows.map((row) => row.length)));
+  const widest = rows.reduce((most, row) => Math.max(most, row.length), 0);
+  const wide = Math.min(TABLE.maxColumns, widest);
   if (wide === 0) return null;
   const room = Math.max(1, Math.floor(TABLE.maxCells / wide));
   if (rows.length > room) {
@@ -79,10 +86,11 @@ function squared(rows: Cells): Cells | null {
 
 /**
  * Cells copied elsewhere: from a spreadsheet, a document or a page (a table,
- * and nothing besides it), or Markdown's. Null for anything else.
+ * and nothing besides it), or Markdown's. Null for anything else. `one`: a
+ * single cell is cells too (into a table, not onto the canvas).
  */
-export function readCells(text: string, html = ''): Cells | null {
-  const found = html ? tableIn(html) : null;
+export function readCells(text: string, html = '', { one = false } = {}): Cells | null {
+  const found = html ? tableIn(html, one ? 1 : 2) : null;
   if (found) return squared(found);
   if (looksLikeCells(text)) {
     return squared(fromTsv(text).map((row) => row.map((words) => ({ text: words }))));
@@ -98,10 +106,29 @@ export function readCells(text: string, html = ''): Cells | null {
   );
 }
 
-function tableIn(html: string): Cells | null {
+/** A CSV file's cells, whatever separates them; its numbers line up on the right, as in a spreadsheet. */
+export function readCsv(text: string): Cells | null {
+  const rows = fromCsv(text, 2 * TABLE.maxCells);
+  if (!rows) return null;
+  const numbers = rows[0].map((_, c) => {
+    const said = rows.slice(1).flatMap((row) => row[c].trim() || []);
+    return said.length > 0 && said.every((words) => numberIn(words) !== null);
+  });
+  return squared(
+    rows.map((row) =>
+      row.map((words, c) => ({
+        text: words.trim(),
+        ...(numbers[c] ? { textAlign: 'right' as const } : {}),
+      })),
+    ),
+  );
+}
+
+function tableIn(html: string, least: number): Cells | null {
   if (!/<table[\s>]/i.test(html)) return null;
   // (Parsed on its own: nothing in it loads or runs)
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const sheet = sheetStyles(doc);
   doc.querySelectorAll('style, script, meta, title').forEach((el) => el.remove());
   const table = doc.querySelector('table');
   const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, '');
@@ -113,7 +140,7 @@ function tableIn(html: string): Cells | null {
       // A cell over several: its words in the first, the others are part of it
       let c = 0;
       while (row[c]) c += 1;
-      const cell = pastedCell(td);
+      const cell = pastedCell(td, sheet);
       const [down, across] = [Math.min(td.rowSpan, 200), Math.min(td.colSpan, 200)];
       for (let i = 0; i < Math.max(1, down); i++) {
         for (let j = 0; j < Math.max(1, across); j++) {
@@ -125,20 +152,29 @@ function tableIn(html: string): Cells | null {
     }
   });
   // (One cell is a page's way of laying itself out, or just words)
-  if (table.querySelectorAll('td, th').length < 2) return null;
+  if (table.querySelectorAll('td, th').length < least) return null;
   return rows.slice(0, table.rows.length).map((row) => Array.from(row, (c) => c ?? { text: '' }));
 }
 
-function pastedCell(td: HTMLTableCellElement): TableCell {
+function pastedCell(
+  td: HTMLTableCellElement,
+  sheet: ReadonlyMap<Element, CSSStyleDeclaration[]>,
+): TableCell {
+  // From a table here: just as it was
+  const own = ownLook(td);
+  if (own) return { ...own, ...readLabelHtml(td.innerHTML, {}, { colours: true }) };
   const words = (td.textContent ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
   const read = td.querySelector('*') ? pastedText('', td.innerHTML) : { text: words };
+  const { look, ...marks } = lookOfCell(td, sheet);
   const text = read.text.trim();
-  if (text !== read.text) return { text };
-  // Titles, and what a spreadsheet styles as bold (its cells, not their words)
-  const bold =
-    td.tagName === 'TH' ||
-    Number(td.style.fontWeight || 0) >= 600 ||
-    td.style.fontWeight === 'bold';
-  const { runs } = bold && text ? formatted(formatRange(textRuns(read), { bold: true })) : read;
-  return { text, ...(runs ? { runs } : {}) };
+  if (text !== read.text || !text) return { ...look, text };
+  // Titles, and what a spreadsheet says of its cells rather than their words
+  const { runs } = Object.values(marks).some(Boolean)
+    ? formatted(formatRange(textRuns(read), marked(marks)))
+    : read;
+  return { ...look, text, ...(runs ? { runs } : {}) };
 }
+
+/** Only those that are on: words in bold in a cell that isn't stay so. */
+const marked = (marks: Omit<ReadLook, 'look'>) =>
+  Object.fromEntries(Object.entries(marks).filter(([, on]) => on));

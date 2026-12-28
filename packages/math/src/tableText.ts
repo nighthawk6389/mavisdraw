@@ -17,34 +17,82 @@ export function toTsv(rows: readonly (readonly string[])[]): string {
 }
 
 /** What a spreadsheet copied, as rows of cells (all the same length). */
-export function fromTsv(text: string): string[][] {
-  const source = plainLines(text).replace(/\n$/, '');
+export const fromTsv = (text: string): string[][] =>
+  evened(separated(plainLines(text).replace(/\n$/, ''), '\t'));
+
+/** Rows of cells as they're written with a separator between them, up to so many cells. */
+function separated(source: string, separator: string, most = Infinity): string[][] {
   const rows: string[][] = [[]];
+  const plain = new RegExp(`[^${separator.replace(/[\\\]^-]/, '\\$&')}\\n]*`, 'y');
+  const ends = (i: number) => i >= source.length || source[i] === separator || source[i] === '\n';
+  let quotes = true;
   let at = 0;
-  while (at <= source.length) {
-    const row = rows[rows.length - 1];
-    let words: string;
+  for (let cells = 0; at <= source.length && cells < most; cells++) {
+    let words: string | undefined;
     // A quoted cell, if its closing quote ends it
-    const quoted = source[at] === '"' && /^"((?:[^"]|"")*)"(?=\t|\n|$)/.exec(source.slice(at));
-    if (quoted) {
-      words = quoted[1].replace(/""/g, '"');
-      at += quoted[0].length;
-    } else {
-      const next = source.slice(at).search(/[\t\n]/);
-      const end = next < 0 ? source.length : at + next;
-      words = source.slice(at, end);
-      at = end;
+    if (quotes && source[at] === '"') {
+      let close = source.indexOf('"', at + 1);
+      while (close >= 0 && source[close + 1] === '"') close = source.indexOf('"', close + 2);
+      // (None left to close one: every other quote is just a quote)
+      quotes = close >= 0;
+      if (quotes && ends(close + 1)) {
+        words = source.slice(at + 1, close).replace(/""/g, '"');
+        at = close + 1;
+      }
     }
-    row.push(words);
+    if (words === undefined) {
+      plain.lastIndex = at;
+      words = plain.exec(source)![0];
+      at += words.length;
+    }
+    rows[rows.length - 1].push(words);
     if (source[at] === '\n') rows.push([]);
     at += 1;
   }
-  return evened(rows);
+  return rows.filter((row) => row.length > 0);
+}
+
+/** What a spreadsheet would run rather than show, when it opens the file. */
+const FORMULA = /^[=@\t]|^[+-].*[(|!]/;
+
+/** Rows of cells as a CSV file. */
+export function toCsv(rows: readonly (readonly string[])[]): string {
+  const cell = (words: string) => {
+    const said = FORMULA.test(words) ? `'${words}` : words;
+    return /[",\n]|^\s|\s$/.test(said) ? `"${said.replace(/"/g, '""')}"` : said;
+  };
+  return rows.map((row) => row.map((w) => cell(plainLines(w))).join(',')).join('\r\n') + '\r\n';
+}
+
+/**
+ * A CSV file's cells, whatever separates them (a comma, a semicolon where
+ * that's the decimal point, a tab), up to so many. Null when it's empty.
+ */
+export function fromCsv(text: string, most = Infinity): string[][] | null {
+  let source = plainLines(text.replace(/^\uFEFF/, '')).replace(/\n+$/, '');
+  // (Excel's own way to say it)
+  const said = /^sep=(.)\n/i.exec(source);
+  if (said) source = source.slice(said[0].length);
+  if (!source.trim()) return null;
+  const width = (separator: string) => {
+    const rows = separated(source, separator, 400).slice(0, 10);
+    if (rows.length > 1) rows.pop();
+    const [first] = rows;
+    if (first.length < 2) return 0;
+    return first.length * (rows.every((row) => row.length === first.length) ? 1000 : 1);
+  };
+  const separators = [',', ';', '\t', '|'];
+  const separator =
+    said?.[1] ?? separators.reduce((best, s) => (width(s) > width(best) ? s : best));
+  const rows = separated(source, separator, most);
+  // (The mark that keeps a spreadsheet from running it isn't part of what it says)
+  const shown = (w: string) => (w[0] === "'" && FORMULA.test(w.slice(1)) ? w.slice(1) : w);
+  return evened(rows.map((row) => row.map(shown)));
 }
 
 /** Every row as long as the longest. */
 function evened(rows: string[][]): string[][] {
-  const width = Math.max(1, ...rows.map((r) => r.length));
+  const width = rows.reduce((most, r) => Math.max(most, r.length), 1);
   return rows.map((r) => [...r, ...Array<string>(width - r.length).fill('')]);
 }
 

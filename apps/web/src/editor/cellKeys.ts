@@ -10,7 +10,7 @@ import {
   stepCell,
   unpickCells,
 } from './cells';
-import { clearPicked, movePicked, removePicked } from './tableEdits';
+import { clearPicked, duplicatePicked, fillPicked, movePicked, removePicked } from './tableEdits';
 import { useToolStore } from '../stores/toolStore';
 
 const ARROWS: Record<string, [number, number]> = {
@@ -75,6 +75,12 @@ export function cellKeyDown(event: KeyboardEvent): boolean {
   if (key === 'delete' || key === 'backspace') {
     if (picked.whole) removePicked(picked, picked.whole);
     else clearPicked(picked);
+    return true;
+  }
+  // Whole rows and columns again beside them; other cells filled from above (Ctrl+D in Sheets)
+  if (key === 'd' && mod && !event.shiftKey && !event.altKey) {
+    if (picked.whole) duplicatePicked(picked, picked.whole);
+    else fillPicked(picked, 'row');
     return true;
   }
   if (key === 'a' && mod && !event.shiftKey && !event.altKey) {

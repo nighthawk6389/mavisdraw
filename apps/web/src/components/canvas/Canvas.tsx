@@ -63,6 +63,7 @@ import SelectionToolbar from '../toolbar/SelectionToolbar';
 import { addConnectedShape, deleteSelection, shapeAtConnectorEnd } from '../../editor/actions';
 import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
+import { importFile } from '../../import/importText';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
   registerNewDiagram,
@@ -2024,8 +2025,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     // A shape dragged in from the library lands where it was dropped
     const fromLibrary = e.dataTransfer.getData(LIBRARY_DRAG_TYPE);
     if (fromLibrary && dropFromLibrary(fromLibrary, at)) return;
+    if (!usePermissionStore.getState().canEdit) return;
     for (const file of Array.from(e.dataTransfer.files)) {
       if (file.type.startsWith('image/')) insertImageFile(file, at);
+      else void importFile(file, at);
     }
   }, [getCanvasOffset]);
 

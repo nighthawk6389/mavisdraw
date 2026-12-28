@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TableElement } from '@mavisdraw/types';
-import { cellBox, mergedCells, tableLayout, tableWords, type Axis } from '@mavisdraw/math';
+import {
+  cellBox,
+  mergedCells,
+  tableLayout,
+  tableWords,
+  titleCount,
+  type Axis,
+} from '@mavisdraw/math';
+import { copyStyle, pasteStyle } from '../editor/actions';
+import { importFile, importText } from '../import/importText';
+import { downloadBlob } from '../utils/download';
 import { pasteCells, tableOf } from '../editor/cellPaste';
 import {
   openTable,
@@ -18,10 +28,14 @@ import {
   clearPicked,
   evenTracks,
   fitTracks,
+  lookOfTables,
   mergePicked,
   movePicked,
   removePicked,
+  saveTableAsCsv,
+  sortBy,
   splitPicked,
+  titlesOffered,
   toggleHeader,
 } from '../editor/tableEdits';
 import { cellKeyDown } from '../editor/cellKeys';
@@ -37,6 +51,8 @@ import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useToolStore } from '../stores/toolStore';
+
+vi.mock('../utils/download', () => ({ downloadBlob: vi.fn() }));
 
 const store = () => useElementsStore.getState();
 const table = () => {
@@ -176,7 +192,7 @@ describe('writing', () => {
     ]);
     // A space moves the map, as anywhere; tools' shortcuts with Ctrl are left alone
     expect(press(' ')).toBe(false);
-    expect(press('d', { ctrlKey: true })).toBe(false);
+    expect(press('g', { ctrlKey: true })).toBe(false);
   });
 
   it('goes on in a new row after the last cell, not before the first', () => {
@@ -298,15 +314,141 @@ describe('looks', () => {
   });
 });
 
+describe('rows again, in order, and alike', () => {
+  it('Ctrl+D copies the picked rows beside them, and picks the copies', () => {
+    pickTracks(table(), 'row', id('row', 1), id('row', 2));
+    expect(press('d', { ctrlKey: true })).toBe(true);
+    expect(words().map((r) => r[0])).toEqual(['Name', 'Ada', 'Lin', 'Ada', 'Lin']);
+    expect(pickedCells()).toMatchObject({ whole: 'row', rows: [id('row', 3), id('row', 4)] });
+    expect(table().height).toBe(tableLayout(table()).height);
+    store().undo();
+    expect(words()).toEqual(PEOPLE);
+  });
+
+  it('Ctrl+D fills the picked cells from the first, or one from the cell above', () => {
+    pickCell(table(), cell(1, 1), cell(2, 1));
+    press('d', { ctrlKey: true });
+    expect(words().map((r) => r[1])).toEqual(['Team', 'Payments', 'Payments']);
+    pickCell(table(), cell(2, 0));
+    press('d', { metaKey: true });
+    expect(words()[2]).toEqual(['Ada', 'Payments']);
+  });
+
+  it('sorts by a column, titles on top, as one step', () => {
+    sortBy(table(), id('column', 1), true);
+    expect(words()).toEqual([PEOPLE[0], PEOPLE[2], PEOPLE[1]]);
+    sortBy(table(), id('column', 1), false);
+    expect(words()).toEqual(PEOPLE);
+    store().undo();
+    store().undo();
+    expect(words()).toEqual(PEOPLE);
+  });
+
+  it('offers as many rows of titles as are picked from the first on', () => {
+    pickTracks(table(), 'row', id('row', 0), id('row', 1));
+    expect(titlesOffered(table(), 'row', pickedCells())).toBe(2);
+    expect(titlesOffered(table(), 'column', pickedCells())).toBe(1);
+    toggleHeader(table(), 'row', 2);
+    const bold = (r: number) =>
+      table().cells[`${id('row', r)}:${id('column', 0)}`].runs?.[0].bold === true;
+    expect([titleCount(table(), 'row'), bold(1), bold(2)]).toEqual([2, true, false]);
+    toggleHeader(table(), 'row', 2);
+    expect([titleCount(table(), 'row'), bold(0), bold(1)]).toEqual([0, false, false]);
+    pickTracks(table(), 'row', id('row', 1), id('row', 2));
+    expect(titlesOffered(table(), 'row', pickedCells())).toBe(1);
+  });
+});
+
+describe('looks', () => {
+  it('lines and stripes go on, and off, in one step', () => {
+    lookOfTables([table()], { lines: 'rows' });
+    lookOfTables([table()], { striped: true });
+    expect(table()).toMatchObject({ lines: 'rows', striped: true });
+    store().undo();
+    expect([table().lines, table().striped]).toEqual(['rows', undefined]);
+    lookOfTables([table()], { lines: undefined });
+    expect(table().lines).toBeUndefined();
+  });
+
+  it('a cell’s look is copied onto others, or a table’s onto another', () => {
+    const first = `${id('row', 1)}:${id('column', 0)}`;
+    const look = { backgroundColor: '#ffe3e3', textAlign: 'center' as const };
+    const cells = { ...table().cells, [first]: { text: 'Ada', runs: [{ text: 'Ada', italic: true }], ...look } }; // prettier-ignore
+    store().updateElement(table().id, { cells, striped: true } as never);
+    pickCell(table(), cell(1, 0));
+    expect(copyStyle()).toBe(true);
+    pickCell(table(), cell(2, 0), cell(2, 1));
+    pasteStyle();
+    const lin = table().cells[`${id('row', 2)}:${id('column', 0)}`];
+    expect(lin).toMatchObject({ text: 'Lin', ...look, runs: [{ text: 'Lin', italic: true }] });
+    // Nothing of its own: that's copied too
+    pickCell(table(), cell(1, 1));
+    copyStyle();
+    pickCell(table(), cell(2, 0));
+    pasteStyle();
+    expect(table().cells[`${id('row', 2)}:${id('column', 0)}`]).toEqual({ text: 'Lin' });
+
+    useCellStore.setState({ picked: null });
+    copyStyle();
+    const other = { ...tableOf([[{ text: 'a' }, { text: 'b' }]], { x: 0, y: 900 }), id: 'other' };
+    store().addElement(other);
+    useSelectionStore.getState().select('other');
+    pasteStyle();
+    expect(store().elements.get('other')).toMatchObject({ striped: true });
+  });
+});
+
+describe('CSV files', () => {
+  it('come in as a table, numbers on the right', async () => {
+    const file = new File(['Part;Price\nBolt;1,50\nNut;0,20\n'], 'parts.csv');
+    expect(await importFile(file, { x: 900, y: 900 })).toBe(true);
+    const made = Array.from(store().elements.values()).at(-1) as TableElement;
+    expect(tableWords(made)).toEqual([
+      ['Part', 'Price'],
+      ['Bolt', '1,50'],
+      ['Nut', '0,20'],
+    ]);
+    expect(made.x + made.width / 2).toBeCloseTo(900);
+    const aligned = Object.values(made.cells).filter((c) => c.textAlign === 'right');
+    expect(aligned.map((c) => c.text)).toEqual(['Price', '1,50', '0,20']);
+    expect(Array.from(useSelectionStore.getState().selectedIds)).toEqual([made.id]);
+  });
+
+  it('are read in the encoding they’re in', async () => {
+    const latin = new File([new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31])], 'a.csv');
+    await importFile(latin);
+    expect(tableWords(Array.from(store().elements.values()).at(-1) as TableElement)).toEqual([
+      ['café', '1'],
+    ]);
+  });
+
+  it('pasted to import, only when every line has as many cells', async () => {
+    const before = store().elements.size;
+    expect(await importText('a,b\n1,2')).toBe(true);
+    expect(store().elements.size).toBe(before + 1);
+    expect(await importText('Hello, world\nand nothing else')).toBe(false);
+  });
+
+  it('go out with the titles for a name', async () => {
+    saveTableAsCsv(table());
+    const [file, name] = vi.mocked(downloadBlob).mock.lastCall!;
+    expect(name).toBe('Name-Team.csv');
+    expect(await file.text()).toContain('Name,Team\r\nAda,Payments\r\nLin,Search\r\n');
+  });
+});
+
 describe('the clipboard', () => {
   it('has the picked cells as a spreadsheet and a document take them', () => {
     pickCell(table(), cell(0, 0), cell(1, 1));
     const { text, html } = copiedCells(pickedCells()!);
     expect(text).toBe('Name\tTeam\nAda\tPayments');
-    expect(html).toBe(
+    const plain = html.replace(/ (style|data-mavisdraw-cell)="[^"]*"/g, '');
+    expect(plain).toBe(
       '<table><tr><td><b>Name</b></td><td><b>Team</b></td></tr>' +
         '<tr><td>Ada</td><td>Payments</td></tr></table>',
     );
+    // The titles' tint is seen where it's pasted
+    expect(html.match(/background-color: #e9ecef/g)).toHaveLength(2);
     expect(readCells(text, html)?.map((row) => row.map((c) => c.text))).toEqual(PEOPLE.slice(0, 2));
   });
 
@@ -326,6 +468,56 @@ describe('the clipboard', () => {
     expect(cells[1][2].runs?.[0].link).toBe('https://a.example/');
   });
 
+  it('gives cells their look back where they’re pasted here, words’ colours too', () => {
+    const key = `${id('row', 1)}:${id('column', 1)}`;
+    const look = {
+      text: 'Payments',
+      runs: [{ text: 'Pay', color: '#e03131' }, { text: 'ments' }],
+      backgroundColor: '#d3f9d8',
+      strokeColor: '#1971c2',
+      textAlign: 'right',
+      verticalAlign: 'top',
+      fontSize: 20,
+      fontFamily: 'monospace',
+    } as const;
+    const cells = { ...table().cells, [key]: { ...look, runs: [...look.runs] } };
+    store().updateElement(table().id, { cells } as never);
+    pickCell(table(), cell(0, 1), cell(1, 1));
+    const { text, html } = copiedCells(pickedCells()!);
+    // (Its titles' tint is their row's, not theirs)
+    expect(readCells(text, html)![0][0].backgroundColor).toBeUndefined();
+    pickCell(table(), cell(1, 0));
+    pasteCells(pickedCells()!, readCells(text, html)!);
+    expect(table().cells[`${id('row', 2)}:${id('column', 0)}`]).toEqual(look);
+  });
+
+  it('takes a cell’s look from a page only as far as a cell can have it', () => {
+    const own = (look: string) =>
+      readCells('x', `<table><tr><td data-mavisdraw-cell='${look}'>x</td><td>y</td></tr></table>`)!;
+    const odd = '{"backgroundColor":"url(//a)","fontSize":1e9,"textAlign":"top","text":"no"}';
+    expect(own(odd)[0][0]).toEqual({ text: 'x' });
+    expect(own('{"textAlign":"center"}')[0][0]).toMatchObject({ textAlign: 'center' });
+    expect(own('null')[0][0]).toEqual({ text: 'x' });
+  });
+
+  it('reads a spreadsheet’s colours and alignment, but for black on white', () => {
+    const html =
+      '<table><tr><td style="background-color:#ffffff;color:#000000">a</td>' +
+      '<td style="background-color:rgb(255, 242, 204);color:#cc0000;text-align:right">1</td></tr>' +
+      '<tr><td align="right" bgcolor="#d9ead3">2</td>' +
+      '<td style="font-style:italic;text-decoration:line-through">b</td></tr></table>';
+    expect(readCells('', html)).toEqual([
+      [
+        { text: 'a' },
+        { text: '1', backgroundColor: '#fff2cc', strokeColor: '#cc0000', textAlign: 'right' },
+      ],
+      [
+        { text: '2', backgroundColor: '#d9ead3', textAlign: 'right' },
+        { text: 'b', runs: [{ text: 'b', italic: true, strike: true }] },
+      ],
+    ]);
+  });
+
   it('takes Markdown’s tables, and nothing that only has one among its words', () => {
     expect(readCells('| a | b |\n|---|---|\n| 1 | 2 |')?.[1].map((c) => c.text)).toEqual([
       '1',
@@ -335,7 +527,10 @@ describe('the clipboard', () => {
     expect(
       readCells('Look: a', '<p>Look:</p><table><tr><td>a</td><td>b</td></tr></table>'),
     ).toBeNull();
-    expect(readCells('one', '<table><tr><td>one</td></tr></table>')).toBeNull();
+    const one = '<table><tr><td align="right">one</td></tr></table>';
+    expect(readCells('one', one)).toBeNull();
+    // (Into a cell, it's that cell)
+    expect(readCells('one', one, { one: true })).toEqual([[{ text: 'one', textAlign: 'right' }]]);
   });
 
   it('pastes from the picked cell on, making room for what doesn’t fit', () => {
@@ -469,7 +664,7 @@ describe('merged cells', () => {
     merged();
     pickAll(table());
     const { html, text } = copiedCells(pickedCells()!);
-    expect(html).toContain('<td rowspan="2">Payments<br>Search</td>');
+    expect(html).toMatch(/<td rowspan="2"[^>]*>Payments<br>Search<\/td>/);
     expect(html.match(/<td/g)).toHaveLength(5);
     const back = readCells(text, html)!;
     expect(back[1][1]).toMatchObject({ text: 'Payments\nSearch', over: [2, 1] });

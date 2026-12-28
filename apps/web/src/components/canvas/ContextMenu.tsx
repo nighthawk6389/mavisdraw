@@ -13,18 +13,23 @@ import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { hasHeader, isFrame, isTable } from '@mavisdraw/math';
+import { columnKind, isFrame, isTable, titleCount, type ColumnKind } from '@mavisdraw/math';
 import { useCellStore } from '../../stores/cellStore';
 import { mergedAmong, pickedIn, type PickedCells } from '../../editor/cells';
 import {
   addBeside,
   canAddTrack,
   clearPicked,
+  duplicatePicked,
   evenTracks,
+  fillPicked,
   fitTracks,
   mergePicked,
   removePicked,
+  saveTableAsCsv,
+  sortBy,
   splitPicked,
+  titlesOffered,
   toggleHeader,
 } from '../../editor/tableEdits';
 import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
@@ -83,7 +88,29 @@ function cellItems(picked: PickedCells, canvasPoint: Point): MenuItem[] {
   sep('s-insert');
   if (picked.cells.length > 1) add('merge-cells', 'Merge cells', () => mergePicked(picked));
   if (mergedAmong(picked)) add('split-cells', 'Split merged cells', () => splitPicked(picked));
-  headerItems(picked.table).forEach((item) => items.push(item));
+  if (whole && canAddTrack(table, whole, (whole === 'row' ? rows : columns).length)) {
+    const count = (whole === 'row' ? rows : columns).length;
+    add(
+      `duplicate-${whole}`,
+      count > 1 ? `Duplicate ${count} ${whole}s` : `Duplicate ${whole}`,
+      () => duplicatePicked(picked, whole),
+      { hint: shortcut('Mod+D') },
+    );
+  }
+  if (!whole && rows.length > 1) {
+    add('fill-down', 'Fill down', () => fillPicked(picked, 'row'), { hint: shortcut('Mod+D') });
+  }
+  if (!whole && columns.length > 1) {
+    add('fill-right', 'Fill right', () => fillPicked(picked, 'column'));
+  }
+  sep('s-cells');
+  headerItems(table, picked).forEach((item) => items.push(item));
+  sep('s-titles');
+  if (whole !== 'row' && columns.length === 1) {
+    const [up, down] = SORTS[columnKind(table, columns[0])];
+    add('sort-up', up, () => sortBy(table, columns[0], false));
+    add('sort-down', down, () => sortBy(table, columns[0], true));
+  }
   if (whole !== 'row') {
     const many = columns.length > 1;
     add('fit-columns', many ? 'Fit columns to their words' : 'Fit column to its words', () =>
@@ -107,6 +134,7 @@ function cellItems(picked: PickedCells, canvasPoint: Point): MenuItem[] {
   add('cut', 'Cut', () => void actions.cut(), { hint: shortcut('Mod+X') });
   add('copy', 'Copy', () => void actions.copy(), { hint: shortcut('Mod+C') });
   add('paste', 'Paste', () => void actions.paste(canvasPoint), { hint: shortcut('Mod+V') });
+  add('save-csv', 'Save as CSV', () => saveTableAsCsv(table));
   if (!whole) add('clear-cells', 'Clear', () => clearPicked(picked), { hint: shortcut('Delete') });
   sep('s-delete-cells');
   if (whole !== 'column') remove('row', rows.length);
@@ -115,15 +143,26 @@ function cellItems(picked: PickedCells, canvasPoint: Point): MenuItem[] {
   return items;
 }
 
-/** Whether a table's first row, or column, holds titles. */
-function headerItems(table: TableElement): MenuItem[] {
-  return (['row', 'column'] as const).map((axis) => ({
-    kind: 'item',
-    id: `header-${axis}`,
-    label: `First ${axis} is titles`,
-    checked: hasHeader(table, axis),
-    run: () => toggleHeader(table, axis),
-  }));
+/** What sorting by a column is called, up and down, by what's in it. */
+const SORTS: Record<ColumnKind, [string, string]> = {
+  words: ['Sort A to Z', 'Sort Z to A'],
+  numbers: ['Sort smallest first', 'Sort largest first'],
+  dates: ['Sort oldest first', 'Sort newest first'],
+};
+
+/** Whether a table's first row, or column, holds titles; or its first few, when they're picked. */
+function headerItems(table: TableElement, picked: PickedCells | null = null): MenuItem[] {
+  return (['row', 'column'] as const).map((axis) => {
+    const count = titlesOffered(table, axis, picked);
+    const has = titleCount(table, axis);
+    return {
+      kind: 'item',
+      id: `header-${axis}`,
+      label: count > 1 ? `First ${count} ${axis}s are titles` : `First ${axis} is titles`,
+      checked: count > 1 ? has === count : has > 0,
+      run: () => toggleHeader(table, axis, count),
+    };
+  });
 }
 
 function buildItems(
@@ -199,6 +238,12 @@ function buildItems(
 
     if (isTable(single ?? undefined) && !single!.isLocked) {
       headerItems(single as TableElement).forEach((item) => items.push(item));
+      items.push({
+        kind: 'item',
+        id: 'save-csv',
+        label: 'Save as CSV',
+        run: () => saveTableAsCsv(single as TableElement),
+      });
       sep('s-table');
     }
 
@@ -591,7 +636,7 @@ export default function ContextMenu({
       onKeyDown={onMenuKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       // No entrance animation (see BACKLOG: with one, a click after "Send to back" picked the shape behind)
-      className="ui-popover absolute z-50 min-w-[230px] p-1"
+      className="ui-popover absolute z-50 max-h-[calc(100%-16px)] min-w-[230px] overflow-y-auto p-1"
       style={{ left: position.left, top: position.top }}
     >
       {visible.map((item) =>

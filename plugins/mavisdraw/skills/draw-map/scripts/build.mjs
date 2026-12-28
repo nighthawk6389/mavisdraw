@@ -4161,10 +4161,13 @@ var TABLE = {
   stroke: "#adb5bd",
   background: "#ffffff",
   header: "#e9ecef",
+  /** Behind every other row, when it's striped. */
+  stripe: "#f3f5f7",
   /** Rounded corners. */
   corner: 6,
   /** More than this many cells is a spreadsheet, not a diagram. */
-  maxCells: 2e3
+  maxCells: 2e3,
+  maxColumns: 200
 };
 var isTable = (el) => el?.type === "table";
 var cellKey = (row, column) => `${row}:${column}`;
@@ -4407,7 +4410,7 @@ var tableOfEach = (elements) => holderOfEach(elements, elements.filter((el) => i
 // ../math/dist/tableChanges.js
 function newGrid(id, size, options = {}) {
   const count = (n, most) => Math.min(most, Math.max(1, Math.round(n)));
-  const columnCount = count(size.columns, 200);
+  const columnCount = count(size.columns, TABLE.maxColumns);
   const rowCount = count(size.rows, Math.floor(TABLE.maxCells / columnCount) || 1);
   const { columnSize = TABLE.column, rowSize = TABLE.row, header = true, words } = options;
   const columnIds = Array.from({ length: columnCount }, id);
@@ -4749,7 +4752,7 @@ function webAddress(typed) {
 
 // ../math/dist/tableText.js
 function evened(rows) {
-  const width = Math.max(1, ...rows.map((r) => r.length));
+  const width = rows.reduce((most, r) => Math.max(most, r.length), 1);
   return rows.map((r) => [...r, ...Array(width - r.length).fill("")]);
 }
 var RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;

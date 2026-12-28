@@ -1,13 +1,22 @@
-import type { MavisElement, RectangleElement, TableElement, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  RectangleElement,
+  TableElement,
+  TextElement,
+} from '@mavisdraw/types';
 import {
   cellBox,
   cellFill,
   cellText,
+  hasEdge,
   isCovered,
   isTable,
+  onCanvas,
   placedOn,
   TABLE,
   tableLayout,
+  tableLines,
 } from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
 
@@ -16,8 +25,10 @@ import { wrapWords } from '@mavisdraw/export/layout';
  * end on), and a box for every cell with its words in it, all in one group.
  * Words are on the lines they wrap onto, near enough (nothing's measured
  * here), in the middle of their cell or wherever they were put in it.
+ * `looseLines`: whether the app has lines that join nothing, for a table
+ * without some of its own (without them, its cells have their edges).
  */
-export function tableAsBoxes(table: TableElement): MavisElement[] {
+export function tableAsBoxes(table: TableElement, looseLines = true): MavisElement[] {
   const { rows, columns, width, height } = tableLayout(table);
   const groupIds = [`${table.id}-table`, ...table.groupIds];
   const box = (id: string, extra: Partial<RectangleElement>): RectangleElement => ({
@@ -48,8 +59,13 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
     roundness: 0,
     ...extra,
   });
+  // All its lines: every cell's own edge. Else none of those, and the lines there are
+  const { lines = 'all' } = table;
+  const all = lines === 'all' || (!looseLines && (lines === 'rows' || lines === 'columns'));
+  const noEdge = { strokeColor: 'transparent' };
   const out: MavisElement[] = [
     box(table.id, {
+      ...(hasEdge(table) ? {} : noEdge),
       boundElements: table.boundElements,
       ...(table.link ? { link: table.link } : {}),
     }),
@@ -67,6 +83,7 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
         box(id, {
           ...placedOn(table, at),
           backgroundColor: cellFill(table, cell),
+          ...(all ? {} : noEdge),
           boundElements: said ? [{ id: `${id}-text`, type: 'text' }] : [],
         }),
       );
@@ -74,6 +91,31 @@ export function tableAsBoxes(table: TableElement): MavisElement[] {
       const words = { ...text, id: `${id}-text`, containerId: id, groupIds };
       out.push({ ...words, ...placeOfWords(table, at, text) });
     }
+  }
+  if (looseLines && !all && table.strokeWidth > 0) {
+    tableLines(table).forEach(({ x1, y1, x2, y2 }, i) => {
+      const [from, to] = [onCanvas(table, { x: x1, y: y1 }), onCanvas(table, { x: x2, y: y2 })];
+      const { roundness: _roundness, ...rest } = box(`${table.id}-line-${i}`, {});
+      out.push({
+        ...rest,
+        type: 'line',
+        x: from.x,
+        y: from.y,
+        width: Math.abs(to.x - from.x),
+        height: Math.abs(to.y - from.y),
+        angle: 0,
+        backgroundColor: 'transparent',
+        points: [
+          [0, 0],
+          [to.x - from.x, to.y - from.y],
+        ],
+        startBinding: null,
+        endBinding: null,
+        routingMode: 'straight',
+        startArrowhead: 'none',
+        endArrowhead: 'none',
+      } satisfies LinearElement);
+    });
   }
   return out;
 }
@@ -98,5 +140,8 @@ export function wrappedText({ text, width, height, fontSize, lineHeight }: TextE
 }
 
 /** Elements with every table as boxes, where it was in the stack. */
-export const withoutTables = (elements: readonly MavisElement[]): MavisElement[] =>
-  elements.flatMap((el) => (isTable(el) && !el.isDeleted ? tableAsBoxes(el) : [el]));
+export const withoutTables = (
+  elements: readonly MavisElement[],
+  looseLines = true,
+): MavisElement[] =>
+  elements.flatMap((el) => (isTable(el) && !el.isDeleted ? tableAsBoxes(el, looseLines) : [el]));

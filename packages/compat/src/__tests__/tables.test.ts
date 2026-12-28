@@ -121,6 +121,39 @@ describe('tables in draw.io files', () => {
     expect(Object.values(got.cells)).toEqual(Object.values(table.cells));
   });
 
+  const andBack = (t: TableElement) =>
+    tableIn(importFromDrawio(exportToDrawio([diagram], new Map([['d', [t]]]))).elements);
+
+  it.each(['all', 'rows', 'columns', 'outline', 'none'] as const)(
+    'come back with the lines they had: %s',
+    (lines) => {
+      const got = andBack({ ...table, lines });
+      expect([got.lines ?? 'all', got.strokeWidth]).toEqual([lines, 1]);
+      // (A turned one's cells draw them)
+      expect(andBack({ ...table, lines, angle: 0.5 }).lines ?? 'all').toBe(lines);
+    },
+  );
+
+  it('come back striped, and with every row of titles', () => {
+    const bold = (text: string) => ({ text, runs: [{ text, bold: true }] });
+    const many = {
+      ...table,
+      height: 200,
+      striped: true,
+      rows: {
+        w: { at: -1, size: 36, header: true },
+        ...table.rows,
+        zz: { at: 3, size: 40 },
+      },
+      cells: { ...table.cells, 'w:a': bold('What'), 'w:b': bold('Who') },
+    } as TableElement;
+    const got = andBack(many);
+    expect(got.striped).toBe(true);
+    expect(tableLayout(got).rows.map((r) => r.header)).toEqual([true, true, false, false, false]);
+    expect(Object.values(got.cells).filter((c) => c.backgroundColor)).toHaveLength(1);
+    expect(andBack(table).striped).toBeUndefined();
+  });
+
   it('keep the connectors that end on them', () => {
     const arrow = back.elements.find((el) => el.type === 'arrow') as LinearElement;
     expect(arrow.endBinding).toEqual({ elementId: tableIn(back.elements).id, gap: 5 });
@@ -447,6 +480,23 @@ describe('tables in apps without them', () => {
     const words = boxes.find((el) => el.id === 't-y-b-text')!;
     expect(words.x + words.width / 2).toBeCloseTo(middle.x, 6);
     expect(words.y + words.height / 2).toBeCloseTo(middle.y, 6);
+  });
+
+  it('have only the lines the table has', () => {
+    const lined = (lines: TableElement['lines']) => tableAsBoxes({ ...table, lines });
+    const edges = (els: MavisElement[]) =>
+      els.filter((el) => el.type === 'rectangle' && el.strokeColor !== 'transparent').length;
+    const loose = (els: MavisElement[]) => els.filter((el) => el.type === 'line');
+    expect([edges(lined('all')), loose(lined('all')).length]).toEqual([7, 0]);
+    // (Its own edge, and a line under each row but the last)
+    expect([edges(lined('rows')), loose(lined('rows')).length]).toEqual([1, 2]);
+    expect(loose(lined('rows'))[0]).toMatchObject({ x: 400, y: 140, width: 300, height: 0 });
+    expect([edges(lined('none')), loose(lined('none')).length]).toEqual([0, 0]);
+    // Miro has no line that joins nothing: its boxes have their edges
+    const { items } = exportToMiro([{ ...table, lines: 'rows' }]);
+    expect(items.every((i) => i.type === 'shape' && i.style.borderOpacity === '1.0')).toBe(true);
+    const bare = exportToMiro([{ ...table, lines: 'none' }]).items;
+    expect(bare.every((i) => i.type === 'shape' && i.style.borderOpacity === '0.0')).toBe(true);
   });
 
   it('go to Miro as a box for every cell', () => {

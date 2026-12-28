@@ -3,6 +3,7 @@ import type {
   MavisElement,
   TableCell,
   TableElement,
+  TableLines,
   TableTrack,
 } from '@mavisdraw/types';
 import {
@@ -171,13 +172,26 @@ export function drawioTableLook({ table, rows }: Pick<DrawioTable, 'table' | 'ro
   const fill = style.get(titled ? 'swimlaneFillColor' : 'fillColor');
   const inner = parseDrawioStyle(rows[0].cells[0].style).get('strokeColor');
   const none = style.get('strokeColor') === 'none' && !hex(inner);
+  const lines = none ? 'none' : linesDrawn(style, rows);
   return {
-    strokeColor: hex(style.get('strokeColor')) ?? hex(inner) ?? '#000000',
-    strokeWidth: none ? 0 : parseFloat(style.get('strokeWidth') ?? '') || 1,
+    strokeColor: hex(style.get('strokeColor')) ?? hex(inner) ?? (none ? TABLE.stroke : '#000000'),
+    strokeWidth: parseFloat(style.get('strokeWidth') ?? '') || 1,
+    ...(lines !== 'all' ? { lines } : {}),
     // (draw.io's own colour for one that doesn't say is white)
     backgroundColor: hex(fill) ?? (fill === 'none' && !titled ? 'transparent' : '#ffffff'),
     fillStyle: fill === 'none' && !titled ? ('none' as const) : ('solid' as const),
   };
+}
+
+/** Which lines between its cells a table has: its own, or those most of its cells draw. */
+function linesDrawn(style: Map<string, string>, rows: DrawioTable['rows']): TableLines {
+  const cells = rows.flatMap((row) => row.cells.map((cell) => parseDrawioStyle(cell.style)));
+  const drawn = (own: string, side: string) =>
+    style.get(own) !== '0' ||
+    cells.filter((cell) => cell.get(side) === '1').length > cells.length / 3;
+  const [across, down] = [drawn('rowLines', 'bottom'), drawn('columnLines', 'right')];
+  if (across) return down ? 'all' : 'rows';
+  return down ? 'columns' : 'outline';
 }
 
 /** A draw.io table as one of ours. `read` says what a cell says and how it looks. */
@@ -258,17 +272,18 @@ export function readDrawioTable(
     );
   };
   const column = (i: number) => lines.map((l) => l.cells[i]);
-  const topTitles =
-    titled ||
+  let topTitles = titled ? 1 : 0;
+  const isTitles = (r: number) =>
     titles(
-      lines[0].cells,
-      lines.slice(1).flatMap((l) => l.cells),
+      lines[r].cells,
+      lines.slice(r + 1).flatMap((l) => l.cells),
     );
+  while (topTitles < lines.length - 1 && isTitles(topTitles)) topTitles += 1;
   const sideTitles =
     columnCount > 1 &&
     titles(
-      column(0).slice(topTitles ? 1 : 0),
-      lines.slice(topTitles ? 1 : 0).flatMap((l) => l.cells.slice(1)),
+      column(0).slice(topTitles),
+      lines.slice(topTitles).flatMap((l) => l.cells.slice(1)),
     );
 
   const made: TableElement = {
@@ -286,11 +301,19 @@ export function readDrawioTable(
     rows: Object.fromEntries(
       lines.map(({ height }, i): [string, TableTrack] => [
         rowId(i),
-        { at: i, size: height, min: height, ...(topTitles && i === 0 ? { header: true } : {}) },
+        { at: i, size: height, min: height, ...(i < topTitles ? { header: true } : {}) },
       ]),
     ),
     cells: {},
   };
+  // Every other row on the tint ours have (but for cells in a colour of their own)
+  const striped = { ...made, striped: true };
+  const asStriped = lines.slice(topTitles).every((line, i) => {
+    const at = { row: rowId(topTitles + i - (i % 2 ? 0 : 1)), column: columnId(columnCount - 1) };
+    const tinted = line.cells.filter(({ fill }) => fill === cellFill(striped, at)).length;
+    return i % 2 ? tinted > line.cells.length / 2 : i === 0 || tinted === 0;
+  });
+  if (asStriped && lines.length > topTitles + 1) made.striped = true;
   lines.forEach((line, r) =>
     line.cells.forEach(({ fill, over: _over, ...cell }, c) => {
       const at = { row: rowId(r), column: columnId(c) };

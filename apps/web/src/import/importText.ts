@@ -1,4 +1,5 @@
-import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, Point } from '@mavisdraw/types';
+import { fromCsv, TABLE } from '@mavisdraw/math';
 import type { ExcalidrawFile } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -13,6 +14,8 @@ import { registerNewDiagram } from '../services/diagramSync';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { registerTextPasteHandler } from '../hooks/useClipboard';
+import { readCells, readCsv, type PastedCell } from '../editor/cellClipboard';
+import { tableOf } from '../editor/cellPaste';
 import { remapImport } from './remapImport';
 import { shiftClearOf } from '../layout/placement';
 import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
@@ -94,16 +97,19 @@ function asMavisDrawFile(text: string): string {
 
 const SUPPORTED =
   'a .mavisdraw file (or its JSON), a map in MavisDraw Markdown, Mermaid, Excalidraw, ' +
-  'draw.io or a PNG exported from MavisDraw';
+  'draw.io, a CSV file or a PNG exported from MavisDraw';
 
 /**
  * Import pasted or loaded text into the diagram on screen: its top level
  * joins this diagram, its nested diagrams become this project's. False
- * (with the reason shown) when it isn't something MavisDraw reads.
+ * (with the reason shown) when it isn't something MavisDraw reads. `at`:
+ * where a table goes (others go beside what's there).
  */
-export async function importText(raw: string, filename?: string): Promise<boolean> {
+export async function importText(raw: string, filename?: string, at?: Point): Promise<boolean> {
   const text = unfence(raw);
   const format = detectTextFormat(text, filename);
+  const cells = format ? null : cellsOf(text, filename);
+  if (cells) return importCells(cells, at);
   if (!format) {
     toast(`Nothing to import: paste or choose ${SUPPORTED}.`, 'error');
     return false;
@@ -116,11 +122,61 @@ export async function importText(raw: string, filename?: string): Promise<boolea
 }
 
 /** Import a file: by its name and content (a PNG exported from MavisDraw carries its scene). */
-export async function importFile(file: File): Promise<boolean> {
+export async function importFile(file: File, at?: Point): Promise<boolean> {
   if (file.name.toLowerCase().endsWith('.png')) {
     return importScene('png', await file.arrayBuffer());
   }
-  return importText(await file.text(), file.name);
+  if (/\.(xlsx?|xlsm|ods|numbers)$/i.test(file.name)) {
+    toast(
+      'Copy the cells in your spreadsheet and paste them here, or save it as CSV first.',
+      'error',
+    );
+    return false;
+  }
+  return importText(decoded(await file.arrayBuffer()), file.name, at);
+}
+
+/** A file's words: UTF-8, or as Excel saves them where that isn't what it uses. */
+function decoded(bytes: ArrayBuffer): string {
+  const [first, second] = new Uint8Array(bytes.slice(0, 2));
+  if (first === 0xff && second === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+/** Rows of cells: a CSV file, or one's words (or a spreadsheet's, or Markdown's) pasted to import. */
+function cellsOf(text: string, filename?: string): PastedCell[][] | null {
+  const ext = filename?.split('.').pop()?.toLowerCase();
+  if (ext === 'csv' || ext === 'tsv') return readCsv(text);
+  const cells = readCells(text);
+  if (cells || /[<{]/.test(text.trim()[0] ?? '')) return cells;
+  // (Words with commas in them aren't cells: every line has as many)
+  const rows = fromCsv(text, 2 * TABLE.maxCells) ?? [];
+  const wide = rows[0]?.length ?? 0;
+  const even = rows.length > 1 && wide > 1 && rows.every((row) => row.at(-1) !== '');
+  return even ? readCsv(text) : null;
+}
+
+/** Cells as a table: about a point, or beside what's on the diagram. */
+function importCells(cells: PastedCell[][], at?: Point): boolean {
+  const store = useElementsStore.getState();
+  const table = tableOf(cells, at ?? getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 });
+  const others = Array.from(store.elements.values()).filter(
+    (el) => el.diagramId === table.diagramId,
+  );
+  const shift = at ? null : shiftClearOf([table], others);
+  store.addElement(shift ? { ...table, x: table.x + shift.x, y: table.y + shift.y } : table);
+  useSelectionStore.getState().select(table.id);
+  getCanvasController()?.invalidate();
+  if (!at) getCanvasController()?.zoomToSelection();
+  toast(`Imported a table of ${cells.length} rows`, 'success', {
+    label: 'Undo',
+    run: () => useElementsStore.getState().undo(),
+  });
+  return true;
 }
 
 /** Import a scene in one of the file formats into the diagram on screen, as one undo step. */
