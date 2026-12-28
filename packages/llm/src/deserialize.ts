@@ -5,7 +5,6 @@ import type {
   RectangleElement,
   PortalElement,
   LinearElement,
-  TableCell,
   TableElement,
   TextElement,
   GitHubLink,
@@ -16,26 +15,21 @@ import {
   CELL_ROOM,
   cellBox,
   diagramLink,
-  formatRange,
-  formatted,
   markdownTableAt,
   markdownWords,
-  mergeAreas,
-  newGrid,
   isTable,
-  setHeader,
   TABLE,
   tableLayout,
-  textRuns,
   trackNamed,
   type CellRef,
+  type MarkdownTable,
   webAddress,
   withCellSize,
-  writtenAreas,
 } from '@mavisdraw/math';
 import { labelName } from './labels.js';
 import { readWrittenLink } from './serialize.js';
 import { isStencilId } from './stencils.js';
+import { gridFrom } from './tables.js';
 
 // ── Public API ──────────────────────────────────────────────
 
@@ -85,7 +79,7 @@ export function deserializeScene(
     // A table: the rows of the [table] above it, or one on its own
     const rows = markdownTableAt(lines, i);
     if (rows) {
-      ctx.addRows(rows.rows);
+      ctx.addRows(rows);
       i += rows.lines - 1;
       continue;
     }
@@ -252,6 +246,8 @@ interface ParsedShape {
   details?: string[];
   /** A table's, titles first. */
   rows?: string[][];
+  /** Which side its columns' words are on. */
+  aligned?: MarkdownTable['aligned'];
   /** …and which shapes are in its cells. */
   inCells?: WrittenInCell[];
 }
@@ -265,30 +261,9 @@ function labelText({ label, details }: ParsedShape): string {
 }
 
 /** A table's rows, columns and words; one with nothing under it has its name for titles. */
-function tableGrid({ label, rows }: ParsedShape) {
-  const areas = writtenAreas(rows ?? [label.split(' · '), label.split(' · ').map(() => '')]);
-  const written = areas.map((row) => row.map(({ words }): TableCell => markdownWords(words)));
-  const bold = (cell: TableCell) => textRuns(cell).every((run) => run.bold);
-  // Markdown's first row is titles: an empty one says there are none
-  const [titles, ...body] = written;
-  const header = titles.some((cell) => cell.text.trim());
-  const lines = header
-    ? [titles.map((c): TableCell => formatted(formatRange(textRuns(c), { bold: true }))), ...body]
-    : body;
-  const grid = newGrid(
-    genId,
-    { rows: Math.max(1, lines.length), columns: titles.length },
-    { header: false, words: lines },
-  );
-  const merged = header ? areas : areas.slice(1);
-  Object.assign(grid, mergeAreas(grid, merged));
-  if (header) Object.assign(grid, setHeader(grid, 'row', true));
-  // …and a first column that's all in bold (and isn't all there is), its rows'
-  const first = body.map((row) => row[0]).filter((c) => c.text.trim());
-  const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
-  const titled =
-    first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
-  return titled ? { ...grid, ...setHeader(grid, 'column', true) } : grid;
+function tableGrid({ label, rows, aligned }: ParsedShape) {
+  const titles = label.split(' · ');
+  return gridFrom(rows ?? [titles, titles.map(() => '')], aligned, genId);
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
@@ -397,13 +372,13 @@ class ParseContext {
   }
 
   /** The rows of the table just named; else of one named by its titles. */
-  addRows(rows: string[][]): void {
+  addRows({ rows, aligned }: MarkdownTable): void {
     const last = this.last;
     if (!last || !('type' in last) || last.type !== 'table' || last.rows) {
       const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
       this.addShape('table', titles.join(' · ') || 'Table', []);
     }
-    (this.last as ParsedShape).rows = rows;
+    Object.assign(this.last as ParsedShape, { rows, aligned });
   }
 
   putInCell(written: WrittenInCell): void {

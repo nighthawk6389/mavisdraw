@@ -2,19 +2,11 @@ import type { Diagram } from '@mavisdraw/types';
 import {
   contentsOf,
   cellKey,
-  hasHeader,
-  isCovered,
   isFrame,
   isTable,
-  mergedCells,
-  MERGED_LEFT,
-  MERGED_UP,
   parseLink,
-  plainMarkdown,
   shapesInCells,
   tableLayout,
-  tableWords,
-  toMarkdownTable,
   trackName,
   type CellRef,
 } from '@mavisdraw/math';
@@ -30,6 +22,7 @@ import type {
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { getBoundText, getElementLabel, isNote, labelDetails } from './labels.js';
 import { isStencilId } from './stencils.js';
+import { tableMarkdown } from './tables.js';
 
 // ── Public API ──────────────────────────────────────────────
 
@@ -228,7 +221,7 @@ function serializeDiagram(
       lines.push(line);
       pushLink(el, linkable, lines);
       if (isTable(el)) {
-        for (const row of tableRows(el)) lines.push(`  ${row}`);
+        for (const row of tableMarkdown(el).split('\n')) lines.push(`  ${row}`);
         for (const held of inCells(el, diagramElements, elementMap)) lines.push(`  ${held}`);
       }
       // The list under its name
@@ -310,34 +303,6 @@ function serializeDiagram(
       );
     }
   }
-}
-
-/**
- * A table's rows as a Markdown table's. Its first is its titles, as Markdown
- * has it: empty when the table has none. A first column of titles is in bold,
- * and a cell merged into another says which way that one is.
- */
-function tableRows(table: TableElement): string[] {
-  const { rows: tracks, columns } = tableLayout(table);
-  const merged = mergedCells(table);
-  const words = tableWords(table).map((row, r) =>
-    row.map((said, c) => {
-      const area = merged.get(cellKey(tracks[r].id, columns[c].id));
-      if (!area || !isCovered(table, tracks[r].id, columns[c].id)) return plainMarkdown(said);
-      return area.cell.column === columns[c].id ? MERGED_UP : MERGED_LEFT;
-    }),
-  );
-  const headed = hasHeader(table, 'row');
-  const body = headed ? words.slice(1) : words;
-  const titled = hasHeader(table, 'column');
-  const rows = [
-    headed ? words[0] : words[0].map(() => ''),
-    ...body.map(([first, ...rest]) => [
-      titled && first.trim() && first !== MERGED_UP ? `**${first.trim()}**` : first,
-      ...rest,
-    ]),
-  ];
-  return toMarkdownTable(rows).split('\n');
 }
 
 function pushLink(el: MavisElement, { diagrams, elements }: Linkable, lines: string[]): void {

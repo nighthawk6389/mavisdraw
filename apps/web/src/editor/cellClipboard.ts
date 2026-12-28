@@ -95,12 +95,19 @@ export function readCells(text: string, html = '', { one = false } = {}): Cells 
   if (looksLikeCells(text)) {
     return squared(fromTsv(text).map((row) => row.map((words) => ({ text: words }))));
   }
-  const rows = fromMarkdownTable(text);
+  const table = fromMarkdownTable(text);
   return (
-    rows &&
+    table &&
     squared(
-      writtenAreas(rows).map((row) =>
-        row.map(({ words, over }) => ({ ...markdownWords(words), ...(over ? { over } : {}) })),
+      writtenAreas(table.rows).map((row) =>
+        row.map(({ words, over }, c) => {
+          const side = table.aligned?.[c];
+          return {
+            ...markdownWords(words),
+            ...(side ? { textAlign: side } : {}),
+            ...(over ? { over } : {}),
+          };
+        }),
       ),
     )
   );

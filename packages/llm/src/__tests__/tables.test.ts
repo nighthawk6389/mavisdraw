@@ -56,6 +56,28 @@ describe('tables in Markdown', () => {
     expect(indexComponents(scene).map((c) => c.label)).toEqual(['API']);
   });
 
+  it('keep their cells’ formats and their columns’ alignment', () => {
+    const map = `- [table] "Service · Load"
+  | Service | Load |
+  | --- | ---: |
+  | **Checkout** | 12 |
+  | **Search** | _~~9~~_ *[8](https://acme.com/)* |
+  | **Mail_out** | \`a|b\` |`.replace('a|b', 'a\\|b');
+    const scene = deserializeScene(map);
+    const table = tableIn(scene);
+    expect(hasHeader(table, 'column')).toBe(true);
+    const cells = writtenCells(table).map(({ text }) => [text.text, text.textAlign]);
+    expect(cells.slice(0, 4)).toEqual([
+      ['Service', 'left'],
+      ['Load', 'right'],
+      ['Checkout', 'left'],
+      ['12', 'right'],
+    ]);
+    const written = serializeScene(scene);
+    expect(written).toContain(map.replace('_~~9~~_', '~~_9_~~').replace('*[8](https://acme.com/)*', '[*8*](https://acme.com/)')); // prettier-ignore
+    expect(serializeScene(deserializeScene(written))).toBe(written);
+  });
+
   it('are written as they’re read', () => {
     const scene = deserializeScene(MAP);
     const written = serializeScene(scene);

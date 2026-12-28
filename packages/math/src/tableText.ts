@@ -1,5 +1,5 @@
-import type { TextRun } from '@mavisdraw/types';
-import { formatted, type FormattedText } from './richText.js';
+import type { TableCell, TextRun } from '@mavisdraw/types';
+import { formatted, textRuns, type FormattedText } from './richText.js';
 import { webLink } from './links.js';
 
 /**
@@ -116,15 +116,24 @@ export function looksLikeCells(text: string): boolean {
   );
 }
 
+/** Which side a column's words are on, where Markdown says (`---:`). */
+export type ColumnAlign = TableCell['textAlign'];
+
 /** Rows of cells as a Markdown table; the first is its titles, as Markdown has it. */
-export function toMarkdownTable(rows: readonly (readonly string[])[]): string {
+export function toMarkdownTable(
+  rows: readonly (readonly string[])[],
+  aligned: readonly ColumnAlign[] = [],
+): string {
   if (rows.length === 0) return '';
   const cell = (words: string) =>
     plainLines(words).trim().replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
   const line = (row: readonly string[]) => `| ${row.map(cell).join(' | ')} |`;
   const [titles, ...rest] = rows;
-  return [line(titles), `| ${titles.map(() => '---').join(' | ')} |`, ...rest.map(line)].join('\n');
+  const rules = titles.map((_, c) => (aligned[c] && RULES[aligned[c]]) || '---');
+  return [line(titles), `| ${rules.join(' | ')} |`, ...rest.map(line)].join('\n');
 }
+
+const RULES: Partial<Record<string, string>> = { center: ':---:', right: '---:' };
 
 const RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
@@ -155,11 +164,16 @@ export function isMarkdownTableAt(lines: readonly string[], at: number): boolean
   );
 }
 
-/** The Markdown table that starts at a line, and how many lines it takes; null if none does. */
-export function markdownTableAt(
-  lines: readonly string[],
-  at: number,
-): { rows: string[][]; lines: number } | null {
+export interface MarkdownTable {
+  rows: string[][];
+  /** Which side each column's words are on, when it says for any. */
+  aligned?: ColumnAlign[];
+  /** How many lines it takes. */
+  lines: number;
+}
+
+/** The Markdown table that starts at a line; null if none does. */
+export function markdownTableAt(lines: readonly string[], at: number): MarkdownTable | null {
   if (!isMarkdownTableAt(lines, at)) return null;
   const rows = [markdownCells(lines[at])];
   let end = at + 2;
@@ -169,14 +183,22 @@ export function markdownTableAt(
   }
   // As wide as its titles, as Markdown shows it
   const width = rows[0].length;
-  return { rows: evened(rows.map((r) => r.slice(0, width))), lines: end - at };
+  const aligned = markdownCells(lines[at + 1]).map((rule): ColumnAlign => {
+    if (!rule.endsWith(':')) return undefined;
+    return rule.startsWith(':') ? 'center' : 'right';
+  });
+  return {
+    rows: evened(rows.map((r) => r.slice(0, width))),
+    ...(aligned.some(Boolean) ? { aligned } : {}),
+    lines: end - at,
+  };
 }
 
 /** Text that is one Markdown table and nothing else. */
-export function fromMarkdownTable(text: string): string[][] | null {
+export function fromMarkdownTable(text: string): MarkdownTable | null {
   const lines = plainLines(text).trim().split('\n');
   const found = markdownTableAt(lines, 0);
-  return found && found.lines === lines.length ? found.rows : null;
+  return found && found.lines === lines.length ? found : null;
 }
 
 /** In a Markdown table, for a cell that's part of the one to its left, or above it (Markdown has none). */
@@ -227,10 +249,23 @@ export function writtenAreas(rows: readonly (readonly string[])[]): WrittenCell[
 }
 
 // (Every part ends at the first mark that can't be in it, so a long line takes no longer to read)
-const INLINE =
-  /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
-const MARKS = /[*`~[]/g;
-const WRITTEN_MARKS = /&#(42|96|126|91|60|94);/g;
+const INLINE = new RegExp(
+  [
+    '`([^`]+)`',
+    '\\*\\*\\*([^*]+)\\*\\*\\*',
+    '\\*\\*(.+?)\\*\\*',
+    '~~(.+?)~~',
+    '\\*([^\\s*](?:[^*]*[^\\s*])?)\\*',
+    // (Round words, not in them: snake_case_names are names)
+    '(?<![\\p{L}\\p{N}_])_([^\\s_](?:[^_]*[^\\s_])?)_(?![\\p{L}\\p{N}_])',
+    '\\[([^[\\]]+)\\]\\(((?:[^\\s()]|\\([^\\s()]*\\))+)\\)',
+  ].join('|'),
+  'u',
+);
+/** Characters that can start or end a format, as they're written when they don't. */
+const MARKS = /[*`~[\]_]|&(?=#\d+;)/g;
+const asCode = (mark: string) => `&#${mark.charCodeAt(0)};`;
+const WRITTEN_MARKS = /&#(38|42|96|126|91|93|95|60|94);/g;
 
 /** What a cell of a Markdown table says, with its bold, italic, code and links as formats. */
 export function markdownWords(written: string): FormattedText {
@@ -238,7 +273,8 @@ export function markdownWords(written: string): FormattedText {
   const read = (text: string, look: Omit<TextRun, 'text'>) => {
     let rest = text;
     for (let found = INLINE.exec(rest); found; found = INLINE.exec(rest)) {
-      const [all, code, bold, strike, italic, linked, url] = found;
+      const [all, code, both, bold, strike, starred, scored, linked, url] = found;
+      const italic = starred ?? scored;
       if (found.index > 0) runs.push({ ...look, text: rest.slice(0, found.index) });
       if (code !== undefined) runs.push({ ...look, code: true, text: code });
       else if (linked !== undefined) {
@@ -246,6 +282,7 @@ export function markdownWords(written: string): FormattedText {
         read(linked, link ? { ...look, link } : look);
       } else if (strike !== undefined) read(strike, { ...look, strike: true });
       else if (italic !== undefined) read(italic, { ...look, italic: true });
+      else if (both !== undefined) read(both, { ...look, bold: true, italic: true });
       else read(bold, { ...look, bold: true });
       rest = rest.slice(found.index + all.length);
     }
@@ -262,11 +299,66 @@ export function markdownWords(written: string): FormattedText {
 
 /** Plain words for a cell of a Markdown table: any that would be read as a format, as they are. */
 export function plainMarkdown(words: string): string {
-  if ([MERGED_LEFT, MERGED_UP].includes(words.trim())) {
-    return words.replace(/[<^]/, (mark) => `&#${mark.charCodeAt(0)};`);
-  }
+  if ([MERGED_LEFT, MERGED_UP].includes(words.trim())) return words.replace(/[<^]/, asCode);
   const read = markdownWords(words);
-  return read.runs || read.text !== words
-    ? words.replace(MARKS, (mark) => `&#${mark.charCodeAt(0)};`)
-    : words;
+  return read.runs || read.text !== words ? words.replace(MARKS, asCode) : words;
+}
+
+/** The looks Markdown has a way to write, on each word: what's underlined or coloured isn't said. */
+function sayable(label: FormattedText): TextRun[] {
+  const runs = textRuns(label).map(({ text, bold, italic, strike, code, link }): TextRun => {
+    if (!text.trim()) return { text };
+    const url = webLink(link)?.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
+    return {
+      text,
+      ...(bold && { bold }),
+      ...(italic && { italic }),
+      ...(strike && { strike }),
+      // (A backtick can't be in code)
+      ...(code && !text.includes('`') && { code }),
+      ...(url && { link: url }),
+    };
+  });
+  return textRuns(formatted(runs));
+}
+
+/** The same thing said, whatever look the spaces in it have. */
+const saidIn = (runs: readonly TextRun[]): string =>
+  runs
+    .map(({ text, ...look }) =>
+      Array.from(text, (c) => (/\s/.test(c) ? c : c + JSON.stringify(look))).join(''),
+    )
+    .join('');
+
+/** Which words have their marks (`*`) written so that they're not read as formats. */
+type Escaped = 'none' | 'words' | 'code too';
+
+/** A stretch of a line in one look, its marks close round its words. */
+function markedUp(run: TextRun, line: string, escaped: Escaped): string {
+  const words = line.trim();
+  if (!words) return line;
+  const { bold, italic, strike, code, link } = run;
+  const plain = escaped === 'none' || (code && escaped === 'words');
+  let out = plain ? words : words.replace(MARKS, asCode);
+  if (code) out = `\`${out}\``;
+  if (italic) out = bold || strike ? `_${out}_` : `*${out}*`;
+  if (strike) out = `~~${out}~~`;
+  if (bold) out = `**${out}**`;
+  if (link) out = `[${out}](${link})`;
+  const from = line.indexOf(words);
+  return line.slice(0, from) + out + line.slice(from + words.length);
+}
+
+/** What a cell says as Markdown writes it, bold, italic, code and links included: `markdownWords` reads it. */
+export function toMarkdown(label: FormattedText): string {
+  const runs = sayable(label);
+  if (runs.every((run) => Object.keys(run).length === 1)) return plainMarkdown(label.text);
+  let out = '';
+  for (const escaped of ['none', 'words', 'code too'] as const) {
+    const written = ({ text, ...look }: TextRun) =>
+      text.split('\n').map((line) => markedUp({ text, ...look }, line, escaped));
+    out = runs.map((run) => written(run).join('\n')).join('');
+    if (saidIn(sayable(markdownWords(out))) === saidIn(runs)) break;
+  }
+  return out;
 }

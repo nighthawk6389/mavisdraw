@@ -97,7 +97,8 @@ A table is a `[table]` line with a Markdown table under it:
 Its name is its titles joined with ` · ` (that's what a connection to it says). The first row is its
 titles; leave that row's cells empty for a table without any. A first column all in bold is titles
 too. In a cell, `<br>` is a new line, `\|` a bar, and `**bold**`, `*italic*`, `~~struck~~`,
-`` `code` `` and `[links](https://…)` are formats. A cell with only `<` in it is part of the one to
+`` `code` `` and `[links](https://…)` are formats (`_` works as `*` does, round whole words). `---:`
+under a title puts its column's words on the right, `:---:` in the middle. A cell with only `<` in it is part of the one to
 its left, and one with only `^` part of the one above, so merged cells are written like this:
 
 ```markdown

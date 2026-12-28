@@ -269,7 +269,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 - ~~**A table can't be turned**~~ — fixed: it turns with what's in its cells, and its handles, cells and words are used as they're drawn (`packages/math/src/turned.ts`). draw.io turns every row and cell with it, and so does the export.
 - ~~**A shape can't be put in a cell**~~: done (`packages/math/src/cellContents.ts`), also to and from draw.io and Markdown. Left: when two people's words make the same row grow at the same moment, shapes in the rows below can end up a line or two off (`apps/web/src/stores/collaborationStore.ts` grows the row without moving them).
 - **A proposal can't add or change a table** (`apps/server/src/services/mapDiff.ts` says so in its notes); a new map an agent uploads can have them.
-- **Formats inside a cell aren't written to Markdown** (`packages/llm/src/serialize.ts`), as a label's aren't; they're read from it.
+- ~~**Formats inside a cell aren't written to Markdown**~~: done (`toMarkdown` in `packages/math/src/tableText.ts`), with links to web pages and each column's alignment. Left: underline and colours, which Markdown has no way to say, links on words to another diagram, and a label's formats (`packages/llm/src/serialize.ts` writes a shape's name plain).
 - **HTML tables in draw.io labels** (an entity drawn as one box with a `<table>` in it) come in as text, not a table (`packages/compat/src/html.ts`).
 
 **Second pass (2026-12-27)**, on feel: arrows stay where they're dropped, and on the spot of a shape they're dropped on; a toolbar by the selection with the common changes; general shapes and arrowheads; text boxes, underline, colours, marker pens and two more fonts; notes stay paper in the dark. Left over:

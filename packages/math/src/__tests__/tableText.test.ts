@@ -1,12 +1,16 @@
+import type { TextRun } from '@mavisdraw/types';
 import { describe, expect, it } from 'vitest';
 import {
+  formatted,
   fromMarkdownTable,
   fromTsv,
   looksLikeCells,
   markdownTableAt,
   markdownWords,
   plainMarkdown,
+  plainText,
   textRuns,
+  toMarkdown,
   toMarkdownTable,
   toTsv,
   writtenAreas,
@@ -48,12 +52,14 @@ describe('Markdown tables', () => {
       ['a | b', 'two\nlines'],
       ['back\\slash', ''],
     ];
-    expect(fromMarkdownTable(toMarkdownTable(rows))).toEqual(rows);
+    expect(fromMarkdownTable(toMarkdownTable(rows))?.rows).toEqual(rows);
   });
 
   it('are read as people write them', () => {
     expect(fromMarkdownTable('a | b\n:--|--:\n1 | 2 | 3\n4')).toBeNull();
-    expect(fromMarkdownTable('a | b\n:--|--:\n1 | 2 | 3\n| 4 |')).toEqual([
+    const read = fromMarkdownTable('a | b\n:--|--:\n1 | 2 | 3\n| 4 |');
+    expect(read?.aligned).toEqual([undefined, 'right']);
+    expect(read?.rows).toEqual([
       ['a', 'b'],
       ['1', '2'],
       ['4', ''],
@@ -114,6 +120,84 @@ describe('words in a Markdown table', () => {
       markdownWords(part.repeat(20_000));
     }
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('a cell’s formats in Markdown', () => {
+  const said: [string, TextRun[]][] = [
+    ['**Bold** and *italic*', [{ text: 'Bold', bold: true }, { text: ' and ' }, { text: 'italic', italic: true }]],
+    ['**_both_** ~~gone~~', [{ text: 'both', bold: true, italic: true }, { text: ' ' }, { text: 'gone', strike: true }]],
+    ['`a*b` c', [{ text: 'a*b', code: true }, { text: ' c' }]],
+    ['[Runbook](https://acme.com/x) here', [{ text: 'Runbook', link: 'https://acme.com/x' }, { text: ' here' }]],
+  ]; // prettier-ignore
+
+  it('are written, and read back', () => {
+    for (const [written, runs] of said) {
+      expect(toMarkdown(formatted(runs))).toBe(written);
+      expect(textRuns(markdownWords(written))).toEqual(runs);
+    }
+  });
+
+  it('close round the words, line by line', () => {
+    const two = formatted([{ text: 'one \ntwo', bold: true }, { text: ' three' }]);
+    expect(toMarkdown(two)).toBe('**one** \n**two** three');
+  });
+
+  it('leave out what Markdown can’t say', () => {
+    const runs = [
+      { text: 'a', underline: true },
+      { text: 'b', color: '#e03131', link: 'diagram:x' },
+    ];
+    expect(toMarkdown(formatted(runs))).toBe('ab');
+  });
+
+  it('are the same after any number of rounds, whatever the words', () => {
+    const words = [
+      'a',
+      'b*',
+      '*',
+      '_x_',
+      'snake_case',
+      '`',
+      '~~',
+      '[a](b)',
+      ' ',
+      '\n',
+      '<',
+      '**',
+      '|',
+      '&#42;',
+      '\\',
+    ];
+    const looks = ['bold', 'italic', 'strike', 'code'] as const; // prettier-ignore
+    let seed = 7;
+    const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 3000; i++) {
+      const runs = Array.from({ length: 1 + pick(4) }, (): TextRun => {
+        const run: TextRun = { text: Array.from({ length: 1 + pick(3) }, () => words[pick(words.length)]).join('') };
+        for (const look of looks) if (pick(4) === 0) run[look] = true;
+        if (pick(8) === 0) run.link = 'https://acme.com/a_(b)';
+        return run;
+      }); // prettier-ignore
+      const once = toMarkdown(formatted(runs));
+      const read = markdownWords(once);
+      expect(read.text).toBe(plainText(runs));
+      expect(toMarkdown(read)).toBe(once);
+      expect(toMarkdown(markdownWords(toMarkdown(read)))).toBe(once);
+    }
+  });
+
+  it('a column’s alignment goes there and back', () => {
+    const written = toMarkdownTable(
+      [
+        ['a', 'b', 'c'],
+        ['1', '2', '3'],
+      ],
+      ['left', 'center', 'right'],
+    );
+    expect(written.split('\n')[1]).toBe('| --- | :---: | ---: |');
+    expect(fromMarkdownTable(written)?.aligned).toEqual([undefined, 'center', 'right']);
+    expect(fromMarkdownTable('| a |\n| --- |')).toEqual({ rows: [['a']], lines: 2 });
   });
 });
 

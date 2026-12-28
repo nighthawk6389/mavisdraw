@@ -4785,7 +4785,16 @@ function markdownTableAt(lines, at) {
     end += 1;
   }
   const width = rows[0].length;
-  return { rows: evened(rows.map((r) => r.slice(0, width))), lines: end - at };
+  const aligned = markdownCells(lines[at + 1]).map((rule) => {
+    if (!rule.endsWith(":"))
+      return void 0;
+    return rule.startsWith(":") ? "center" : "right";
+  });
+  return {
+    rows: evened(rows.map((r) => r.slice(0, width))),
+    ...aligned.some(Boolean) ? { aligned } : {},
+    lines: end - at
+  };
 }
 var MERGED_LEFT = "<";
 var MERGED_UP = "^";
@@ -4819,14 +4828,24 @@ function writtenAreas(rows) {
     return area.cells > 1 && down * across === area.cells ? { words, over: [down, across] } : { words };
   }));
 }
-var INLINE = /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
-var WRITTEN_MARKS = /&#(42|96|126|91|60|94);/g;
+var INLINE = new RegExp([
+  "`([^`]+)`",
+  "\\*\\*\\*([^*]+)\\*\\*\\*",
+  "\\*\\*(.+?)\\*\\*",
+  "~~(.+?)~~",
+  "\\*([^\\s*](?:[^*]*[^\\s*])?)\\*",
+  // (Round words, not in them: snake_case_names are names)
+  "(?<![\\p{L}\\p{N}_])_([^\\s_](?:[^_]*[^\\s_])?)_(?![\\p{L}\\p{N}_])",
+  "\\[([^[\\]]+)\\]\\(((?:[^\\s()]|\\([^\\s()]*\\))+)\\)"
+].join("|"), "u");
+var WRITTEN_MARKS = /&#(38|42|96|126|91|93|95|60|94);/g;
 function markdownWords(written) {
   const runs = [];
   const read = (text, look) => {
     let rest = text;
     for (let found = INLINE.exec(rest); found; found = INLINE.exec(rest)) {
-      const [all, code, bold, strike, italic, linked, url] = found;
+      const [all, code, both, bold, strike, starred, scored, linked, url] = found;
+      const italic = starred ?? scored;
       if (found.index > 0)
         runs.push({ ...look, text: rest.slice(0, found.index) });
       if (code !== void 0)
@@ -4838,6 +4857,8 @@ function markdownWords(written) {
         read(strike, { ...look, strike: true });
       else if (italic !== void 0)
         read(italic, { ...look, italic: true });
+      else if (both !== void 0)
+        read(both, { ...look, bold: true, italic: true });
       else
         read(bold, { ...look, bold: true });
       rest = rest.slice(found.index + all.length);
@@ -4923,6 +4944,37 @@ var STENCIL_KIND = {
 };
 var isStencilId = (id) => typeof id === "string" && Object.hasOwn(STENCIL_KIND, id);
 
+// ../llm/src/tables.ts
+var inBold = (cell, bold) => ({
+  ...cell,
+  ...formatted(formatRange(textRuns(cell), { bold }))
+});
+function gridFrom(rows, aligned, id) {
+  const areas = writtenAreas(rows);
+  const written = areas.map(
+    (row) => row.map(({ words }, c) => {
+      const side = aligned?.[c];
+      return { ...markdownWords(words), ...side && side !== "left" ? { textAlign: side } : {} };
+    })
+  );
+  const bold = (cell) => textRuns(cell).every((run2) => run2.bold || !run2.text.trim());
+  const [titles, ...body] = written;
+  const header = titles.some((cell) => cell.text.trim());
+  const lines = header ? [titles.map((cell) => inBold(cell, true)), ...body] : body;
+  const grid = newGrid(
+    id,
+    { rows: Math.max(1, lines.length), columns: titles.length },
+    { header: false, words: lines }
+  );
+  const merged2 = header ? areas : areas.slice(1);
+  Object.assign(grid, mergeAreas(grid, merged2));
+  if (header) Object.assign(grid, setHeader(grid, "row", true));
+  const first = body.map((row) => row[0]).filter((c) => c.text.trim());
+  const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
+  const titled = first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
+  return titled ? { ...grid, ...setHeader(grid, "column", true) } : grid;
+}
+
 // ../llm/src/serialize.ts
 function readWrittenLink(written) {
   const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
@@ -4953,7 +5005,7 @@ function deserializeScene(markdown, outside) {
     }
     const rows = markdownTableAt(lines, i);
     if (rows) {
-      ctx.addRows(rows.rows);
+      ctx.addRows(rows);
       i += rows.lines - 1;
       continue;
     }
@@ -5072,25 +5124,9 @@ function labelText({ label, details }) {
   return plain(labelName(under)) === plain(label) ? under : `${label}
 ${under}`;
 }
-function tableGrid({ label, rows }) {
-  const areas = writtenAreas(rows ?? [label.split(" \xB7 "), label.split(" \xB7 ").map(() => "")]);
-  const written = areas.map((row) => row.map(({ words }) => markdownWords(words)));
-  const bold = (cell) => textRuns(cell).every((run2) => run2.bold);
-  const [titles, ...body] = written;
-  const header = titles.some((cell) => cell.text.trim());
-  const lines = header ? [titles.map((c) => formatted(formatRange(textRuns(c), { bold: true }))), ...body] : body;
-  const grid = newGrid(
-    genId,
-    { rows: Math.max(1, lines.length), columns: titles.length },
-    { header: false, words: lines }
-  );
-  const merged2 = header ? areas : areas.slice(1);
-  Object.assign(grid, mergeAreas(grid, merged2));
-  if (header) Object.assign(grid, setHeader(grid, "row", true));
-  const first = body.map((row) => row[0]).filter((c) => c.text.trim());
-  const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
-  const titled = first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
-  return titled ? { ...grid, ...setHeader(grid, "column", true) } : grid;
+function tableGrid({ label, rows, aligned }) {
+  const titles = label.split(" \xB7 ");
+  return gridFrom(rows ?? [titles, titles.map(() => "")], aligned, genId);
 }
 var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "triangle", "cylinder", "queue"]);
 var ParseContext = class {
@@ -5144,13 +5180,13 @@ var ParseContext = class {
     this.lastPortalId = null;
   }
   /** The rows of the table just named; else of one named by its titles. */
-  addRows(rows) {
+  addRows({ rows, aligned }) {
     const last = this.last;
     if (!last || !("type" in last) || last.type !== "table" || last.rows) {
       const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
       this.addShape("table", titles.join(" \xB7 ") || "Table", []);
     }
-    this.last.rows = rows;
+    Object.assign(this.last, { rows, aligned });
   }
   putInCell(written) {
     const last = this.last;
