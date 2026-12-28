@@ -9,6 +9,7 @@ import {
   dependentsOf,
   describeComponent,
   descendantsOf,
+  findTarget,
   indexComponents,
   searchComponents,
   serializeScene,
@@ -25,7 +26,7 @@ import {
 import type { BuiltProposal } from './proposalInput.js';
 import { diffMap, linksOn } from './mapDiff.js';
 import { tablesOn } from './proposalTables.js';
-import { findTarget, linkResolver } from './proposalLinks.js';
+import { linkResolver } from './proposalLinks.js';
 import type { RepoSource } from '../db/schema.js';
 import {
   CHECK_FORMATS,
@@ -136,9 +137,9 @@ const NAME_HELP =
 const TEXT_HELP =
   "What it says under its name, a line each, a list as '• item' (three spaces before one nests it), with the same formats";
 const LINK_HELP =
-  'What it opens when its badge is clicked: a web address (a runbook, a dashboard, an API reference), another diagram by its title in quotes ("Payments"), or a shape on one ("Payments" › "Ledger"). Only addresses you were given or found in the code.';
+  'What it opens when its badge is clicked: a web address (a runbook, a dashboard, an API reference), another diagram by its title in quotes ("Payments"), or a shape on one ("Payments" › "Ledger"). That can be something this proposal adds. Only addresses you were given or found in the code.';
 const CONTENTS_HELP =
-  'For a system: what\'s inside it, in MavisDraw\'s Markdown: a "### Elements" list and a "### Connections" list, and a ## section for each system inside it. Applied together with the system.';
+  'For a system: what\'s inside it, in MavisDraw\'s Markdown: a "### Elements" list and a "### Connections" list, and a ## section for each system inside it. Its links can go to the rest of the map too. Applied together with the system.';
 const TABLE_HELP =
   'All of its rows, as a Markdown table (| Service | Owner |, then | --- | --- |, then a line for each row): the first row is its titles. Under them, a line for each cell with shapes in it (a board\'s cards): - in "Payments", "Doing": "Refunds" (row, column, shapes on this diagram or in "add").';
 const ROW_HELP =
@@ -925,7 +926,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
             components,
             model,
             linksOn(scene, diagramId),
-            linkResolver(scene),
+            linkResolver(scene, diagramId, p.name),
             tablesOn(scene, diagramId),
           );
           if (!built.ok) throw new ToolError(built.error);
@@ -939,7 +940,8 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
           const where = diagramPath(scene, diagramId).join(' › ');
           const said = [
             ...[...(args.add ?? []), ...(args.restyle ?? [])].flatMap((c) =>
-              checkMarkdown(c.contents ?? '').map(
+              // (Where its links go is said with the rest)
+              checkMarkdown(c.contents ?? '', () => true).map(
                 (pr) =>
                   `- contents of "${'name' in c ? c.name : c.component}", line ${pr.line}: ${pr.message}`,
               ),
@@ -1052,7 +1054,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
               all.filter((c) => c.diagramId === level.diagramId),
               model,
               linksOn(scene, level.diagramId),
-              linkResolver(scene),
+              linkResolver(scene, level.diagramId, p.name),
               tablesOn(scene, level.diagramId),
             );
             if (!result.ok) {

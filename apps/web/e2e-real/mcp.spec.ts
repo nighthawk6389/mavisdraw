@@ -478,6 +478,7 @@ test.describe('Coding agents (MCP)', () => {
 
 - [rectangle] "Orders API"
 - [queue] "Fulfilment Jobs"
+  - link: "Shipping" › "UPS"
 
 ### Connections
 
@@ -488,6 +489,7 @@ test.describe('Coding agents (MCP)', () => {
 ### Elements
 
 - [rectangle] "Labels"
+  - link: "Storefront" › "Payment Service"
 - [rectangle] "UPS" (pattern: external-system)
 
 ### Connections
@@ -509,7 +511,8 @@ test.describe('Coding agents (MCP)', () => {
     await page.getByRole('button', { name: 'Proposals · 1' }).click();
     const card = page.getByTestId('proposal');
     await expect(card).toContainText('Add "Shipping" (nested system)');
-    await expect(card).toContainText('With 2 shapes inside: Labels, UPS');
+    await expect(card).toContainText('With 2 shapes inside: Labels, UPSOpensPayments');
+    await expect(card).toContainText('Fulfilment JobsOpensShipping › UPS');
     await expect(card).toContainText('Rename "Payments" to "Payment Service"');
     await expect(card).toContainText('Draw "Orders DB" as a datastore');
     await expect(card).toContainText('Draw "Orders" as a nested system');
@@ -539,6 +542,10 @@ test.describe('Coding agents (MCP)', () => {
       markdown: edited,
     });
     expect(again.text).toContain('nothing to propose');
+    // Links out of the new systems too: to the rest of the map, and to each other
+    const now = await callTool(agent, 'read_architecture', { project: 'Storefront' });
+    expect(now.text).toMatch(/"Labels"[^\n]*\n\s*- link: "Storefront" › "Payment Service"/);
+    expect(now.text).toMatch(/"Fulfilment Jobs"[^\n]*\n\s*- link: "Shipping" › "UPS"/);
 
     // And it opens
     await page.getByRole('button', { name: 'Close proposals' }).click();
@@ -548,6 +555,11 @@ test.describe('Coding agents (MCP)', () => {
     await expect
       .poll(async () => labelsOf(await getActiveElements(page)))
       .toEqual(['Fulfilment Jobs', 'Orders API']);
+    // …with the link going on, to the shape on the other new system
+    await page.getByTestId('link-badge').click();
+    await expect
+      .poll(async () => labelsOf(await getActiveElements(page)))
+      .toEqual(['Labels', 'UPS']);
   });
 
   test('an agent formats names, writes under them and changes labels, reviewed and applied', async ({

@@ -7,7 +7,17 @@ import type {
   ProposedTable,
   ProposedTableEdit,
 } from '@mavisdraw/types';
-import { cellCalled, cellNumbered, readTable, tableEdit, tableWords } from '@mavisdraw/llm';
+import {
+  cellCalled,
+  cellNumbered,
+  findTarget,
+  madeBy,
+  readTable,
+  readWrittenLink,
+  tableEdit,
+  tableWords,
+  type Targets,
+} from '@mavisdraw/llm';
 import { isTable, tableName } from '@mavisdraw/math';
 import { stencilById } from '@mavisdraw/export/library';
 import { ArrowUpRight, Link2 } from 'lucide-react';
@@ -127,15 +137,26 @@ function changeColor(change: ProposedChange): string {
   }
 }
 
-/** What a new system holds: how much, and the names of it. */
-function Contents({ contents }: { contents: ProposedContents }) {
+/** What a new system holds: how much, the names of it, and where it links to. */
+function Contents({ contents, made }: { contents: ProposedContents; made: Targets }) {
   const more = contents.total - contents.shapes.length;
+  const links = Array.from(new Set(Object.values(contents.links ?? {})));
   return (
-    <p className="mb-1 ml-5 text-ui-subtle">
-      With {contents.total} shape{contents.total === 1 ? '' : 's'} inside:{' '}
-      {contents.shapes.join(', ')}
-      {more > 0 && ` and ${more} more`}
-    </p>
+    <>
+      <p className="mb-1 ml-5 text-ui-subtle">
+        With {contents.total} shape{contents.total === 1 ? '' : 's'} inside:{' '}
+        {contents.shapes.join(', ')}
+        {more > 0 && ` and ${more} more`}
+      </p>
+      {links.slice(0, SHOWN_LINES).map((link) => (
+        <Goes key={link} link={link} made={made} />
+      ))}
+      {links.length > SHOWN_LINES && (
+        <p className="mb-1 ml-5 text-ui-subtle">
+          and {links.length - SHOWN_LINES} more links to the rest of the map
+        </p>
+      )}
+    </>
   );
 }
 
@@ -261,20 +282,36 @@ function TableChanges({ id, table }: { id: string; table: ProposedTable | Propos
 const endName = (label: string, row: string | undefined) =>
   row ? `"${label}" › "${row}"` : `"${label}"`;
 
-/** Where a link it sets goes: the address in full (hover), as the badge will. */
-function Goes({ link }: { link: string }) {
+/**
+ * Where a link it sets goes: the address in full (hover), as the badge will.
+ * One written by names goes to something this makes (`made`), or that another
+ * proposal does: said, for it's left out until that one's applied.
+ */
+function Goes({ link, made }: { link: string; made: Targets }) {
   const diagrams = useDiagramStore((s) => s.diagrams);
   const elements = useElementsStore((s) => s.elements);
-  const to: ShownLink | null = shownLink(link, diagrams, elements);
+  const to = useMemo((): (Partial<ShownLink> & { name: string; later?: boolean }) | null => {
+    const names = readWrittenLink(link);
+    if (!names) return shownLink(link, diagrams, elements);
+    const name = [names.title, names.shape].filter((n) => n !== undefined).join(' › ');
+    const map = {
+      diagrams: Array.from(diagrams.values()),
+      elements: Array.from(elements.values()),
+    };
+    const there = [made, map].some((targets) => findTarget(targets, names)?.shapeFound);
+    return { name, diagramId: '', later: !there };
+  }, [link, made, diagrams, elements]);
   if (!to) return <p className="mb-1 ml-5 text-ui-subtle">Its link goes nowhere: left out</p>;
-  const Icon = to.diagramId ? ArrowUpRight : Link2;
+  const inMap = to.diagramId !== null;
+  const Icon = inMap ? ArrowUpRight : Link2;
   return (
     <p className="mb-1 ml-5 flex min-w-0 items-center gap-1 text-ui-subtle">
       <Icon size={12} className="shrink-0" aria-hidden="true" />
       <span className="sr-only">Opens</span>
-      <span className="truncate" title={to.diagramId ? undefined : to.href}>
+      <span className="truncate" title={inMap ? undefined : to.href}>
         {to.name}
       </span>
+      {to.later && <span className="shrink-0">(once that’s on the map)</span>}
     </p>
   );
 }
@@ -284,28 +321,41 @@ export default function ProposalChangeList({
   changes,
   connections,
   names,
+  diagramId,
   className = '',
 }: {
   changes: ProposedChange[];
   connections: ProposedConnection[];
   /** Current labels by element id, to describe renames and removals. */
   names?: Map<string, string>;
+  /** The diagram it's for (the one that's open, unless said). */
+  diagramId?: string;
   className?: string;
 }) {
+  const diagramTitle = useDiagramStore(
+    (s) => s.diagrams.get(diagramId ?? s.activeDiagramId)?.title,
+  );
+  /** What its links can go to that isn't on the map yet. */
+  const made = useMemo(
+    () => madeBy(changes, { id: 'here', title: diagramTitle ?? '' }, (id) => names?.get(id)),
+    [changes, diagramTitle, names],
+  );
   return (
     <ul className={`space-y-1 ${className}`}>
       {changes.map((change, i) => (
         <li key={i}>
           <Change change={change} names={names} />
           {change.action !== 'delete' && change.under && <Under text={change.under} />}
-          {change.action !== 'delete' && change.contents && <Contents contents={change.contents} />}
+          {change.action !== 'delete' && change.contents && (
+            <Contents contents={change.contents} made={made} />
+          )}
           {change.action === 'add' && change.table && (
             <NewRows table={change.table} names={names} />
           )}
           {change.action === 'modify' && change.table && (
             <TableChanges id={change.elementId} table={change.table} />
           )}
-          {change.action !== 'delete' && change.link && <Goes link={change.link} />}
+          {change.action !== 'delete' && change.link && <Goes link={change.link} made={made} />}
         </li>
       ))}
       {connections.map((conn, i) => (
@@ -320,7 +370,7 @@ export default function ProposalChangeList({
               )}
             </span>
           </div>
-          {conn.link && <Goes link={conn.link} />}
+          {conn.link && <Goes link={conn.link} made={made} />}
         </li>
       ))}
     </ul>

@@ -8,6 +8,11 @@ export interface ProposedContents {
   shapes: string[];
   /** How many shapes there are in it, on every level. */
   total: number;
+  /**
+   * Its links to the rest of the map, by how it writes them (`"Billing" › "Ledger"`):
+   * as an element's `link` is kept or, to what the proposal makes, by its names.
+   */
+  links?: Record<string, string>;
 }
 
 /** A shape to stand in a table's cell: one that's there, or (by its name) one the proposal adds. */
@@ -85,7 +90,10 @@ export interface ProposedChangeAdd {
   /** The nested diagram it opens into, if any (an added portal reuses it). */
   detailDiagramId?: string;
   contents?: ProposedContents;
-  /** What it opens, as an element's `link` is kept. */
+  /**
+   * What it opens, as an element's `link` is kept or, when the proposal makes
+   * that too (so it has no id yet), by its names: `"Shipping" › "Labels"`.
+   */
   link?: string;
 }
 
@@ -106,7 +114,7 @@ export interface ProposedChangeModify {
   /** A table: what changes about it, or all it's to say. */
   table?: ProposedTableEdit | ProposedTable;
   properties?: Record<string, unknown>;
-  /** What it opens from now on, as an element's `link` is kept; null for nothing. */
+  /** What it opens from now on, as a new one's `link` says it; null for nothing. */
   link?: string | null;
 }
 
@@ -134,7 +142,7 @@ export interface ProposedConnection {
   label?: string;
   /** What it says in Markdown, when that has formats. */
   written?: string;
-  /** What it opens, as an element's `link` is kept. */
+  /** What it opens, as a new shape's `link` says it. */
   link?: string;
   /**
    * Set for an end that's a component drawn only on another diagram: the

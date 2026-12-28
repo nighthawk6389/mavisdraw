@@ -1,81 +1,95 @@
-import type { MavisDrawScene, MavisElement } from '@mavisdraw/types';
+import type { MavisDrawScene, ProposedChange } from '@mavisdraw/types';
 import {
   diagramLink,
+  findTarget,
   getElementLabel,
-  nameKey,
+  madeBy,
   parseLink,
   readWrittenLink,
   webAddress,
+  writeTarget,
 } from '@mavisdraw/llm';
 
 /**
  * A link as an agent writes it (an address, `"Diagram"`, `"Diagram" › "Shape"`),
- * as an element keeps it; or why it can't be one.
+ * as a proposal says it; or why it can't be one (`instead`: the diagram, when
+ * that's there and the shape isn't).
  */
-export type LinkResolver = (written: string) => { link: string } | { error: string };
+export type LinkResolver = (written: string) => ReadLink;
+export type ReadLink = { link: string } | { error: string; instead?: string };
 
-/** The link to a diagram of a map, or a shape on it, by their names (null: neither). */
-export function findTarget(
-  scene: Pick<MavisDrawScene, 'diagrams' | 'elements'>,
-  to: { title: string; shape?: string },
-): { link: string; shapeFound: boolean } | null {
-  const called = scene.diagrams.filter((d) => nameKey(d.title) === nameKey(to.title));
-  if (called.length === 0) return null;
-  if (to.shape !== undefined) {
-    const shape = shapeCalled(
-      scene,
-      called.map((d) => d.id),
-      to.shape,
-    );
-    if (shape) return { link: diagramLink(shape.diagramId, shape.id), shapeFound: true };
-  }
-  return { link: diagramLink(called[0].id), shapeFound: to.shape === undefined };
-}
+/** Reads the links of a proposal that makes these changes. */
+export type ProposalLinks = (changes: ProposedChange[]) => LinkResolver;
 
-/** A shape by its name on one of these diagrams: a component, else any text or picture. */
-export function shapeCalled(
-  scene: Pick<MavisDrawScene, 'diagrams' | 'elements'>,
-  diagramIds: string[],
-  name: string,
-): MavisElement | undefined {
-  const byId = new Map(scene.elements.map((el) => [el.id, el]));
-  const candidates = scene.elements.filter(
-    (el) =>
-      !el.isDeleted &&
-      diagramIds.includes(el.diagramId) &&
-      !['arrow', 'line', 'freedraw', 'frame'].includes(el.type) &&
-      !(el.type === 'text' && el.containerId && byId.has(el.containerId)) &&
-      nameKey(getElementLabel(el, byId)) === nameKey(name),
-  );
-  return candidates.find((el) => el.type !== 'text' && el.type !== 'image') ?? candidates[0];
-}
+/**
+ * Reads links to a map's own diagrams and shapes, to the web, and to what the
+ * proposal for `diagramId` makes itself: those stay as they're written, for
+ * there's nothing to link to until it's applied.
+ *
+ * `projectName`: what read_architecture calls the top level.
+ */
+export function linkResolver(
+  scene: MavisDrawScene,
+  diagramId: string = scene.rootDiagramId,
+  projectName?: string,
+): ProposalLinks {
+  const top = { id: scene.rootDiagramId, title: projectName ?? '' };
+  const map = {
+    diagrams: projectName ? [...scene.diagrams, top] : scene.diagrams,
+    elements: scene.elements,
+  };
+  const here = {
+    id: diagramId,
+    title: scene.diagrams.find((d) => d.id === diagramId)?.title ?? '',
+  };
+  const there = (id: string | undefined) =>
+    scene.elements.some((el) => el.id === id && !el.isDeleted);
+  const nameOf = (id: string) => {
+    const el = scene.elements.find((e) => e.id === id);
+    if (!el || el.type === 'arrow' || el.type === 'line') return undefined;
+    return getElementLabel(el, new Map(scene.elements.map((e) => [e.id, e])));
+  };
 
-/** Reads links to a map's own diagrams and shapes, and to the web. */
-export function linkResolver(scene: Pick<MavisDrawScene, 'diagrams' | 'elements'>): LinkResolver {
-  return (written) => {
-    const text = written.trim();
-    // As it's kept already, when that's still somewhere
-    const kept = text.startsWith('diagram:') ? parseLink(text) : null;
-    if (kept?.kind === 'diagram' && scene.diagrams.some((d) => d.id === kept.id)) {
-      const shape = scene.elements.some((el) => el.id === kept.shape && !el.isDeleted);
-      return { link: diagramLink(kept.id, shape ? kept.shape : undefined) };
+  return (changes) => {
+    const made = madeBy(changes, here, nameOf);
+    // (Its own diagram, by the project's name too)
+    if (projectName && diagramId === scene.rootDiagramId) {
+      made.diagrams = [...made.diagrams, { ...here, title: projectName }];
     }
-    const to = readWrittenLink(text);
-    if (!to) {
-      const url = webAddress(text);
-      return url
-        ? { link: url }
-        : {
-            error: `"${text}" isn't a web address. For a diagram write its title in quotes ("Payments"), for a shape on it both names ("Payments" › "Ledger")`,
-          };
-    }
-    const found = findTarget(scene, to);
-    if (!found) {
-      const titles = scene.diagrams.slice(0, 40).map((d) => `"${d.title}"`);
-      return { error: `no diagram is called "${to.title}" (there are ${titles.join(', ')})` };
-    }
-    return found.shapeFound
-      ? { link: found.link }
-      : { error: `there's no "${to.shape}" on "${to.title}"` };
+    return (written) => {
+      const text = written.trim();
+      // As it's kept already, when that's still somewhere
+      const kept = text.startsWith('diagram:') ? parseLink(text) : null;
+      if (kept?.kind === 'diagram' && scene.diagrams.some((d) => d.id === kept.id)) {
+        return { link: diagramLink(kept.id, there(kept.shape) ? kept.shape : undefined) };
+      }
+      const to = readWrittenLink(text);
+      if (!to) {
+        const url = webAddress(text);
+        return url
+          ? { link: url }
+          : {
+              error: `"${text}" isn't a web address. For a diagram write its title in quotes ("Payments"), for a shape on it both names ("Payments" › "Ledger")`,
+            };
+      }
+      const found = findTarget(map, to);
+      if (found?.shapeFound) return { link: found.link };
+      const makes = findTarget(made, to);
+      if (makes?.shapeFound) {
+        const at = parseLink(makes.link);
+        const onIt = at?.kind === 'diagram' && at.id === here.id;
+        // (One it only gives a new name is there already)
+        if (onIt && there(at.shape)) return { link: makes.link };
+        return { link: writeTarget(onIt ? { ...to, title: here.title } : to) };
+      }
+      if (!found && !makes) {
+        const titles = scene.diagrams.slice(0, 40).map((d) => `"${d.title}"`);
+        return { error: `no diagram is called "${to.title}" (there are ${titles.join(', ')})` };
+      }
+      return {
+        error: `there's no "${to.shape}" on "${to.title}"`,
+        instead: found?.link ?? writeTarget({ title: to.title }),
+      };
+    };
   };
 }

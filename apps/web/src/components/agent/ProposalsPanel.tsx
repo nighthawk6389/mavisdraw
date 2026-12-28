@@ -121,6 +121,7 @@ export default function ProposalsPanel() {
                     changes={p.changes}
                     connections={p.connections}
                     names={names}
+                    diagramId={p.diagramId}
                     className="mb-3 text-xs"
                   />
                   {canEdit ? (

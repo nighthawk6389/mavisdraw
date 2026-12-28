@@ -783,6 +783,83 @@ describe('applying AI proposals', () => {
     expect(all().map((e) => e.diagramId)).toEqual([ROOT, ROOT]);
   });
 
+  it('links what it makes to the rest of the map, and to the rest of what it makes', async () => {
+    const orders = shape('Orders', 0, 0);
+    const billing = useDiagramStore.getState().createDiagram(ROOT, null, 'Billing');
+    const contents = {
+      markdown: `### Elements
+
+- [rectangle] "Labels"
+  - link: "Bills (2)"
+- [rectangle] "Rates"
+  - link: "Main" › "Jobs"
+- [rectangle] "Carriers"
+  - link: "Returns" › "Desk"
+- [rectangle] "Docs"
+  - link: https://acme.com/docs
+- [rectangle] "Lost"
+  - link: "Nowhere"
+- [portal] "Tracking" → drills into "Tracking"
+
+### Connections
+
+- "Labels" --> "Rates"
+  - link: "Tracking" › "Pings"
+
+## Tracking
+
+### Elements
+
+- [rectangle] "Pings"
+  - link: "Main" › "Orders"
+`,
+      shapes: [],
+      total: 6,
+      links: { '"Bills (2)"': `diagram:${billing.id}` },
+    };
+    useDiagramStore.getState().updateDiagram(ROOT, { title: 'Main' });
+    const desk = { markdown: '### Elements\n\n- [rectangle] "Desk"\n', shapes: ['Desk'], total: 1 };
+    await proposing({
+      changes: [
+        { action: 'add', elementType: 'portal', label: 'Shipping', contents },
+        { action: 'add', elementType: 'portal', label: 'Returns', contents: desk },
+        { action: 'add', elementType: 'queue', label: 'Jobs', link: '"Shipping" › "Rates"' },
+        { action: 'modify', elementId: orders, link: '"Tracking"' },
+      ],
+      connections: [{ fromLabel: 'Orders', toLabel: 'Jobs', link: '"Returns" › "Desk"' }],
+    });
+    const level = (title: string) =>
+      Array.from(useDiagramStore.getState().diagrams.values()).find((d) => d.title === title)!.id;
+    const on = (title: string) => labelled(level(title));
+    const to = (title: string, name: string) => `diagram:${level(title)}#${on(title).get(name)!.id}`;
+    const [inside, main] = [on('Shipping'), on('Main')];
+    expect(inside.get('Labels')!.link).toBe(`diagram:${billing.id}`);
+    expect(inside.get('Rates')!.link).toBe(to('Main', 'Jobs'));
+    expect(inside.get('Carriers')!.link).toBe(to('Returns', 'Desk'));
+    expect(inside.get('Docs')!.link).toBe('https://acme.com/docs');
+    expect(inside.get('Lost')).not.toHaveProperty('link');
+    expect(on('Tracking').get('Pings')!.link).toBe(to('Main', 'Orders'));
+    expect(main.get('Jobs')!.link).toBe(to('Shipping', 'Rates'));
+    expect(main.get('Orders')!.link).toBe(`diagram:${level('Tracking')}`);
+    const arrow = (title: string) =>
+      all().find((e) => e.type === 'arrow' && e.diagramId === level(title))!;
+    expect(arrow('Shipping').link).toBe(to('Tracking', 'Pings'));
+    expect(arrow('Main').link).toBe(to('Returns', 'Desk'));
+  });
+
+  it('leaves out a link to what another proposal adds, until that’s there', async () => {
+    const orders = shape('Orders', 0, 0);
+    store().updateElement(orders, { link: 'https://acme.com/orders' });
+    const changes: DiagramProposal['changes'] = [
+      { action: 'modify', elementId: orders, link: '"Refunds"' },
+    ];
+    await proposing({ changes });
+    expect(store().elements.get(orders)!.link).toBe('https://acme.com/orders');
+    const refunds = useDiagramStore.getState().createDiagram(ROOT, null, 'Refunds');
+    await proposing({ changes });
+    expect(store().elements.get(orders)!.link).toBe(`diagram:${refunds.id}`);
+  });
+
   it('draws a shape as another type, keeping its name and connections', async () => {
     const api = shape('API', 0, 0);
     const store_ = shape('Orders DB', 400, 0);

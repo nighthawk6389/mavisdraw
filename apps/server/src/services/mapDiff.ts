@@ -1,4 +1,5 @@
 import type {
+  Diagram,
   LinearElement,
   MavisDrawScene,
   PortalElement,
@@ -7,6 +8,7 @@ import type {
 import {
   deserializeScene,
   diagramLink,
+  findTarget,
   getBoundLabel,
   getBoundText,
   getElementLabel,
@@ -20,10 +22,12 @@ import {
   readWrittenLink,
   serializeScene,
   sameCell,
+  shapeCalled,
   tableEdit,
   tableMarkdown,
   tableWords,
   trackName,
+  writeTarget,
   writtenDetails,
   writtenLabel,
   writtenLink,
@@ -34,10 +38,10 @@ import {
 import {
   SHAPE_NAMES,
   type LinkInfo,
+  type LinksOut,
   type ProposalRequest,
   type ShapeName,
 } from './proposalInput.js';
-import { findTarget, shapeCalled } from './proposalLinks.js';
 import { findRenames, type LevelSide } from './mapRenames.js';
 import { tablesOn, type TableInfo } from './proposalTables.js';
 
@@ -189,9 +193,13 @@ function newLines(now: string[], then: string[]): string[] | null {
 /**
  * What a link written in the Markdown changes about an element's link:
  * nothing (`same`), a new one (null: none), or one to something that isn't
- * on the map yet (`missing`, as it's written).
+ * on the map yet (`missing`: as it's written, and what it is in the Markdown).
  */
-type LinkChange = 'same' | { link: string | null } | { missing: string };
+type LinkChange = 'same' | { link: string | null } | Missing;
+interface Missing {
+  missing: string;
+  to: { diagram: string; shape?: string };
+}
 
 function linkChanges(scene: MavisDrawScene, desired: MavisDrawScene, rootId: string) {
   const sides = [scene, desired].map(({ diagrams, elements }) => ({
@@ -200,21 +208,22 @@ function linkChanges(scene: MavisDrawScene, desired: MavisDrawScene, rootId: str
   }));
   const [now, then] = sides;
   /** A link of the Markdown's, to the same diagram and shape on the map. */
-  const onMap = (value: string): { link: string } | { missing: string } => {
+  const onMap = (value: string): { link: string } | Missing => {
     const link = parseLink(value);
     // (To the web, or to a diagram of the map the Markdown doesn't have)
     if (link?.kind !== 'diagram' || !then.diagrams.has(link.id)) return { link: value };
-    const written = writtenLink(value, then.diagrams, then.elements) ?? '';
+    const missing: Missing = {
+      missing: writtenLink(value, then.diagrams, then.elements) ?? '',
+      to: { diagram: link.id, shape: link.shape },
+    };
     const shape = then.elements.get(link.shape ?? '');
     const name = shape && getElementLabel(shape, then.elements);
     if (link.id === desired.rootDiagramId) {
       const there = name === undefined ? undefined : shapeCalled(scene, [rootId], name);
-      return name === undefined || there
-        ? { link: diagramLink(rootId, there?.id) }
-        : { missing: written };
+      return name === undefined || there ? { link: diagramLink(rootId, there?.id) } : missing;
     }
     const found = findTarget(scene, { title: then.diagrams.get(link.id)!.title, shape: name });
-    return found?.shapeFound ? { link: found.link } : { missing: written };
+    return found?.shapeFound ? { link: found.link } : missing;
   };
   /** Whether the Markdown still has what a link of the map's goes to, by its name. */
   const stillWritten = (value: string): boolean => {
@@ -380,31 +389,68 @@ export function diffMap(
   });
   const toldRenames = new Set(renamed ?? []);
 
-  /** What's written inside a system that isn't on the map yet, to be added with it. */
-  const contentsOf = (w: ComponentInfo): string | undefined => {
-    const section = w.drillsInto?.diagramId;
-    if (!section) return undefined;
-    if (!want.some((c) => c.diagramId === section) && tablesOn(desired, section).length === 0) {
-      return undefined;
-    }
+  /** The levels it has (a section nothing opens into isn't one). */
+  const allLevels = levelsFrom(desired, desired.rootDiagramId);
+  const wantTablesOn = new Map(desired.diagrams.map((d) => [d.id, tablesOn(desired, d.id)]));
+  const isShape = (diagramId: string, id: string) =>
+    want.some((c) => c.elementId === id) ||
+    !!wantTablesOn.get(diagramId)?.some((t) => t.elementId === id);
+
+  /**
+   * What's written inside a system that isn't on the map yet, to be added with
+   * it; and where its links to the rest of the map go, as `goesTo` says.
+   */
+  const contentsOf = (
+    w: ComponentInfo,
+    goesTo: (what: string, change: LinkChange) => string | null,
+  ): { contents?: string; links?: LinksOut } => {
+    const section = insideOf(w);
+    if (!section) return {};
     const inside = levelsFrom(desired, section);
-    for (const el of desired.elements) {
-      const link = inside.has(el.diagramId) ? parseLink(el.link) : null;
-      if (link?.kind !== 'diagram' || inside.has(link.id)) continue;
-      const conn = el.type === 'arrow' ? (el as LinearElement) : null;
-      const nameOf = (id?: string) => want.find((c) => c.elementId === id)?.label ?? 'it';
-      const name = conn
-        ? `${nameOf(conn.startBinding?.elementId)} → ${nameOf(conn.endBinding?.elementId)}`
-        : nameOf(el.id);
-      notes.push(
-        `"${name}" inside "${w.label}": a proposal can't link it to a diagram outside "${w.label}". Set the link in the editor.`,
-      );
-    }
-    return serializeScene({
-      diagrams: desired.diagrams.filter((d) => inside.has(d.id)),
-      elements: desired.elements.filter((el) => inside.has(el.diagramId)),
-      rootDiagramId: section,
-    });
+    /** Titles in it: a link to a diagram of the same title elsewhere is written with another. */
+    const taken = new Set(
+      desired.diagrams.filter((d) => inside.has(d.id)).map((d) => key(d.title)),
+    );
+    const outside = new Map<string, Diagram>();
+    const links: LinksOut = {};
+    const elements = [...desired.elements, ...scene.elements];
+    const all = new Map(elements.map((el) => [el.id, el]));
+    const nameOf = (id?: string) => want.find((c) => c.elementId === id)?.label ?? 'it';
+    const within = desired.elements
+      .filter((el) => inside.has(el.diagramId))
+      .map((el) => {
+        const link = parseLink(el.link);
+        if (link?.kind !== 'diagram' || inside.has(link.id)) return el;
+        const conn = el.type === 'arrow' ? (el as LinearElement) : null;
+        const name = conn
+          ? `"${nameOf(conn.startBinding?.elementId)}" → "${nameOf(conn.endBinding?.elementId)}"`
+          : `"${wantTablesOn.get(el.diagramId)?.find((t) => t.elementId === el.id)?.label ?? nameOf(el.id)}"`;
+        const goes = goesTo(`${name} inside "${w.label}"`, linkChange(el.id, null));
+        const to = [...desired.diagrams, ...scene.diagrams].find((d) => d.id === link.id);
+        if (goes === null || !to) return { ...el, link: undefined };
+        if (!outside.has(to.id)) {
+          let title = to.title;
+          for (let n = 2; taken.has(key(title)); n++) title = `${to.title} (${n})`;
+          taken.add(key(title));
+          outside.set(to.id, { ...to, title });
+        }
+        links[writtenLink(el.link, outside, all)!] = goes;
+        return el;
+      });
+    const diagrams = desired.diagrams.filter((d) => inside.has(d.id));
+    const contents = serializeScene(
+      { diagrams, elements: within, rootDiagramId: section },
+      undefined,
+      { diagrams: [...diagrams, ...outside.values()], elements },
+    );
+    return { contents, ...(outside.size > 0 ? { links } : {}) };
+  };
+  /** The diagram a system's inside is written on, if anything's on it. */
+  const insideOf = (w: ComponentInfo): string | undefined => {
+    const section = w.drillsInto?.diagramId;
+    const written =
+      want.some((c) => c.diagramId === section) || !!wantTablesOn.get(section ?? '')?.length;
+    return written ? section : undefined;
   };
 
   const visit = (wantId: string, haveId: string) => {
@@ -416,7 +462,7 @@ export function diffMap(
     const haveByKey = new Map<string, ComponentInfo>();
     for (const c of haveHere) if (!haveByKey.has(key(c.label))) haveByKey.set(key(c.label), c);
     const wantKeys = new Set(wantHere.map((c) => key(c.label)));
-    const [haveTables, wantTables] = [tablesOn(scene, haveId), tablesOn(desired, wantId)];
+    const [haveTables, wantTables] = [tablesOn(scene, haveId), wantTablesOn.get(wantId) ?? []];
     const tableWas = pairTables(haveTables, wantTables);
     const haveEdges = edgesOf(scene, have, haveTables, haveId);
     const wantEdges = edgesOf(desired, want, wantTables, wantId);
@@ -460,16 +506,56 @@ export function diffMap(
       disconnect: [],
       relink: [],
     };
-    /** Something new's link; one that can't be made yet is said. */
-    const newLink = (what: string, change: LinkChange): { link?: string } => {
-      if (change === 'same') return {};
-      if ('missing' in change) {
-        notes.push(
-          `${what} on ${path.join(' › ')}: its link goes to ${change.missing}, which isn't on the map until this is applied. Propose the link after that.`,
-        );
-        return {};
+    /** A box with a list under its name, which a system has no room for: it isn't made one. */
+    const staysBox = (h: ComponentInfo) =>
+      h.type !== 'portal' && saysNow(h.elementId).under.length > 0;
+    /** The diagrams that come with this level's new systems, by what they'll be called. */
+    const comeWith = new Map<string, string>();
+    for (const w of wantHere) {
+      const h = was(w);
+      if (w.type !== 'portal' || h?.drillsInto || (h && staysBox(h))) continue;
+      const section = insideOf(w);
+      for (const id of section ? levelsFrom(desired, section) : []) {
+        comeWith.set(id, desired.diagrams.find((d) => d.id === id)?.title ?? '');
       }
-      return change.link === null ? {} : { link: change.link };
+      if (section) comeWith.set(section, w.label);
+      else if (!h && w.drillsInto) comeWith.set(w.drillsInto.diagramId, w.label);
+    }
+    /** A link to what isn't on the map by that name: to what this level's proposal makes, or is given its name. */
+    const toMade = ({ missing, to }: Missing): string | null => {
+      const { shape } = readWrittenLink(missing) ?? {};
+      const title = comeWith.get(to.diagram);
+      if (title !== undefined) return writeTarget({ title, shape });
+      if (to.diagram !== wantId || !isShape(wantId, to.shape ?? '')) return null;
+      const c = wantHere.find((o) => o.elementId === to.shape);
+      const h = c ? was(c) : tableWas.get(wantTables.find((t) => t.elementId === to.shape)!);
+      return h
+        ? diagramLink(haveId, h.elementId)
+        : writeTarget({ title: scene.diagrams.find((d) => d.id === haveId)?.title ?? '', shape });
+    };
+    /** Where a link goes; one to what another level's proposal makes is said, or to nothing. */
+    const goesTo = (what: string, change: LinkChange): string | null => {
+      if (change === 'same') return null;
+      if (!('missing' in change)) return change.link;
+      const made = toMade(change);
+      if (made) return made;
+      const { diagram, shape } = change.to;
+      const later = allLevels.has(diagram) && (!shape || isShape(diagram, shape));
+      const where = `${what} on ${path.join(' › ')}: its link goes to ${change.missing}, which`;
+      if (!later) {
+        notes.push(`${where} this doesn't add to the map either, so that was left out.`);
+        return null;
+      }
+      notes.push(
+        `${where} another of these proposals adds: it's made if that one is applied first, and left out if not.`,
+      );
+      request.later = [...(request.later ?? []), change.missing];
+      return change.missing;
+    };
+    /** Something new's link. */
+    const newLink = (what: string, change: LinkChange): { link?: string } => {
+      const link = goesTo(what, change);
+      return link === null ? {} : { link };
     };
 
     for (const [h, w] of renames) {
@@ -503,11 +589,10 @@ export function diffMap(
       }
       if (!h) {
         if (w.type === 'portal') {
-          const contents = contentsOf(w);
           request.add!.push({
             name: w.label,
             kind: 'system',
-            ...(contents ? { contents } : {}),
+            ...contentsOf(w, goesTo),
             ...link,
           });
         } else {
@@ -529,16 +614,15 @@ export function diffMap(
         : null;
       if (w.type === 'portal' && !h.drillsInto) {
         // A box that's a system now, or a system nobody had opened yet
-        const contents = contentsOf(w);
-        if (h.type !== 'portal' && saysNow(h.elementId).under.length > 0) {
+        if (staysBox(h)) {
           notes.push(
             `"${h.label}" on ${path.join(' › ')} has a list under its name, which a system has no room for: make it a system in the editor.`,
           );
-        } else if (h.type !== 'portal' || contents) {
+        } else if (h.type !== 'portal' || insideOf(w)) {
           request.restyle!.push({
             component: h.elementId,
             shape: 'system',
-            ...(contents ? { contents } : {}),
+            ...contentsOf(w, goesTo),
           });
         }
       } else if (h.type === 'portal' && w.type !== 'portal') {

@@ -9,6 +9,7 @@ import {
   tableName,
   trackNamed,
   withBullets,
+  writeTarget,
   writtenLabel,
   type ComponentInfo,
 } from '@mavisdraw/llm';
@@ -19,7 +20,7 @@ import {
   resourceLook,
   type ResourceLike,
 } from '@mavisdraw/export/library';
-import type { LinkResolver } from './proposalLinks.js';
+import type { ProposalLinks } from './proposalLinks.js';
 import { buildTable, trackProblem, type TableInfo, type TableRequest } from './proposalTables.js';
 import type {
   ModelComponent,
@@ -93,6 +94,7 @@ export interface ProposalRequest {
     pattern?: string;
     /** What's inside a new system, in MavisDraw's Markdown: it's applied with it. */
     contents?: string;
+    links?: LinksOut;
     /** What it opens (see LinkResolver). */
     link?: string;
   }>;
@@ -123,13 +125,25 @@ export interface ProposalRequest {
     pattern?: string | null;
     shape?: ShapeName | 'system';
     contents?: string;
+    links?: LinksOut;
   }>;
   rename?: Array<{ component: string; to: string }>;
   /** What's under a component's name, or what a connection says, from now on (null: nothing). */
   relabel?: Array<LinkRef & { component?: string; text: string | null }>;
   /** `everywhere`: every shape of it, on any diagram (it's gone from the code; checks only). */
   remove?: Array<{ component: string; everywhere?: boolean }>;
+  /**
+   * Links here, as they're written, to what another proposal of the same map
+   * makes: kept that way, for when that's applied. Not offered to agents.
+   */
+  later?: string[];
 }
+
+/**
+ * Where links out of a system's contents go, by how those write them, when
+ * it's known better than by name (propose_map). Not offered to agents.
+ */
+export type LinksOut = Record<string, string>;
 
 export interface BuiltProposal {
   description: string;
@@ -226,10 +240,19 @@ function named(written: string): { label: string; written?: string } {
 /** The most a new system's contents may hold: a map of its own is created with create_map. */
 export const MAX_CONTENTS = { diagrams: 30, elements: 2_000 } as const;
 
-/** A new system's contents, checked, with what a reviewer is told of them; or what's wrong. */
-function contentsOf(markdown: string | undefined): ProposedContents | string | undefined {
+/**
+ * A new system's contents, checked, with what a reviewer is told of them; or
+ * what's wrong. `out`: their links to anything that isn't in them, as written.
+ */
+function contentsOf(
+  markdown: string | undefined,
+): { contents: ProposedContents; out: string[] } | string | undefined {
   if (!markdown?.trim()) return undefined;
-  const scene = deserializeScene(markdown);
+  const out = new Set<string>();
+  const scene = deserializeScene(markdown, (to) => {
+    out.add(writeTarget(to));
+    return null;
+  });
   const names = scene.elements.flatMap((el) => {
     if (el.type === 'portal') return [(el as PortalElement).label];
     if (isTable(el)) return [tableName(el) ?? 'Table'];
@@ -247,7 +270,8 @@ function contentsOf(markdown: string | undefined): ProposedContents | string | u
   ) {
     return `its contents are too big for one proposal (${scene.diagrams.length} diagrams, ${scene.elements.length} elements; at most ${MAX_CONTENTS.diagrams} and ${MAX_CONTENTS.elements}). Propose the outline first, then its levels`;
   }
-  return { markdown, shapes: names.slice(0, 12), total: names.length };
+  const contents = { markdown, shapes: names.slice(0, 12), total: names.length };
+  return { contents, out: Array.from(out) };
 }
 
 const PATTERNS = `Patterns: ${Object.keys(STENCIL_KIND).join(', ')}.`;
@@ -267,7 +291,7 @@ export function buildProposal(
   model?: ProjectModel,
   links: LinkInfo[] = [],
   /** How links are read; without it, none can be proposed. */
-  readLink?: LinkResolver,
+  readLinks?: ProposalLinks,
   /** The diagram's tables: not components, but proposals change, connect and remove them too. */
   tables: TableInfo[] = [],
 ): { ok: true; proposal: BuiltProposal; notes?: string[] } | { ok: false; error: string } {
@@ -348,14 +372,17 @@ export function buildProposal(
 
   const errors: string[] = [];
   const notes: string[] = [];
-  /** A link as it's kept; undefined for none, or one that's wrong (which is said). */
-  const linkOf = (what: string, written: string | undefined): string | undefined => {
-    if (!written?.trim()) return undefined;
-    const read = readLink?.(written) ?? { error: "links can't be proposed here" };
-    if ('link' in read) return read.link;
-    errors.push(`${what}: ${read.error}.`);
-    return undefined;
+  /** Its links, read once it's known all that it makes: they can go to that. */
+  const toLink: Array<{ what: string; written: string; on: { link?: string | null } }> = [];
+  const linkOf = (what: string, written: string | undefined, on: { link?: string | null }) => {
+    if (written?.trim()) toLink.push({ what, written, on });
   };
+  const toLinkOut: Array<{
+    name: string;
+    contents: ProposedContents;
+    out: string[];
+    to?: LinksOut;
+  }> = [];
   const changes: ProposedChange[] = [];
   /** Normalized name → the name as given in "add". */
   const added = new Map<string, string>();
@@ -374,11 +401,12 @@ export function buildProposal(
       errors.push(`"${name}": there's no pattern "${a.pattern}". ${PATTERNS}`);
       continue;
     }
-    const contents = contentsOf(a.contents);
-    if (typeof contents === 'string') {
-      errors.push(`"${name}": ${contents}.`);
+    const read = contentsOf(a.contents);
+    if (typeof read === 'string') {
+      errors.push(`"${name}": ${read}.`);
       continue;
     }
+    const contents = read?.contents;
     if (contents && a.kind !== 'system') {
       errors.push(`"${name}": only a system has contents. Add it with kind "system".`);
       continue;
@@ -423,6 +451,7 @@ export function buildProposal(
       );
     } else if (contents) {
       change.contents = contents;
+      toLinkOut.push({ name: label, contents, out: read!.out, to: a.links });
     }
     if (a.codePath || look.icon || look.stencil) {
       change.properties = {
@@ -431,8 +460,7 @@ export function buildProposal(
         ...(look.icon ? { icon: look.icon } : {}),
       };
     }
-    const link = linkOf(`The link of "${name}"`, a.link);
-    if (link) change.link = link;
+    linkOf(`The link of "${name}"`, a.link, change);
     changes.push(change);
   }
 
@@ -504,8 +532,7 @@ export function buildProposal(
       tablesThen.set(key(label), built.table);
       added.set(key(label), label);
     }
-    const link = linkOf(`The link of "${label}"`, t.link);
-    if (change?.action === 'add' && link) change.link = link;
+    if (change?.action === 'add') linkOf(`The link of "${label}"`, t.link, change);
     if (change) changes.push(change);
   }
 
@@ -527,11 +554,12 @@ export function buildProposal(
       errors.push(`"${r.component}": a pattern is drawn on a rectangle, not as a ${r.shape}.`);
       continue;
     }
-    const contents = contentsOf(r.contents);
-    if (typeof contents === 'string') {
-      errors.push(`"${r.component}": ${contents}.`);
+    const read = contentsOf(r.contents);
+    if (typeof read === 'string') {
+      errors.push(`"${r.component}": ${read}.`);
       continue;
     }
+    const contents = read?.contents;
     if (r.shape === 'system') {
       if (target.type === 'portal' && target.drillsInto) {
         errors.push(
@@ -545,6 +573,7 @@ export function buildProposal(
         elementType: 'portal',
         ...(contents ? { contents } : {}),
       });
+      if (read) toLinkOut.push({ name: target.label, ...read, to: r.links });
       continue;
     }
     if (contents) {
@@ -660,10 +689,11 @@ export function buildProposal(
     }
     if (!target) continue;
     linked.add(target.elementId);
-    const link = r.link === null ? null : linkOf(`The link of ${target.name}`, r.link);
-    if (link !== undefined) {
-      changes.push({ action: 'modify', elementId: target.elementId, link });
-    }
+    const change: ProposedChangeModify = { action: 'modify', elementId: target.elementId };
+    if (r.link === null) change.link = null;
+    else if (r.link.trim()) linkOf(`The link of ${target.name}`, r.link, change);
+    else continue;
+    changes.push(change);
   }
 
   for (const r of remove) {
@@ -737,8 +767,6 @@ export function buildProposal(
       );
       continue;
     }
-    const link = linkOf(`The link of "${from.label}" → "${to.label}"`, c.link);
-    if (link) conn.link = link;
     // Drawn elsewhere: recorded in the model, so both ends need their ids
     if (from.componentId || to.componentId) {
       const here = (end: { label: string; componentId?: string }) => {
@@ -750,14 +778,42 @@ export function buildProposal(
       const toId = here(to);
       if (fromId) conn.fromComponentId = fromId;
       if (toId) conn.toComponentId = toId;
-      if (link) {
-        delete conn.link;
+      if (c.link?.trim()) {
         notes.push(
           `"${from.label}" → "${to.label}" is recorded rather than drawn (one end is on another diagram), so it has no place for a link: that was left out.`,
         );
       }
+    } else {
+      linkOf(`The link of "${from.label}" → "${to.label}"`, c.link, conn);
     }
     connections.push(conn);
+  }
+
+  const readLink = readLinks?.(changes);
+  const later = new Set(request.later);
+  const goes = (written: string) =>
+    readLink?.(written) ?? { error: "links can't be proposed here", instead: undefined };
+  for (const { what, written, on } of toLink) {
+    const read = goes(written);
+    if ('link' in read) on.link = read.link;
+    else if (later.has(written)) on.link = written;
+    else errors.push(`${what}: ${read.error}.`);
+  }
+  for (const { name, contents, out, to } of toLinkOut) {
+    const links: Record<string, string> = {};
+    for (const written of out) {
+      const known = to?.[written] ?? written;
+      const read = goes(known);
+      if ('link' in read) links[written] = read.link;
+      else if (later.has(known)) links[written] = known;
+      else {
+        if (read.instead) links[written] = read.instead;
+        notes.push(
+          `A link inside "${name}" goes to ${written}: ${read.error}, so ${read.instead ? 'it opens the diagram' : 'that was left out'}.`,
+        );
+      }
+    }
+    if (Object.keys(links).length > 0) contents.links = links;
   }
 
   if (errors.length > 0) {

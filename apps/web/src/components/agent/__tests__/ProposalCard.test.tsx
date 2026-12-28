@@ -74,6 +74,32 @@ it('says where the links it sets go, and which it removes', () => {
   ]);
 });
 
+it('says where links to what isn’t on the map yet go', () => {
+  const markdown = '### Elements\n\n- [rectangle] "Rates"\n';
+  const changes: DiagramProposal['changes'] = [
+    {
+      action: 'add',
+      elementType: 'portal',
+      label: 'Shipping',
+      contents: {
+        markdown,
+        shapes: ['Rates'],
+        total: 1,
+        links: { '"Billing (2)"': '"Billing" › "Refunds"', '"Docs"': 'diagram:gone' },
+      },
+    },
+    { action: 'add', elementType: 'queue', label: 'Jobs', link: '"Shipping" › "Rates"' },
+  ];
+  act(() => root.render(<ProposalCard proposal={{ ...proposal, changes }} />));
+  const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
+  expect(items).toEqual([
+    '+Add "Shipping" (nested system)With 1 shape inside: Rates' +
+      'OpensBilling › Refunds(once that’s on the map)' +
+      'Its link goes nowhere: left out',
+    '+Add "Jobs" (queue)OpensShipping › Rates',
+  ]);
+});
+
 it('shows what names, text and labels will say, in their formats', () => {
   const changes: DiagramProposal['changes'] = [
     {

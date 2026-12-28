@@ -377,6 +377,69 @@ describe('links in a proposal', () => {
     });
   });
 
+  it('go to what the proposal itself makes, by its name until it’s there', () => {
+    const inside = (link: string) =>
+      `### Elements\n\n- [rectangle] "Labels"\n  - link: ${link}\n- [rectangle] "Rates"\n`;
+    const result = build({
+      add: [
+        { name: 'Shipping', kind: 'system', contents: inside('"API internals" › "Orders"') },
+        { name: 'Jobs', shape: 'queue', link: '"Shipping" › "Rates"' },
+        { name: 'Returns', kind: 'system', contents: inside('"shipping" › "Labels"') },
+      ],
+      restyle: [{ component: 'Orders DB', shape: 'system', contents: inside('"Shop" › "Jobs"') }],
+      rename: [{ component: 'Web App', to: 'Storefront' }],
+      relink: [
+        { component: 'API', link: '"Shop" › "Storefront"' },
+        { from: 'Web App', to: 'API', link: '"Orders DB" › "Rates"' },
+      ],
+      connect: [{ from: 'Jobs', to: 'Shipping', link: '"Returns"' }],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [
+          {
+            label: 'Shipping',
+            contents: { links: { '"API internals" › "Orders"': 'diagram:api-d#orders' } },
+          },
+          { label: 'Jobs', link: '"Shipping" › "Rates"' },
+          {
+            label: 'Returns',
+            contents: { links: { '"shipping" › "Labels"': '"shipping" › "Labels"' } },
+          },
+          { elementId: 'web', label: 'Storefront' },
+          { elementId: 'db', contents: { links: { '"Shop" › "Jobs"': '"Shop" › "Jobs"' } } },
+          // (One it gives a new name is there already)
+          { elementId: 'api', link: 'diagram:root#web' },
+          { elementId: 'a1', link: '"Orders DB" › "Rates"' },
+        ],
+        connections: [{ link: '"Returns"' }],
+      },
+    });
+    expect(result).not.toHaveProperty('notes');
+  });
+
+  it('out of a new system to nothing there is are left out, or open the diagram, and that’s said', () => {
+    const contents = `### Elements
+
+- [rectangle] "Labels"
+  - link: "Payments"
+- [rectangle] "Rates"
+  - link: "API internals" › "Ledger"
+`;
+    const result = build({ add: [{ name: 'Shipping', kind: 'system', contents }] });
+    expect(result).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [{ contents: { links: { '"API internals" › "Ledger"': 'diagram:api-d' } } }],
+      },
+      notes: [
+        expect.stringMatching(/^A link inside "Shipping" goes to "Payments": no diagram is called/),
+        expect.stringMatching(/there's no "Ledger" on "API internals", so it opens the diagram/),
+      ],
+    });
+  });
+
   it('that go nowhere, or would run script, are refused with what’s wrong', () => {
     const result = build({
       relink: [
@@ -467,7 +530,7 @@ describe('tables in a proposal', () => {
     const ask = (request: Omit<ProposalRequest, 'description'>) => {
       const tables = tablesOn({ ...scene, elements: [...scene.elements, orders] }, 'root');
       const all = { description: 'x', ...request };
-      const result = buildProposal(all, [], undefined, links, () => ({ link: 'https://x.dev/' }), tables); // prettier-ignore
+      const result = buildProposal(all, [], undefined, links, () => () => ({ link: 'https://x.dev/' }), tables); // prettier-ignore
       return result.ok ? result.proposal : result.error;
     };
     const [from, to] = ['orders · type', 'orders · type'];

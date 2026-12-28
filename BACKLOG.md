@@ -284,7 +284,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 **Links on shapes, still to do**:
 
-- **Links inside a new system can't leave it**: what a proposal puts in a new system (`contents`) is Markdown of its own, so a link from in there to another diagram of the map is left out, and said (`contentsOf` in `apps/server/src/services/mapDiff.ts`). A link to something the same proposal adds has to be proposed after it's applied.
+- ~~**Links inside a new system can't leave it**~~: done. A new system's `contents` can link to any diagram or shape of the map, and a proposal's links can go to what it makes itself: those are kept by name and found when it's applied (`madeBy` and `findTarget` in `packages/llm`, `linkTo` in `applyProposal.ts`). A link to what another proposal of the same `propose_map` adds is made if that one is applied first; the review says so.
 
 ### Testing / CI
 

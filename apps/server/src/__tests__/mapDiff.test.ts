@@ -9,6 +9,7 @@ import {
 } from '@mavisdraw/llm';
 import { diffMap, linksOn } from '../services/mapDiff.js';
 import { buildProposal } from '../services/proposalInput.js';
+import { linkResolver } from '../services/proposalLinks.js';
 import { tablesOn } from '../services/proposalTables.js';
 import { arrow, box, diagram, portal, shopScene } from './fixtures/scene.js';
 
@@ -597,16 +598,22 @@ describe('a new system', () => {
     expect(levels).toHaveLength(1);
     const { add, connect } = levels[0].request;
     expect(connect).toEqual([{ from: 'Orders', to: 'Shipping' }]);
-    expect(add).toEqual([{ name: 'Shipping', kind: 'system', contents: expect.any(String) }]);
+    // Its link out of it goes to the map's own Billing
+    const billing = scene.diagrams.find((d) => d.title === 'Billing')!.id;
+    expect(notes).toEqual([]);
+    expect(add).toEqual([
+      {
+        name: 'Shipping',
+        kind: 'system',
+        contents: expect.any(String),
+        links: { '"Billing"': `diagram:${billing}` },
+      },
+    ]);
     const inside: MavisDrawScene = deserializeScene(add![0].contents!);
     expect(indexComponents(inside).map((c) => [c.path.length, c.label])).toEqual([
       [1, 'Labels'],
       [2, 'UPS'],
       [1, 'Carriers'],
-    ]);
-    // A link out of it can't come along, and that's said
-    expect(notes).toEqual([
-      expect.stringContaining('"Labels" inside "Shipping": a proposal can\'t link it'),
     ]);
   });
 
@@ -719,16 +726,118 @@ describe('links', () => {
     expect(links(renamed.replace('› "Invoices"', '› "Bills"')).relink).toEqual([]);
   });
 
-  it('to something this adds are for later, and that’s said', () => {
+  /** The proposal for a level, its links read against the map. */
+  const built = (markdown: string, projectName?: string) => {
+    const { levels, notes } = links(markdown);
+    return levels.map(({ diagramId, request }) => {
+      const result = buildProposal(
+        request,
+        indexComponents(linked).filter((c) => c.diagramId === diagramId),
+        undefined,
+        linksOn(linked, diagramId),
+        linkResolver(linked, diagramId, projectName),
+        tablesOn(linked, diagramId),
+      );
+      if (!result.ok) throw new Error(result.error);
+      return { ...result.proposal, notes: [...notes, ...(result.notes ?? [])] };
+    });
+  };
+
+  it('to something this adds on another level go there by name, and that’s said', () => {
     const edited = LINKED.replace('https://acme.com/orders', '"Billing" › "Refunds"').replace(
       '- [rectangle] "Invoicer"',
       '$&\n- [rectangle] "Refunds"',
     );
-    const { relink, notes } = links(edited);
-    expect(relink).toEqual([]);
-    expect(notes).toEqual([
-      expect.stringContaining(`"Orders" on Checkout: its link goes to "Billing" › "Refunds"`),
+    const [top] = built(edited);
+    expect(top.changes).toEqual([
+      { action: 'modify', elementId: id('Orders'), link: '"Billing" › "Refunds"' },
     ]);
+    expect(top.notes).toEqual([
+      expect.stringMatching(
+        /^"Orders" on Checkout: its link goes to "Billing" › "Refunds", which another of these proposals adds/,
+      ),
+    ]);
+  });
+
+  /** A new system, with one shape on it linked. */
+  const withShipping = (map: string, link: string, more = '') =>
+    map
+      .replace(
+        '- [portal] "Billing" →',
+        '- [portal] "Shipping" → drills into "Shipping inside"\n- [portal] "Billing" →',
+      )
+      .concat(
+        `\n## Shipping inside\n\n### Elements\n\n- [rectangle] "Labels"\n  - link: ${link}\n- [rectangle] "Rates"\n${more}`,
+      );
+  const linksOut = (markdown: string, projectName?: string) => {
+    const [top] = built(markdown, projectName);
+    const change = top.changes.find((c) => c.action === 'add' && c.elementType === 'portal');
+    const contents = change?.action === 'add' ? change.contents! : null!;
+    return { links: contents.links, markdown: contents.markdown, notes: top.notes };
+  };
+
+  it('out of a new system go to the rest of the map, and to what comes with it', () => {
+    // A shape, one that's given another name here, and this diagram itself
+    const orders = `diagram:${linked.rootDiagramId}#${id('Orders')}`;
+    expect(linksOut(withShipping(LINKED, '"Checkout" › "Orders"'))).toMatchObject({
+      links: { '"Checkout" › "Orders"': orders },
+      notes: [],
+    });
+    const renamed = LINKED.replaceAll('"Orders"', '"Order API"');
+    const out = linksOut(withShipping(renamed, '"Checkout" › "Order API"'));
+    expect(out.links).toEqual({ '"Checkout" › "Order API"': orders });
+    expect(linksOut(withShipping(LINKED, '"Checkout"')).links).toEqual({
+      '"Checkout"': `diagram:${linked.rootDiagramId}`,
+    });
+
+    // Something else that's new here: by its name, until it's there
+    const jobs = LINKED.replace('- [rectangle] "Payments"', '- [queue] "Jobs"\n$&');
+    expect(linksOut(withShipping(jobs, '"Checkout" › "Jobs"'))).toMatchObject({
+      links: { '"Checkout" › "Jobs"': '"Checkout" › "Jobs"' },
+      notes: [],
+    });
+    // …and to what's on it, from the diagram it's added to
+    const [top] = built(
+      withShipping(
+        LINKED.replace('https://acme.com/orders', '"Shipping inside" › "Rates"').replace(
+          'https://stripe.com/docs',
+          '"Shipping inside"',
+        ),
+        'https://acme.com/labels',
+      ),
+    );
+    expect(top.notes).toEqual([]);
+    expect(top.changes.filter((c) => c.action === 'modify')).toEqual([
+      { action: 'modify', elementId: id('Orders'), link: '"Shipping" › "Rates"' },
+      { action: 'modify', elementId: expect.any(String), link: '"Shipping"' },
+    ]);
+  });
+
+  it('out of a new system aren’t mixed up with a level of the same title inside it', () => {
+    const inner = '- [portal] "Billing" → drills into "Billing"\n\n### Billing\n\n#### Elements\n\n- [rectangle] "Fees"\n'; // prettier-ignore
+    // (The first section called that is the map's own)
+    const markdown = withShipping(LINKED, '"Billing" › "Invoices"', inner);
+    const { links: out, markdown: contents } = linksOut(markdown);
+    expect(out).toEqual({
+      '"Billing (2)" › "Invoices"': `diagram:${level('Billing')}#${id('Invoices')}`,
+    });
+    expect(contents).toContain('- link: "Billing (2)" › "Invoices"');
+  });
+
+  it('out of a new system to nothing at all are left out, and that’s said', () => {
+    const { links: out, markdown, notes } = linksOut(withShipping(LINKED, '"Nowhere"'));
+    expect(out).toBeUndefined();
+    expect(markdown).not.toContain('link:');
+    // (No diagram is called that: said for the Markdown, by its line)
+    expect(notes).toEqual([]);
+  });
+
+  it('go to the top level by the project’s name too', () => {
+    const read = serializeScene(linked, 'Acme shop');
+    const markdown = withShipping(read, '"Acme shop" › "Orders"');
+    expect(linksOut(markdown, 'Acme shop').links).toEqual({
+      '"Acme shop" › "Orders"': `diagram:${linked.rootDiagramId}#${id('Orders')}`,
+    });
   });
 
   it('out of the part of the map that was read are kept, changed and made', () => {

@@ -1,4 +1,6 @@
-export { readWrittenLink, serializeScene, writtenLink } from './serialize.js';
+export { readWrittenLink, serializeScene, writeTarget, writtenLink } from './serialize.js';
+export { findTarget, shapeCalled, type Targets } from './findTarget.js';
+export { madeBy } from './madeBy.js';
 export {
   getBoundLabel,
   getBoundText,

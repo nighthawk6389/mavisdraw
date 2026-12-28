@@ -7,6 +7,7 @@ import type {
   MavisElement,
   Point,
   PortalElement,
+  ProposedChangeModify,
   ProposedContents,
   ProposedHold,
   RectangleElement,
@@ -14,10 +15,13 @@ import type {
 } from '@mavisdraw/types';
 import {
   deserializeScene,
+  findTarget,
   isNote,
   nameIn,
   nameKey,
+  readWrittenLink,
   relabelled,
+  writeTarget,
   type LabelEdit,
 } from '@mavisdraw/llm';
 import { isTable, tableName, trackNamed, type FormattedText } from '@mavisdraw/math';
@@ -253,9 +257,32 @@ async function applyTo(
     return byLabel.get(nameKey(ref));
   };
 
-  /** A link that opens something (an address, or a diagram that's here still). */
-  const opens = (link: string | null | undefined): link is string =>
-    !!link && !!shownLink(link, useDiagramStore.getState().diagrams, elements);
+  // ── New shapes (built in memory, committed at the end) ──────────
+  const created: MavisElement[] = [];
+  /** What goes inside the systems it makes, on diagrams of their own. */
+  const nested: MavisElement[] = [];
+
+  /**
+   * A link that opens something (an address, or a diagram that's here still):
+   * one written by names goes to what this proposal makes, else to what the
+   * map has by now. Undefined for one that goes nowhere.
+   */
+  const linkTo = (link: string | null | undefined): string | undefined => {
+    if (typeof link !== 'string') return undefined;
+    const { diagrams } = useDiagramStore.getState();
+    const to = readWrittenLink(link);
+    if (!to) return shownLink(link, diagrams, elements) ? link : undefined;
+    const made = new Set(newDiagrams.map((d) => d.id));
+    const others = Array.from(diagrams.values()).filter((d) => !made.has(d.id));
+    const target = findTarget(
+      {
+        diagrams: [...newDiagrams, ...others],
+        elements: [...useElementsStore.getState().elements.values(), ...created, ...nested],
+      },
+      to,
+    );
+    return target?.link;
+  };
 
   // What's new looks like what's there: its text as large, its connectors
   // at right angles where most of them are
@@ -270,14 +297,10 @@ async function applyTo(
     joining.filter((el) => el.routingMode === 'elbow' && !el.autoRoute).length * 2 >
     joining.length;
 
-  // ── New shapes (built in memory, committed at the end) ──────────
-  const created: MavisElement[] = [];
   const newByLabel = new Map<string, MavisElement>();
   const newShapes: MavisElement[] = [];
   /** New tables, with what's to stand in their cells. */
   const newTables: { id: string; held: Held[] }[] = [];
-  /** What goes inside the systems it makes, on diagrams of their own. */
-  const nested: MavisElement[] = [];
   const resolve = (ref: string) => newByLabel.get(nameKey(ref)) ?? resolveExisting(ref);
 
   /** The nested diagram a new system opens into, with what the proposal puts in it. */
@@ -287,7 +310,14 @@ async function applyTo(
     if (typeof contents?.markdown === 'string') {
       // Laid out as importing the same Markdown lays it out, every level
       const { layoutScene } = await import('@mavisdraw/export');
-      const inside = remapImport(layoutScene(deserializeScene(contents.markdown)), child);
+      // (Its links to the rest of the map by their names: what they go to may
+      // not be made yet)
+      const scene = deserializeScene(contents.markdown, writeTarget);
+      const inside = remapImport(layoutScene(scene), child);
+      for (const el of inside.elements) {
+        const goes = el.link === undefined ? undefined : contents.links?.[el.link];
+        if (typeof goes === 'string') el.link = goes;
+      }
       useDiagramStore.setState((prev) => {
         const next = new Map(prev.diagrams);
         for (const d of inside.diagrams) next.set(d.id, d);
@@ -322,7 +352,7 @@ async function applyTo(
     if (type === 'table') {
       const made = tableToAdd(change.table, diagramId, findHeld);
       if (!made) continue;
-      if (opens(change.link)) made.table.link = change.link;
+      if (change.link) made.table.link = change.link;
       created.push(made.table);
       newShapes.push(made.table);
       newByLabel.set(nameKey(change.label), made.table);
@@ -369,7 +399,7 @@ async function applyTo(
       shape.boundElements = [{ id: label.id, type: 'text' }];
       created.push(label);
     }
-    if (opens(change.link)) shape.link = change.link;
+    if (change.link) shape.link = change.link;
     created.push(shape);
     newShapes.push(shape);
     newByLabel.set(nameKey(change.label), shape);
@@ -385,7 +415,11 @@ async function applyTo(
     const inside = target.type === 'portal' && (target as PortalElement).targetDiagramId;
     if (inside && useDiagramStore.getState().diagrams.has(inside)) continue;
     if (target.type !== 'portal' && !PATTERN_SHAPES.has(target.type)) continue;
-    const name = labelOf(target, elements) ?? change.label ?? 'System';
+    // (By its new name, if it's given one too)
+    const renamed = proposal.changes.find(
+      (c) => c.action === 'modify' && c.label && resolveExisting(c.elementId) === target,
+    ) as ProposedChangeModify | undefined;
+    const name = renamed?.label ?? labelOf(target, elements) ?? 'System';
     madeSystems.set(target.id, await openInto(target.id, name, change.contents));
   }
 
@@ -578,6 +612,14 @@ async function applyTo(
     }
   }
 
+  // ── Links, now that all they can go to is made ──────────────────
+  for (const el of [...created, ...nested]) {
+    if (el.link === undefined) continue;
+    const link = linkTo(el.link);
+    if (link) el.link = link;
+    else delete el.link;
+  }
+
   // ── Commit as one undo step ─────────────────────────────────────
   const result: ApplyResult = {
     added: newShapes.length,
@@ -621,7 +663,8 @@ async function applyTo(
       const toCopy = itself ? fromCopy : { ...toNow, boundElements: [...toNow.boundElements] };
       const arrow = connectElements(diagramId, fromCopy, toCopy);
       if (rightAngled || itself) Object.assign(arrow, { routingMode: 'elbow', autoRoute: false });
-      if (opens(conn.link)) arrow.link = conn.link;
+      const link = linkTo(conn.link);
+      if (link) arrow.link = link;
       const atRow = (binding: ConnectorBinding | null, table: MavisElement, row?: string) => {
         const track = row && isTable(table) ? trackNamed(table, row) : null;
         return binding && track ? { ...binding, track } : binding;
@@ -655,8 +698,8 @@ async function applyTo(
           if (MODIFIABLE.has(k)) props[k] = v;
         }
         // What it opens (nothing, for null); one that can't be opened changes nothing
-        if (change.link === null) props.link = undefined;
-        else if (opens(change.link)) props.link = change.link;
+        const link = linkTo(change.link);
+        if (change.link === null || link) props.link = link;
         // Drawn as another shape or pattern (or plain again)
         const asked = change.properties?.stencil;
         const opensInto = madeSystems.get(target.id);

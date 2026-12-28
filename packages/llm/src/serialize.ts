@@ -373,6 +373,10 @@ export function readWrittenLink(written: string): { title: string; shape?: strin
   return title === undefined ? null : { title };
 }
 
+/** …and written that way, from their names. */
+export const writeTarget = (to: { title: string; shape?: string }): string =>
+  `"${oneLine(to.title)}"` + (to.shape === undefined ? '' : ` › "${writtenName(to.shape)}"`);
+
 function getConnections(
   elementId: string,
   connections: LinearElement[],
