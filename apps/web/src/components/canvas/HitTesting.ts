@@ -14,6 +14,7 @@ import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/l
 import {
   ELBOW_OBSTACLE_REACH,
   elbowLane,
+  labelWidth,
   elbowLabelPoint,
   fractionAlongPolyline,
   curveSegments,
@@ -217,6 +218,8 @@ interface ElbowRoute {
   map: Map<string, MavisElement> | undefined;
   start: MavisElement | undefined;
   end: MavisElement | undefined;
+  /** How wide its label was. */
+  label: number;
   near: MavisElement[];
   points: [number, number][];
 }
@@ -270,8 +273,10 @@ export function computeElbowPoints(
   };
   const startShape = live(element.startBinding?.elementId);
   const endShape = live(element.endBinding?.elementId);
+  const label = labelWidth(element, elementsMap);
   const cached = elbowRoutes.get(element);
-  const same = (c: ElbowRoute) => c.start === startShape && c.end === endShape;
+  const same = (c: ElbowRoute) =>
+    c.start === startShape && c.end === endShape && c.label === label;
   // Same map: nothing on the diagram has changed since
   if (cached && cached.map === elementsMap && same(cached)) return cached.points;
 
@@ -310,8 +315,9 @@ export function computeElbowPoints(
     endShape ? boxOf(endShape) : null,
     near.map(boxOf),
     elbowLane(element, start, end, startShape, endShape),
+    label,
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
-  elbowRoutes.set(element, { map: elementsMap, start: startShape, end: endShape, near, points });
+  elbowRoutes.set(element, { map: elementsMap, start: startShape, end: endShape, label, near, points });
   return points;
 }
 

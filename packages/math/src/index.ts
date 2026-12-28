@@ -30,4 +30,4 @@ export * from './tableSort.js';
 export * from './tableEnds.js';
 export * from './tableText.js';
 export * from './links.js';
-export { arrowheadParts, routeEnds, type HeadPart } from './arrowheads.js';
+export { arrowheadParts, headReach, routeEnds, type HeadPart } from './arrowheads.js';

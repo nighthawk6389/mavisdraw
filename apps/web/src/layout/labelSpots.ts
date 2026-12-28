@@ -1,5 +1,5 @@
-import type { LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
-import { segmentCrossesRect } from '@mavisdraw/math';
+import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import { headReach, segmentCrossesRect } from '@mavisdraw/math';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 
 interface Box {
@@ -18,10 +18,26 @@ const meet = (a: Box, b: Box, gap: number) =>
   a.y < b.y + b.height + gap &&
   a.y + a.height + gap > b.y;
 
+/** The part of a route its arrowheads are drawn on: from each end to so far along its first leg. */
+function headsOf(connector: LinearElement, route: Point[]): Array<[Point, Point]> {
+  const { startArrowhead, endArrowhead, strokeWidth } = connector;
+  const along = (tip: Point, next: Point, reach: number): [Point, Point] => {
+    const length = Math.hypot(next.x - tip.x, next.y - tip.y) || 1;
+    const t = Math.min(1, reach / length);
+    return [tip, { x: tip.x + (next.x - tip.x) * t, y: tip.y + (next.y - tip.y) * t }];
+  };
+  const reach = [startArrowhead, endArrowhead].map((head) => headReach(head, strokeWidth));
+  const last = route.length - 1;
+  return [
+    ...(reach[0] ? [along(route[0], route[1], reach[0])] : []),
+    ...(reach[1] ? [along(route[last], route[last - 1], reach[1])] : []),
+  ];
+}
+
 /**
  * Where laid-out connectors' labels go so each can be read as its own: off
- * the shapes, off each other, and off other connectors' lines where there's
- * a spot that is. Returns the `labelPosition` for those that need one (the
+ * the shapes, off each other, off its own arrowheads and other connectors'
+ * lines where there's a spot that is. Returns the `labelPosition` for those that need one (the
  * rest are best where they'd be drawn anyway).
  */
 export function labelSpots(
@@ -53,6 +69,7 @@ export function labelSpots(
   connectors.forEach((connector, i) => {
     const label = labels[i];
     if (!label) return;
+    const heads = headsOf(connector, routes[i]);
     const boxAt = (labelPosition: number | undefined): Box => {
       const at = connectorLabelPoint({ ...connector, labelPosition }, elements);
       const { width, height } = label;
@@ -62,6 +79,7 @@ export function labelSpots(
       let total = 0;
       for (const s of shapes) if (meet(box, s, 4)) total += 100;
       for (const other of placed) if (meet(box, other, 4)) total += 50;
+      for (const [tip, back] of heads) if (segmentCrossesRect(tip, back, box)) total += 20;
       routes.forEach((route, j) => {
         if (j === i) return;
         for (let k = 1; k < route.length; k++) {

@@ -298,6 +298,25 @@ const OBSTACLE_TYPES = new Set<MavisElement['type']>([
 export function isElbowObstacle(el: MavisElement): boolean {
   return !el.isDeleted && OBSTACLE_TYPES.has(el.type) && el.width > 0 && el.height > 0;
 }
+const overlaps = (a: ElbowBox, b: ElbowBox) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** How wide the label on a connector is (0 without one): what `routeElbow` leaves room for. */
+export function labelWidth(
+  connector: LinearElement,
+  elements: ReadonlyMap<string, MavisElement> | undefined,
+): number {
+  for (const { id, type } of connector.boundElements ?? []) {
+    const label = type === 'text' ? elements?.get(id) : undefined;
+    if (label && !label.isDeleted) return label.width;
+  }
+  return 0;
+}
+
+/** Between a connector's label and the shape its line runs beside: an arrowhead's length. */
+const LABEL_GAP = 20;
+const sideOf = ([x, y]: [number, number], box: ElbowBox) =>
+  getConnectionSide(x, y, box.x, box.y, box.width, box.height);
 /** At most this many other shapes are routed around (the nearest ones). */
 const MAX_OBSTACLES = 24;
 
@@ -315,7 +334,9 @@ const MAX_OBSTACLES = 24;
  * the plain route (`calculateElbowRoute`). `lane` (see `elbowLane`): the
  * route is its neighbours', moved that far aside all along, so connectors
  * joining the same two shapes run side by side instead of on top of each
- * other, around other shapes too.
+ * other, around other shapes too. `label`: how wide its label is; a route
+ * that comes back to the side it left (between two rows of a table, or
+ * tables above each other) goes out far enough for it to be beside them.
  */
 export function routeElbow(
   start: [number, number],
@@ -324,14 +345,33 @@ export function routeElbow(
   endBox?: ElbowBox | null,
   obstacles: readonly ElbowBox[] = [],
   lane = 0,
+  label = 0,
 ): [number, number][] {
+  const aside = startBox && endBox && label / 2 + LABEL_GAP - MARGIN;
+  if (aside && aside > 0) {
+    const side = sideOf(start, startBox);
+    // As if the shapes reached that much further, then back to where they do
+    const by = side === 'left' ? -aside : aside;
+    const reaching = ({ x, y, width, height }: ElbowBox): ElbowBox => ({
+      x: x + Math.min(0, by),
+      y,
+      width: width + aside,
+      height,
+    });
+    const boxes = [reaching(startBox), reaching(endBox)];
+    const room = !obstacles.some(
+      (o) =>
+        boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o),
+    );
+    if (room && !isVertical(side) && side === sideOf(end, endBox)) {
+      const [from, to] = [start, end].map(([x, y]): [number, number] => [x + by, y]);
+      const route = routeElbow(from, to, boxes[0], boxes[1], obstacles, lane);
+      return [start, ...route.slice(1, -1), end];
+    }
+  }
   if (lane && startBox && endBox) return laneRoute(start, end, startBox, endBox, obstacles, lane);
-  const startDir = startBox
-    ? getConnectionSide(start[0], start[1], startBox.x, startBox.y, startBox.width, startBox.height)
-    : null;
-  const endDir = endBox
-    ? getConnectionSide(end[0], end[1], endBox.x, endBox.y, endBox.width, endBox.height)
-    : null;
+  const startDir = startBox ? sideOf(start, startBox) : null;
+  const endDir = endBox ? sideOf(end, endBox) : null;
   const joined = [startBox, endBox].filter((b): b is ElbowBox => !!b);
   const from = startDir ? departPoint(start, startDir) : start;
   const to = endDir ? departPoint(end, endDir) : end;
@@ -361,14 +401,7 @@ function laneRoute(
   obstacles: readonly ElbowBox[],
   lane: number,
 ): [number, number][] {
-  const side = getConnectionSide(
-    start[0],
-    start[1],
-    startBox.x,
-    startBox.y,
-    startBox.width,
-    startBox.height,
-  );
+  const side = sideOf(start, startBox);
   // Lanes are spread along the sides: across for top and bottom, down for left and right
   const along: [number, number] = isVertical(side) ? [1, 0] : [0, 1];
   const middle = (p: [number, number]): [number, number] => [
@@ -479,8 +512,6 @@ function obstaclesInTheWay(
   const pad = MARGIN - 1;
   const holds = (b: ElbowBox, x: number, y: number, by = pad) =>
     x > b.x - by && x < b.x + b.width + by && y > b.y - by && y < b.y + b.height + by;
-  const overlaps = (a: ElbowBox, b: ElbowBox) =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near: Array<{ box: ElbowBox; d: number }> = [];

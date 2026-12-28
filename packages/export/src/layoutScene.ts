@@ -354,7 +354,8 @@ function layoutLevel(
     // (A table that one of them is in a cell of is no obstacle)
     const around = new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
     const others = nodes.filter((n) => !around.has(n.id));
-    return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
+    const label = labelOf(a.id)?.width;
+    return routeElbow(start, end, from, to, others, 0, label).map(([x, y]) => ({ x, y }));
   });
 
   arrows.forEach((a, i) => {

@@ -115,6 +115,13 @@ export function arrowheadParts(
   }
 }
 
+/** How far back along its line an arrowhead reaches from the tip. */
+export function headReach(kind: Arrowhead | string | null | undefined, strokeWidth: number) {
+  const size = Math.max(10, strokeWidth * 4);
+  if (!kind || kind === 'none') return 0;
+  return kind === 'arrow' || kind === 'triangle' ? size : size * 1.75;
+}
+
 /** Where a drawn route's two ends are, and the way the line arrives at each. */
 export function routeEnds(
   route: ReadonlyArray<readonly [number, number]>,

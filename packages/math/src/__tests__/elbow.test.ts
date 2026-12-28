@@ -4,6 +4,7 @@ import {
   calculateElbowRoute,
   facingSides,
   openSides,
+  routeElbow,
   sideMidpoint,
 } from '../elbow';
 
@@ -207,5 +208,40 @@ describe('openSides', () => {
     expect(openSides(a, below, [box(30, 38, 40, 21)])).toEqual(['bottom', 'top']);
     // An end that isn't at a shape has no sides to choose from
     expect(openSides(a, box(50, 300, 0, 0), [box(0, 270, 100, 20)])).toEqual(['bottom', 'top']);
+  });
+});
+
+describe('a route back to the side it left', () => {
+  const upper = { x: 0, y: 0, width: 200, height: 100 };
+  const lower = { x: 40, y: 200, width: 160, height: 100 };
+  const out = (route: [number, number][]) => Math.max(...route.map(([x]) => x)) - 200;
+
+  it('goes out far enough for its label to be beside the shapes', () => {
+    const between = (label?: number) =>
+      routeElbow([200, 50], [200, 250], upper, lower, [], 0, label);
+    expect(out(between())).toBe(20);
+    // A short one fits as it is; for a long one it's half of it and an arrowhead
+    expect(out(between(0))).toBe(20);
+    expect(out(between(120))).toBe(80);
+    expect(between(120)).toEqual([
+      [200, 50],
+      [280, 50],
+      [280, 250],
+      [200, 250],
+    ]);
+    const own = routeElbow([0, 30], [0, 70], upper, upper, [], 0, 120);
+    expect(own[0]).toEqual([0, 30]);
+    expect(own[1]).toEqual([-80, 30]);
+    expect(own.at(-1)).toEqual([0, 70]);
+  });
+
+  it('stays close when there’s something there, and above and below', () => {
+    const beside = { x: 230, y: 100, width: 100, height: 60 };
+    const route = routeElbow([200, 50], [200, 250], upper, lower, [beside], 0, 120);
+    expect(route).toEqual(routeElbow([200, 50], [200, 250], upper, lower, [beside]));
+    const under = [[60, 100] as [number, number], [140, 100] as [number, number]] as const;
+    expect(routeElbow(under[0], under[1], upper, upper, [], 0, 120)).toEqual(
+      routeElbow(under[0], under[1], upper, upper),
+    );
   });
 });
