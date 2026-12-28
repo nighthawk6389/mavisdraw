@@ -17,9 +17,10 @@ import {
   writtenAreas,
 } from '@mavisdraw/math';
 import { labelHtml, readLabelHtml } from '@mavisdraw/compat/html';
+import { cellGrid, lookOfCell, type ReadLook } from '@mavisdraw/compat/html-table';
 import { toast } from '../stores/toastStore';
 import type { PickedCells } from './cells';
-import { lookAttributes, lookOfCell, ownLook, sheetStyles, type ReadLook } from './cellLooks';
+import { lookAttributes, ownLook, sheetStyles } from './cellLooks';
 import { pastedText } from './pastedText';
 
 /** A cell from the clipboard: `over` how many rows and columns, when it was merged. */
@@ -140,27 +141,14 @@ function tableIn(html: string, least: number): Cells | null {
   const table = doc.querySelector('table');
   const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, '');
   if (!table || words(doc.body) !== words(table)) return null;
-  const rows: Cells = [];
-  Array.from(table.rows).forEach((tr, r) => {
-    const row = (rows[r] ??= []);
-    for (const td of Array.from(tr.cells)) {
-      // A cell over several: its words in the first, the others are part of it
-      let c = 0;
-      while (row[c]) c += 1;
-      const cell = pastedCell(td, sheet);
-      const [down, across] = [Math.min(td.rowSpan, 200), Math.min(td.colSpan, 200)];
-      for (let i = 0; i < Math.max(1, down); i++) {
-        for (let j = 0; j < Math.max(1, across); j++) {
-          const first = i === 0 && j === 0;
-          const over = first && down * across > 1 ? { over: [down, across] as const } : {};
-          (rows[r + i] ??= [])[c + j] = first ? ({ ...cell, ...over } as PastedCell) : { text: '' };
-        }
-      }
-    }
-  });
   // (One cell is a page's way of laying itself out, or just words)
   if (table.querySelectorAll('td, th').length < least) return null;
-  return rows.slice(0, table.rows.length).map((row) => Array.from(row, (c) => c ?? { text: '' }));
+  return cellGrid(table).map((row) =>
+    row.map((cell): PastedCell => {
+      if (!cell) return { text: '' };
+      return { ...pastedCell(cell.td, sheet), ...(cell.over ? { over: cell.over } : {}) };
+    }),
+  );
 }
 
 function pastedCell(

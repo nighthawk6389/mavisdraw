@@ -4169,6 +4169,8 @@ var TABLE = {
   maxCells: 2e3,
   maxColumns: 200
 };
+var COMPACT = { padX: 6, padY: 3, row: 24, minRow: 18 };
+var cellSpace = (table) => table.compact ? COMPACT : TABLE;
 var isTable = (el) => el?.type === "table";
 var cellKey = (row, column) => `${row}:${column}`;
 var trackField = (axis) => axis === "row" ? "rows" : "columns";
@@ -4522,7 +4524,7 @@ function mergeAreas(table, areas) {
 }
 function resizeTracks(table, axis, ids, size) {
   const field = trackField(axis);
-  const to = Math.max(axis === "row" ? TABLE.minRow : TABLE.minColumn, size);
+  const to = Math.max(axis === "row" ? cellSpace(table).minRow : TABLE.minColumn, size);
   const tracks = { ...table[field] };
   for (const id of ids) {
     if (tracks[id]) {
@@ -4611,11 +4613,12 @@ function cellText(table, at) {
   if (!box)
     return null;
   const content = table.cells?.[cellKey(cell.row, cell.column)] ?? {};
+  const { padX, padY } = cellSpace(table);
   const place2 = placedOn(table, {
-    x: box.x + TABLE.padX,
-    y: box.y + TABLE.padY,
-    width: Math.max(1, box.width - 2 * TABLE.padX),
-    height: Math.max(1, box.height - 2 * TABLE.padY)
+    x: box.x + padX,
+    y: box.y + padY,
+    width: Math.max(1, box.width - 2 * padX),
+    height: Math.max(1, box.height - 2 * padY)
   });
   const text = {
     id,
@@ -7357,26 +7360,27 @@ function labelBox(el) {
 }
 function fittedTable(table) {
   const { rows, columns } = tableLayout(table);
+  const { padX, padY, row: usual } = cellSpace(table);
   const texts = writtenCells({ ...table });
   const merged2 = mergedCells(table);
   const over = (cell) => merged2.get(cellKey(cell.row, cell.column)) ?? { rows: [cell.row], columns: [cell.column] };
   const widths = new Map(
     columns.map(({ id }) => {
       const longest = texts.filter(({ cell }) => cell.column === id && over(cell).columns.length === 1).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
-      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + TABLE.padX * 2;
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + padX * 2;
       return [id, Math.min(320, Math.max(80, wide))];
     })
   );
   const sum = (ids, sizes) => ids.reduce((all, id) => all + sizes.get(id), 0);
-  const heights = new Map(rows.map(({ id }) => [id, TABLE.row]));
+  const heights = new Map(rows.map(({ id }) => [id, usual]));
   const needs = texts.map(({ cell, text }) => {
     const area = over(cell);
     const lines = wrappedLines(
       text.text,
-      sum(area.columns, widths) - TABLE.padX * 2,
+      sum(area.columns, widths) - padX * 2,
       text.fontSize
     );
-    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + TABLE.padY * 2 };
+    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + padY * 2 };
   });
   for (const { rows: ids, height: height2 } of needs.sort((a, b) => a.rows.length - b.rows.length)) {
     const last = ids[ids.length - 1];
@@ -7571,7 +7575,7 @@ function putInCells(cells, byId) {
       const said = text?.text.trim() ? text : null;
       if (said) {
         const lines = wrappedLines(said.text, said.width, said.fontSize);
-        words.set(key, lines * said.fontSize * said.lineHeight + TABLE.padY);
+        words.set(key, lines * said.fontSize * said.lineHeight + cellSpace(table).padY);
         const top = { [key]: { verticalAlign: "top" } };
         table = { ...table, ...changeCells(table, top) };
       }

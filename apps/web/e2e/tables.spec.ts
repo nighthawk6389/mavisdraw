@@ -695,6 +695,52 @@ test.describe('Tables', () => {
     expect(saved.replace(/\r\n/g, '|')).toBe('\uFEFFPart,Qty|Nut,9|Nut,9|Cog,35|Bolt,120|');
   });
 
+  test('entities from draw.io are tables, joined at their rows, and nothing is covered', async ({
+    page,
+  }) => {
+    const entity = (id: string, name: string, keys: string[], y: number) => {
+      const rows = keys.map(
+        (key) => `<tr><td>${key === 'id' ? 'PK' : ''}</td><td>${key}</td></tr>`,
+      );
+      const label = `<div style="width:100%;background:#e4e4e4">${name}</div><table style="width:100%">${rows.join('')}</table>`;
+      const value = label.replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return (
+        `<mxCell id="${id}" value="${value}" style="html=1;align=left;verticalAlign=top;overflow=fill;" vertex="1" parent="1">` +
+        `<mxGeometry x="40" y="${y}" width="160" height="70" as="geometry"/></mxCell>`
+      );
+    };
+    const file =
+      '<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+      entity('a', 'Order', ['id', 'customer_id', 'placed_at', 'total', 'currency'], 40) +
+      entity('b', 'Customer', ['id', 'name'], 120) +
+      '<mxCell id="e" style="exitX=1;exitY=0.4;entryX=1;entryY=0.4;edgeStyle=entityRelationEdgeStyle;" edge="1" parent="1" source="a" target="b"/>' +
+      '</root></mxGraphModel></diagram></mxfile>';
+    await page.locator('#import-file-input').setInputFiles({
+      name: 'er.drawio',
+      mimeType: 'application/xml',
+      buffer: Buffer.from(file),
+    });
+    await expect(page.getByTestId('toast')).toContainText('Imported 2 shapes');
+    const [order, customer] = await tables(page);
+    expect(await words(page, order)).toEqual([
+      ['Order', ''],
+      ['PK', 'id'],
+      ['', 'customer_id'],
+      ['', 'placed_at'],
+      ['', 'total'],
+      ['', 'currency'],
+    ]);
+    expect(await words(page, customer)).toEqual([
+      ['Customer', ''],
+      ['PK', 'id'],
+      ['', 'name'],
+    ]);
+    // More rows than its box had room for: what's below it went down
+    expect(order.height).toBeGreaterThan(100);
+    expect(customer.y).toBeGreaterThan(order.y + order.height);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/entities.png` });
+  });
+
   test('cells keep their colours from Excel, and between tables here', async ({ page }) => {
     // As Excel has it: by class, with a picture of the cells beside them
     await page.mouse.move(...(await at(page, 520, 320)));

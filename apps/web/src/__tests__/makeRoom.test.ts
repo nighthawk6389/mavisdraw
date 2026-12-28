@@ -4,6 +4,7 @@ import { withCellSize, tableLayout } from '@mavisdraw/math';
 import { makingRoom } from '../editor/makeRoom';
 import { newNote } from '../editor/notes';
 import { tableOf } from '../editor/cellPaste';
+import { withFittedTables } from '../stores/cellShapes';
 import { useElementsStore } from '../stores/elementsStore';
 
 /** What's around a table that grows keeps its distance. */
@@ -62,5 +63,22 @@ describe('a table that grows', () => {
     grow(0, 100);
     expect(get('inside').y).toBe(5);
     expect(get('below').y).toBe(height + 300);
+  });
+});
+
+describe('a table read from a file', () => {
+  it('makes room for its words, and so does what’s below it', () => {
+    const { rows } = tableLayout(table());
+    const low = Object.fromEntries(rows.map((r) => [r.id, { ...table().rows[r.id], size: 10, min: 10 }])); // prettier-ignore
+    const flat = { ...table(), rows: low, height: 20 };
+    put('below', 10, 30);
+    put('far', 900, 30);
+    const label = { ...get('below'), id: 'label', type: 'text', containerId: 'below' };
+    const read = withFittedTables([flat, get('below'), label as MavisElement, get('far')]);
+    const [now, below, words, far] = read;
+    expect(now.height).toBeGreaterThan(50);
+    expect(below.y).toBeCloseTo(30 + now.height - 20);
+    expect(words.y).toBe(below.y);
+    expect(far).toBe(get('far'));
   });
 });

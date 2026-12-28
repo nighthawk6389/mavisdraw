@@ -28,6 +28,7 @@ import {
   mapStrokeStyle,
   mapRoundness,
 } from './mapping';
+import { htmlTableIn, pinToRow } from './htmlTables';
 import { patternOf, quarterTurned } from './pattern';
 import {
   drawioTableLook,
@@ -35,9 +36,13 @@ import {
   partCells,
   readDrawioTable,
   spotOnTable,
+  tableOfLines,
   type DrawioTable,
   type ReadCell,
 } from './tables';
+
+/** The size draw.io writes a shape's words in, and an edge's, when they don't say. */
+const FONT_SIZE = { shape: 12, edge: 11 };
 
 let idCounter = 0;
 function generateId(): string {
@@ -277,6 +282,13 @@ function convertDrawioFile(file: DrawioFile): {
         idMap.set(part.id, idMap.get(table.id)!);
       }
     }
+    // One written in a box's label is one of ours too
+    const written = new Map(
+      dioDiag.cells.flatMap((cell) => {
+        const table = isContainer(cell) ? null : htmlTableIn(cell, readTableCell);
+        return table ? [[cell.id, table] as const] : [];
+      }),
+    );
     const joined = new Set(dioDiag.cells.flatMap((c) => (c.edge ? [c.source, c.target] : [])));
 
     // Convert cells to elements
@@ -324,12 +336,30 @@ function convertDrawioFile(file: DrawioFile): {
         continue;
       }
 
+      const inLabel = written.get(cell.id);
+      // (One of draw.io's texts is a box here: a table has lines of its own)
+      const asBox = { ...cell, style: cell.style.replace(/^text;/, '') };
+      const box = inLabel && convertCell(asBox, newId, diagramId, idMap, byId);
+      if (inLabel && box) {
+        const { roundness: _roundness, ...rest } = box as RectangleElement;
+        const table = tableOfLines(inLabel, { ...rest, ...inLabel.look });
+        const link = linkOf(cell.link, i);
+        allElements.push(link ? { ...table, link } : table);
+        continue;
+      }
+
       // A group is drawn as nothing itself
       if (!cell.value && parseDrawioStyle(cell.style).get('_shape') === 'group') continue;
 
       const element = convertCell(cell, newId, diagramId, idMap, byId);
       if (element) {
-        if (cell.edge) pinToTables(element as LinearElement, cell, tableOfPart, tracks, byId);
+        if (cell.edge) {
+          const connector = element as LinearElement;
+          pinToTables(connector, cell, tableOfPart, tracks, byId);
+          const [from, to] = [written.get(cell.source ?? ''), written.get(cell.target ?? '')];
+          if (from) pinToRow(connector, 'startBinding', from);
+          if (to) pinToRow(connector, 'endBinding', to);
+        }
         const link = linkOf(cell.link, i);
         if (link) element.link = link;
         // A container is a frame, unless connectors run to it (they can't to a frame)
@@ -529,7 +559,7 @@ function pointOnEdge(edge: DrawioCell, geo: DrawioGeometry, byId: Map<string, Dr
 function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY): TextElement {
   const style = parseDrawioStyle(cell.style);
   const label = cellLabel(cell);
-  const fontSize = parseInt(style.get('fontSize') || '14', 10) || 14;
+  const { fontSize } = labelLook(style, FONT_SIZE.edge);
   const lines = label.text.split('\n');
   const width = Math.max(20, ...lines.map((l) => l.length * fontSize * 0.6));
   const height = lines.length * fontSize * 1.25;
@@ -544,7 +574,7 @@ function edgeLabelText(cell: DrawioCell, diagramId: string, id: string, at: XY):
     angle: 0,
     opacity: 100,
     strokeColor: '#000000',
-    ...labelLook(style),
+    ...labelLook(style, FONT_SIZE.edge),
     backgroundColor: 'transparent',
     fillStyle: 'none',
     strokeWidth: 1,
@@ -699,8 +729,7 @@ function convertCell(
         ...cellLabel(cell),
         ...labelLook(style),
         ...(style.get('whiteSpace') === 'wrap' ? { autoResize: false } : {}),
-        textAlign: (style.get('align') as 'left' | 'center' | 'right') || 'center',
-        verticalAlign: (style.get('verticalAlign') as 'top' | 'middle' | 'bottom') || 'middle',
+        ...labelPlace(cell),
         containerId: null,
         lineHeight: 1.25,
       } as TextElement;
@@ -811,10 +840,11 @@ function fontOf(name: string | undefined): FontFamily {
 /** How a cell's words look: their size, font and colour (the usual one when it doesn't say). */
 function labelLook(
   style: Map<string, string>,
+  usual = FONT_SIZE.shape,
 ): Pick<TextElement, 'fontSize' | 'fontFamily'> & { strokeColor?: string } {
   const color = style.get('fontColor') ?? '';
   return {
-    fontSize: parseFloat(style.get('fontSize') ?? '') || 14,
+    fontSize: parseFloat(style.get('fontSize') ?? '') || usual,
     fontFamily: fontOf(style.get('fontFamily')),
     ...(/^#[0-9a-f]{6}$/i.test(color) ? { strokeColor: color } : {}),
   };
@@ -823,8 +853,10 @@ function labelLook(
 /** Where in its shape a label is written. */
 function labelPlace(cell: DrawioCell): Pick<TextElement, 'textAlign' | 'verticalAlign'> {
   const style = parseDrawioStyle(cell.style);
-  const across = style.get('align');
-  const down = style.get('verticalAlign');
+  // (Its texts start at their top left; what's in other shapes is in the middle)
+  const text = style.get('_shape') === 'text';
+  const across = style.get('align') ?? (text ? 'left' : 'center');
+  const down = style.get('verticalAlign') ?? (text ? 'top' : 'middle');
   return {
     textAlign: across === 'left' || across === 'right' ? across : 'center',
     // A container's title is along its top, clear of what's in it

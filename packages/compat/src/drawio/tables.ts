@@ -147,7 +147,7 @@ export function spotOnTable(
 }
 
 const columnId = (i: number) => `c${i}`;
-const rowId = (i: number) => `r${i}`;
+export const rowId = (i: number) => `r${i}`;
 
 type Look = Partial<Omit<TableCell, 'text' | 'runs'>>;
 
@@ -157,7 +157,20 @@ export interface ReadCell extends TableCell {
 }
 
 /** A cell as it's put in our table: `over` how many rows and columns, when it's merged. */
-type Line = ReadCell & { over?: [number, number] };
+export type LineCell = ReadCell & { over?: [number, number] };
+
+/** A table's rows as they're read, and how wide its columns are. */
+export interface ReadLines {
+  widths: number[];
+  /** As many cells as there are columns. `titles`: known to be some, however they look. */
+  lines: { height: number; cells: LineCell[]; titles?: boolean }[];
+  angle: number;
+}
+
+type TableBase = Omit<
+  TableElement,
+  'type' | 'rows' | 'columns' | 'cells' | 'fontSize' | 'fontFamily'
+>;
 
 const hex = (color: string | undefined) =>
   color && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
@@ -197,7 +210,7 @@ function linesDrawn(style: Map<string, string>, rows: DrawioTable['rows']): Tabl
 /** A draw.io table as one of ours. `read` says what a cell says and how it looks. */
 export function readDrawioTable(
   { table, rows, angle }: DrawioTable,
-  base: Omit<TableElement, 'type' | 'rows' | 'columns' | 'cells' | 'fontSize' | 'fontFamily'>,
+  base: TableBase,
   read: (cell: DrawioCell) => ReadCell,
 ): TableElement {
   // (A row can have more cells than the first: later rows of a table edited by hand)
@@ -217,10 +230,10 @@ export function readDrawioTable(
     return own.find((w) => w > 0) ?? TABLE.column;
   });
   const blank: ReadCell = { text: '', fill: null };
-  const lines: { height: number; cells: Line[] }[] = rows.map(({ row, cells }) => {
+  const lines: ReadLines['lines'] = rows.map(({ row, cells }) => {
     // (A cell with no colour shows its row's)
     const behind = hex(parseDrawioStyle(row.style).get('fillColor')) ?? null;
-    const own = cells.map((cell): Line => {
+    const own = cells.map((cell): LineCell => {
       const said = read(cell);
       const over = spans(cell);
       const merged = over[0] * over[1] > 1 ? { over } : {};
@@ -233,19 +246,28 @@ export function readDrawioTable(
   });
   // Its title, along the top: a row of its own, all of it one cell
   const title = read(table);
-  const titled = title.text.trim() !== '';
-  if (titled) {
+  if (title.text.trim() !== '') {
     const fill = hex(parseDrawioStyle(table.style).get('fillColor')) ?? null;
     const height = Number(parseDrawioStyle(table.style).get('startSize')) || TABLE.row;
     lines.unshift({
       height,
-      cells: widths.map((_, i): Line =>
+      titles: true,
+      cells: widths.map((_, i): LineCell =>
         i === 0
           ? { ...title, fill, ...(columnCount > 1 ? { over: [1, columnCount] } : {}) }
           : blank,
       ),
     });
   }
+  return tableOfLines({ widths, lines, angle }, base);
+}
+
+/**
+ * A table of these rows. Which of them are titles is seen from how they look,
+ * as is whether every other one is on a tint.
+ */
+export function tableOfLines({ widths, lines, angle }: ReadLines, base: TableBase): TableElement {
+  const columnCount = widths.length;
   // What a merged cell is over is only it (draw.io keeps what those said before)
   lines.forEach((line, r) =>
     line.cells.forEach(({ over: [down, across] = [1, 1], fill }, c) => {
@@ -272,7 +294,8 @@ export function readDrawioTable(
     );
   };
   const column = (i: number) => lines.map((l) => l.cells[i]);
-  let topTitles = titled ? 1 : 0;
+  const said = lines.findIndex((line) => !line.titles);
+  let topTitles = said < 0 ? lines.length : said;
   const isTitles = (r: number) =>
     titles(
       lines[r].cells,
@@ -306,6 +329,13 @@ export function readDrawioTable(
     ),
     cells: {},
   };
+  // Closer together than words in ours are: compact
+  const tight = lines.some(({ height, cells }) =>
+    cells.some(({ text, fontSize = made.fontSize }) => {
+      return text.trim() && fontSize * TABLE.lineHeight + TABLE.padY * 2 > height + 1;
+    }),
+  );
+  if (tight) made.compact = true;
   // Every other row on the tint ours have (but for cells in a colour of their own)
   const striped = { ...made, striped: true };
   const asStriped = lines.slice(topTitles).every((line, i) => {

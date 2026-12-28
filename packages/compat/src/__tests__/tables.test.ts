@@ -4,10 +4,13 @@ import type { Diagram, LinearElement, MavisElement, TableElement } from '@mavisd
 import {
   cellBox,
   cellFill,
+  cellKey,
+  firstCell,
   hasHeader,
   onCanvas,
   placedOn,
   shapesInCells,
+  spacedTable,
   tableLayout,
   tableWords,
   textRuns,
@@ -455,6 +458,129 @@ describe('tables in draw.io files', () => {
       <mxCell id="s" value="Call" style="rounded=1;" vertex="1" parent="c"><mxGeometry x="20" y="20" width="80" height="40" as="geometry"/></mxCell>`);
     expect(tableIn(got)).toBeUndefined();
     expect(got.some((el) => el.type === 'text' && el.text === 'Call')).toBe(true);
+  });
+});
+
+describe('tables written in the label of a draw.io box', () => {
+  const box = (label: string, style: string, size = [180, 90], id = 't') =>
+    `<mxCell id="${id}" value="${label.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" style="${style}" vertex="1" parent="1"><mxGeometry x="40" y="60" width="${size[0]}" height="${size[1]}" as="geometry"/></mxCell>`;
+  const entity = box(
+    '<div style="box-sizing:border-box;width:100%;background:#e4e4e4;padding:2px;">Order</div>' +
+      '<table style="width:100%;font-size:1em;" cellpadding="2" cellspacing="0">' +
+      '<tr><td>PK</td><td><b>id</b></td></tr>' +
+      '<tr><td>FK</td><td><font color="#cc0000">customer_id</font></td></tr>' +
+      '<tr><td></td><td>placed_at</td></tr></table>',
+    'verticalAlign=top;align=left;overflow=fill;html=1;whiteSpace=wrap;fillColor=#dae8fc;',
+  );
+  const words = (t: TableElement) => tableWords(t).map((row) => row.join('|'));
+  const alone = (label: string, style = 'html=1;whiteSpace=wrap;', size?: [number, number]) =>
+    drawio(box(label, style, size)).elements;
+
+  it('come in as tables: an entity, its name along the top', () => {
+    const got = tableIn(drawio(entity).elements);
+    expect(got).toMatchObject({ x: 40, y: 60, width: 180, height: 90, fontSize: 12 });
+    expect(got).toMatchObject({ strokeColor: '#000000', strokeWidth: 1, lines: 'outline' });
+    expect(got.backgroundColor).toBe('#dae8fc');
+    expect(words(got)[0]).toContain('Order');
+    expect(words(got).slice(1)).toEqual(['PK|id', 'FK|customer_id', '|placed_at']);
+    const { rows, columns } = tableLayout(got);
+    expect(rows.map((r) => r.header)).toEqual([true, false, false, false]);
+    expect(firstCell(got, { row: rows[0].id, column: columns[1].id }).column).toBe(columns[0].id);
+    expect(cellFill(got, { row: rows[0].id, column: columns[0].id })).toBe('#e4e4e4');
+    expect(got.cells[cellKey(rows[1].id, columns[1].id)].runs).toEqual([
+      { text: 'id', bold: true },
+    ]);
+    // (Its keys take no more room than they need, but don't break)
+    expect(columns[0].size).toBeGreaterThan(30);
+    expect(columns[0].size).toBeLessThan(columns[1].size / 2);
+    // Closer together than words in ours usually are
+    expect(got.compact).toBe(true);
+  });
+
+  it('have the connectors pinned beside their rows at those rows', () => {
+    const edge = (exit: string) =>
+      `<mxCell id="e" style="edgeStyle=entityRelationEdgeStyle;${exit}" edge="1" parent="1" source="t" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>`;
+    const other = box('Customer', 'html=1;', [100, 60], 'b');
+    const start = (exit: string) =>
+      (
+        drawio(edge(exit) + entity + other).elements.find(
+          (el) => el.type === 'arrow',
+        ) as LinearElement
+      ).startBinding;
+    // The rows are at its top there: the third is 0.4–0.6 down, not in its last quarter
+    expect(start('exitX=1;exitY=0.5;')?.track).toEqual({ axis: 'row', id: 'r2', along: 0.5 });
+    expect(start('exitX=0;exitY=0.1;')).toMatchObject({ anchor: [0, 0.125], track: { id: 'r0' } });
+    expect(start('exitX=0.3;exitY=1;')?.track).toBeUndefined();
+    expect(start('')?.track).toBeUndefined();
+    const arrow = drawio(edge('') + entity + other).elements.find((el) => el.type === 'arrow');
+    expect((arrow as LinearElement).routingMode).toBe('elbow');
+  });
+
+  it('keep their colours, titles, lines and merged cells', () => {
+    const [got] = alone(
+      '<table border="1" style="width:100%;height:100%;">' +
+        '<tr style="background-color:#A7C942;color:#ffffff;"><th align="left">One</th><th>Two</th></tr>' +
+        '<tr><td colspan="2" style="text-align:right">both</td></tr>' +
+        '<tr><td rowspan="2">tall</td><td>a</td></tr><tr><td bgcolor="#ffe6cc"><i>b</i></td></tr></table>',
+      'text;html=1;strokeColor=#c0c0c0;fillColor=none;overflow=fill;link=x;',
+      [200, 160],
+    ) as [TableElement];
+    expect(got).toMatchObject({ type: 'table', strokeColor: '#c0c0c0', fillStyle: 'none' });
+    expect(got.lines).toBeUndefined();
+    expect(got.compact).toBeUndefined();
+    const at = (r: number, c: number) => got.cells[`r${r}:c${c}`];
+    expect(at(0, 0)).toMatchObject({ backgroundColor: '#a7c942', strokeColor: '#ffffff' });
+    expect([at(0, 0).textAlign, at(0, 1).textAlign]).toEqual([undefined, 'center']);
+    expect(at(0, 1).runs).toEqual([{ text: 'Two', bold: true }]);
+    expect(got.rows.r0.header).toBe(true);
+    expect(at(1, 0)).toMatchObject({ text: 'both', textAlign: 'right', to: 'r1:c1' });
+    expect(at(2, 0)).toMatchObject({ text: 'tall', to: 'r3:c0' });
+    expect(at(3, 1)).toMatchObject({ backgroundColor: '#ffe6cc' });
+    expect(tableLayout(got).rows.map((r) => r.size)).toEqual([40, 40, 40, 40]);
+  });
+
+  it('say their words where the box has them, and turn with it', () => {
+    const plain = '<table><tr><td>one</td><td>two</td></tr></table>';
+    const [middle] = alone(plain, 'rounded=1;html=1;rotation=90;') as [TableElement];
+    expect(middle.cells['r0:c0'].textAlign).toBe('center');
+    expect(middle.angle).toBeCloseTo(Math.PI / 2);
+    // (One of draw.io's texts starts at the left)
+    const [text] = alone(plain, 'text;html=1;') as [TableElement];
+    expect(text.cells['r0:c0'].textAlign).toBeUndefined();
+    expect(text).toMatchObject({ lines: 'none', fillStyle: 'none' });
+  });
+
+  it.each([
+    ['one cell', '<table><tr><td>just words</td></tr></table>', 'html=1;'],
+    ['words below', '<table><tr><td>a</td><td>b</td></tr></table>and more', 'html=1;'],
+    ['a picture', '<table><tr><td><img src="x.png"></td><td>b</td></tr></table>', 'html=1;'],
+    ['two tables', '<table><tr><td>a</td><td>b</td></tr></table>'.repeat(2), 'html=1;'],
+    ['a shape of its own', '<table><tr><td>a</td><td>b</td></tr></table>', 'ellipse;html=1;'],
+    ['not HTML', '<table><tr><td>a</td><td>b</td></tr></table>', 'rounded=0;'],
+  ])('stay a label: %s', (_, label, style) => {
+    const got = alone(label, style);
+    expect(got.map((el) => el.type)).toEqual([
+      style.includes('ellipse') ? 'ellipse' : 'rectangle',
+      'text',
+    ]);
+  });
+
+  it('draw words as draw.io does when a cell doesn’t say how', () => {
+    const got = drawio(
+      box('Box', 'html=1;', [100, 60], 'a') + box('Note', 'text;html=1;', [100, 60], 'b'),
+    ).elements;
+    const [shape, label, text] = got;
+    expect(shape.strokeWidth).toBe(1);
+    expect(label).toMatchObject({ fontSize: 12, textAlign: 'center', verticalAlign: 'middle' });
+    expect(text).toMatchObject({ fontSize: 12, textAlign: 'left', verticalAlign: 'top' });
+  });
+
+  it('are compact again when a compact one comes back', () => {
+    const small = { ...table, ...spacedTable(table, true) } as TableElement;
+    const out = exportToDrawio([diagram], new Map([['d', [small]]]));
+    expect(out).toContain('spacingLeft=6');
+    const got = tableIn(importFromDrawio(out).elements);
+    expect([got.compact, got.height]).toEqual([true, small.height]);
   });
 });
 

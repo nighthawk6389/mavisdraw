@@ -80,12 +80,11 @@ export function inferElementType(style: Map<string, string>, isEdge: boolean): E
  * Map draw.io edge style to MavisDraw RoutingMode.
  */
 export function inferRoutingMode(style: Map<string, string>): RoutingMode {
-  const edgeStyle = style.get('edgeStyle') || '';
-  if (
-    edgeStyle === 'orthogonalEdgeStyle' ||
-    edgeStyle === 'elbowEdgeStyle'
-  ) {
-    return 'elbow';
+  // (Every one of its styles runs at right angles, or close: an entity's
+  // leaves and arrives level, with a slant between)
+  const edgeStyle = style.get('edgeStyle') || 'none';
+  if (edgeStyle !== 'none' && edgeStyle !== 'isometricEdgeStyle') {
+    return style.get('curved') === '1' ? 'curved' : 'elbow';
   }
   if (style.get('curved') === '1') {
     return 'curved';
@@ -184,12 +183,10 @@ export function mapColors(style: Map<string, string>): {
   };
 }
 
-/**
- * Extract stroke width from draw.io style.
- */
+/** How thick its lines are: 1 where draw.io doesn't say. */
 export function mapStrokeWidth(style: Map<string, string>): number {
   const sw = style.get('strokeWidth');
-  return sw ? parseFloat(sw) || 2 : 2;
+  return parseFloat(sw ?? '') || 1;
 }
 
 /**

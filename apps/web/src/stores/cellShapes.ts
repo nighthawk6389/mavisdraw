@@ -8,6 +8,7 @@ import {
   type CellShape,
 } from '@mavisdraw/math';
 import { fitTable, fittingTable } from '../utils/tableFit';
+import { roomMoves } from '../utils/tableRoom';
 
 type Elements = ReadonlyMap<string, MavisElement>;
 
@@ -30,24 +31,32 @@ function movesInCells(
   return moves;
 }
 
-/** Elements read from a file, with rows high enough for their words and what's in the cells in its place. */
+/**
+ * Elements read from a file, with rows high enough for their words, what's in
+ * the cells in its place, and what a table grew over out of its way.
+ */
 export function withFittedTables(elements: MavisElement[]): MavisElement[] {
-  const moves = new Map<string, { dx: number; dy: number }>();
-  const fitted = elements.map((el) => {
-    if (!isTable(el)) return el;
+  const all = new Map(elements.map((el) => [el.id, el]));
+  for (const { id } of elements) {
+    const el = all.get(id);
+    if (!isTable(el)) continue;
     const now = fitTable(el, { growOnly: true });
-    if (now.rows === el.rows) return now;
-    for (const [id, by] of movesInCells(el, now, shapesInCells(el, elements), elements)) {
-      moves.set(id, by);
+    all.set(id, now);
+    if (now.rows === el.rows) continue;
+    const shapes = shapesInCells(el, all.values());
+    const inside = new Set(shapes.flatMap((held) => held.elements.map((shape) => shape.id)));
+    const moves = new Map([
+      ...roomMoves(el, now, all, inside),
+      ...movesInCells(el, now, shapes, all.values()),
+    ]);
+    if (moves.size === 0) continue;
+    for (const [key, shape] of all) {
+      // (A shape's label goes with it)
+      const by = moves.get(shape.type === 'text' && shape.containerId ? shape.containerId : key);
+      if (by) all.set(key, { ...shape, x: shape.x + by.dx, y: shape.y + by.dy });
     }
-    return now;
-  });
-  if (moves.size === 0) return fitted;
-  return fitted.map((el) => {
-    // (A shape's label goes with it)
-    const by = moves.get(el.type === 'text' && el.containerId ? el.containerId : el.id);
-    return by ? { ...el, x: el.x + by.dx, y: el.y + by.dy } : el;
-  });
+  }
+  return elements.map((el) => all.get(el.id)!);
 }
 
 /**

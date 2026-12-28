@@ -240,8 +240,8 @@ The **table button** in the toolbar draws one: click for three columns and three
 many as fit. Click the table, then a cell, and type. Drag the lines between columns and rows to size
 them (double-click fits a column to its words), the grips to reorder them, and use the **+** between
 or after them to add more; right-click has the rest, titles along the top or down the side included.
-A cell has its own colour, alignment and text formatting; a table can be striped, and have only some of
-its lines. Right-click a column to sort by it (numbers by size, dates by time; titles stay on top), or
+A cell has its own colour, alignment and text formatting; a table can be striped, compact (for the
+columns of a database, say), and have only some of its lines. Right-click a column to sort by it (numbers by size, dates by time; titles stay on top), or
 press `Mod+D` to copy the picked rows, or fill the picked cells from the first.
 Copy cells from Excel or Google Sheets, colours and all, and paste them into a table, or onto the canvas
 for a new one; or drop a CSV file there, and save a table as one from its menu. Two people can fill in
@@ -250,7 +250,8 @@ Draw a connector to a row or column (`customer_id` in Orders to `id` in Customer
 rows come, go and move. Drop a note or any shape in a cell and it's in it: the cell makes room, and the
 shape goes along when the table, its row or its column does. A table turns like any shape, with what's
 in its cells, and works the same turned.
-Tables go to and from draw.io and Markdown, and are drawn in every picture and embed.
+Tables go to and from draw.io (its entity shapes and tables written in HTML come in as tables too)
+and Markdown, and are drawn in every picture and embed.
 
 ### Architecture shapes, patterns and icons
 

@@ -15,6 +15,10 @@
       "types": "./src/html.ts",
       "default": "./src/html.ts"
     },
+    "./html-table": {
+      "types": "./src/htmlTable.ts",
+      "default": "./src/htmlTable.ts"
+    },
     "./repo": {
       "node": {
         "types": "./dist/repo/index.d.ts",
