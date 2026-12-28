@@ -2,6 +2,7 @@ import type { FontFamily, TableCell, TableElement, TextElement } from '@mavisdra
 import {
   cellBox,
   cellKey,
+  cellSpace,
   finiteOr,
   firstCell,
   isCovered,
@@ -46,11 +47,12 @@ export function cellText(table: TableElement, at: CellRef): TextElement | null {
   const box = cellBox(table, cell);
   if (!box) return null;
   const content: Partial<TableCell> = table.cells?.[cellKey(cell.row, cell.column)] ?? {};
+  const { padX, padY } = cellSpace(table);
   const place = placedOn(table, {
-    x: box.x + TABLE.padX,
-    y: box.y + TABLE.padY,
-    width: Math.max(1, box.width - 2 * TABLE.padX),
-    height: Math.max(1, box.height - 2 * TABLE.padY),
+    x: box.x + padX,
+    y: box.y + padY,
+    width: Math.max(1, box.width - 2 * padX),
+    height: Math.max(1, box.height - 2 * padY),
   });
   const text: TextElement = {
     id,

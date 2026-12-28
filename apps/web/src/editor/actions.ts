@@ -37,7 +37,15 @@ import {
 import { writtenChange } from './textFormat';
 import { pasteCells } from './cellPaste';
 import { pickedCells, type PickedCells } from './cells';
-import { clearPicked, lookOfCell, paintCells, removePicked, type CellPaint } from './tableEdits';
+import {
+  clearPicked,
+  lookChange,
+  lookOfCell,
+  paintCells,
+  removePicked,
+  type CellPaint,
+  type GridLook,
+} from './tableEdits';
 import { copiedCells, readCells } from './cellClipboard';
 import { pastedText } from './pastedText';
 import { deleteWithContents } from './frames';
@@ -460,8 +468,8 @@ let copiedStyle: StylePrefs | null = null;
 /** Bold, italic…, when all of its text is, or none of it has a format. Not its links. */
 let copiedFormat: Omit<TextFormat, 'link'> | null = null;
 
-/** Which lines a table it was copied from has. */
-let copiedLines: Pick<TableElement, 'lines' | 'striped'> | null = null;
+/** The lines, stripes and room in its cells of a table it was copied from. */
+let copiedGrid: GridLook | null = null;
 /** A cell's look, when it was copied from one. */
 let copiedCell: CellPaint | null = null;
 
@@ -481,7 +489,9 @@ function labelOf(el: MavisElement): TextElement | undefined {
 export function copyStyle(): boolean {
   const source = selectedElements().find((el) => !(el.type === 'text' && el.containerId));
   if (!source) return false;
-  copiedLines = isTable(source) ? { lines: source.lines, striped: source.striped } : null;
+  copiedGrid = isTable(source)
+    ? { lines: source.lines, striped: source.striped, compact: source.compact }
+    : null;
   const style = pick(source as unknown as Record<string, unknown>);
   // Of a cell, when that's picked
   const cells = pickedCells();
@@ -560,7 +570,10 @@ export function pasteStyle(): void {
                 ? { backgroundColor }
                 : {}),
             })
-          : { ...styleFor(el.type, style), ...(isTable(el) ? copiedLines : null) },
+          : {
+              ...styleFor(el.type, style),
+              ...(isTable(el) && copiedGrid ? lookChange(el, copiedGrid) : null),
+            },
     );
     const label = labelOf(el);
     if (label) add(label, pick(font as Record<string, unknown>));

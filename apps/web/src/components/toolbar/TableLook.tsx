@@ -32,10 +32,11 @@ function LinesIcon({ value }: { value: TableLines }) {
   );
 }
 
-/** Which of a table's lines are drawn, and whether every other row is shaded. */
+/** Which of a table's lines are drawn, whether every other row is shaded, and how close its words are. */
 export default function TableLook({ tables }: { tables: TableElement[] }) {
   const lines = tables.map((t) => t.lines ?? 'all');
   const striped = tables.every((t) => t.striped);
+  const compact = tables.every((t) => t.compact);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex gap-1">
@@ -51,14 +52,24 @@ export default function TableLook({ tables }: { tables: TableElement[] }) {
           </Choice>
         ))}
       </div>
-      <Choice
-        label="Shade every other row"
-        pressed={striped}
-        onClick={() => lookOfTables(tables, { striped: striped ? undefined : true })}
-        className="self-start px-2.5"
-      >
-        Striped rows
-      </Choice>
+      <div className="flex gap-1">
+        <Choice
+          label="Shade every other row"
+          pressed={striped}
+          onClick={() => lookOfTables(tables, { striped: striped ? undefined : true })}
+          className="px-2.5"
+        >
+          Striped rows
+        </Choice>
+        <Choice
+          label="Less room around the words, so that more fits"
+          pressed={compact}
+          onClick={() => lookOfTables(tables, { compact: compact ? undefined : true })}
+          className="px-2.5"
+        >
+          Compact
+        </Choice>
+      </div>
     </div>
   );
 }

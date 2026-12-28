@@ -2,6 +2,7 @@ import type { MavisElement, TableCell, TableElement, TextElement } from '@mavisd
 import {
   cellChange,
   cellKey,
+  cellSpace,
   cellText,
   changeCells,
   heldAt,
@@ -43,7 +44,7 @@ function heightNeeded(table: TableElement, cell: CellRef): number {
     height = wrappedTextHeight(text.text, text.width, fontSize, fontFamily, lineHeight, runs);
     known.set(key, height);
   }
-  return height + 2 * TABLE.padY;
+  return height + 2 * cellSpace(table).padY;
 }
 
 /** The least some cells can be, by their keys: for the shapes in them (`roomNeeded`). */
@@ -86,10 +87,11 @@ export function fitTable(
   const needed = (cell: CellRef) =>
     Math.max(heightNeeded(table, cell), room?.get(cellKey(cell.row, cell.column))?.height ?? 0);
   const merged = mergedCells(table);
+  const { minRow } = cellSpace(table);
   const sizes = new Map<string, number>();
   for (const { id, size } of rows) {
     const { min } = table.rows[id];
-    let need = typeof min === 'number' ? min : TABLE.minRow;
+    let need = typeof min === 'number' ? min : minRow;
     for (const { id: column } of columns) {
       const over = merged.get(cellKey(id, column))?.rows.length ?? 1;
       if (over === 1) need = Math.max(need, needed({ row: id, column }));
@@ -129,7 +131,7 @@ export function widthNeeded(table: TableElement, column: string): number {
     width = Math.max(width, own);
   }
   // (A little more than measured, so rounding never wraps the last word)
-  return width ? Math.ceil(width) + 2 * TABLE.padX + 2 : TABLE.column;
+  return width ? Math.ceil(width) + 2 * cellSpace(table).padX + 2 : TABLE.column;
 }
 
 /**

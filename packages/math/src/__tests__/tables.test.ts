@@ -23,6 +23,7 @@ import {
   parseCellTextId,
   removeTracks,
   resizeTracks,
+  spacedTable,
   scaleTable,
   setHeader,
   settledTable,
@@ -282,6 +283,24 @@ describe('changing a table', () => {
       'no:c1': { text: 'x' },
     });
     expect(Object.keys(cleared.cells)).toEqual(['r1:c2', 'r2:c2', 'r3:c1']);
+  });
+});
+
+describe('a compact table', () => {
+  it('has rows less high, all by as much, and words closer to its lines', () => {
+    const t = { ...table(), ...resizeTracks(table(), 'row', ['r2'], 90) } as TableElement;
+    const small = { ...t, ...spacedTable(t, true) } as TableElement;
+    expect(tableLayout(small).rows.map((r) => r.size)).toEqual([20, 70, 20]);
+    expect(small).toMatchObject({ compact: true, height: 110, width: 200 });
+    const [was, now] = [t, small].map((of) => cellText(of, { row: 'r1', column: 'c1' })!);
+    expect([was.x, was.y, was.width]).toEqual([20, 28, 80]);
+    expect([now.x, now.y, now.width]).toEqual([16, 23, 88]);
+    // Its rows can be made less high by hand, and a new one is
+    expect(resizeTracks(small, 'row', ['r3'], 5).rows!.r3.size).toBe(18);
+    expect(insertTracks(small, 'row', 3, ['new']).rows!.new.min).toBe(20);
+    const back = { ...small, ...spacedTable(small, false) } as TableElement;
+    expect([back.rows, back.compact]).toEqual([t.rows, undefined]);
+    expect(spacedTable(t, false)).toEqual({});
   });
 });
 

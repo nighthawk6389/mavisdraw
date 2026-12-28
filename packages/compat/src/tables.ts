@@ -8,13 +8,13 @@ import type {
 import {
   cellBox,
   cellFill,
+  cellSpace,
   cellText,
   hasEdge,
   isCovered,
   isTable,
   onCanvas,
   placedOn,
-  TABLE,
   tableLayout,
   tableLines,
 } from '@mavisdraw/math';
@@ -125,7 +125,8 @@ function placeOfWords(table: TableElement, at: { x: number; y: number }, text: T
   const high = wrappedText(text).split('\n').length * text.fontSize * text.lineHeight;
   const room = Math.max(0, text.height - high);
   const down = text.verticalAlign === 'top' ? 0 : text.verticalAlign === 'bottom' ? room : room / 2;
-  const [x, y] = [at.x + TABLE.padX, at.y + TABLE.padY + down];
+  const { padX, padY } = cellSpace(table);
+  const [x, y] = [at.x + padX, at.y + padY + down];
   return placedOn(table, { x, y, width: text.width, height: high });
 }
 

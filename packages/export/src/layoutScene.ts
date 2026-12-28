@@ -14,6 +14,7 @@ import {
   CELL_ROOM,
   cellBox,
   cellKey,
+  cellSpace,
   cellText,
   changeCells,
   isTable,
@@ -21,7 +22,6 @@ import {
   routeElbow,
   shapesInCells,
   sideMidpoint,
-  TABLE,
   tableLayout,
   tableOfEach,
   withCellSize,
@@ -138,6 +138,7 @@ export function labelBox(el: MavisElement): {
 /** A table's columns as wide as their words and its rows as high, near enough (nothing's measured). */
 function fittedTable(table: TableElement): Partial<TableElement> {
   const { rows, columns } = tableLayout(table);
+  const { padX, padY, row: usual } = cellSpace(table);
   // (A copy's: where a table's words go is remembered, and it's about to change)
   const texts = writtenCells({ ...table });
   // (A merged cell takes what the columns and rows it's over have, and its last row what it lacks)
@@ -150,21 +151,17 @@ function fittedTable(table: TableElement): Partial<TableElement> {
         .filter(({ cell }) => cell.column === id && over(cell).columns.length === 1)
         .map(({ text }) => estimateTextWidth(text.text, text.fontSize));
       // (Titles are bold, a little wider; and a word that doesn't fit breaks)
-      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + TABLE.padX * 2;
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.15) + padX * 2;
       return [id, Math.min(320, Math.max(80, wide))] as const;
     }),
   );
   const sum = (ids: string[], sizes: Map<string, number>) =>
     ids.reduce((all, id) => all + sizes.get(id)!, 0);
-  const heights = new Map(rows.map(({ id }) => [id, TABLE.row as number]));
+  const heights = new Map(rows.map(({ id }) => [id, usual]));
   const needs = texts.map(({ cell, text }) => {
     const area = over(cell);
-    const lines = wrappedLines(
-      text.text,
-      sum(area.columns, widths) - TABLE.padX * 2,
-      text.fontSize,
-    );
-    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + TABLE.padY * 2 };
+    const lines = wrappedLines(text.text, sum(area.columns, widths) - padX * 2, text.fontSize);
+    return { rows: area.rows, height: lines * text.fontSize * text.lineHeight + padY * 2 };
   });
   for (const { rows: ids, height } of needs.sort((a, b) => a.rows.length - b.rows.length)) {
     const last = ids[ids.length - 1];
@@ -426,7 +423,7 @@ function putInCells(cells: ReturnType<typeof cellsOf>, byId: Map<string, MavisEl
       const said = text?.text.trim() ? text : null;
       if (said) {
         const lines = wrappedLines(said.text, said.width, said.fontSize);
-        words.set(key, lines * said.fontSize * said.lineHeight + TABLE.padY);
+        words.set(key, lines * said.fontSize * said.lineHeight + cellSpace(table).padY);
         const top = { [key]: { verticalAlign: 'top' as const } };
         table = { ...table, ...changeCells(table, top) } as TableElement;
       }

@@ -1,6 +1,7 @@
 import type { MavisElement, TableCell, TableElement } from '@mavisdraw/types';
 import {
   cellKey,
+  cellSpace,
   changeCells,
   duplicateTracks,
   fillCells,
@@ -18,6 +19,7 @@ import {
   setHeader,
   shapesInTracks,
   sortRows,
+  spacedTable,
   splitCells,
   TABLE,
   tableLayout,
@@ -217,14 +219,20 @@ export function paintCells({ table, cells }: PickedCells, { look, format }: Cell
   change(table, changeCells(table, changes));
 }
 
-/** Which lines are drawn, or stripes, on these tables. */
-export function lookOfTables(
-  tables: readonly TableElement[],
-  look: Pick<TableElement, 'lines'> | Pick<TableElement, 'striped'>,
-): void {
+/** How a table looks as a whole, its colours aside. */
+export type GridLook = Pick<TableElement, 'lines' | 'striped' | 'compact'>;
+
+/** What gives a table that look: a compact one's rows are less high, too. */
+export const lookChange = (table: TableElement, look: GridLook): Partial<TableElement> => ({
+  ...look,
+  ...('compact' in look ? spacedTable(table, !!look.compact) : {}),
+});
+
+/** Which lines are drawn, stripes, or how close its words are, on these tables. */
+export function lookOfTables(tables: readonly TableElement[], look: GridLook): void {
   const store = useElementsStore.getState();
   store.beginHistoryBatch();
-  for (const table of tables) if (!table.isLocked) change(table, look);
+  for (const table of tables) if (!table.isLocked) change(table, lookChange(table, look));
   store.endHistoryBatch();
 }
 
@@ -294,7 +302,7 @@ export const isTitle = (table: TableElement, cell: CellRef): boolean =>
 export function fitTracks(table: TableElement, axis: Axis, ids: readonly string[]): void {
   let next: TableElement = table;
   for (const id of ids) {
-    const size = axis === 'row' ? TABLE.minRow : widthNeeded(table, id);
+    const size = axis === 'row' ? cellSpace(table).minRow : widthNeeded(table, id);
     next = { ...next, ...resizeTracks(next, axis, [id], size) } as TableElement;
   }
   const { rows, columns } = next;

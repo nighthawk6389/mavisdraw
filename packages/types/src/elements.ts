@@ -386,6 +386,8 @@ export interface TableElement extends BaseElement {
   lines?: TableLines;
   /** Every other row on a tint, titles aside. */
   striped?: boolean;
+  /** Less room around the words in its cells, so that more fits. */
+  compact?: boolean;
   /** How cells are written unless they say otherwise. */
   fontSize: number;
   fontFamily: FontFamily;

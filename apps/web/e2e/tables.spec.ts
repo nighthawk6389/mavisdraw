@@ -671,9 +671,20 @@ test.describe('Tables', () => {
     expect((await words(page)).map((row) => row[0])).toEqual(['Part', 'Nut', 'Nut', 'Cog', 'Bolt']);
 
     await page.getByRole('toolbar').getByRole('button', { name: 'All styles' }).click();
+    // (All of the panel's in its width: with words, their formats too)
+    const sideways = await page
+      .getByTestId('style-panel')
+      .evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+    expect(sideways).toBe(0);
     await page.getByRole('button', { name: 'Shade every other row' }).click();
     await page.getByRole('button', { name: 'Lines between rows' }).click();
     expect(await table(page)).toMatchObject({ striped: true, lines: 'rows' });
+    const { height } = await table(page);
+    const compact = page.getByRole('button', { name: 'Less room around the words' });
+    await compact.click();
+    await expect(compact).toHaveAttribute('aria-pressed', 'true');
+    expect((await table(page)).height).toBeLessThan(height * 0.75);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/compact.png` });
 
     await page.getByRole('button', { name: 'Row 3', exact: true }).click({ button: 'right' });
     const saving = page.waitForEvent('download');

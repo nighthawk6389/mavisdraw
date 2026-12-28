@@ -20,6 +20,7 @@ import type {
 import {
   cellBox,
   cellRange,
+  cellSpace,
   hasEdge,
   placedOn,
   rangeBox,
@@ -1213,11 +1214,12 @@ export class CanvasRenderer {
       ctx.setLineDash([]);
     }
 
+    const { padX, padY } = cellSpace(table);
     for (const { cell, text } of writtenCells(table)) {
       const box = cellBox(table, cell);
       if (!box) continue;
       ctx.save();
-      ctx.translate(box.x + TABLE.padX, box.y + TABLE.padY);
+      ctx.translate(box.x + padX, box.y + padY);
       this.renderText(ctx, this.dress(text, style));
       ctx.restore();
     }

@@ -1,12 +1,12 @@
 import { labelHtml } from '../html';
 import {
+  cellSpace,
   compareFrames,
   frameOfEach,
   hasEdge,
   isTable,
   parseLink,
   placedOn,
-  TABLE,
 } from '@mavisdraw/math';
 import type {
   Arrowhead,
@@ -295,8 +295,8 @@ function tableToMxCells(
         ...Object.fromEntries(words),
         align: text.textAlign,
         verticalAlign: text.verticalAlign,
-        spacingLeft: TABLE.padX,
-        spacingRight: TABLE.padX,
+        spacingLeft: cellSpace(el).padX,
+        spacingRight: cellSpace(el).padX,
         ...(whole && whole.rows > 1 ? { rowspan: whole.rows } : {}),
         ...(whole && whole.columns > 1 ? { colspan: whole.columns } : {}),
         // (One with shapes in it lets them be picked and moved on their own)

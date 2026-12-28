@@ -30,6 +30,21 @@ export const TABLE = {
   maxColumns: 200,
 } as const;
 
+export interface CellSpace {
+  /** Between a cell's edge and its words. */
+  padX: number;
+  padY: number;
+  /** A new row, and the least one can be made by hand. */
+  row: number;
+  minRow: number;
+}
+
+const COMPACT: CellSpace = { padX: 6, padY: 3, row: 24, minRow: 18 };
+
+/** How much room a table's cells have around their words. */
+export const cellSpace = (table: Pick<TableElement, 'compact'>): CellSpace =>
+  table.compact ? COMPACT : TABLE;
+
 /** What's shared one by one (by key) in a live room, and undone one by one. */
 export const KEYED_FIELDS: ReadonlySet<string> = new Set(['columns', 'rows', 'cells']);
 
@@ -41,7 +56,7 @@ export interface CellRef {
 }
 
 /** What a table is made of. */
-export type Grid = Pick<TableElement, 'columns' | 'rows' | 'cells'>;
+export type Grid = Pick<TableElement, 'columns' | 'rows' | 'cells' | 'compact'>;
 /** Its rows and columns; with its cells, those merged count as one. */
 type Tracks = Pick<Grid, 'rows' | 'columns'> & Partial<Pick<Grid, 'cells'>>;
 

@@ -370,11 +370,26 @@ describe('looks', () => {
     expect(table().lines).toBeUndefined();
   });
 
+  it('compact: less room around the words, and as much as before again', () => {
+    const heights = () => tableLayout(table()).rows.map((r) => r.size);
+    const before = heights();
+    lookOfTables([table()], { compact: true });
+    expect(table().compact).toBe(true);
+    heights().forEach((h, i) => expect(h).toBeLessThanOrEqual(before[i] - 15));
+    expect(table().height).toBeCloseTo(heights().reduce((sum, h) => sum + h, 0));
+    addTrack(table(), 'row', 1);
+    expect(heights()[1]).toBeLessThanOrEqual(26);
+    store().undo();
+    lookOfTables([table()], { compact: undefined });
+    expect([heights(), table().compact]).toEqual([before, undefined]);
+  });
+
   it('a cell’s look is copied onto others, or a table’s onto another', () => {
     const first = `${id('row', 1)}:${id('column', 0)}`;
     const look = { backgroundColor: '#ffe3e3', textAlign: 'center' as const };
     const cells = { ...table().cells, [first]: { text: 'Ada', runs: [{ text: 'Ada', italic: true }], ...look } }; // prettier-ignore
     store().updateElement(table().id, { cells, striped: true } as never);
+    lookOfTables([table()], { compact: true });
     pickCell(table(), cell(1, 0));
     expect(copyStyle()).toBe(true);
     pickCell(table(), cell(2, 0), cell(2, 1));
@@ -394,7 +409,8 @@ describe('looks', () => {
     store().addElement(other);
     useSelectionStore.getState().select('other');
     pasteStyle();
-    expect(store().elements.get('other')).toMatchObject({ striped: true });
+    expect(store().elements.get('other')).toMatchObject({ striped: true, compact: true });
+    expect(store().elements.get('other')!.height).toBeLessThan(other.height);
   });
 });
 

@@ -3,6 +3,7 @@ import { formatted, textRuns } from './richText.js';
 import {
   cellKey,
   cellRange,
+  cellSpace,
   trackField,
   finiteOr,
   isCovered,
@@ -98,7 +99,7 @@ export function changeCells(
  * stands in it: a new one has nothing in it yet.)
  */
 function heightBeside(table: Grid, like: string | undefined): number {
-  const set = (track: TableTrack | undefined) => track?.min ?? TABLE.row;
+  const set = (track: TableTrack | undefined) => track?.min ?? cellSpace(table).row;
   const others = Object.entries(table.rows).filter(([id]) => id !== like);
   const plain = others.filter(([, track]) => !track.header);
   const next = Math.max(0, ...(plain.length > 0 ? plain : others).map(([, track]) => set(track)));
@@ -166,7 +167,7 @@ export function insertTracks(
   // …but not like the titles
   if (tracks[like]?.header && order[at]) like = order[at];
   const model = tracks[like];
-  const plainSize = axis === 'row' ? TABLE.row : TABLE.column;
+  const plainSize = axis === 'row' ? cellSpace(table).row : TABLE.column;
   const size = axis === 'row' ? heightBeside(table, like) : (model?.size ?? plainSize);
   const added: Record<string, TableTrack> = {};
   ids.forEach((id, i) => {
@@ -373,7 +374,7 @@ export function resizeTracks(
   size: number,
 ): TableChange {
   const field = trackField(axis);
-  const to = Math.max(axis === 'row' ? TABLE.minRow : TABLE.minColumn, size);
+  const to = Math.max(axis === 'row' ? cellSpace(table).minRow : TABLE.minColumn, size);
   const tracks = { ...table[field] };
   for (const id of ids) {
     if (tracks[id]) {
@@ -398,8 +399,24 @@ export function scaleTable(table: Grid, width: number, height: number): TableCha
   };
   return sized(table, {
     columns: scaled('column', width / layout.width, TABLE.minColumn),
-    rows: scaled('row', height / layout.height, TABLE.minRow),
+    rows: scaled('row', height / layout.height, cellSpace(table).minRow),
   });
+}
+
+/** With less room around the words in its cells, or as much as usual again. */
+export function spacedTable(
+  table: Grid,
+  compact: boolean,
+): TableChange & Pick<TableElement, 'compact'> {
+  if (!!table.compact === compact) return {};
+  const [was, now] = [cellSpace(table), cellSpace({ compact })];
+  const rows = Object.fromEntries(
+    Object.entries(table.rows).map(([id, track]) => {
+      const size = Math.max(now.minRow, (track.min ?? was.row) + now.row - was.row);
+      return [id, { ...track, size, min: size }];
+    }),
+  );
+  return { ...sized(table, { rows }), compact: compact || undefined };
 }
 
 /** How many of the first rows (or columns) have titles. */

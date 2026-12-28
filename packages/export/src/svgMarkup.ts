@@ -12,6 +12,7 @@ import type {
 import {
   cellBox,
   cellFill,
+  cellSpace,
   CONNECTOR_LABEL_WIDTH,
   connectorBadge,
   FRAME_TITLE,
@@ -899,13 +900,12 @@ function table(given: TableElement, ctx: Ctx): string {
     }
   }
 
+  const { padX, padY } = cellSpace(el);
   for (const { cell, text: words } of writtenCells(el)) {
     const box = cellBox(el, cell);
     if (!box) continue;
     const drawn = text(dressElement(words, ctx.look, ctx.theme), ctx, shown(cellFill(el, cell)));
-    parts.push(
-      `<g transform="translate(${num(box.x + TABLE.padX)} ${num(box.y + TABLE.padY)})">${drawn}</g>`,
-    );
+    parts.push(`<g transform="translate(${num(box.x + padX)} ${num(box.y + padY)})">${drawn}</g>`);
   }
   return parts.join('');
 }
