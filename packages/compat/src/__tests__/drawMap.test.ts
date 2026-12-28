@@ -9,8 +9,10 @@ import type {
   MavisElement,
   PortalElement,
   RectangleElement,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
+import { TABLE, tableLayout, writtenCells } from '@mavisdraw/math';
 import { deserializeScene } from '@mavisdraw/llm';
 import { labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
 import { patternColors } from '@mavisdraw/export/stencils';
@@ -125,6 +127,28 @@ describe('laying out a map written in Markdown', () => {
       expect(inside(label, shape), `"${label.text}" outside its shape`).toBe(true);
       expect(inside(label, labelBox(shape)), `"${label.text}" outside its label room`).toBe(true);
     }
+  });
+
+  it('makes a table as large as its words need, clear of the rest', () => {
+    const long = 'Takes the order, charges the card and tells the warehouse what to send';
+    const { elements } = layoutScene(
+      deserializeScene(
+        `# Architecture: X\n\n- [rectangle] "API"\n- [table] "Job · What it does"\n  | Job | What it does |\n  |---|---|\n  | a | ${long} |\n\n- "API" --> "Job · What it does"\n`,
+      ),
+    );
+    const table = elements.find((el) => el.type === 'table') as TableElement;
+    const { rows, columns, width, height } = tableLayout(table);
+    expect(columns.map((c) => c.size)).toEqual([80, 320]);
+    expect(rows[0].size).toBe(TABLE.row);
+    expect(rows[1].size).toBeGreaterThan(TABLE.row);
+    expect(table).toMatchObject({ width, height });
+    // Its words are placed by the size it has now
+    expect(writtenCells(table).map(({ text }) => text.width)).toEqual([60, 300, 60, 300]);
+    expect(overlaps(table, named(elements, 'API'))).toBe(false);
+    const arrow = elements.find((el) => el.type === 'arrow') as LinearElement;
+    const [dx, dy] = arrow.points[arrow.points.length - 1];
+    const end = { x: arrow.x + dx, y: arrow.y + dy, width: 0, height: 0 } as MavisElement;
+    expect(overlaps(end, { ...table, x: table.x - 6, width: width + 12 } as MavisElement)).toBe(true);
   });
 
   it('ends each connector at its shapes, with nothing crossing', () => {

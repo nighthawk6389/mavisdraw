@@ -95,6 +95,34 @@ describe('the map as it is', () => {
   });
 });
 
+describe('tables', () => {
+  const OWNED = MAP.replace(
+    '- [rectangle] "Orders"\n',
+    '- [rectangle] "Orders"\n- [table] "Service · Owner"\n  | Service | Owner |\n  | --- | --- |\n  | Orders | Ada |\n',
+  ).replace('- "Web" --> "Gateway"\n', '- "Web" --> "Gateway"\n- "Orders" --> "Service · Owner"\n');
+  const owned = deserializeScene(OWNED);
+  const against = (markdown: string) => diffMap(markdown, owned, owned.rootDiagramId, 'why');
+
+  it('are left as they are, with what joins them', () => {
+    expect(against(OWNED)).toEqual({ levels: [], notes: [] });
+    expect(against(serializeScene(owned, 'Checkout'))).toEqual({ levels: [], notes: [] });
+    // (Not written: still there)
+    expect(against(MAP)).toEqual({ levels: [], notes: [] });
+  });
+
+  it('that are new or say something else are for the editor', () => {
+    const said = [
+      `The table "Service · Owner" on Checkout: a proposal can't add or change a table. Do that in the editor.`,
+    ];
+    expect(against(OWNED.replace('| Orders | Ada |', '| Orders | Grace |'))).toEqual({
+      levels: [],
+      notes: said,
+    });
+    expect(diff(OWNED).notes).toEqual(said);
+    expect(asked(OWNED.replace('- "Orders" --> "Service · Owner"\n', ''))).toEqual([]);
+  });
+});
+
 describe('renames', () => {
   it('are told from a removal and an addition by what stays the same', () => {
     // In its place, with its connection

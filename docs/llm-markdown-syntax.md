@@ -82,6 +82,25 @@ This sub-heading marks the start of the element list for the current diagram.
 | `(icon: {icon})` | No | Its icon, by id (`database`, `credit-card`…) |
 | `→ connected to ...` | No | Inline hint listing outgoing connections. Informational — the `Connections` section is authoritative. |
 
+#### Tables
+
+A table is a `[table]` line with a Markdown table under it:
+
+```markdown
+- [table] "Service · Owner"
+  | Service | Owner |
+  | --- | --- |
+  | **Checkout** | Payments team |
+  | **Search** | Discovery |
+```
+
+Its name is its titles joined with ` · ` (that's what a connection to it says). The first row is its
+titles; leave that row's cells empty for a table without any. A first column all in bold is titles
+too. In a cell, `<br>` is a new line, `\|` a bar, and `**bold**`, `*italic*`, `~~struck~~`,
+`` `code` `` and `[links](https://…)` are formats. A Markdown table on its own, without the `[table]`
+line, is read as one as well. A table isn't a component of the system: it's left out of the model,
+and a coding agent's proposal can't add or change one.
+
 #### Portal Elements
 
 Portals represent drill-down sub-diagrams and/or links to GitHub repositories:
@@ -209,8 +228,9 @@ connections-heading = heading-prefix , " Connections" , newline
 heading         = heading-prefix , " " , text , newline
 heading-prefix  = "##" | "###" | "####" | "#####" | "######"
 
-element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line }
-type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "portal"
+table-rows      = markdown-table  (* its lines indented by two spaces *)
+element-line    = "- [" , type , "] \"" , label , "\"" , [ connection-hint ] , newline , [ github-line ] , [ link-line ] , { text-line } , [ table-rows ]
+type            = "rectangle" | "ellipse" | "diamond" | "triangle" | "cylinder" | "queue" | "table" | "portal"
 label           = text  (* no double quotes *)
 connection-hint = " → connected to " , label-list
                 | " → drills into \"" , text , "\""
@@ -243,14 +263,15 @@ When MavisDraw **exports** a diagram to this format:
 5. **Only bound connections are listed** — arrows must have both `startBinding` and `endBinding` to appear in the Connections section.
 6. **Nested diagrams are rendered recursively** — portals with `targetDiagramId` trigger rendering of the child diagram as a sub-section.
 7. **Freedraw elements are excluded** — hand-drawn paths don't have meaningful topology.
-8. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line.
-9. **The `→ connected to` hint on element lines is informational** — it summarizes outgoing connections but the Connections section is the source of truth.
+8. **Tables are written as Markdown tables** — words only: cell colours, alignment and sizes aren't kept, nor formats inside a cell.
+9. **Arrow labels use bracket syntax** — `-->[REST]` rather than a separate line.
+10. **The `→ connected to` hint on element lines is informational** — it summarizes outgoing connections but the Connections section is the source of truth.
 
 ## Deserialization Rules
 
 When MavisDraw **imports** from this format:
 
-1. **Shapes keep their type** — `[ellipse]`, `[diamond]`, `[cylinder]` and `[queue]` are drawn as such, `[portal]` as a portal, anything else as a rectangle; `(pattern: …)` on a `[rectangle]` draws that pattern (topic, gateway, cache…).
+1. **Shapes keep their type** — `[ellipse]`, `[diamond]`, `[cylinder]`, `[queue]` and `[table]` are drawn as such, `[portal]` as a portal, anything else as a rectangle; `(pattern: …)` on a `[rectangle]` draws that pattern (topic, gateway, cache…).
 2. **Each level is laid out in layers along its connections** (`layoutScene` in `@mavisdraw/export`, the same layout the draw-map skill uses): each pattern at its own size and in its colours, left to right unless top to bottom crosses fewer connectors, and connectors at right angles (straight when the shapes line up), routed around shapes in the way and spread along a side when several share it. `deserializeScene` alone places shapes in a 4-column grid (250px by 150px from (100, 100)); importing in the app lays them out.
 3. **Connection labels create bound text elements** on the arrow.
 4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title.

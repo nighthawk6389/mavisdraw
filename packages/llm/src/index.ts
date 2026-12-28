@@ -38,4 +38,12 @@ export {
 } from './model.js';
 export { STENCIL_KIND, isStencilId } from './stencils.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
-export { diagramLink, linkName, parseLink, webAddress } from '@mavisdraw/math';
+export {
+  diagramLink,
+  linkName,
+  parseLink,
+  webAddress,
+  isTable,
+  tableName,
+  tableWords,
+} from '@mavisdraw/math';

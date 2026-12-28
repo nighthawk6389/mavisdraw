@@ -5,7 +5,7 @@ import type {
   RectangleElement,
   TextElement,
 } from '@mavisdraw/types';
-import { listMarker } from '@mavisdraw/math';
+import { isTable, listMarker, tableName } from '@mavisdraw/math';
 
 /** A sticky note: words beside the diagram, whatever they're in. */
 export const isNote = (el: Pick<MavisElement, 'type'>): boolean =>
@@ -85,6 +85,7 @@ export function getElementLabel(el: MavisElement, elementMap: Map<string, MavisE
     return (el as PortalElement).label || 'Unnamed Portal';
   }
   if (el.type === 'frame') return (el as FrameElement).name?.trim() || 'Unnamed frame';
+  if (isTable(el)) return tableName(el) ?? 'Table';
   const name = nameIn(el, getBoundText(el, elementMap));
   if (name) return name;
   // Fallback to type + truncated id
@@ -99,5 +100,6 @@ export function getGivenLabel(
   if (el.type === 'portal') return (el as PortalElement).label.trim() || null;
   if (el.type === 'text') return (el as TextElement).text.trim() || null;
   if (el.type === 'frame') return (el as FrameElement).name?.trim() || null;
+  if (isTable(el)) return tableName(el);
   return nameIn(el, getBoundText(el, elementMap));
 }

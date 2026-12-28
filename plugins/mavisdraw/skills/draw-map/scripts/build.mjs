@@ -1683,10 +1683,10 @@ var require_acyclic = __commonJS({
     var greedyFAS = require_greedy_fas();
     var uniqueId = require_util().uniqueId;
     module.exports = {
-      run,
+      run: run2,
       undo
     };
-    function run(g) {
+    function run2(g) {
       let fas = g.graph().acyclicer === "greedy" ? greedyFAS(g, weightFn(g)) : dfsFAS(g);
       fas.forEach((e) => {
         let label = g.edge(e);
@@ -1744,10 +1744,10 @@ var require_normalize = __commonJS({
     "use strict";
     var util = require_util();
     module.exports = {
-      run,
+      run: run2,
       undo
     };
-    function run(g) {
+    function run2(g) {
       g.graph().dummyChains = [];
       g.edges().forEach((edge) => normalizeEdge(g, edge));
     }
@@ -2161,10 +2161,10 @@ var require_nesting_graph = __commonJS({
   "../../node_modules/.pnpm/@dagrejs+dagre@1.1.8/node_modules/@dagrejs/dagre/lib/nesting-graph.js"(exports, module) {
     var util = require_util();
     module.exports = {
-      run,
+      run: run2,
       cleanup
     };
-    function run(g) {
+    function run2(g) {
       let root = util.addDummyNode(g, "root", {}, "_root");
       let depths = treeDepths(g);
       let depthsArr = Object.values(depths);
@@ -3966,6 +3966,285 @@ function listMarker(line2) {
   return bullet ? { kind: "bullet", indent: spaces.length, length: all.length } : { kind: "number", indent: spaces.length, length: all.length, number: Number(number) };
 }
 
+// ../math/dist/richText.js
+var TEXT_MARKS = ["bold", "italic", "underline", "strike", "code"];
+var PLAIN_FORMAT = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  code: false,
+  color: null,
+  highlight: null,
+  link: null
+};
+var hex = (value) => typeof value === "string" && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value) ? value.toLowerCase() : null;
+var formatOf = (run2) => ({
+  bold: run2?.bold === true,
+  italic: run2?.italic === true,
+  underline: run2?.underline === true,
+  strike: run2?.strike === true,
+  code: run2?.code === true,
+  color: hex(run2?.color),
+  highlight: hex(run2?.highlight),
+  link: typeof run2?.link === "string" && run2.link ? run2.link : null
+});
+var run = (text, format) => {
+  const out = { text };
+  for (const mark of TEXT_MARKS)
+    if (format[mark])
+      out[mark] = true;
+  if (format.color)
+    out.color = format.color;
+  if (format.highlight)
+    out.highlight = format.highlight;
+  if (format.link)
+    out.link = format.link;
+  return out;
+};
+var sameLook = (a, b) => a.link === b.link && a.color === b.color && a.highlight === b.highlight && TEXT_MARKS.every((mark) => a[mark] === b[mark]);
+var isPlain = (r) => sameLook(formatOf(r), PLAIN_FORMAT);
+function merged(runs) {
+  const out = [];
+  for (const r of runs) {
+    if (!r.text)
+      continue;
+    const last = out[out.length - 1];
+    if (last && sameLook(formatOf(last), formatOf(r)))
+      last.text += r.text;
+    else
+      out.push(run(r.text, formatOf(r)));
+  }
+  return out;
+}
+var plainText = (runs) => runs.map((r) => r.text).join("");
+function storedRuns(runs) {
+  const out = merged(runs);
+  return out.every(isPlain) ? void 0 : out;
+}
+var formatted = (runs) => ({
+  text: plainText(runs),
+  runs: storedRuns(runs)
+});
+var healed = /* @__PURE__ */ new WeakMap();
+function textRuns(label) {
+  const { text, runs } = label;
+  const plain = () => text ? [{ text }] : [];
+  if (!Array.isArray(runs) || runs.length === 0)
+    return plain();
+  const known = healed.get(runs);
+  if (known?.text === text)
+    return known.runs;
+  const valid = runs.every((r) => !!r && typeof r === "object" && typeof r.text === "string");
+  const out = valid ? retext(merged(runs), text) : plain();
+  healed.set(runs, { text, runs: out });
+  return out;
+}
+function retext(runs, text) {
+  const before = plainText(runs);
+  if (before === text)
+    return runs;
+  const shared = Math.min(before.length, text.length);
+  let start = 0;
+  while (start < shared && before[start] === text[start])
+    start++;
+  let end = 0;
+  while (end < shared - start && before[before.length - 1 - end] === text[text.length - 1 - end]) {
+    end++;
+  }
+  const words = text.slice(start, text.length - end);
+  return replaceRange(runs, start, before.length - end, words);
+}
+function sliceRuns(runs, from, to = Infinity) {
+  const out = [];
+  let at = 0;
+  for (const r of runs) {
+    const text = r.text.slice(Math.max(0, from - at), Math.max(0, to - at));
+    if (text)
+      out.push(run(text, formatOf(r)));
+    at += r.text.length;
+  }
+  return out;
+}
+function formatAt(runs, at) {
+  const text = plainText(runs);
+  const before = at > 0 && text[at - 1] !== "\n";
+  const index = before ? at - 1 : text[at] !== "\n" ? at : -1;
+  if (index < 0)
+    return PLAIN_FORMAT;
+  const look = formatOf(sliceRuns(runs, index, index + 1)[0]);
+  if (!look.link || before && formatOf(sliceRuns(runs, at, at + 1)[0]).link === look.link) {
+    return look;
+  }
+  return { ...look, link: null };
+}
+function replaceRange(runs, from, to, by) {
+  const middle = typeof by !== "string" ? by : [run(by, to > from ? formatOf(sliceRuns(runs, from, from + 1)[0]) : formatAt(runs, from))];
+  return merged([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to)]);
+}
+function formatRange(runs, change, from = 0, to = Infinity) {
+  return merged([
+    ...sliceRuns(runs, 0, from),
+    ...sliceRuns(runs, from, to).map((r) => run(r.text, { ...formatOf(r), ...change })),
+    ...sliceRuns(runs, to)
+  ]);
+}
+
+// ../math/dist/tables.js
+var TABLE = {
+  /** A new column and row. */
+  column: 140,
+  row: 44,
+  /** The least a column or a row can be made by hand. */
+  minColumn: 40,
+  minRow: 28,
+  /** Between a cell's edge and its words. */
+  padX: 10,
+  padY: 8,
+  lineHeight: 1.25,
+  fontSize: 16,
+  /** Lines between cells, and the tint behind titles. */
+  stroke: "#adb5bd",
+  background: "#ffffff",
+  header: "#e9ecef",
+  /** Rounded corners. */
+  corner: 6,
+  /** More than this many cells is a spreadsheet, not a diagram. */
+  maxCells: 2e3
+};
+var cellKey = (row, column) => `${row}:${column}`;
+var fieldOf = (axis) => axis === "row" ? "rows" : "columns";
+var finite = (n, fallback) => typeof n === "number" && Number.isFinite(n) ? n : fallback;
+function ordered(tracks) {
+  const entries = Object.entries(tracks ?? {}).filter(([, t]) => !!t && typeof t === "object");
+  entries.sort(([a, x], [b, y]) => finite(x.at, 0) - finite(y.at, 0) || (a < b ? -1 : 1));
+  return entries.map(([id]) => id);
+}
+function place(tracks, fallback) {
+  let start = 0;
+  const placed = ordered(tracks).map((id) => {
+    const size = Math.max(1, finite(tracks[id].size, fallback));
+    const track = { id, start, size, header: tracks[id].header === true };
+    start += size;
+    return track;
+  });
+  return [placed, start];
+}
+var layouts = /* @__PURE__ */ new WeakMap();
+function tableLayout(table) {
+  const known = layouts.get(table.columns);
+  if (known && known.rows === table.rows)
+    return known.layout;
+  const [columns, width] = place(table.columns, TABLE.column);
+  const [rows, height] = place(table.rows, TABLE.row);
+  const layout = { rows, columns, width, height };
+  layouts.set(table.columns, { rows: table.rows, columns: table.columns, layout });
+  return layout;
+}
+function cellBox(table, { row, column }) {
+  const layout = tableLayout(table);
+  const r = layout.rows.find((t) => t.id === row);
+  const c = layout.columns.find((t) => t.id === column);
+  return r && c ? { x: c.start, y: r.start, width: c.size, height: r.size } : null;
+}
+function newGrid(id, size, options = {}) {
+  const count = (n, most) => Math.min(most, Math.max(1, Math.round(n)));
+  const columnCount = count(size.columns, 200);
+  const rowCount = count(size.rows, Math.floor(TABLE.maxCells / columnCount) || 1);
+  const { columnSize = TABLE.column, rowSize = TABLE.row, header = true, words } = options;
+  const columnIds = Array.from({ length: columnCount }, id);
+  const rowIds = Array.from({ length: rowCount }, id);
+  const grid = {
+    columns: Object.fromEntries(columnIds.map((c, i) => [c, { at: i, size: columnSize }])),
+    rows: Object.fromEntries(rowIds.map((r, i) => [
+      r,
+      { at: i, size: rowSize, min: rowSize, ...header && i === 0 ? { header: true } : {} }
+    ])),
+    cells: {}
+  };
+  words?.slice(0, rowCount).forEach((line2, r) => {
+    line2.slice(0, columnCount).forEach((word, c) => {
+      const cell = typeof word === "string" ? { text: word } : word;
+      if (!isPlainCell(cell))
+        grid.cells[cellKey(rowIds[r], columnIds[c])] = cell;
+    });
+  });
+  const { width, height } = tableLayout(grid);
+  return { ...grid, width, height };
+}
+function isPlainCell(cell) {
+  return Object.entries(cell).every(([k, v]) => v === void 0 || k === "text" && !v);
+}
+function setHeader(table, axis, on) {
+  const field = fieldOf(axis);
+  const [first] = ordered(table[field]);
+  return {
+    [field]: Object.fromEntries(Object.entries(table[field]).map(([id, track]) => {
+      const { header: _header, ...plain } = track;
+      return [id, on && id === first ? { ...plain, header: true } : plain];
+    }))
+  };
+}
+var cellTextId = (tableId, { row, column }) => `${tableId}#${cellKey(row, column)}`;
+var cellTexts = /* @__PURE__ */ new WeakMap();
+function cellText(table, cell) {
+  const id = cellTextId(table.id, cell);
+  let known = cellTexts.get(table);
+  if (!known)
+    cellTexts.set(table, known = /* @__PURE__ */ new Map());
+  const made = known.get(id);
+  if (made)
+    return made;
+  const box = cellBox(table, cell);
+  if (!box)
+    return null;
+  const content = table.cells?.[cellKey(cell.row, cell.column)] ?? {};
+  const text = {
+    id,
+    type: "text",
+    diagramId: table.diagramId,
+    x: table.x + box.x + TABLE.padX,
+    y: table.y + box.y + TABLE.padY,
+    width: Math.max(1, box.width - 2 * TABLE.padX),
+    height: Math.max(1, box.height - 2 * TABLE.padY),
+    angle: 0,
+    opacity: table.opacity,
+    strokeColor: content.strokeColor ?? "#1e1e1e",
+    backgroundColor: content.backgroundColor ?? "transparent",
+    fillStyle: "none",
+    strokeWidth: 0,
+    strokeStyle: "solid",
+    roughness: 0,
+    seed: table.seed,
+    renderMode: table.renderMode,
+    layerId: table.layerId,
+    groupIds: [],
+    isLocked: table.isLocked,
+    isDeleted: table.isDeleted,
+    boundElements: [],
+    version: table.version,
+    updatedAt: table.updatedAt,
+    text: typeof content.text === "string" ? content.text : "",
+    ...content.runs ? { runs: content.runs } : {},
+    fontSize: finite(content.fontSize ?? table.fontSize, TABLE.fontSize),
+    fontFamily: content.fontFamily ?? table.fontFamily ?? "sans-serif",
+    textAlign: content.textAlign ?? "left",
+    verticalAlign: content.verticalAlign ?? "middle",
+    containerId: table.id,
+    lineHeight: TABLE.lineHeight,
+    autoResize: false
+  };
+  known.set(id, text);
+  return text;
+}
+function writtenCells(table) {
+  const { rows, columns } = tableLayout(table);
+  return rows.flatMap(({ id: row }) => columns.flatMap(({ id: column }) => {
+    const text = table.cells?.[cellKey(row, column)]?.text ? cellText(table, { row, column }) : null;
+    return text?.text.trim() ? [{ cell: { row, column }, text }] : [];
+  }));
+}
+
 // ../math/dist/links.js
 var DIAGRAM = "diagram:";
 var MAX_LENGTH = 2048;
@@ -3981,6 +4260,23 @@ function safeUrl(value) {
     return null;
   }
 }
+function parseLink(value) {
+  if (typeof value !== "string")
+    return null;
+  if (value.startsWith(DIAGRAM)) {
+    const [id, ...rest] = value.slice(DIAGRAM.length).split("#");
+    const shape2 = rest.join("#");
+    if (!id || id.length > 200 || shape2.length > 200)
+      return null;
+    return shape2 ? { kind: "diagram", id, shape: shape2 } : { kind: "diagram", id };
+  }
+  const url = safeUrl(value.trim());
+  return url ? { kind: "web", url } : null;
+}
+function webLink(value) {
+  const link = parseLink(value);
+  return link?.kind === "web" ? link.url : null;
+}
 function webAddress(typed) {
   const text = typed.trim();
   if (!text || /\s/.test(text))
@@ -3995,6 +4291,76 @@ function webAddress(typed) {
   if (host.toLowerCase() === "localhost")
     return safeUrl(`http://${text}`);
   return /\.[a-z][a-z0-9-]*$/i.test(host) ? safeUrl(`https://${text}`) : null;
+}
+
+// ../math/dist/tableText.js
+function evened(rows) {
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  return rows.map((r) => [...r, ...Array(width - r.length).fill("")]);
+}
+var RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function markdownCells(line2) {
+  const inner = line2.trim().replace(/^\|/, "");
+  const cells = [""];
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === "\\" && i + 1 < inner.length && /[\\|]/.test(inner[i + 1])) {
+      cells[cells.length - 1] += inner[++i];
+    } else if (inner[i] === "|")
+      cells.push("");
+    else
+      cells[cells.length - 1] += inner[i];
+  }
+  if (cells.length > 1 && !cells[cells.length - 1].trim())
+    cells.pop();
+  return cells.map((c) => c.trim().replace(/<br\s*\/?>/gi, "\n"));
+}
+function isMarkdownTableAt(lines, at) {
+  const [titles, rule] = [lines[at], lines[at + 1]];
+  return !!titles?.includes("|") && !!rule && rule.includes("-") && RULE.test(rule) && markdownCells(titles).length === markdownCells(rule).length;
+}
+function markdownTableAt(lines, at) {
+  if (!isMarkdownTableAt(lines, at))
+    return null;
+  const rows = [markdownCells(lines[at])];
+  let end = at + 2;
+  while (end < lines.length && lines[end].includes("|") && lines[end].trim()) {
+    rows.push(markdownCells(lines[end]));
+    end += 1;
+  }
+  const width = rows[0].length;
+  return { rows: evened(rows.map((r) => r.slice(0, width))), lines: end - at };
+}
+var INLINE = /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^\s*](?:[^*]*[^\s*])?)\*|\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/;
+var WRITTEN_MARKS = /&#(42|96|126|91);/g;
+function markdownWords(written) {
+  const runs = [];
+  const read = (text, look) => {
+    let rest = text;
+    for (let found = INLINE.exec(rest); found; found = INLINE.exec(rest)) {
+      const [all, code, bold, strike, italic, linked, url] = found;
+      if (found.index > 0)
+        runs.push({ ...look, text: rest.slice(0, found.index) });
+      if (code !== void 0)
+        runs.push({ ...look, code: true, text: code });
+      else if (linked !== void 0) {
+        const link = webLink(url);
+        read(linked, link ? { ...look, link } : look);
+      } else if (strike !== void 0)
+        read(strike, { ...look, strike: true });
+      else if (italic !== void 0)
+        read(italic, { ...look, italic: true });
+      else
+        read(bold, { ...look, bold: true });
+      rest = rest.slice(found.index + all.length);
+    }
+    if (rest)
+      runs.push({ ...look, text: rest });
+  };
+  read(written, {});
+  return formatted(runs.map((run2) => ({
+    ...run2,
+    text: run2.text.replace(WRITTEN_MARKS, (_, code) => String.fromCharCode(Number(code)))
+  })));
 }
 
 // ../llm/src/labels.ts
@@ -4096,6 +4462,12 @@ function deserializeScene(markdown, outside) {
       ctx.pushDiagram(title, level);
       continue;
     }
+    const rows = markdownTableAt(lines, i);
+    if (rows) {
+      ctx.addRows(rows.rows);
+      i += rows.lines - 1;
+      continue;
+    }
     if (/^-\s+\[frame\]/.test(trimmed)) {
       ctx.last = null;
       continue;
@@ -4169,6 +4541,24 @@ function labelText({ label, details }) {
   return plain(labelName(under)) === plain(label) ? under : `${label}
 ${under}`;
 }
+function tableGrid({ label, rows }) {
+  const written = (rows ?? [label.split(" \xB7 "), label.split(" \xB7 ").map(() => "")]).map(
+    (row) => row.map((said) => markdownWords(said))
+  );
+  const bold = (cell) => textRuns(cell).every((run2) => run2.bold);
+  const [titles, ...body] = written;
+  const header = titles.some((cell) => cell.text.trim());
+  const lines = header ? [titles.map((c) => formatted(formatRange(textRuns(c), { bold: true }))), ...body] : body;
+  const grid = newGrid(
+    genId,
+    { rows: Math.max(1, lines.length), columns: titles.length },
+    { header, words: lines }
+  );
+  const first = body.map((row) => row[0]).filter((c) => c.text.trim());
+  const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
+  const titled = first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
+  return titled ? { ...grid, ...setHeader(grid, "column", true) } : grid;
+}
 var KEPT_SHAPES = /* @__PURE__ */ new Set(["ellipse", "diamond", "triangle", "cylinder", "queue"]);
 var ParseContext = class {
   constructor(outside) {
@@ -4219,6 +4609,15 @@ var ParseContext = class {
     this.shapes.push(shape2);
     this.last = shape2;
     this.lastPortalId = null;
+  }
+  /** The rows of the table just named; else of one named by its titles. */
+  addRows(rows) {
+    const last = this.last;
+    if (!last || !("type" in last) || last.type !== "table" || last.rows) {
+      const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
+      this.addShape("table", titles.join(" \xB7 ") || "Table", []);
+    }
+    this.last.rows = rows;
   }
   addPortal(label, targetTitle) {
     const id = genId();
@@ -4334,6 +4733,27 @@ var ParseContext = class {
       if (col >= 4) {
         col = 0;
         row++;
+      }
+      if (s.type === "table") {
+        const table = {
+          ...baseProps,
+          ...tableGrid(s),
+          id: s.id,
+          type: "table",
+          diagramId: s.diagramId,
+          x,
+          y,
+          strokeColor: TABLE.stroke,
+          backgroundColor: TABLE.background,
+          fillStyle: "solid",
+          strokeWidth: 1,
+          fontSize: TABLE.fontSize,
+          fontFamily: "sans-serif",
+          boundElements: [],
+          ...this.linkOf(s.link)
+        };
+        elements.push(table);
+        continue;
       }
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
@@ -4477,7 +4897,15 @@ var ParseContext = class {
 };
 
 // ../llm/src/check.ts
-var SHAPE_TYPES = /* @__PURE__ */ new Set(["rectangle", "ellipse", "diamond", "triangle", "cylinder", "queue"]);
+var SHAPE_TYPES = /* @__PURE__ */ new Set([
+  "rectangle",
+  "ellipse",
+  "diamond",
+  "triangle",
+  "cylinder",
+  "queue",
+  "table"
+]);
 function checkMarkdown(markdown, outside) {
   const problems = [];
   const patterns = new Set(Object.keys(STENCIL_KIND));
@@ -4488,7 +4916,8 @@ function checkMarkdown(markdown, outside) {
   const titled = /* @__PURE__ */ new Map();
   const connections = [];
   let section = null;
-  markdown.split("\n").forEach((raw, i) => {
+  const lines = markdown.split("\n");
+  lines.forEach((raw, i) => {
     const line2 = i + 1;
     const text = raw.trim();
     const heading = /^(#{1,6})\s+(.*)$/.exec(text);
@@ -4524,6 +4953,16 @@ function checkMarkdown(markdown, outside) {
       }
       if (type !== "portal" && !SHAPE_TYPES.has(type)) {
         problems.push({ line: line2, message: `"${name}": unknown type [${type}] (drawn as a box)` });
+      }
+      if (type === "table") {
+        let next = i + 1;
+        while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? "-")) next += 1;
+        if (!isMarkdownTableAt(lines, next)) {
+          problems.push({
+            line: line2,
+            message: `"${name}": no rows (write them as a Markdown table on the lines under it)`
+          });
+        }
       }
       const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
       if (pattern && !patterns.has(pattern)) {
@@ -6129,7 +6568,8 @@ var NODE_TYPES = /* @__PURE__ */ new Set([
   "cylinder",
   "queue",
   "portal",
-  "image"
+  "image",
+  "table"
 ]);
 var LABEL_PADDING = 10;
 var MAX_NODE_WIDTH = 240;
@@ -6137,24 +6577,21 @@ var END_GAP = 4;
 function estimateTextWidth(text, fontSize) {
   return Math.max(...text.split("\n").map((l) => l.length)) * fontSize * 0.56;
 }
-function wrappedLines(text, width, fontSize) {
+function wrapWords(text, width, fontSize) {
   const perLine = Math.max(1, Math.floor(width / (fontSize * 0.56)));
-  let lines = 0;
-  for (const paragraph of text.split("\n")) {
-    let line2 = 0;
-    lines += 1;
+  return text.split("\n").flatMap((paragraph) => {
+    if (paragraph.length <= perLine) return [paragraph];
+    const lines = [""];
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      if (line2 > 0 && line2 + 1 + word.length > perLine) {
-        lines += 1;
-        line2 = word.length;
-      } else {
-        line2 += (line2 > 0 ? 1 : 0) + word.length;
-      }
+      const line2 = lines[lines.length - 1];
+      if (line2 && line2.length + 1 + word.length > perLine) lines.push(word);
+      else lines[lines.length - 1] = line2 ? `${line2} ${word}` : word;
     }
-  }
-  return lines;
+    return lines;
+  });
 }
-var isPlain = (el) => el.strokeColor.toLowerCase() === "#1e1e1e" && el.backgroundColor === "transparent";
+var wrappedLines = (text, width, fontSize) => wrapWords(text, width, fontSize).length;
+var isPlain2 = (el) => el.strokeColor.toLowerCase() === "#1e1e1e" && el.backgroundColor === "transparent";
 var stencilOf = (el) => el.type === "rectangle" ? el.stencil ?? null : null;
 function labelArea(type) {
   if (type === "ellipse") return { k: Math.SQRT1_2, pad: LABEL_PADDING / 2 };
@@ -6183,6 +6620,37 @@ function labelBox(el) {
     width: Math.max(20, el.width * k - caps.left - caps.right - pad * 2),
     height: Math.max(20, el.height * k - caps.top - caps.bottom - pad * 2)
   };
+}
+function fittedTable(table) {
+  const { rows, columns } = tableLayout(table);
+  const texts = writtenCells({ ...table });
+  const widths = new Map(
+    columns.map(({ id }) => {
+      const longest = texts.filter(({ cell }) => cell.column === id).map(({ text }) => estimateTextWidth(text.text, text.fontSize));
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
+      return [id, Math.min(320, Math.max(80, wide))];
+    })
+  );
+  const heights = new Map(
+    rows.map(({ id }) => {
+      const highest = texts.filter(({ cell }) => cell.row === id).map(({ cell, text }) => {
+        const room = widths.get(cell.column) - TABLE.padX * 2;
+        const lines = wrappedLines(text.text, room, text.fontSize);
+        return lines * text.fontSize * text.lineHeight + TABLE.padY * 2;
+      });
+      return [id, Math.ceil(Math.max(TABLE.row, ...highest))];
+    })
+  );
+  const sized = {
+    columns: Object.fromEntries(
+      columns.map(({ id }) => [id, { ...table.columns[id], size: widths.get(id) }])
+    ),
+    rows: Object.fromEntries(
+      rows.map(({ id }) => [id, { ...table.rows[id], size: heights.get(id) }])
+    )
+  };
+  const { width, height } = tableLayout(sized);
+  return { ...sized, width, height };
 }
 function sizeFor(el, label) {
   const stencil = stencilById(stencilOf(el));
@@ -6371,10 +6839,14 @@ function layoutScene(scene, options = {}) {
       (el) => el.diagramId === diagram.id && !el.isDeleted && (el.type === "arrow" || el.type === "line") && !!el.startBinding && !!el.endBinding && nodeIds.has(el.startBinding.elementId) && nodeIds.has(el.endBinding.elementId) && el.startBinding.elementId !== el.endBinding.elementId
     );
     for (const n of nodes) {
+      if (n.type === "table") {
+        Object.assign(n, fittedTable(n));
+        continue;
+      }
       const { width, height } = sizeFor(n, nameOf(n));
       n.width = width;
       n.height = height;
-      const colors = isPlain(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;
+      const colors = isPlain2(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;
       if (colors) {
         n.strokeColor = colors.strokeColor;
         n.backgroundColor = colors.backgroundColor;

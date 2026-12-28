@@ -25,6 +25,7 @@ export {
   layoutScene,
   layoutReport,
   labelBox,
+  wrapWords,
   type LayoutSceneOptions,
   type LayoutDirection,
   type LevelReport,

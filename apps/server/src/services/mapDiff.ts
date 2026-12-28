@@ -11,9 +11,12 @@ import {
   labelDetails,
   getElementLabel,
   indexComponents,
+  isTable,
   parseLink,
   readWrittenLink,
   serializeScene,
+  tableName,
+  tableWords,
   writtenLink,
   type ComponentInfo,
 } from '@mavisdraw/llm';
@@ -193,6 +196,16 @@ function asides(markdown: string): string[] {
   return Array.from(markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm), (m) => m[1]);
 }
 
+/** A level's tables: what they're called, and all they say. */
+const tablesOn = (scene: MavisDrawScene, diagramId: string) =>
+  scene.elements
+    .filter((el) => el.diagramId === diagramId && !el.isDeleted)
+    .filter(isTable)
+    .map((el) => ({
+      name: tableName(el),
+      words: JSON.stringify(tableWords(el).map((row) => row.map((words) => words.trim()))),
+    }));
+
 /**
  * What changes between the map (`scene`, from `rootId` down) and the same
  * map written as `markdown`. The Markdown's top level is `rootId`; its
@@ -287,6 +300,14 @@ export function diffMap(
     const haveByKey = new Map<string, ComponentInfo>();
     for (const c of haveHere) if (!haveByKey.has(key(c.label))) haveByKey.set(key(c.label), c);
     const wantKeys = new Set(wantHere.map((c) => key(c.label)));
+    // Tables are for people to fill in: left as they are, whatever's written
+    const asIs = new Set(tablesOn(scene, haveId).map((t) => t.words));
+    for (const { name, words } of tablesOn(desired, wantId)) {
+      if (asIs.has(words)) continue;
+      notes.push(
+        `${name ? `The table "${name}"` : 'A table'} on ${path.join(' › ')}: a proposal can't add or change a table. Do that in the editor.`,
+      );
+    }
     const haveEdges = edgesOf(scene, have, haveId);
     const wantEdges = edgesOf(desired, want, wantId);
 

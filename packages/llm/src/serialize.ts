@@ -1,5 +1,14 @@
 import type { Diagram } from '@mavisdraw/types';
-import { frameContents, isFrame, parseLink } from '@mavisdraw/math';
+import {
+  frameContents,
+  hasHeader,
+  isFrame,
+  isTable,
+  parseLink,
+  plainMarkdown,
+  tableWords,
+  toMarkdownTable,
+} from '@mavisdraw/math';
 import type {
   FrameElement,
   MavisElement,
@@ -7,6 +16,7 @@ import type {
   LinearElement,
   GitHubLink,
   RectangleElement,
+  TableElement,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import { getBoundText, getElementLabel, isNote, labelDetails } from './labels.js';
@@ -159,6 +169,7 @@ function serializeDiagram(
       }
       lines.push(line);
       pushLink(el, linkable, lines);
+      if (isTable(el)) for (const row of tableRows(el)) lines.push(`  ${row}`);
       // The list under its name
       const text = el.type === 'text' || isNote(el) ? null : getBoundText(el, elementMap);
       const details = text ? labelDetails(text) : '';
@@ -238,6 +249,25 @@ function serializeDiagram(
       );
     }
   }
+}
+
+/**
+ * A table's rows as a Markdown table's. Its first is its titles, as Markdown
+ * has it: empty when the table has none. A first column of titles is in bold.
+ */
+function tableRows(table: TableElement): string[] {
+  const words = tableWords(table).map((row) => row.map(plainMarkdown));
+  const headed = hasHeader(table, 'row');
+  const body = headed ? words.slice(1) : words;
+  const titled = hasHeader(table, 'column');
+  const rows = [
+    headed ? words[0] : words[0].map(() => ''),
+    ...body.map(([first, ...rest]) => [
+      titled && first.trim() ? `**${first.trim()}**` : first,
+      ...rest,
+    ]),
+  ];
+  return toMarkdownTable(rows).split('\n');
 }
 
 function pushLink(el: MavisElement, { diagrams, elements }: Linkable, lines: string[]): void {

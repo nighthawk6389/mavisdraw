@@ -1,4 +1,4 @@
-import { webAddress } from '@mavisdraw/math';
+import { isMarkdownTableAt, webAddress } from '@mavisdraw/math';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
 
@@ -8,7 +8,15 @@ import { STENCIL_KIND } from './stencils.js';
  * propose_map): what in it won't come out as its author meant.
  */
 
-const SHAPE_TYPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+const SHAPE_TYPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'table',
+]);
 export interface MarkdownProblem {
   line: number;
   message: string;
@@ -38,7 +46,8 @@ export function checkMarkdown(
   const titled = new Map<string, number[]>();
   const connections: Array<{ from: string; to: string; line: number; level: number }> = [];
   let section: 'elements' | 'connections' | null = null;
-  markdown.split('\n').forEach((raw, i) => {
+  const lines = markdown.split('\n');
+  lines.forEach((raw, i) => {
     const line = i + 1;
     const text = raw.trim();
     const heading = /^(#{1,6})\s+(.*)$/.exec(text);
@@ -75,6 +84,17 @@ export function checkMarkdown(
       }
       if (type !== 'portal' && !SHAPE_TYPES.has(type)) {
         problems.push({ line, message: `"${name}": unknown type [${type}] (drawn as a box)` });
+      }
+      if (type === 'table') {
+        // (A link can come between it and its rows)
+        let next = i + 1;
+        while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? '-')) next += 1;
+        if (!isMarkdownTableAt(lines, next)) {
+          problems.push({
+            line,
+            message: `"${name}": no rows (write them as a Markdown table on the lines under it)`,
+          });
+        }
       }
       const pattern = /\(pattern:\s*([\w-]+)\)/.exec(rest)?.[1];
       if (pattern && !patterns.has(pattern)) {

@@ -45,6 +45,7 @@ ask rather than guess.
 | A data warehouse (Snowflake, BigQuery, Redshift) | `[rectangle] "Analytics Warehouse" (pattern: warehouse)` |
 | Someone else's system (Stripe, Twilio, Auth0, Salesforce, a partner API) | `[rectangle] "Stripe" (pattern: external-system)` |
 | A decision in a flow (not in architecture maps) | `[diamond] "Paid?"` |
+| Facts that aren't a flow: who owns what, ports, environments, a legend | `[table] "Service · Owner"` with a Markdown table indented under it (only when asked for, or it says something the shapes can't) |
 | The start or end of a flow; its documents and inputs | `[rectangle] "Start" (pattern: pill)`, `document`, `parallelogram` |
 
 For detailed messaging flows there are also `router`, `splitter`, `aggregator`, `translator`,

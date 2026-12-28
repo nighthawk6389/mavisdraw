@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Diagram, MavisElement } from '@mavisdraw/types';
+import type { Diagram, MavisElement, TableElement } from '@mavisdraw/types';
 import { remapImport } from '../import/remapImport';
 
 /** An imported file's content brought into the open project (ImportHandler). */
@@ -108,5 +108,25 @@ describe('remapImport', () => {
     const before = JSON.stringify(file);
     remapImport(file, target, ids);
     expect(JSON.stringify(file)).toBe(before);
+  });
+
+  it('gives a table’s rows the height their words need, and never less than they had', () => {
+    const table = el('t', 'only', {
+      type: 'table',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 104,
+      fontSize: 16,
+      fontFamily: 'sans-serif',
+      columns: { a: { at: 0, size: 100 } },
+      rows: { x: { at: 0, size: 40 }, y: { at: 1, size: 64 } },
+      cells: { 'x:a': { text: 'far more words than fit on the one line there is room for' } },
+    });
+    const out = remapImport({ diagrams: [diagram('only', null)], elements: [table] }, target, ids);
+    const [got] = out.elements as TableElement[];
+    expect(got.rows.x.size).toBeGreaterThan(80);
+    expect(got.rows.y.size).toBe(64);
+    expect(got.height).toBe(got.rows.x.size + 64);
   });
 });

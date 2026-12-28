@@ -4,12 +4,25 @@ import type {
   RectangleElement,
   PortalElement,
   LinearElement,
+  TableCell,
+  TableElement,
   TextElement,
   GitHubLink,
   StencilId,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
-import { diagramLink, webAddress } from '@mavisdraw/math';
+import {
+  diagramLink,
+  formatRange,
+  formatted,
+  markdownTableAt,
+  markdownWords,
+  newGrid,
+  setHeader,
+  TABLE,
+  textRuns,
+  webAddress,
+} from '@mavisdraw/math';
 import { labelName } from './labels.js';
 import { readWrittenLink } from './serialize.js';
 import { isStencilId } from './stencils.js';
@@ -56,6 +69,14 @@ export function deserializeScene(
 
       // Nested diagram
       ctx.pushDiagram(title, level);
+      continue;
+    }
+
+    // A table: the rows of the [table] above it, or one on its own
+    const rows = markdownTableAt(lines, i);
+    if (rows) {
+      ctx.addRows(rows.rows);
+      i += rows.lines - 1;
       continue;
     }
 
@@ -159,6 +180,8 @@ interface ParsedShape {
   link?: string;
   /** Lines under its name: a list. */
   details?: string[];
+  /** A table's, titles first. */
+  rows?: string[][];
 }
 
 /** All a shape's label says: its name and what's under it (whose first item may be the name). */
@@ -167,6 +190,31 @@ function labelText({ label, details }: ParsedShape): string {
   if (!under.trim()) return label;
   const plain = (s: string) => s.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
   return plain(labelName(under)) === plain(label) ? under : `${label}\n${under}`;
+}
+
+/** A table's rows, columns and words; one with nothing under it has its name for titles. */
+function tableGrid({ label, rows }: ParsedShape) {
+  const written = (rows ?? [label.split(' · '), label.split(' · ').map(() => '')]).map((row) =>
+    row.map((said): TableCell => markdownWords(said)),
+  );
+  const bold = (cell: TableCell) => textRuns(cell).every((run) => run.bold);
+  // Markdown's first row is titles: an empty one says there are none
+  const [titles, ...body] = written;
+  const header = titles.some((cell) => cell.text.trim());
+  const lines = header
+    ? [titles.map((c): TableCell => formatted(formatRange(textRuns(c), { bold: true }))), ...body]
+    : body;
+  const grid = newGrid(
+    genId,
+    { rows: Math.max(1, lines.length), columns: titles.length },
+    { header, words: lines },
+  );
+  // …and a first column that's all in bold (and isn't all there is), its rows'
+  const first = body.map((row) => row[0]).filter((c) => c.text.trim());
+  const others = body.flatMap((row) => row.slice(1)).filter((c) => c.text.trim());
+  const titled =
+    first.length > 0 && first.every(bold) && others.length > 0 && !others.every(bold);
+  return titled ? { ...grid, ...setHeader(grid, 'column', true) } : grid;
 }
 
 /** Shapes kept as written; anything else becomes a (rounded) rectangle. */
@@ -264,6 +312,16 @@ class ParseContext {
     this.shapes.push(shape);
     this.last = shape;
     this.lastPortalId = null;
+  }
+
+  /** The rows of the table just named; else of one named by its titles. */
+  addRows(rows: string[][]): void {
+    const last = this.last;
+    if (!last || !('type' in last) || last.type !== 'table' || last.rows) {
+      const titles = rows[0].map((w) => markdownWords(w).text.trim()).filter(Boolean);
+      this.addShape('table', titles.join(' · ') || 'Table', []);
+    }
+    (this.last as ParsedShape).rows = rows;
   }
 
   addPortal(label: string, targetTitle: string | null): void {
@@ -397,6 +455,28 @@ class ParseContext {
       if (col >= 4) {
         col = 0;
         row++;
+      }
+
+      if (s.type === 'table') {
+        const table: TableElement = {
+          ...baseProps,
+          ...tableGrid(s),
+          id: s.id,
+          type: 'table',
+          diagramId: s.diagramId,
+          x,
+          y,
+          strokeColor: TABLE.stroke,
+          backgroundColor: TABLE.background,
+          fillStyle: 'solid',
+          strokeWidth: 1,
+          fontSize: TABLE.fontSize,
+          fontFamily: 'sans-serif',
+          boundElements: [],
+          ...this.linkOf(s.link),
+        };
+        elements.push(table);
+        continue;
       }
 
       const kept = KEPT_SHAPES.has(s.type);

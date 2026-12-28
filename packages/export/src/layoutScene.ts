@@ -6,9 +6,17 @@ import type {
   MavisElement,
   PortalElement,
   RectangleElement,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
-import { anchorPoint, routeElbow, sideMidpoint } from '@mavisdraw/math';
+import {
+  anchorPoint,
+  routeElbow,
+  sideMidpoint,
+  TABLE,
+  tableLayout,
+  writtenCells,
+} from '@mavisdraw/math';
 import { rightAngleEnds } from './rightAngle.js';
 import { cylinderPaths, queuePaths } from './library.js';
 import { patternColors, stencilById, stencilInsets } from './stencils.js';
@@ -40,6 +48,7 @@ const NODE_TYPES = new Set([
   'queue',
   'portal',
   'image',
+  'table',
 ]);
 /** Room between a label and its shape's edge (as in the editor). */
 const LABEL_PADDING = 10;
@@ -53,23 +62,23 @@ export function estimateTextWidth(text: string, fontSize: number): number {
   return Math.max(...text.split('\n').map((l) => l.length)) * fontSize * 0.56;
 }
 
-function wrappedLines(text: string, width: number, fontSize: number): number {
+/** The lines text wraps onto in a width, near enough (a word longer than it stays whole). */
+export function wrapWords(text: string, width: number, fontSize: number): string[] {
   const perLine = Math.max(1, Math.floor(width / (fontSize * 0.56)));
-  let lines = 0;
-  for (const paragraph of text.split('\n')) {
-    let line = 0;
-    lines += 1;
+  return text.split('\n').flatMap((paragraph) => {
+    if (paragraph.length <= perLine) return [paragraph];
+    const lines = [''];
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      if (line > 0 && line + 1 + word.length > perLine) {
-        lines += 1;
-        line = word.length;
-      } else {
-        line += (line > 0 ? 1 : 0) + word.length;
-      }
+      const line = lines[lines.length - 1];
+      if (line && line.length + 1 + word.length > perLine) lines.push(word);
+      else lines[lines.length - 1] = line ? `${line} ${word}` : word;
     }
-  }
-  return lines;
+    return lines;
+  });
 }
+
+const wrappedLines = (text: string, width: number, fontSize: number): number =>
+  wrapWords(text, width, fontSize).length;
 
 const isPlain = (el: MavisElement) =>
   el.strokeColor.toLowerCase() === '#1e1e1e' && el.backgroundColor === 'transparent';
@@ -112,6 +121,45 @@ export function labelBox(el: MavisElement): {
     width: Math.max(20, el.width * k - caps.left - caps.right - pad * 2),
     height: Math.max(20, el.height * k - caps.top - caps.bottom - pad * 2),
   };
+}
+
+/** A table's columns as wide as their words and its rows as high, near enough (nothing's measured). */
+function fittedTable(table: TableElement): Partial<TableElement> {
+  const { rows, columns } = tableLayout(table);
+  // (A copy's: where a table's words go is remembered, and it's about to change)
+  const texts = writtenCells({ ...table });
+  const widths = new Map(
+    columns.map(({ id }) => {
+      const longest = texts
+        .filter(({ cell }) => cell.column === id)
+        .map(({ text }) => estimateTextWidth(text.text, text.fontSize));
+      // (Titles are bold, a little wider)
+      const wide = Math.ceil(Math.max(0, ...longest) * 1.08) + TABLE.padX * 2;
+      return [id, Math.min(320, Math.max(80, wide))] as const;
+    }),
+  );
+  const heights = new Map(
+    rows.map(({ id }) => {
+      const highest = texts
+        .filter(({ cell }) => cell.row === id)
+        .map(({ cell, text }) => {
+          const room = widths.get(cell.column)! - TABLE.padX * 2;
+          const lines = wrappedLines(text.text, room, text.fontSize);
+          return lines * text.fontSize * text.lineHeight + TABLE.padY * 2;
+        });
+      return [id, Math.ceil(Math.max(TABLE.row, ...highest))] as const;
+    }),
+  );
+  const sized = {
+    columns: Object.fromEntries(
+      columns.map(({ id }) => [id, { ...table.columns[id], size: widths.get(id)! }]),
+    ),
+    rows: Object.fromEntries(
+      rows.map(({ id }) => [id, { ...table.rows[id], size: heights.get(id)! }]),
+    ),
+  };
+  const { width, height } = tableLayout(sized);
+  return { ...sized, width, height };
 }
 
 /** A shape's size: its pattern's own, or its default, wide enough for its name and tall enough for it wrapped. */
@@ -375,6 +423,10 @@ export function layoutScene(
 
     // Sizes and colours first: the layout makes room for each shape as it'll be
     for (const n of nodes) {
+      if (n.type === 'table') {
+        Object.assign(n, fittedTable(n));
+        continue;
+      }
       const { width, height } = sizeFor(n, nameOf(n));
       n.width = width;
       n.height = height;
