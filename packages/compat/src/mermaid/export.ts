@@ -6,7 +6,7 @@ import type {
   StencilId,
   TextElement,
 } from '@mavisdraw/types';
-import { webLink } from '@mavisdraw/math';
+import { isTable, tableWords, webLink } from '@mavisdraw/math';
 import { isGeneralShape } from '@mavisdraw/export/library';
 
 export interface MermaidExportOptions {
@@ -14,7 +14,23 @@ export interface MermaidExportOptions {
   direction?: 'LR' | 'TB';
 }
 
-const SHAPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+const SHAPES = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'table',
+]);
+
+/** A table's rows, a line each: Mermaid has no tables. MavisDraw reads them back (`:::table`). */
+const tableLines = (el: MavisElement) =>
+  isTable(el)
+    ? tableWords(el)
+        .map((row) => row.map((w) => w.replace(/\s+/g, ' ').replace(/\|/g, '/').trim()).join(' | '))
+        .join('\n')
+    : null;
 
 const isNote = (el: MavisElement) =>
   el.type === 'rectangle' && (el as RectangleElement).stencil === 'sticky-note';
@@ -93,6 +109,8 @@ function node(el: MavisElement, label: string): string {
       if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
       return rect.roundness > 0 ? `(${q})` : `[${q}]`;
     }
+    case 'table':
+      return `[${q}]:::table`;
     default:
       return `[${q}]`;
   }
@@ -178,8 +196,9 @@ export function exportToMermaid(
         lines.push(`${indent}end`);
         continue;
       }
-      const label = labels.get(el.id) ?? '';
-      const id = idFor(el, label || el.type);
+      const rows = tableLines(el);
+      const label = rows ?? labels.get(el.id) ?? '';
+      const id = idFor(el, (rows ? rows.split('\n')[0] : label) || el.type);
       lines.push(`${indent}${id}${node(el, label || ' ')}`);
       const url = webLink(el.link);
       if (url) edges.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);

@@ -413,6 +413,86 @@ test.describe('Importing a map', () => {
   });
 });
 
+test('a table goes through Markdown, a picture and draw.io whole', async ({ page }) => {
+  type Shape = {
+    id: string;
+    type: string;
+    x: number;
+    text?: string;
+    containerId?: string;
+    stencil?: string;
+    width: number;
+    rows: Record<string, { at: number }>;
+    cells: Record<string, { text: string }>;
+    endBinding?: { elementId: string } | null;
+  };
+  const shapes = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __MAVISDRAW__: { getActiveElements: () => Shape[] } }
+      ).__MAVISDRAW__.getActiveElements(),
+    );
+  const words = (table: Shape) => Object.values(table.cells).map((c) => c.text);
+  const bring = (name: string, text: string) =>
+    page
+      .locator('#import-file-input')
+      .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+  const take = async (format: string) => {
+    await page.keyboard.press('Control+Shift+E');
+    await choose(page.getByTestId('export-format'), format);
+    const downloading = page.waitForEvent('download');
+    await page
+      .getByRole('dialog', { name: 'Export' })
+      .getByRole('button', { name: 'Export', exact: true })
+      .click();
+    const path = test.info().outputPath((await downloading).suggestedFilename());
+    await (await downloading).saveAs(path);
+    await expect(page.getByRole('dialog', { name: 'Export' })).toBeHidden();
+    return fs.readFileSync(path, 'utf-8');
+  };
+
+  await mockAuthAndOpenEditor(page);
+  const said = ['Service', 'On call', 'Checkout', 'Monday to Friday, with the platform team after'];
+  await bring(
+    'owners.md',
+    `# Architecture: Owners\n\n### Elements\n\n- [rectangle] "Gateway" (pattern: gateway)\n- [table] "Service · On call"\n` +
+      `  | ${said[0]} | ${said[1]} |\n  | --- | --- |\n  | ${said[2]} | ${said[3]} |\n\n` +
+      `### Connections\n\n- "Gateway" --> "Service · On call"\n`,
+  );
+  await expect(page.getByTestId('toast')).toContainText('Imported 2 shapes');
+  const [table] = (await shapes()).filter((el) => el.type === 'table');
+  expect(words(table)).toEqual(said);
+  expect((await shapes()).find((el) => el.type === 'arrow')?.endBinding?.elementId).toBe(table.id);
+
+  // In a picture: its words, broken where they are on screen
+  const svg = await take('SVG Image');
+  const drawn = [...svg.matchAll(/<tspan[^>]*>([^<]+)<\/tspan>/g)].map((m) => m[1].trim());
+  expect(drawn).toEqual(expect.arrayContaining(['Service', 'On call', 'Checkout']));
+  expect(drawn.join(' ')).toContain(said[3]);
+
+  // And to draw.io and back
+  const file = await take('draw.io (.drawio)');
+  expect(file).toContain('shape=table;');
+  await page.evaluate(async () => {
+    const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+    const { elements, deleteElements } = useElementsStore.getState();
+    deleteElements([...elements.keys()]);
+  });
+  await expect.poll(async () => (await shapes()).length).toBe(0);
+  await bring('back.drawio', file);
+  await expect
+    .poll(async () => (await shapes()).filter((el) => el.type === 'table').length)
+    .toBe(1);
+  const back = await shapes();
+  const again = back.find((el) => el.type === 'table')!;
+  expect(words(again)).toEqual(said);
+  expect(back.find((el) => el.type === 'arrow')?.endBinding?.elementId).toBe(again.id);
+  // A pattern's name keeps clear of its sign
+  const gateway = back.find((el) => el.stencil === 'gateway')!;
+  const name = back.find((el) => el.containerId === gateway.id)!;
+  expect(name.x - gateway.x).toBeGreaterThan(40);
+});
+
 // ─── Version History ────────────────────────────────────────────
 
 test.describe('Version History Panel', () => {

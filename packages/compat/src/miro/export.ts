@@ -6,6 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { compareFrames } from '@mavisdraw/math';
+import { withoutTables } from '../tables';
 import type {
   MiroBoardExport,
   MiroItem,
@@ -36,8 +37,11 @@ import {
  * - portal (MavisDraw-specific)
  * - freedraw (no Miro equivalent)
  * - image (would need URL; can't upload)
+ *
+ * A table goes as boxes: the REST API can't make one.
  */
-export function exportToMiro(elements: MavisElement[]): MiroBoardExport {
+export function exportToMiro(given: MavisElement[]): MiroBoardExport {
+  const elements = withoutTables(given);
   const items: MiroItem[] = [];
   // A shape's label is part of the shape in Miro
   const labels = new Map<string, TextElement>();

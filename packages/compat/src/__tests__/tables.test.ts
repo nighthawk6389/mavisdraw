@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest';
+import type { Diagram, LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
+import {
+  cellFill,
+  hasHeader,
+  tableLayout,
+  tableWords,
+  textRuns,
+  writtenCells,
+} from '@mavisdraw/math';
+import { exportToDrawio } from '../drawio/export';
+import { importFromDrawio } from '../drawio/import';
+import { exportToExcalidraw } from '../excalidraw/export';
+import { exportToMermaid } from '../mermaid/export';
+import { parseMermaidFlowchart } from '../mermaid/parse';
+import { exportToMiro } from '../miro/export';
+
+const base = {
+  diagramId: 'd',
+  angle: 0,
+  opacity: 100,
+  strokeColor: '#adb5bd',
+  backgroundColor: '#ffffff',
+  fillStyle: 'solid',
+  strokeWidth: 1,
+  strokeStyle: 'solid',
+  roughness: 0,
+  seed: 1,
+  renderMode: 'clean',
+  layerId: 'default',
+  groupIds: [],
+  isLocked: false,
+  isDeleted: false,
+  boundElements: [],
+  version: 1,
+  updatedAt: 1,
+};
+
+const table = {
+  ...base,
+  id: 't',
+  type: 'table',
+  x: 400,
+  y: 100,
+  width: 300,
+  height: 124,
+  fontSize: 16,
+  fontFamily: 'sans-serif',
+  columns: { a: { at: 0, size: 120 }, b: { at: 1, size: 180 } },
+  rows: {
+    x: { at: 0, size: 40, header: true },
+    y: { at: 1, size: 40 },
+    z: { at: 2, size: 44 },
+  },
+  cells: {
+    'x:a': { text: 'Service', runs: [{ text: 'Service', bold: true }] },
+    'x:b': { text: 'Owner', runs: [{ text: 'Owner', bold: true }] },
+    'y:a': { text: 'Checkout' },
+    'y:b': { text: 'Payments <b> & Risk', textAlign: 'right', backgroundColor: '#ffec99' },
+    'z:a': { text: 'Search', strokeColor: '#e03131', fontSize: 20 },
+  },
+} as unknown as TableElement;
+
+const elements = [
+  { ...base, id: 'api', type: 'rectangle', x: 0, y: 100, width: 160, height: 80, roundness: 0 },
+  table,
+  {
+    ...base,
+    id: 'call',
+    type: 'arrow',
+    x: 160,
+    y: 140,
+    width: 240,
+    height: 0,
+    points: [
+      [0, 0],
+      [240, 0],
+    ],
+    startBinding: { elementId: 'api', gap: 5 },
+    endBinding: { elementId: 't', gap: 5 },
+    routingMode: 'straight',
+    startArrowhead: 'none',
+    endArrowhead: 'arrow',
+  },
+] as unknown as MavisElement[];
+
+const diagram = {
+  id: 'd',
+  title: 'Shop',
+  viewBackgroundColor: '#ffffff',
+  gridSize: 20,
+} as unknown as Diagram;
+
+const drawio = (cells: string) =>
+  importFromDrawio(
+    `<mxfile><diagram name="P" id="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram></mxfile>`,
+  );
+const tableIn = (all: MavisElement[]) => all.find((el) => el.type === 'table') as TableElement;
+
+describe('tables in draw.io files', () => {
+  const back = importFromDrawio(exportToDrawio([diagram], new Map([['d', elements]])));
+
+  it('come back as they were', () => {
+    const got = tableIn(back.elements);
+    expect(back.elements.map((el) => el.type).sort()).toEqual(['arrow', 'rectangle', 'table']);
+    expect(got).toMatchObject({ x: 400, y: 100, width: 300, height: 124, strokeWidth: 1 });
+    expect(got).toMatchObject({ strokeColor: '#adb5bd', backgroundColor: '#ffffff', fontSize: 16 });
+    expect(tableWords(got)).toEqual(tableWords(table));
+    const sizes = (t: TableElement) => {
+      const { rows, columns } = tableLayout(t);
+      return [rows.map((r) => r.size), columns.map((c) => c.size)];
+    };
+    expect(sizes(got)).toEqual(sizes(table));
+    expect([hasHeader(got, 'row'), hasHeader(got, 'column')]).toEqual([true, false]);
+    expect(Object.values(got.cells)).toEqual(Object.values(table.cells));
+  });
+
+  it('keep the connectors that end on them', () => {
+    const arrow = back.elements.find((el) => el.type === 'arrow') as LinearElement;
+    expect(arrow.endBinding).toEqual({ elementId: tableIn(back.elements).id, gap: 5 });
+  });
+
+  it('open in draw.io as its own tables, link and all', () => {
+    const linked = { ...table, link: 'https://wiki.example/' } as TableElement;
+    const xml = exportToDrawio([diagram], new Map([['d', [linked]]]));
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    const styled = (shape: string) =>
+      [...doc.querySelectorAll('mxCell')].filter((c) =>
+        c.getAttribute('style')?.includes(`shape=${shape};`),
+      );
+    expect(styled('table')).toHaveLength(1);
+    expect(styled('table')[0].parentElement?.getAttribute('link')).toBe('https://wiki.example/');
+    expect(styled('tableRow').map((r) => r.getAttribute('parent'))).toEqual(['t', 't', 't']);
+    expect(styled('partialRectangle')).toHaveLength(6);
+    expect(tableIn(importFromDrawio(xml).elements).link).toBe('https://wiki.example/');
+  });
+
+  it('read an entity’s: its name along the top, connectors on its rows', () => {
+    const entity = (id: string, name: string, x: number) => `
+      <mxCell id="${id}" value="${name}" style="shape=table;startSize=30;container=1;collapsible=1;childLayout=tableLayout;fixedRows=1;rowLines=0;fontStyle=1;align=center;resizeLast=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="${x}" y="50" width="180" height="90" as="geometry"/></mxCell>
+      <mxCell id="${id}-r1" value="" style="shape=tableRow;horizontal=0;startSize=0;fillColor=none;" vertex="1" parent="${id}"><mxGeometry y="30" width="180" height="30" as="geometry"/></mxCell>
+      <mxCell id="${id}-c1" value="PK" style="shape=partialRectangle;fillColor=none;" vertex="1" parent="${id}-r1"><mxGeometry width="30" height="30" as="geometry"/></mxCell>
+      <mxCell id="${id}-c2" value="id" style="shape=partialRectangle;fillColor=none;align=left;" vertex="1" parent="${id}-r1"><mxGeometry x="30" width="150" height="30" as="geometry"/></mxCell>
+      <mxCell id="${id}-r2" value="" style="shape=tableRow;horizontal=0;startSize=0;fillColor=none;" vertex="1" parent="${id}"><mxGeometry y="60" width="180" height="30" as="geometry"/></mxCell>
+      <mxCell id="${id}-c3" value="FK" style="shape=partialRectangle;fillColor=none;" vertex="1" parent="${id}-r2"><mxGeometry width="30" height="30" as="geometry"/></mxCell>
+      <mxCell id="${id}-c4" value="customer_id" style="shape=partialRectangle;fillColor=none;align=left;" vertex="1" parent="${id}-r2"><mxGeometry x="30" width="150" height="30" as="geometry"/></mxCell>`;
+    const { elements: got } = drawio(
+      entity('orders', 'Orders', 40) +
+        entity('customers', 'Customers', 400) +
+        '<mxCell id="fk" style="edgeStyle=entityRelationEdgeStyle;" edge="1" parent="1" source="orders-r2" target="customers-r1"><mxGeometry relative="1" as="geometry"/></mxCell>',
+    );
+    const [orders, customers] = got.filter((el) => el.type === 'table') as TableElement[];
+    expect(tableWords(orders)).toEqual([
+      ['', 'Orders'],
+      ['PK', 'id'],
+      ['FK', 'customer_id'],
+    ]);
+    expect(orders).toMatchObject({ x: 40, y: 50, width: 180, height: 90, strokeColor: '#6c8ebf' });
+    expect(hasHeader(orders, 'row')).toBe(true);
+    const { rows, columns } = tableLayout(orders);
+    expect(cellFill(orders, { row: rows[0].id, column: columns[0].id })).toBe('#dae8fc');
+    expect(cellFill(orders, { row: rows[1].id, column: columns[0].id })).toBe('#ffffff');
+    expect(textRuns(writtenCells(orders)[0].text)).toEqual([{ text: 'Orders', bold: true }]);
+    const edge = got.find((el) => el.type === 'arrow') as LinearElement;
+    expect(edge.startBinding).toMatchObject({ elementId: orders.id, anchor: [1, 0.8333] });
+    expect(edge.endBinding).toMatchObject({ elementId: customers.id, anchor: [0, 0.5] });
+    expect(got).toHaveLength(3);
+  });
+
+  it('leave a flowchart drawn in lanes as shapes', () => {
+    const { elements: got } = drawio(`
+      <mxCell id="t" value="" style="shape=table;startSize=0;childLayout=tableLayout;" vertex="1" parent="1"><mxGeometry width="300" height="100" as="geometry"/></mxCell>
+      <mxCell id="r" value="Sales" style="shape=tableRow;horizontal=0;startSize=40;" vertex="1" parent="t"><mxGeometry width="300" height="100" as="geometry"/></mxCell>
+      <mxCell id="c" value="" style="swimlane;startSize=0;" vertex="1" parent="r"><mxGeometry x="40" width="260" height="100" as="geometry"/></mxCell>
+      <mxCell id="s" value="Call" style="rounded=1;" vertex="1" parent="c"><mxGeometry x="20" y="20" width="80" height="40" as="geometry"/></mxCell>`);
+    expect(tableIn(got)).toBeUndefined();
+    expect(got.some((el) => el.type === 'text' && el.text === 'Call')).toBe(true);
+  });
+});
+
+describe('tables in apps without them', () => {
+  it('go to Excalidraw as a group of boxes with their words', () => {
+    const file = exportToExcalidraw(elements);
+    const [group] = file.elements.find((el) => el.id === 't')!.groupIds;
+    const parts = file.elements.filter((el) => el.groupIds.includes(group));
+    expect(parts.filter((el) => el.type === 'rectangle')).toHaveLength(7);
+    expect(parts.filter((el) => el.type === 'text').map((el) => el.originalText)).toEqual([
+      'Service',
+      'Owner',
+      'Checkout',
+      'Payments <b> & Risk',
+      'Search',
+    ]);
+    // Words belong to a box that knows them, and are in it
+    for (const text of parts.filter((el) => el.type === 'text')) {
+      const box = file.elements.find((el) => el.id === text.containerId)!;
+      expect(box.boundElements).toEqual([{ id: text.id, type: 'text' }]);
+      expect(text.y).toBeGreaterThanOrEqual(box.y);
+      expect(text.y + text.height).toBeLessThanOrEqual(box.y + box.height);
+    }
+    const arrow = file.elements.find((el) => el.type === 'arrow');
+    expect(arrow?.endBinding).toMatchObject({ elementId: 't' });
+    expect(new Set(file.elements.map((el) => el.id)).size).toBe(file.elements.length);
+  });
+
+  it('have their words on the lines they wrap onto, as Excalidraw draws them', () => {
+    const cells = {
+      'y:a': { text: 'Takes the order and charges' },
+      'x:a': { text: 'Takes the order' },
+    };
+    const rows = { ...table.rows, y: { at: 1, size: 76 } };
+    const { elements: got } = exportToExcalidraw([{ ...table, cells, rows, height: 160 }]);
+    // (Room for one line: it's on one, whatever its width is guessed to be)
+    expect(got.filter((el) => el.type === 'text').map((el) => el.text)).toEqual([
+      'Takes the order',
+      'Takes the\norder and\ncharges',
+    ]);
+  });
+
+  it('go to Miro as a box for every cell', () => {
+    const { items } = exportToMiro(elements);
+    const shapes = items.filter((i) => i.type === 'shape');
+    expect(shapes).toHaveLength(8);
+    expect(JSON.stringify(shapes)).toContain('<strong>Service</strong>');
+    expect(JSON.stringify(shapes)).toContain('Payments &lt;b&gt; &amp; Risk');
+  });
+
+  it('go to Mermaid as a box with a line for each row', () => {
+    const text = exportToMermaid('d', new Map([['d', elements]]));
+    const { nodes, edges } = parseMermaidFlowchart(text);
+    const node = [...nodes.values()].find((n) => n.className === 'table')!;
+    expect(node.label.split('\n')).toEqual([
+      'Service | Owner',
+      'Checkout | Payments <b> & Risk',
+      'Search |',
+    ]);
+    expect(edges).toEqual([expect.objectContaining({ to: node.id })]);
+  });
+});

@@ -6,6 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { frameOfEach, webLink } from '@mavisdraw/math';
+import { withoutTables, wrappedText } from '../tables';
 import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
@@ -19,12 +20,18 @@ import {
  * Skips element types with no Excalidraw equivalent:
  * - 'portal' (MavisDraw-specific)
  * - 'triangle' (no Excalidraw equivalent)
+ *
+ * A table goes as a group of boxes: it has none either.
  */
 export function exportToExcalidraw(
-  elements: MavisElement[],
+  given: MavisElement[],
   appState?: { viewBackgroundColor: string; gridSize: number },
 ): ExcalidrawFile {
   const excElements: ExcalidrawElement[] = [];
+  const elements = withoutTables(given);
+  // (Excalidraw draws a text's lines as they're written, until it's edited)
+  const inCell = (el: MavisElement) =>
+    el.type === 'text' && !!el.containerId && el.id === `${el.containerId}-text`;
   // Excalidraw keeps which frame each thing is in (and has none in another)
   const frameOf = frameOfEach(elements);
 
@@ -34,6 +41,7 @@ export function exportToExcalidraw(
 
     const converted = convertToExcalidraw(el);
     if (converted) {
+      if (inCell(el)) converted.text = wrappedText(el as TextElement);
       if (converted.type !== 'frame') {
         const container = el.type === 'text' ? el.containerId : null;
         converted.frameId = frameOf.get(container ?? el.id) ?? null;

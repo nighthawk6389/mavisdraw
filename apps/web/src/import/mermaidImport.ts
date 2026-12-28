@@ -6,6 +6,7 @@ import type {
   PortalElement,
   RectangleElement,
   StencilId,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
 import { stencilById } from '@mavisdraw/export/library';
@@ -23,6 +24,7 @@ import { measureText } from '../utils/fonts';
 import { labelInsets, reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourNewShape } from '../editor/patternStyle';
+import { tableOf } from '../editor/cells';
 
 /**
  * Turn a Mermaid flowchart into MavisDraw content inside the active diagram.
@@ -41,6 +43,8 @@ interface Entity {
   label: string;
   kind: 'node' | 'portal';
   shape?: MermaidShape;
+  /** A table's rows (`:::table`, as an exported map has them). */
+  table?: TableElement;
   width: number;
   height: number;
 }
@@ -215,6 +219,17 @@ function collectLevels(
   }
   for (const node of graph.nodes.values()) {
     const extras = extrasOf(node, options);
+    if (node.className === 'table') {
+      const cells = node.label.split('\n').map((row) => row.split('|'));
+      const wide = Math.max(...cells.map((row) => row.length));
+      const words = cells.map((row) =>
+        Array.from({ length: wide }, (_, i) => ({ text: (row[i] ?? '').trim() })),
+      );
+      const table = tableOf(words, { x: 0, y: 0 });
+      const { width, height } = table;
+      add(node.subgraph, { key: node.id, label: node.label, kind: 'node', table, width, height });
+      continue;
+    }
     add(node.subgraph, {
       key: node.id,
       label: node.label,
@@ -325,6 +340,13 @@ async function buildLevel(
       continue;
     }
 
+    if (entity.table) {
+      const link = graph.nodes.get(entity.key)?.link;
+      const table = { ...entity.table, diagramId, x, y, ...(link ? { link } : {}) };
+      elementFor.set(entity.key, table);
+      created.push(table);
+      continue;
+    }
     const extras = extrasOf(graph.nodes.get(entity.key), options);
     if (extras?.type === 'text') {
       // A note: free text where the layout put it, not a component

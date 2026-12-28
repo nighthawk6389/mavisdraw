@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { Diagram, MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import type {
+  Diagram,
+  MavisElement,
+  RectangleElement,
+  TableElement,
+  TextElement,
+} from '@mavisdraw/types';
+import { tableWords } from '@mavisdraw/math';
 import { SHAPES, STENCILS } from '@mavisdraw/export/library';
 import { exportToMermaid, parseMermaidFlowchart, type MermaidGraph } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
@@ -158,5 +165,23 @@ describe('exporting a map as Mermaid', () => {
     const back = parseMermaidFlowchart(text);
     expect([...back.nodes.values()].map((n) => n.label).sort()).toEqual(['end', 'say "hi" <now>']);
     expect(back.direction).toBe('TB');
+  });
+
+  it('a table comes back as one, joined to what it was', async () => {
+    const source = `flowchart LR
+      api[API] --> owners["Service | Owner<br>Checkout | Payments<br>Search |"]:::table`;
+    await importMermaidGraph(parseMermaidFlowchart(source), { x: 0, y: 0 });
+    const all = Array.from(useElementsStore.getState().elements.values());
+    const table = all.find((el) => el.type === 'table') as TableElement;
+    expect(tableWords(table)).toEqual([
+      ['Service', 'Owner'],
+      ['Checkout', 'Payments'],
+      ['Search', ''],
+    ]);
+    expect(all.find((el) => el.type === 'arrow')).toMatchObject({
+      endBinding: { elementId: table.id },
+    });
+    const back = exportToMermaid(ROOT, byDiagram());
+    expect(meaning(parseMermaidFlowchart(back))).toEqual(meaning(parseMermaidFlowchart(source)));
   });
 });

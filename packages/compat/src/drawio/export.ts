@@ -1,5 +1,5 @@
 import { labelHtml } from '../html';
-import { compareFrames, frameOfEach, parseLink } from '@mavisdraw/math';
+import { compareFrames, frameOfEach, isTable, parseLink, TABLE } from '@mavisdraw/math';
 import type {
   Arrowhead,
   MavisElement,
@@ -8,10 +8,12 @@ import type {
   RectangleElement,
   LinearElement,
   PortalElement,
+  TableElement,
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
 import { patternStyles } from './pattern';
+import { tableParts } from './tables';
 
 /**
  * Convert MavisDraw elements to draw.io XML format.
@@ -89,6 +91,11 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
     // page links), so the connectors to it have an end
     if (el.type === 'portal') {
       lines.push(portalToMxCell(el as PortalElement, pages, parent));
+      continue;
+    }
+    if (isTable(el)) {
+      const [table, ...parts] = tableToMxCells(el, parent);
+      lines.push(withLink(table, el, pages), ...parts);
       continue;
     }
     // Skip images — draw.io handles them differently
@@ -183,6 +190,80 @@ function frameToMxCell(el: FrameElement, parent: string): string {
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
   );
+}
+
+/** A table: draw.io's own, with a row for each of its rows and a cell for each of theirs. */
+function tableToMxCells(el: TableElement, parent: string): string[] {
+  const cell = (
+    id: string,
+    value: string,
+    within: string,
+    style: Record<string, string | number>,
+    [x, y, width, height]: [number, number, number, number],
+  ) =>
+    `        <mxCell id="${id}" value="${value}" ` +
+    `style="${buildDrawioStyle(new Map(Object.entries(style).map(([k, v]) => [k, String(v)])))}" ` +
+    `vertex="1" parent="${within}">\n` +
+    `          <mxGeometry x="${x}" y="${y}" width="${width}" height="${height}" as="geometry" />\n` +
+    `        </mxCell>`;
+  const filled = el.fillStyle !== 'none' && el.backgroundColor !== 'transparent';
+  const look = new Map<string, string>([
+    ['shape', 'table'],
+    ['startSize', '0'],
+    ['container', '1'],
+    ['collapsible', '0'],
+    ['childLayout', 'tableLayout'],
+    ['fillColor', filled ? el.backgroundColor : 'none'],
+    ['strokeColor', el.strokeWidth > 0 ? el.strokeColor : 'none'],
+    ['strokeWidth', String(Math.max(1, el.strokeWidth))],
+  ]);
+  dashes(look, el);
+  if (el.opacity < 100) look.set('opacity', String(el.opacity));
+  const opacity: Record<string, number> = el.opacity < 100 ? { opacity: el.opacity } : {};
+  /** Its lines are the table's. */
+  const plain = { strokeColor: 'inherit', top: 0, left: 0, bottom: 0, right: 0 };
+
+  const out = [
+    cell(el.id, '', parent, Object.fromEntries(look), [el.x, el.y, el.width, el.height]),
+  ];
+  for (const row of tableParts(el)) {
+    const rowStyle = {
+      shape: 'tableRow',
+      horizontal: 0,
+      startSize: 0,
+      swimlaneHead: 0,
+      swimlaneBody: 0,
+      ...plain,
+      collapsible: 0,
+      dropTarget: 0,
+      fillColor: 'none',
+      points: '[[0,0.5],[1,0.5]]',
+      portConstraint: 'eastwest',
+    };
+    out.push(cell(row.id, '', el.id, rowStyle, [0, row.y, el.width, row.height]));
+    for (const { id, x, width, text, fill } of row.cells) {
+      const words = new Map<string, string>();
+      labelLook(words, text);
+      const cellStyle = {
+        shape: 'partialRectangle',
+        html: 1,
+        whiteSpace: 'wrap',
+        connectable: 0,
+        ...plain,
+        overflow: 'hidden',
+        // (Where the table's own shows through, it's the table's)
+        fillColor: filled && fill !== el.backgroundColor ? fill : 'none',
+        ...Object.fromEntries(words),
+        align: text.textAlign,
+        verticalAlign: text.verticalAlign,
+        spacingLeft: TABLE.padX,
+        spacingRight: TABLE.padX,
+        ...opacity,
+      };
+      out.push(cell(id, htmlValue(text), row.id, cellStyle, [x, 0, width, row.height]));
+    }
+  }
+  return out;
 }
 
 /** How far round a shape is, as draw.io says it (whole degrees or so, clockwise). */

@@ -28,6 +28,13 @@ import {
   mapRoundness,
 } from './mapping';
 import { patternOf, quarterTurned } from './pattern';
+import {
+  drawioTableLook,
+  drawioTables,
+  readDrawioTable,
+  spotOnTable,
+  type ReadCell,
+} from './tables';
 
 let idCounter = 0;
 function generateId(): string {
@@ -249,6 +256,16 @@ function convertDrawioFile(file: DrawioFile): {
     const asLabel = new Set(
       [...labels.values(), ...extra].map((l) => l.cell.id),
     );
+    // A table is one thing here: its rows and cells are in it, and what's
+    // joined to one of them is joined to it
+    const tables = drawioTables(dioDiag.cells);
+    const tableOfPart = new Map<string, DrawioCell>();
+    for (const { table, rows } of tables.values()) {
+      for (const part of rows.flatMap(({ row, cells }) => [row, ...cells])) {
+        tableOfPart.set(part.id, table);
+        idMap.set(part.id, idMap.get(table.id)!);
+      }
+    }
     const joined = new Set(dioDiag.cells.flatMap((c) => (c.edge ? [c.source, c.target] : [])));
 
     // Convert cells to elements
@@ -256,7 +273,18 @@ function convertDrawioFile(file: DrawioFile): {
       if (cell.id === '0' || cell.id === '1') continue;
       // (A label of an edge is made with its edge)
       if (!cell.edge && asLabel.has(cell.id)) continue;
+      if (tableOfPart.has(cell.id)) continue;
       const newId = idMap.get(cell.id)!;
+
+      const grid = tables.get(cell.id);
+      const drawn = grid && convertCell(cell, newId, diagramId, idMap, byId);
+      if (grid && drawn) {
+        const { roundness: _roundness, ...rest } = drawn as RectangleElement;
+        const table = readDrawioTable(grid, { ...rest, ...drawioTableLook(grid) }, readTableCell);
+        const link = linkOf(cell.link, i);
+        allElements.push(link ? { ...table, link } : table);
+        continue;
+      }
 
       // A shape that opens another page: a nested diagram (MavisDraw writes
       // nested systems this way, and draw.io users link pages with it)
@@ -290,6 +318,7 @@ function convertDrawioFile(file: DrawioFile): {
 
       const element = convertCell(cell, newId, diagramId, idMap, byId);
       if (element) {
+        if (cell.edge) pinToTables(element as LinearElement, cell, tableOfPart, byId);
         const link = linkOf(cell.link, i);
         if (link) element.link = link;
         // A container is a frame, unless connectors run to it (they can't to a frame)
@@ -709,6 +738,31 @@ function pinOf(style: Map<string, string>, end: 'exit' | 'entry'): Partial<Conne
   return { gap: 0, anchor: [x, y], ...(isDot(x, y) ? { fixed: true } : {}) };
 }
 
+/** An edge that ends at a row of a table stays at that row, on the side it comes to. */
+function pinToTables(
+  connector: LinearElement,
+  edge: DrawioCell,
+  tableOfPart: ReadonlyMap<string, DrawioCell>,
+  cells: ReadonlyMap<string, DrawioCell>,
+): void {
+  const middle = (id: string | undefined) => {
+    const box = cells.get(id ?? '')?.geometry;
+    return box && box.x + box.width / 2;
+  };
+  for (const [end, id, other] of [
+    ['startBinding', edge.source, edge.target],
+    ['endBinding', edge.target, edge.source],
+  ] as const) {
+    const part = cells.get(id ?? '');
+    const table = tableOfPart.get(id ?? '');
+    const binding = connector[end];
+    if (!part || !table || !binding) continue;
+    const right = (middle(other) ?? Infinity) >= (middle(table.id) ?? 0);
+    const anchor = spotOnTable(table, part, binding.anchor ?? [right ? 1 : 0, 0.5]);
+    connector[end] = { ...binding, gap: 0, anchor, fixed: true };
+  }
+}
+
 /** The middle of a side: a connection dot, which an end may leave unless it's fixed there. */
 const isDot = (x: number, y: number) =>
   (x === 0.5 && (y === 0 || y === 1)) || (y === 0.5 && (x === 0 || x === 1));
@@ -748,6 +802,18 @@ function labelPlace(cell: DrawioCell): Pick<TextElement, 'textAlign' | 'vertical
     textAlign: across === 'left' || across === 'right' ? across : 'center',
     // A container's title is along its top, clear of what's in it
     verticalAlign: down === 'top' || down === 'bottom' ? down : isContainer(cell) ? 'top' : 'middle',
+  };
+}
+
+/** What a table's cell says, how it's written, and the colour behind it. */
+function readTableCell(cell: DrawioCell): ReadCell {
+  const style = parseDrawioStyle(cell.style);
+  const fill = style.get('fillColor') ?? '';
+  return {
+    ...cellLabel(cell),
+    ...labelLook(style),
+    ...labelPlace(cell),
+    fill: /^#[0-9a-f]{6}$/i.test(fill) ? fill : null,
   };
 }
 

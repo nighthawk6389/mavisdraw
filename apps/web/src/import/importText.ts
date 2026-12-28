@@ -2,7 +2,12 @@ import type { Diagram, MavisElement } from '@mavisdraw/types';
 import type { ExcalidrawFile } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import { reglueArrowEndpoints } from '../stores/elementBindings';
+import {
+  isLinear,
+  labelInsets,
+  reglueArrowEndpoints,
+  syncBoundElements,
+} from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
 import { registerNewDiagram } from '../services/diagramSync';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -212,6 +217,16 @@ export async function importScene(
       useElementsStore.setState((prev) => {
         const next = new Map(prev.elements);
         for (const el of imported.elements) next.set(el.id, el);
+        // draw.io has a label all over its shape: ours keep clear of what's
+        // drawn in a pattern (a gateway's sign, a topic's end)
+        if (format === 'drawio') {
+          for (const el of imported.elements) {
+            if (isLinear(el) || el.type === 'text') continue;
+            const stencil = el.type === 'rectangle' ? el.stencil : undefined;
+            const caps = labelInsets(el.type, el.width, el.height, stencil);
+            if (Object.values(caps).some((room) => room > 0)) syncBoundElements(next, el.id);
+          }
+        }
         // Connectors onto their shapes now, whatever the file said their
         // points were (not only once a shape is moved)
         for (const el of imported.elements) {
