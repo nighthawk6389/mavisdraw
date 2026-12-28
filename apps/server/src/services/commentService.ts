@@ -93,6 +93,8 @@ export interface ThreadView {
   projectId: string;
   diagramId: string;
   elementId: string | null;
+  /** The cell of a table it's about, as `row:column`. */
+  cell: string | null;
   x: number;
   y: number;
   offsetX: number;
@@ -144,6 +146,7 @@ async function threadViews(where: ReturnType<typeof eq>): Promise<ThreadView[]> 
     projectId: t.projectId,
     diagramId: t.diagramId,
     elementId: t.elementId,
+    cell: t.cell,
     x: t.x,
     y: t.y,
     offsetX: t.offsetX,
@@ -258,6 +261,7 @@ export async function createThread(input: {
   projectId: string;
   diagramId: string;
   elementId: string | null;
+  cell: string | null;
   x: number;
   y: number;
   offsetX: number;
@@ -277,6 +281,7 @@ export async function createThread(input: {
     projectId: input.projectId,
     diagramId: input.diagramId,
     elementId: input.elementId,
+    cell: input.cell,
     x: input.x,
     y: input.y,
     offsetX: input.offsetX,

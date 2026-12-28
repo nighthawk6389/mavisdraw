@@ -512,6 +512,8 @@ export interface CommentThreadData {
   projectId: string;
   diagramId: string;
   elementId: string | null;
+  /** The cell of a table it's about, as `cellKey` has it. */
+  cell?: string | null;
   x: number;
   y: number;
   offsetX: number;
@@ -550,6 +552,7 @@ export function apiCreateThread(
   diagramId: string,
   input: {
     elementId: string | null;
+    cell?: string | null;
     x: number;
     y: number;
     offsetX: number;

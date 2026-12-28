@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import type { MavisElement } from '@mavisdraw/types';
+import type { MavisElement, TableElement } from '@mavisdraw/types';
+import { cellKey, insertTracks, removeTracks, tableLayout } from '@mavisdraw/math';
+import { tableOf } from '../editor/cellPaste';
 import {
   activeMentionQuery,
-  anchorAt,
   bodySegments,
   initials,
   insertMention,
   matchMembers,
   mentionsInBody,
   pinPositionsKey,
+  pinTip,
   readPinPositions,
   relativeTime,
   threadAnchor,
@@ -40,23 +42,63 @@ describe('what the comment layer re-renders for', () => {
   const el = (id: string, x: number, y: number, isDeleted = false) =>
     [id, { id, x, y, isDeleted } as MavisElement] as const;
 
+  const thread = { elementId: 'a', x: 50, y: 60, offsetX: 5, offsetY: 7 };
+
   it('changes only when a shape a pin sits on moves', () => {
-    const before = new Map([el('pinned', 10, 20), el('other', 0, 0)]);
-    const key = pinPositionsKey(before, ['pinned']);
+    const before = new Map([el('a', 10, 20), el('other', 0, 0)]);
+    const key = pinPositionsKey(before, [thread]);
     // Another shape dragged: same value, so no re-render
-    expect(pinPositionsKey(new Map([...before, el('other', 500, 500)]), ['pinned'])).toBe(key);
-    expect(pinPositionsKey(new Map([...before, el('pinned', 11, 20)]), ['pinned'])).not.toBe(key);
+    expect(pinPositionsKey(new Map([...before, el('other', 500, 500)]), [thread])).toBe(key);
+    expect(pinPositionsKey(new Map([...before, el('a', 11, 20)]), [thread])).not.toBe(key);
   });
 
-  it('gives back where each one is, leaving out deleted or missing ones', () => {
+  it('gives back where each one is, deleted or missing shapes’ where they were put', () => {
     const els = new Map([el('a', 1, 2), el('b', 3, 4, true)]);
-    const ids = ['a', 'b', 'gone'];
-    const positions = readPinPositions(pinPositionsKey(els, ids), ids);
-    expect(Array.from(positions)).toEqual([['a', { x: 1, y: 2 }]]);
-    const thread = { elementId: 'a', x: 50, y: 60, offsetX: 5, offsetY: 7 };
-    expect(anchorAt(thread, positions)).toEqual({ x: 6, y: 9 });
-    expect(anchorAt({ ...thread, elementId: 'b' }, positions)).toEqual({ x: 50, y: 60 });
+    const threads = [thread, { ...thread, elementId: 'b' }, { ...thread, elementId: 'gone' }];
+    const spots = readPinPositions(pinPositionsKey(els, threads), threads);
+    expect(threads.map((t) => spots.get(t))).toEqual([
+      { x: 6, y: 9 },
+      { x: 50, y: 60 },
+      { x: 50, y: 60 },
+    ]);
     expect(readPinPositions(pinPositionsKey(els, []), [])).toEqual(new Map());
+  });
+});
+
+describe('a comment on a cell of a table', () => {
+  const words = [['Column'], ['id'], ['customer_id']].map((row) => row.map((text) => ({ text })));
+  const table = { ...tableOf(words, { x: 0, y: 0 }), id: 't', x: 100, y: 200 } as TableElement;
+  const { rows, columns } = tableLayout(table);
+  const cell = cellKey(rows[2].id, columns[0].id);
+  const thread = { elementId: 't', cell, x: 1, y: 1, offsetX: 30, offsetY: 40 };
+  const spot = (t: TableElement) => threadAnchor(thread, new Map([['t', t]]));
+  const right = 100 + table.width;
+
+  it('is in that cell, wherever it goes', () => {
+    expect(spot(table)).toEqual({ x: right, y: 200 + rows[2].start, inCell: 'right' });
+    const added = { ...table, ...insertTracks(table, 'row', 1, ['new']) } as TableElement;
+    const down = tableLayout(added).rows[1].size;
+    expect(spot(added)).toEqual({ x: right, y: 200 + rows[2].start + down, inCell: 'right' });
+    const turned = spot({ ...table, angle: Math.PI });
+    expect([turned.x, turned.y]).toEqual([
+      expect.closeTo(100),
+      expect.closeTo(200 + table.height - rows[2].start),
+    ]);
+    const key = pinPositionsKey(new Map([['t', added]]), [thread]);
+    expect(readPinPositions(key, [thread]).get(thread)).toEqual(spot(added));
+  });
+
+  it('keeps clear of words at the right, and is on the table once the cell is gone', () => {
+    const cells = { ...table.cells, [cell]: { text: '12', textAlign: 'right' as const } };
+    expect(spot({ ...table, cells })).toMatchObject({ x: 100, inCell: 'left' });
+    const less = { ...table, ...removeTracks(table, 'row', [rows[2].id]) } as TableElement;
+    expect(spot(less)).toEqual({ x: 130, y: 240 });
+  });
+
+  it('is drawn inside it: its tip is the bottom left', () => {
+    expect(pinTip({ x: 300, y: 100, inCell: 'right' })).toEqual({ x: 270, y: 130 });
+    expect(pinTip({ x: 300, y: 100, inCell: 'left' })).toEqual({ x: 302, y: 130 });
+    expect(pinTip({ x: 300, y: 100 })).toEqual({ x: 300, y: 100 });
   });
 });
 

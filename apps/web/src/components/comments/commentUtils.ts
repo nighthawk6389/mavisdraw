@@ -1,53 +1,82 @@
-import type { MavisElement, Point } from '@mavisdraw/types';
+import type { MavisElement, Point, TableElement } from '@mavisdraw/types';
+import { cellBox, cellText, isTable, onCanvas, type CellRef } from '@mavisdraw/math';
 import type { CommentThreadData, Member } from '../../services/api';
+
+type Pinned = Pick<CommentThreadData, 'elementId' | 'cell' | 'x' | 'y' | 'offsetX' | 'offsetY'>;
+
+/** A spot on the canvas; in a table, a top corner of the cell its pin is in. */
+export interface PinSpot extends Point {
+  /** Which end of the cell: clear of where its words start. */
+  inCell?: 'left' | 'right';
+}
+
+/** How large a pin is on the screen, whatever the zoom, and how far it keeps from a cell's lines. */
+export const PIN_SIZE = 28;
+const PIN_GAP = 2;
 
 /**
  * Where a thread's pin sits in canvas coordinates: on its element (so the
- * pin travels when the shape moves), or where it was placed if the element
- * has since been deleted.
+ * pin travels when the shape moves), at the cell of a table it's about, or
+ * where it was placed if the element has since been deleted.
  */
-export function threadAnchor(
-  thread: Pick<CommentThreadData, 'elementId' | 'x' | 'y' | 'offsetX' | 'offsetY'>,
-  elements: Map<string, MavisElement>,
-): Point {
+export function threadAnchor(thread: Pinned, elements: ReadonlyMap<string, MavisElement>): PinSpot {
   const el = thread.elementId ? elements.get(thread.elementId) : undefined;
-  if (el && !el.isDeleted) return { x: el.x + thread.offsetX, y: el.y + thread.offsetY };
-  return { x: thread.x, y: thread.y };
+  if (!el || el.isDeleted) return { x: thread.x, y: thread.y };
+  const [row, column] = thread.cell?.split(':') ?? [];
+  const corner = column && isTable(el) ? cellCorner(el, { row, column }) : null;
+  return corner ?? { x: el.x + thread.offsetX, y: el.y + thread.offsetY };
+}
+
+/** The corner of a table's cell a pin about it is in; null once the cell is gone. */
+export function cellCorner(table: TableElement, cell: CellRef): PinSpot | null {
+  if (!table.rows[cell.row] || !table.columns[cell.column]) return null;
+  const box = cellBox(table, cell);
+  if (!box) return null;
+  const inCell = cellText(table, cell)?.textAlign === 'right' ? 'left' : 'right';
+  return {
+    ...onCanvas(table, { x: box.x + (inCell === 'left' ? 0 : box.width), y: box.y }),
+    inCell,
+  };
+}
+
+/** Where the tip of a pin (its bottom left) is on the screen, for its spot there. */
+export function pinTip({ x, y, inCell }: PinSpot): Point {
+  if (!inCell) return { x, y };
+  return {
+    x: inCell === 'left' ? x + PIN_GAP : x - PIN_SIZE - PIN_GAP,
+    y: y + PIN_SIZE + PIN_GAP,
+  };
 }
 
 /**
- * Where these elements are, as one string. A selector that returns it
+ * Where these threads' pins are, as one string. A selector that returns it
  * changes only when one of them moves (not on every edit of the canvas).
  */
-export function pinPositionsKey(elements: Map<string, MavisElement>, ids: string[]): string {
-  return ids
-    .map((id) => {
-      const el = elements.get(id);
-      return el && !el.isDeleted ? `${el.x},${el.y}` : '-';
+export function pinPositionsKey(
+  elements: ReadonlyMap<string, MavisElement>,
+  threads: readonly Pinned[],
+): string {
+  return threads
+    .map((thread) => {
+      const { x, y, inCell = '' } = threadAnchor(thread, elements);
+      return `${x},${y},${inCell}`;
     })
     .join('|');
 }
 
-/** The positions in a `pinPositionsKey` (deleted or missing elements left out). */
-export function readPinPositions(key: string, ids: string[]): Map<string, Point> {
+/** The positions in a `pinPositionsKey`, by thread. */
+export function readPinPositions<T extends Pinned>(
+  key: string,
+  threads: readonly T[],
+): Map<T, PinSpot> {
   const parts = key.split('|');
-  const out = new Map<string, Point>();
-  ids.forEach((id, i) => {
-    const part = parts[i];
-    if (!part || part === '-') return;
-    const [x, y] = part.split(',').map(Number);
-    out.set(id, { x, y });
-  });
-  return out;
-}
-
-/** A thread's anchor, from the positions of the elements pins sit on. */
-export function anchorAt(
-  thread: Pick<CommentThreadData, 'elementId' | 'x' | 'y' | 'offsetX' | 'offsetY'>,
-  positions: Map<string, Point>,
-): Point {
-  const p = thread.elementId ? positions.get(thread.elementId) : undefined;
-  return p ? { x: p.x + thread.offsetX, y: p.y + thread.offsetY } : { x: thread.x, y: thread.y };
+  return new Map(
+    threads.map((thread, i) => {
+      const [x, y, inCell] = parts[i].split(',');
+      const spot: PinSpot = { x: Number(x), y: Number(y) };
+      return [thread, inCell ? { ...spot, inCell: inCell as PinSpot['inCell'] } : spot];
+    }),
+  );
 }
 
 // ── @mentions ──────────────────────────────────────────────────────────

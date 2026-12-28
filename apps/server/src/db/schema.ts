@@ -314,7 +314,9 @@ export const invites = pgTable(
 /**
  * A comment thread pinned to a diagram. When `elementId` is set the pin
  * follows that element (offset from its top-left); x/y is where it was
- * placed, used if the element is gone.
+ * placed, used if the element is gone. In a table, `cell` (`row:column`) is
+ * the cell it's about: the pin is there wherever the cell goes, for as long
+ * as the table has it.
  */
 export const commentThreads = pgTable(
   'comment_threads',
@@ -327,6 +329,7 @@ export const commentThreads = pgTable(
       .notNull()
       .references(() => diagrams.id, { onDelete: 'cascade' }),
     elementId: text('element_id'),
+    cell: text('cell'),
     x: doublePrecision('x').notNull(),
     y: doublePrecision('y').notNull(),
     offsetX: doublePrecision('offset_x').notNull().default(0),

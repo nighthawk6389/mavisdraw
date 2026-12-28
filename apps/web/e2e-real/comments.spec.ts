@@ -118,6 +118,53 @@ test.describe('Comments', () => {
     await ctxB.close();
   });
 
+  test('a comment on a table is in its cell, and stays with it as rows come and go', async ({
+    browser,
+  }) => {
+    const { ctxA, ctxB, a, b } = await twoPeople(browser, 'viewer', {
+      owner: 'Tia Owner',
+      guest: 'Ravi Viewer',
+    });
+    await a.getByRole('button', { name: 'Table', exact: true }).click();
+    await dragOnCanvas(a, { x: 200, y: 180 }, { x: 620, y: 312 });
+    await a.keyboard.insertText('Column');
+    await a.keyboard.press('Escape');
+    await expect.poll(async () => (await getActiveElements(b)).length).toBe(1);
+
+    // On its middle cell, by someone who can only look
+    const [table] = await getActiveElements(b);
+    const middle = await screenCenterOf(b, table);
+    await b.keyboard.press('c');
+    await b.mouse.click(middle.x, middle.y);
+    await b.getByTestId('comment-input').fill('Can this be empty?');
+    await b.getByTestId('comment-input').press('Enter');
+    await expect(b.getByTestId('comment-thread')).toContainText('Can this be empty?');
+    await expect(pins(a)).toHaveCount(1);
+    const cell = { width: table.width / 3, height: table.height / 3 };
+    const inCell = async (page: Page, down = 0) => {
+      const pin = await pinBox(page);
+      const [x, y] = [pin.x + pin.width / 2 - middle.x, pin.y + pin.height / 2 - middle.y - down];
+      return Math.abs(x) < cell.width / 2 && Math.abs(y) < cell.height / 2;
+    };
+    await expect.poll(() => inCell(b)).toBe(true);
+    if (process.env.SHOT) await b.screenshot({ path: `${process.env.SHOT}/cell-comment.png` });
+
+    // A row above it: the pin goes down with its cell, on both screens
+    await a.mouse.click(middle.x, middle.y);
+    await a.getByRole('button', { name: 'Row 2', exact: true }).click({ button: 'right' });
+    await a.getByRole('menuitem', { name: 'Insert row above' }).click();
+    await expect.poll(() => inCell(a, cell.height)).toBe(true);
+    await expect.poll(() => inCell(b, cell.height)).toBe(true);
+
+    // Its row deleted: still on the table, and still there to read
+    await a.getByRole('button', { name: 'Row 3', exact: true }).click({ button: 'right' });
+    await a.getByRole('menuitem', { name: 'Delete row' }).click();
+    await expect.poll(() => inCell(b, cell.height)).toBe(false);
+    await expect(pins(b)).toHaveCount(1);
+    await ctxA.close();
+    await ctxB.close();
+  });
+
   test('the comments panel spans every nested level and drills to the thread', async ({
     browser,
   }) => {

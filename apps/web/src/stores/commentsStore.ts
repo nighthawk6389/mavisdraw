@@ -24,6 +24,8 @@ export interface CommentDraft {
   x: number;
   y: number;
   elementId: string | null;
+  /** The cell of a table it's about, as `cellKey` has it. */
+  cell?: string | null;
   offsetX: number;
   offsetY: number;
 }

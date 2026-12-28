@@ -9,7 +9,8 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import type { CommentData, CommentThreadData, Member } from '../../services/api';
 import MentionTextarea from './MentionTextarea';
 import {
-  anchorAt,
+  PIN_SIZE,
+  pinTip,
   bodySegments,
   initials,
   mentionsInBody,
@@ -24,6 +25,8 @@ import { Avatar } from '../ui/Logo';
 import { personColor } from '../../utils/personColor';
 
 const POPOVER_WIDTH = 300;
+/** From a pin's tip: clear of it, a little larger while its thread is open. */
+const BESIDE_PIN = PIN_SIZE + 6;
 
 /**
  * Comment pins and threads, drawn over the canvas. Pins sit on the shape
@@ -64,24 +67,18 @@ export default function CommentLayer() {
   );
   const active = activeThreadId ? threads.get(activeThreadId) : undefined;
 
-  // Only the shapes pins sit on: a drag changes the elements on every frame,
-  // and this layer needn't re-render unless one of those moved
-  const pinnedTo = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          [...visible, ...(active ? [active] : [])]
-            .map((t) => t.elementId)
-            .filter((id): id is string => !!id),
-        ),
-      ),
-    [visible, active],
+  // Only where the pins are: a drag changes the elements on every frame,
+  // and this layer needn't re-render unless one of them moved
+  const pinned = useMemo(
+    () => [
+      ...visible,
+      ...(active && !visible.includes(active) ? [active] : []),
+      ...(draft ? [draft] : []),
+    ],
+    [visible, active, draft],
   );
-  const positionsKey = useElementsStore((s) => pinPositionsKey(s.elements, pinnedTo));
-  const positions = useMemo(
-    () => readPinPositions(positionsKey, pinnedTo),
-    [positionsKey, pinnedTo],
-  );
+  const positionsKey = useElementsStore((s) => pinPositionsKey(s.elements, pinned));
+  const positions = useMemo(() => readPinPositions(positionsKey, pinned), [positionsKey, pinned]);
 
   // Deep links / notifications: open the thread once it's loaded
   useEffect(() => {
@@ -98,13 +95,15 @@ export default function CommentLayer() {
     if (active && active.diagramId !== diagramId) s.openThread(null);
   }, [diagramId]);
 
-  const toScreen = (p: { x: number; y: number }) => ({
-    x: p.x * zoom + scrollX,
-    y: p.y * zoom + scrollY,
-  });
+  const toScreen = (pin: (typeof pinned)[number]) => {
+    const spot = positions.get(pin)!;
+    return pinTip({ ...spot, x: spot.x * zoom + scrollX, y: spot.y * zoom + scrollY });
+  };
 
   const popoverLeft = (sx: number) =>
-    sx + 20 + POPOVER_WIDTH > width ? Math.max(8, sx - POPOVER_WIDTH - 12) : sx + 20;
+    sx + BESIDE_PIN + POPOVER_WIDTH > width
+      ? Math.max(8, sx - POPOVER_WIDTH - 12)
+      : sx + BESIDE_PIN;
 
   return (
     <div
@@ -116,7 +115,7 @@ export default function CommentLayer() {
       } ${presenting ? 'hidden' : ''}`}
     >
       {visible.map((thread) => {
-        const p = toScreen(anchorAt(thread, positions));
+        const p = toScreen(thread);
         return (
           <CommentPin
             key={thread.id}
@@ -139,8 +138,8 @@ export default function CommentLayer() {
       {active && active.diagramId === diagramId && (
         <ThreadPopover
           thread={active}
-          top={toScreen(anchorAt(active, positions)).y - 16}
-          left={popoverLeft(toScreen(anchorAt(active, positions)).x)}
+          top={toScreen(active).y - 16}
+          left={popoverLeft(toScreen(active).x)}
         />
       )}
     </div>
@@ -172,7 +171,7 @@ const CommentPin = memo(function CommentPin({
       } ${resolved ? 'bg-ui-border-strong text-ui-muted' : 'text-white'}`}
       style={{
         left: x,
-        top: y - 28,
+        top: y - PIN_SIZE,
         backgroundColor: resolved ? undefined : personColor(first.author.id),
       }}
       onPointerDown={(e) => e.stopPropagation()}
@@ -205,7 +204,7 @@ function DraftComposer({ x, y, left }: { x: number; y: number; left: number }) {
     <>
       <div
         className="pointer-events-none absolute h-7 w-7 rounded-full rounded-bl-none border-2 border-ui-surface bg-ui-accent shadow-md"
-        style={{ left: x, top: y - 28 }}
+        style={{ left: x, top: y - PIN_SIZE }}
       />
       <div
         role="dialog"

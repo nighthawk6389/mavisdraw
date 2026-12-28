@@ -40,6 +40,7 @@ const DiffOverlay = lazyPanel(() => import('../version/DiffOverlay'), 'Comparing
 import { useCommentsStore } from '../../stores/commentsStore';
 import { generateThumbnail } from '../../utils/thumbnailGenerator';
 import { installTestHooks } from '../../utils/testHooks';
+import { cellCorner } from '../comments/commentUtils';
 import { cssFont, onFontsLoaded, whenFontsReady } from '../../utils/fonts';
 import { listLines } from '../../utils/textLayout';
 import {
@@ -1758,19 +1759,24 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (activePointersRef.current.size > 1) return;
 
       // Comment mode: a click drops a pin (on the shape under it, if any).
-      // On a shape, the pin goes on its top-right corner, clear of its label;
-      // on a connector or the canvas, where the click was
+      // On a shape, the pin goes on its top-right corner, clear of its label,
+      // and in a table on its cell's; on a connector or the canvas, where the
+      // click was
       if (useToolStore.getState().activeTool === 'comment' && e.button === 0) {
         activePointersRef.current.delete(e.pointerId);
         const clicked = rendererRef.current!.getViewport().screenToCanvas(pos.x, pos.y);
         const hit = mgr.hitTestAt(pos.x, pos.y);
         const onShape = !!hit && hit.type !== 'arrow' && hit.type !== 'line';
-        const at = onShape ? { x: hit.x + hit.width, y: hit.y } : clicked;
+        const spot = isTable(hit) ? fromCorner(hit, clicked) : null;
+        const cell = spot && cellAt(hit as TableElement, spot.x, spot.y);
+        const corner = cell && cellCorner(hit as TableElement, cell);
+        const at = corner ?? (onShape ? { x: hit.x + hit.width, y: hit.y } : clicked);
         useCommentsStore.getState().startDraft({
           diagramId: activeDiagramIdRef.current,
           x: at.x,
           y: at.y,
           elementId: hit?.id ?? null,
+          cell: cell && cellKey(cell.row, cell.column),
           offsetX: hit ? at.x - hit.x : 0,
           offsetY: hit ? at.y - hit.y : 0,
         });

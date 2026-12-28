@@ -30,6 +30,12 @@ const coord = z.number().finite();
 
 const createThreadSchema = z.object({
   elementId: z.string().min(1).max(64).nullable().default(null),
+  cell: z
+    .string()
+    .max(130)
+    .regex(/^[^:]+:[^:]+$/)
+    .nullable()
+    .default(null),
   x: coord,
   y: coord,
   offsetX: coord.default(0),
