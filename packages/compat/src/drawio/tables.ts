@@ -181,15 +181,17 @@ export function readDrawioTable(
       const at = { row: rowId(r), column: columnId(c) };
       const kept: TableCell = { text: cell.text };
       if (cell.runs) kept.runs = cell.runs;
-      // Only what isn't as the rest of the table
-      if (cell.fontSize !== made.fontSize) kept.fontSize = cell.fontSize;
-      if (cell.fontFamily !== made.fontFamily) kept.fontFamily = cell.fontFamily;
-      if (cell.textAlign !== 'left') kept.textAlign = cell.textAlign;
-      if (cell.verticalAlign !== 'middle') kept.verticalAlign = cell.verticalAlign;
-      if (cell.strokeColor && cell.strokeColor !== '#1e1e1e') kept.strokeColor = cell.strokeColor;
+      // Only what isn't as the rest of the table; an empty cell, only its colour
+      const keep = <K extends keyof TableCell>(key: K, usually: TableCell[K]) => {
+        if (cell.text && cell[key] !== undefined && cell[key] !== usually) kept[key] = cell[key];
+      };
+      keep('fontSize', made.fontSize);
+      keep('fontFamily', made.fontFamily);
+      keep('textAlign', 'left');
+      keep('verticalAlign', 'middle');
+      keep('strokeColor', '#1e1e1e');
       if (fill && fill !== cellFill(made, at)) kept.backgroundColor = fill;
-      const plain = Object.entries(kept).every(([k, v]) => v === undefined || (k === 'text' && !v));
-      if (!plain) made.cells[cellKey(at.row, at.column)] = kept;
+      if (kept.text || kept.backgroundColor) made.cells[cellKey(at.row, at.column)] = kept;
     }),
   );
   const { width, height } = tableLayout(made);

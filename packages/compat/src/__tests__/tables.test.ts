@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import type { Diagram, LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
 import {
   cellFill,
+  cellKey,
   hasHeader,
   tableLayout,
   tableWords,
@@ -161,6 +162,11 @@ describe('tables in draw.io files', () => {
     expect(hasHeader(orders, 'row')).toBe(true);
     const { rows, columns } = tableLayout(orders);
     expect(cellFill(orders, { row: rows[0].id, column: columns[0].id })).toBe('#dae8fc');
+    // (An empty cell says no more than its colour)
+    expect(Object.keys(orders.cells[cellKey(rows[0].id, columns[0].id)])).toEqual([
+      'text',
+      'backgroundColor',
+    ]);
     expect(cellFill(orders, { row: rows[1].id, column: columns[0].id })).toBe('#ffffff');
     expect(textRuns(writtenCells(orders)[0].text)).toEqual([{ text: 'Orders', bold: true }]);
     const edge = got.find((el) => el.type === 'arrow') as LinearElement;
