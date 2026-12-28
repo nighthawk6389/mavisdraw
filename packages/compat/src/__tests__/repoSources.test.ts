@@ -253,11 +253,16 @@ err = ch.PublishWithContext(ctx, "", "emails", false, false, amqp.Publishing{Bod
       'a.'.repeat(n / 2),
       'enum A '.repeat(n / 7),
     ];
+    // (Its own time, not what it waits for others on a busy machine)
+    const spent = () => {
+      const { user, system } = process.cpuUsage();
+      return (user + system) / 1000;
+    };
     for (const text of hostile) {
       for (const f of ['a.ts', 'A.java', 'a.go', 'a.py']) {
-        const from = performance.now();
+        const from = spent();
         channelsIn([{ path: f, facts: readSource(f, text) }], new Map());
-        expect(performance.now() - from, `${f}: ${text.slice(0, 20)}`).toBeLessThan(1500);
+        expect(spent() - from, `${f}: ${text.slice(0, 20)}`).toBeLessThan(1500);
       }
     }
     // (Each has its own limit; all 68 together can pass the usual 5 s on a busy machine)
