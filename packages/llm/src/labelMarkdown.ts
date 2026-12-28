@@ -1,10 +1,14 @@
 import type { TextRun } from '@mavisdraw/types';
 import {
   formatOf,
+  formatRange,
   formatted,
   lineRanges,
   listMarker,
   markdownWords,
+  nameChange,
+  nameRead,
+  nameText,
   plainMarkdown,
   sliceRuns,
   textRuns,
@@ -12,6 +16,7 @@ import {
   webLink,
   type Fits,
   type FormattedText,
+  type Named,
 } from '@mavisdraw/math';
 import { labelName, labelParts, renamedWith } from './labels.js';
 
@@ -141,6 +146,28 @@ export interface LabelEdit {
   written?: string;
   /** What's under its name, as lines of Markdown ('' for nothing); left out: what's there. */
   under?: string;
+}
+
+/**
+ * A name as a nested system or a frame can have it, in Markdown: on one line,
+ * with no links in it (what it's the name of has one). None when nothing in
+ * it has a format.
+ */
+export function writtenTitle(written: string): string | undefined {
+  const { text, runs } = readLabel(written);
+  const name = formatted(
+    formatRange(textRuns({ text: text.replace(/\s/g, ' '), runs }), { link: null }),
+  );
+  return name.runs && writtenLabel(name);
+}
+
+/** What giving a nested system or a frame another name, or other formats, changes in it. */
+export function namedAs(el: Named, { name, written }: LabelEdit): Partial<Named> {
+  const was = nameText(el);
+  const { text, runs } = was;
+  return written === undefined
+    ? nameChange(el, relabelled({ text, runs }, { name }, true))
+    : nameRead(el, relabelled({ text, runs }, { written }, true));
 }
 
 /**

@@ -79,7 +79,7 @@ describe('renderSvgMarkup', () => {
     expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -24')).toBe(true);
     expect(svg).toContain('<rect width="120" height="60" rx="8"');
     expect(svg).toContain('Orders &lt;API&gt; &amp; &quot;co&quot;');
-    expect(svg).toContain('>Payments</text>');
+    expect(svg).toContain('>Payments</tspan>');
     // The arrowhead: two strokes to the tip, as on the canvas (not a closed triangle)
     expect(svg).toMatch(/<path d="M 7[\d.]+ 5 L 80 0 L 7[\d.]+ -5" fill="none"/);
     expect(svg).toContain(`font-family="'Architects Daughter', 'Segoe Print'`);
@@ -156,7 +156,33 @@ describe('renderSvgMarkup', () => {
     expect(renderSvgMarkup([tall], { contentsOf })).toContain('· Ledger &lt;db&gt;');
     // A name too long for the card is cut, not drawn over its edge
     const long = el({ ...portal, label: 'Payments, invoicing and reconciliation' });
-    expect(renderSvgMarkup([long])).toMatch(/>Payments, invoi[a-z]*…<\/text>/);
+    expect(renderSvgMarkup([long])).toMatch(/>Payments, invoi[a-z]*…<\/tspan>/);
+  });
+
+  it('draws a nested system’s name in the formats of its words, cut where they end', () => {
+    const named = el({
+      ...portal,
+      runs: [
+        { text: 'Pay', italic: true, color: '#e03131' },
+        { text: 'ments', bold: false },
+      ],
+    });
+    const svg = renderSvgMarkup([named]);
+    expect(svg).toContain(
+      '<tspan font-weight="700" font-style="italic" fill="#e03131">Pay</tspan>ments</tspan>',
+    );
+    // …as the board has its colours, and on a badge, whose name isn't in bold
+    expect(renderSvgMarkup([named], { look: 'board' })).toContain('fill="#ef4444">Pay<');
+    const badge = renderSvgMarkup([el({ ...named, portalStyle: 'badge' })]);
+    expect(badge).toContain('<tspan font-style="italic" fill="#e03131">Pay</tspan>ments');
+    // The words cut off are the last ones, the ellipsis in their look
+    const long = el({ ...named, width: 100, label: 'Payments and invoicing' });
+    expect(renderSvgMarkup([long])).toMatch(/>Pay<\/tspan>[a-z ]+…<\/tspan>/);
+    // On a dark page a marker's colour stays light, so its words stay dark
+    const marked = el({ ...portal, runs: [{ text: 'Payments', highlight: '#fff3bf' }] });
+    const dark = renderSvgMarkup([marked], { theme: 'dark' });
+    expect(dark).toContain('flood-color="#fff3bf"');
+    expect(dark).toMatch(/fill="#1e1e1e"[^>]*>Payments/);
   });
 
   it('puts labels right above their container, whatever the array order', () => {
@@ -408,6 +434,22 @@ describe('frames', () => {
     expect(svg.indexOf('Payments')).toBeLessThan(svg.lastIndexOf('<rect'));
     // From above its name down to its bottom edge
     expect(svg).toMatch(/viewBox="[\d.]+ 7\d(\.\d+)? /);
+  });
+
+  it('have their names in the formats of their words', () => {
+    const svg = renderSvgMarkup([
+      at('f', 'frame', {
+        name: 'Payments team',
+        runs: [
+          { text: 'Payments', bold: true },
+          { text: ' team', underline: true },
+        ],
+      }),
+    ]);
+    expect(svg).toContain(
+      '<tspan font-weight="700">Payments</tspan><tspan text-decoration="underline"> team</tspan>',
+    );
+    expect(svg).toMatch(/<text [^>]*font-weight="500"/);
   });
 
   it('cut a long name to the width of the frame', () => {

@@ -58,6 +58,9 @@ const TYPED_INTO = new Set([
   'arrow',
   'line',
   'text',
+  // (Their names)
+  'portal',
+  'frame',
 ]);
 
 const NUDGE_KEYS: Record<string, [number, number]> = {
@@ -289,14 +292,15 @@ export function useKeyboard(
         }
       }
 
-      // Enter: drill into a selected portal, or edit the selected element's label
-      if (key === 'enter' && !mod && selectedIds.size === 1) {
+      // Enter: drill into a selected portal, or edit the selected element's label.
+      // F2 always edits the words: a portal's or a frame's name too
+      if ((key === 'enter' || key === 'f2') && !mod && selectedIds.size === 1) {
         const [id] = Array.from(selectedIds);
         const el = useElementsStore.getState().elements.get(id);
         if (el && !el.isDeleted) {
           event.preventDefault();
           const controller = getCanvasController();
-          if (el.type === 'portal') controller?.openPortal?.(id);
+          if (el.type === 'portal' && key === 'enter') controller?.openPortal?.(id);
           else controller?.editLabel?.(id);
           return;
         }

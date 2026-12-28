@@ -39,6 +39,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       [k('Alt+Arrow'), 'Duplicate beside'],
       [k('Mod+Arrow'), 'Add the next shape, connected (or click an arrow by a hovered shape)'],
       ['Enter', 'Edit the label · open a portal'],
+      ['F2', 'Edit the label, or rename a portal or a frame'],
       ['Type', 'With one shape selected: write its label'],
       ['Delete', 'Delete'],
       [`${k('Mod+G')} · ${k('Mod+Shift+G')}`, 'Group, ungroup'],

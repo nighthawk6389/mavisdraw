@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import type { Diagram, FrameElement, LinearElement, MavisElement } from '@mavisdraw/types';
+import type {
+  Diagram,
+  FrameElement,
+  LinearElement,
+  MavisElement,
+  PortalElement,
+} from '@mavisdraw/types';
 import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
@@ -113,6 +119,35 @@ describe('frames in other tools', () => {
     ]);
     // Its name is its own, not a label in the middle of it
     expect(back.filter((e) => e.type === 'text')).toHaveLength(1);
+  });
+
+  it('keep the formats and the colour of their names in draw.io, as nested systems do', () => {
+    const runs = [
+      { text: 'Payments', color: '#e03131' },
+      { text: ' & billing', italic: true },
+    ];
+    const portal = (id: string, more: Partial<PortalElement>) =>
+      el(id, 'portal', [600, 300, 200, 120], {
+        label: 'Orders v2',
+        portalStyle: 'card',
+        targetDiagramId: '',
+        ...more,
+      });
+    const plain = portal('p', {});
+    const light = portal('q', { runs: [{ text: 'Orders' }, { text: ' v2', bold: false }] });
+    const drawn = [
+      ...elements.map((e) => (e.id === 'f' ? ({ ...e, runs } as MavisElement) : e)),
+      plain,
+      light,
+    ];
+    const xml = exportToDrawio([diagram], new Map([['d', drawn]]));
+    // All in bold is the cell's; some of it, the words' own
+    expect(xml).toMatch(/id="p" value="Orders v2" style="[^"]*fontStyle=1/);
+    expect(xml).toMatch(
+      /id="q" value="&lt;b&gt;Orders&lt;\/b&gt; v2" style="(?:(?!fontStyle)[^"])*"/,
+    );
+    const [back] = frames(importFromDrawio(xml).elements);
+    expect(back).toMatchObject({ name: 'Payments & billing', runs });
   });
 
   it('places what draw.io keeps in swimlanes and groups where it is on the page', () => {

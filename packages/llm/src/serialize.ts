@@ -2,8 +2,10 @@ import type { Diagram } from '@mavisdraw/types';
 import {
   contentsOf,
   cellKey,
+  hasName,
   isFrame,
   isTable,
+  nameSaid,
   parseLink,
   shapesInCells,
   tableLayout,
@@ -126,13 +128,15 @@ const labelLine = (el: MavisElement, elementMap: Map<string, MavisElement>) =>
 
 /** …and where it's defined, with its formats and line breaks. */
 function nameLine(el: MavisElement, elementMap: Map<string, MavisElement>): string {
-  const label =
-    el.type === 'text'
+  const label = hasName(el)
+    ? nameSaid(el)
+    : el.type === 'text'
       ? { text: (el as TextElement).text, runs: (el as TextElement).runs }
       : isTable(el)
         ? null
         : getBoundLabel(el, elementMap);
-  const name = label && (el.type === 'text' || isNote(el) ? label : labelParts(label).name);
+  const whole = el.type === 'text' || isNote(el) || hasName(el);
+  const name = label && (whole ? label : labelParts(label).name);
   return (name?.text.trim() && writtenLabel(name)) || labelLine(el, elementMap);
 }
 
@@ -259,7 +263,7 @@ function serializeDiagram(
 
     for (const portal of portals) {
       const targetDiagram = diagramMap.get(portal.targetDiagramId);
-      let line = `- [portal] "${writtenName(portal.label)}"`;
+      let line = `- [portal] "${nameLine(portal, elementMap)}"`;
       if (targetDiagram) {
         line += ` → drills into "${oneLine(targetDiagram.title)}"`;
       }
@@ -276,7 +280,7 @@ function serializeDiagram(
       const names = contentsOf(frame, diagramElements)
         .filter((el) => !LINES.has(el.type))
         .map((el) => `"${labelLine(el, elementMap)}"`);
-      const name = labelLine(frame, elementMap);
+      const name = nameLine(frame, elementMap);
       lines.push(`- [frame] "${name}"${names.length > 0 ? ` around ${names.join(', ')}` : ''}`);
       pushLink(frame, linkable, lines);
     }

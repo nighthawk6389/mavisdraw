@@ -138,8 +138,8 @@ A box can say more under its name, one indented line each: `  - text: • takes 
 name in quotes stays the name alone, and connections use that.
 
 Names, those lines and connection labels take `**bold**`, `*italic*`, `` `code` `` and
-`[links](https://…)`, and `<br>` breaks a line: `"Orders API<br>*(Java 21)*"`. Use them sparingly (code
-for a name out of the code, say). Connections name a shape plainly, without them: `"Orders API (Java 21)"`.
+`[links](https://…)`, and `<br>` breaks a line: `"Orders API<br>*(Java 21)*"`. (A portal's name is on
+one line, with no links in it.) Use them sparingly (code for a name out of the code, say). Connections name a shape plainly, without them: `"Orders API (Java 21)"`.
 
 The full syntax, including GitHub links on portals, is in MavisDraw's `docs/llm-markdown-syntax.md`.
 

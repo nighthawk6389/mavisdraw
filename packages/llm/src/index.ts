@@ -13,6 +13,7 @@ export {
   renamedLabel,
 } from './labels.js';
 export {
+  namedAs,
   nameKey,
   readLabel,
   readName,
@@ -22,6 +23,7 @@ export {
   writtenLabel,
   writtenName,
   writtenOnConnection,
+  writtenTitle,
   type LabelEdit,
 } from './labelMarkdown.js';
 export { toStructurizrDsl, type StructurizrOptions } from './structurizr.js';
@@ -77,7 +79,9 @@ export { STENCIL_KIND, isStencilId } from './stencils.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
 export {
   diagramLink,
+  hasName,
   linkName,
+  nameSaid,
   parseLink,
   webAddress,
   isTable,
@@ -87,4 +91,5 @@ export {
   trackName,
   trackNamed,
   type CellRef,
+  type Named,
 } from '@mavisdraw/math';

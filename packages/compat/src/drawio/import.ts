@@ -14,7 +14,16 @@ import type {
   PortalElement,
   TrackBinding,
 } from '@mavisdraw/types';
-import { diagramLink, fromCorner, pointAlongPolyline, webLink } from '@mavisdraw/math';
+import {
+  diagramLink,
+  fromCorner,
+  nameChange,
+  nameRead,
+  pointAlongPolyline,
+  trimmed,
+  webLink,
+  type Named,
+} from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
 import type { DrawioFile, DrawioDiagram, DrawioCell, DrawioGeometry } from './types';
 import {
@@ -321,13 +330,13 @@ function convertDrawioFile(file: DrawioFile): {
         const portal: PortalElement = {
           ...rest,
           type: 'portal',
-          label: cellName(cell) || target.title,
+          label: target.title,
           targetDiagramId: target.id,
           thumbnailDataUrl: null,
           portalStyle: 'card',
           githubLink: null,
         };
-        allElements.push(portal);
+        allElements.push(calledAs(portal, cell));
         // It's nested in the page whose shape opens it (the first one, if several do)
         if (target.parentPortalId === null) {
           target.parentDiagramId = diagramId;
@@ -365,11 +374,8 @@ function convertDrawioFile(file: DrawioFile): {
         // A container is a frame, unless connectors run to it (they can't to a frame)
         if (isContainer(cell) && !joined.has(cell.id)) {
           const { roundness: _roundness, ...rest } = element as RectangleElement;
-          allElements.push({
-            ...rest,
-            type: 'frame',
-            name: cellName(cell) || 'Frame',
-          } satisfies FrameElement);
+          const frame: FrameElement = { ...rest, type: 'frame', name: 'Frame' };
+          allElements.push(calledAs(frame, cell));
           continue;
         }
         allElements.push(element);
@@ -823,8 +829,14 @@ function pinToTables(
 const isDot = (x: number, y: number) =>
   (x === 0.5 && (y === 0 || y === 1)) || (y === 0.5 && (x === 0 || x === 1));
 
-/** What a nested system or a frame is called: on one line. */
-const cellName = (cell: DrawioCell) => readLabelHtml(cell.value).text.replace(/\s+/g, ' ').trim();
+/** A nested system or a frame called what its cell says, in its formats and its colour. */
+function calledAs<T extends Named>(el: T, cell: DrawioCell): T {
+  const label = trimmed(cellLabel(cell));
+  if (!label.text) return el;
+  const named = { ...el, ...nameRead(el, label) };
+  const { strokeColor } = labelLook(parseDrawioStyle(cell.style));
+  return strokeColor ? { ...named, ...nameChange(named, { strokeColor }) } : named;
+}
 
 /** The font nearest one draw.io names. */
 function fontOf(name: string | undefined): FontFamily {

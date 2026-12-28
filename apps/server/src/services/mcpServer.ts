@@ -134,7 +134,7 @@ const MAX_MAP_MARKDOWN = 200_000;
 const MAX_MAP_DIAGRAMS = 60;
 const MAX_MAP_ELEMENTS = 5_000;
 const NAME_HELP =
-  'Markdown formats in it are kept: **bold**, *italic*, ~~struck~~, `code`, [words](https://…), <br> for a new line. Everywhere else it goes by its words alone.';
+  "Markdown formats in it are kept: **bold**, *italic*, ~~struck~~, `code`, [words](https://…), <br> for a new line (a system's name: on one line, with no links in it). Everywhere else it goes by its words alone.";
 const TEXT_HELP =
   "What it says under its name, a line each, a list as '• item' (three spaces before one nests it), with the same formats";
 const LINK_HELP =

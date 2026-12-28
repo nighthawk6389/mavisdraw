@@ -11,6 +11,8 @@ import {
   withBullets,
   writeTarget,
   writtenLabel,
+  writtenName,
+  writtenTitle,
   type ComponentInfo,
 } from '@mavisdraw/llm';
 import {
@@ -377,6 +379,15 @@ export function buildProposal(
   const linkOf = (what: string, written: string | undefined, on: { link?: string | null }) => {
     if (written?.trim()) toLink.push({ what, written, on });
   };
+  /** The formats of a system's name: it's the system that can have a link, not words in its name. */
+  const titled = (written: string, label: string) => {
+    if (readLabel(written).runs?.some((run) => run.link)) {
+      notes.push(
+        `"${label}" is a system, and words in a system's name can't be links: that was left out. The system itself can have one (\`link\`, or \`relink\`).`,
+      );
+    }
+    return writtenTitle(written);
+  };
   const toLinkOut: Array<{
     name: string;
     contents: ProposedContents;
@@ -432,7 +443,8 @@ export function buildProposal(
         : lookOf(name, a.kind ?? 'component', a.resource);
     const change: ProposedChangeAdd = { action: 'add', elementType: look.elementType, label };
     const isSystem = look.elementType === 'portal';
-    if (formats && !isSystem && key(label) === key(name)) change.written = formats;
+    const looks = formats && isSystem ? titled(formats, label) : formats;
+    if (looks && key(label) === key(name)) change.written = looks;
     if (a.text?.trim() && !isSystem) change.under = withBullets(a.text).trimEnd();
     else if (a.text?.trim()) {
       notes.push(
@@ -481,18 +493,14 @@ export function buildProposal(
     const to = named(r.to);
     // (Written again as it's called already, its formats are what changes)
     const same = target.label.replace(/\s+/g, ' ') === to.label;
-    const formats = to.written ?? (same ? r.to.trim() : undefined);
-    if (same && target.type === 'portal') {
-      errors.push(
-        `"${target.label}" is called that already${to.written ? ", and a system's name can't have formats" : ''}.`,
-      );
-      continue;
-    }
+    const looks =
+      to.written && target.type === 'portal' ? titled(to.written, target.label) : to.written;
+    const formats = looks ?? (same ? writtenName(to.label) : undefined);
     changes.push({
       action: 'modify',
       elementId: target.elementId,
       label: to.label,
-      ...(formats && target.type !== 'portal' ? { written: formats } : {}),
+      ...(formats ? { written: formats } : {}),
     });
     renamed.set(key(r.to), target.elementId);
   }

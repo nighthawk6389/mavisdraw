@@ -67,7 +67,7 @@ test('F draws a frame, ready to name; a double-click on its name renames it', as
   expect(frame).toMatchObject({ name: 'Payments', x: 200, y: 150, width: 400, height: 300 });
 
   await page.mouse.dblclick(...(await at(page, 220, 137)));
-  await expect(nameBox(page)).toHaveValue('Payments');
+  await expect(nameBox(page)).toHaveText('Payments');
   await page.keyboard.type('Billing');
   // A click elsewhere keeps it
   await click(page, 700, 300);

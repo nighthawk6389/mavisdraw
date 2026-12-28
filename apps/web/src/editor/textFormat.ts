@@ -3,10 +3,13 @@ import {
   CONNECTOR_LABEL_WIDTH,
   formatRange,
   formatted,
+  hasName,
   listKind,
   listMarker,
   isTable,
+  nameText,
   parseCellTextId,
+  parseNameTextId,
   rangeFormat,
   TEXT_MARKS,
   textRuns,
@@ -65,8 +68,8 @@ export function fittedText(el: TextElement, change: Partial<TextElement>): Updat
       }),
     ];
   }
-  // (A table's rows grow by themselves)
-  if (!container || isTable(container)) return [own()];
+  // (A table's rows grow by themselves; a name is cut to the line it's on)
+  if (!container || isTable(container) || hasName(container)) return [own()];
   const { width, height } = sizeToFitLabel(container, next);
   if (height <= container.height + 0.5 && width <= container.width + 0.5) return [own()];
   return [
@@ -94,8 +97,16 @@ export function isBlank(text: string): boolean {
 }
 
 /**
- * What's written: text itself, the labels in shapes and on connectors, and a
- * table's words (those in the cells picked, if any are).
+ * Whether a text is the name of a nested system or a frame: one line, as
+ * large as its style has it and in its font, with no links or lists in it.
+ */
+export const isNameText = (text: Pick<TextElement, 'id'>): boolean =>
+  parseNameTextId(text.id) !== null;
+
+/**
+ * What's written: text itself, the labels in shapes and on connectors, the
+ * names of nested systems and frames, and a table's words (those in the
+ * cells picked, if any are).
  */
 export function textsOf(targets: Iterable<MavisElement>): TextElement[] {
   const { elements } = useElementsStore.getState();
@@ -106,6 +117,7 @@ export function textsOf(targets: Iterable<MavisElement>): TextElement[] {
   for (const el of targets) {
     if (el.type === 'text') add(el);
     else if (isTable(el)) tableTexts(el).forEach(add);
+    else if (hasName(el)) add(nameText(el));
     else if (!el.isDeleted) el.boundElements.forEach((b) => add(elements.get(b.id)));
   }
   return [...found.values()];
@@ -123,7 +135,7 @@ export function commonFormat(texts: readonly TextElement[]): Record<TextMark, bo
   highlight: string | null;
 } {
   const looks = texts.map((t) => rangeFormat(textRuns(t)));
-  const lists = new Set(texts.map((t) => listKind(t.text)));
+  const lists = new Set(texts.filter((t) => !isNameText(t)).map((t) => listKind(t.text)));
   const all = (mark: TextMark) => looks.length > 0 && looks.every((l) => l[mark]);
   return {
     bold: all('bold'),
@@ -173,7 +185,8 @@ export function toggleFormat(what: TextMark, texts = selectedTexts()): boolean {
 }
 
 /** Make lists of whole texts, or plain lines when they all are that already. */
-export function toggleListFormat(kind: ListKind, texts = selectedTexts()): boolean {
+export function toggleListFormat(kind: ListKind, from = selectedTexts()): boolean {
+  const texts = from.filter((t) => !isNameText(t));
   const off = commonFormat(texts).list === kind;
   return reformat(texts, (t) => {
     const runs = textRuns(t);

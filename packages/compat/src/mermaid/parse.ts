@@ -79,6 +79,8 @@ export interface MermaidEdge {
 export interface MermaidSubgraph {
   id: string;
   title: string;
+  /** Its title's words with their formats, when they have any. */
+  runs?: TextRun[];
   parent: string | null;
   direction: MermaidDirection | null;
   /** Its colours, from its classes and its own. */

@@ -37,8 +37,9 @@ export function cellKeyDown(event: KeyboardEvent): boolean {
   const mod = event.ctrlKey || event.metaKey;
   const picked = pickedCells();
   if (!picked) {
-    // Enter on a table goes into it
-    const table = !mod && !event.altKey && key === 'enter' ? openTable() : null;
+    // Enter (F2) on a table goes into it
+    const into = key === 'enter' || key === 'f2';
+    const table = !mod && !event.altKey && into ? openTable() : null;
     if (!table) return false;
     const { rows, columns } = tableLayout(table);
     pickCell(table, { row: rows[0].id, column: columns[0].id });

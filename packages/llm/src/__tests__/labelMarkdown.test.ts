@@ -1,10 +1,17 @@
-import type { MavisElement, TextElement, TextRun } from '@mavisdraw/types';
+import type {
+  FrameElement,
+  MavisElement,
+  PortalElement,
+  TextElement,
+  TextRun,
+} from '@mavisdraw/types';
 import { formatted, textRuns, type FormattedText } from '@mavisdraw/math';
 import { describe, expect, it } from 'vitest';
 import {
   checkMarkdown,
   deserializeScene,
   getBoundLabel,
+  namedAs,
   nameKey,
   readLabel,
   readName,
@@ -86,6 +93,55 @@ describe('what a connection says', () => {
   });
 });
 
+describe('the name of a nested system or a frame', () => {
+  const portal = (more: Partial<PortalElement> = {}) =>
+    ({ id: 'p', type: 'portal', portalStyle: 'card', label: 'Billing', ...more }) as PortalElement;
+
+  it('is written with its formats, and plain wherever else it’s said', () => {
+    const scene = deserializeScene(
+      '### Elements\n\n- [portal] "*Billing* `v2`"\n- [rectangle] "Web"\n\n### Connections\n\n- "Web" --> "Billing v2"',
+    );
+    const read = scene.elements.find((el) => el.type === 'portal') as PortalElement;
+    expect(read).toMatchObject({
+      label: 'Billing v2',
+      runs: [{ text: 'Billing', italic: true }, { text: ' ' }, { text: 'v2', code: true }],
+    });
+    const written = serializeScene(scene);
+    expect(written).toContain('- [portal] "*Billing* `v2`"');
+    expect(written).toContain('- "Web" --> "Billing v2"');
+    const frame = { ...read, id: 'f', type: 'frame', name: 'Team A' } as unknown as FrameElement;
+    const runs = [{ text: 'Team ' }, { text: 'A', bold: true }];
+    expect(
+      serializeScene({ ...scene, elements: [...scene.elements, { ...frame, runs }] }),
+    ).toContain('- [frame] "Team **A**"');
+  });
+
+  it('changes with its formats: those not said stay, and those Markdown can’t say', () => {
+    const was = portal({
+      runs: [
+        { text: 'Bill', color: '#e03131' },
+        { text: 'ing', italic: true },
+      ],
+    });
+    expect(namedAs(was, { name: 'Billing API' })).toEqual({
+      label: 'Billing API',
+      runs: [
+        { text: 'Bill', color: '#e03131' },
+        { text: 'ing API', italic: true },
+      ],
+    });
+    expect(namedAs(was, { written: 'Billing **v2**' })).toEqual({
+      label: 'Billing v2',
+      runs: [
+        { text: 'Bill', color: '#e03131', bold: false },
+        { text: 'ing ', bold: false },
+        { text: 'v2' },
+      ],
+    });
+    expect(namedAs(portal(), { written: 'Orders' })).toEqual({ label: 'Orders' });
+  });
+});
+
 describe('a map’s labels', () => {
   const markdown = [
     '# Architecture: Shop',
@@ -98,7 +154,7 @@ describe('a map’s labels', () => {
     '- [cylinder] "`Orders` DB"',
     '- [rectangle] "Ask **Sam**<br>• about X" (pattern: sticky-note)',
     '- [rectangle] "Say, what"',
-    '- [portal] "Billing"',
+    '- [portal] "Billing **v2**"',
     '',
     '### Connections',
     '',

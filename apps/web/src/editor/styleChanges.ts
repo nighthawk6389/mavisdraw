@@ -4,6 +4,7 @@ import {
   BACKGROUND_COLORS,
   isTable,
   parseCellTextId,
+  parseNameTextId,
   STROKE_COLORS,
   type Swatch,
 } from '@mavisdraw/math';
@@ -59,10 +60,16 @@ export function applyStyle(
 ): void {
   // A note's paper is for the next note, not for the next shape
   const notes = elements.length > 0 && elements.every((el) => isStickyNote(el as RectangleElement));
-  // …and a frame's look is its own, as a table's is
+  // …and a frame's look is its own, as a table's is, and a name's
   const frames =
     elements.length > 0 &&
-    elements.every((el) => el.type === 'frame' || isTable(el) || parseCellTextId(el.id));
+    elements.every(
+      (el) =>
+        el.type === 'frame' ||
+        isTable(el) ||
+        parseCellTextId(el.id) ||
+        parseNameTextId(el.id) !== null,
+    );
   const paper = remembered.backgroundColor;
   useStylePrefs
     .getState()

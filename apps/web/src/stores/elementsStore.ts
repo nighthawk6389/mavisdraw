@@ -27,7 +27,7 @@ import {
   newGrid,
   withContents,
 } from '@mavisdraw/math';
-import { intoTables, textById } from '../utils/tableFit';
+import { intoHolders, textById } from '../utils/heldTexts';
 import { cellMover } from './cellShapes';
 import { nextFrameName } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
@@ -515,8 +515,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   updateElement: (id: string, updates: Partial<MavisElement>) => {
     const state = get();
-    // (A cell's words: a change to its table)
-    const [change] = intoTables(state.elements, [{ id, changes: updates }]);
+    // (A cell's words: a change to its table; a name: to what it's of)
+    const [change] = intoHolders(state.elements, [{ id, changes: updates }]);
     if (!change || !state.elements.has(change.id)) return;
     state.pushHistory();
     applyElementUpdate(set, change.id, change.changes);
@@ -524,14 +524,14 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   updateElementSilent: (id: string, updates: Partial<MavisElement>) => {
     const { elements } = get();
-    const [change] = intoTables(elements, [{ id, changes: updates }]);
+    const [change] = intoHolders(elements, [{ id, changes: updates }]);
     if (!change || !elements.has(change.id)) return;
     applyElementUpdate(set, change.id, change.changes);
   },
 
   updateElementsSilent: (changes: { id: string; changes: Partial<MavisElement> }[]) => {
     const state = get();
-    const updates = intoTables(state.elements, changes);
+    const updates = intoHolders(state.elements, changes);
     if (!updates.some((u) => state.elements.has(u.id))) return;
     set((prev) => {
       const next = new Map(prev.elements);
@@ -589,7 +589,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
   updateElements: (changes: { id: string; changes: Partial<MavisElement> }[]) => {
     const state = get();
-    const updates = intoTables(state.elements, changes);
+    const updates = intoHolders(state.elements, changes);
     if (!updates.some((u) => state.elements.has(u.id))) return;
 
     state.pushHistory();

@@ -38,7 +38,7 @@ export function frameSelection(): boolean {
   const controller = getCanvasController();
   controller?.reveal?.({ x: frame.x, y: frame.y, width: frame.width, height: frame.height });
   controller?.invalidate();
-  controller?.editLabel?.(frame.id);
+  controller?.editLabel?.(frame.id, undefined, true);
   return true;
 }
 

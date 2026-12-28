@@ -411,12 +411,18 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
       .replace(CLASS_LAST, '')
       .trim();
     const [, name, label] = /^([^\s["]+)\s*\[([\s\S]+)\]$/.exec(written) ?? [];
-    const title = readFlowLabel(label ?? written).text;
+    const { text: title, runs } = readFlowLabel(label ?? written);
     const id = name ?? (/^[\p{L}\p{N}_-]+$/u.test(written) ? written : slug(title));
     let unique = id;
     for (let n = 2; graph.subgraphs.has(unique); n++) unique = `${id}_${n}`;
     const parent = stack.at(-1)?.id ?? null;
-    graph.subgraphs.set(unique, { id: unique, title, parent, direction: null });
+    graph.subgraphs.set(unique, {
+      id: unique,
+      title,
+      ...(runs ? { runs } : {}),
+      parent,
+      direction: null,
+    });
     stack.push({ id: unique, at });
   };
 

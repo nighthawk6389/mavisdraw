@@ -42,6 +42,7 @@ import {
   formatTexts,
   highlightTexts,
   inkChange,
+  isNameText,
   setAutoWidth,
   textsOf,
 } from '../../editor/textFormat';
@@ -365,8 +366,11 @@ export default function SelectionToolbar({
   // (A note's words too: their size is its own, not how they're written)
   const written = textsOf(selected);
   const look = commonFormat(written);
+  // A name's place, size and font are those of what it's the name of
+  const placed = written.filter((t) => !isNameText(t));
   // (Cells can be lined up before anything's in them)
-  const styled = cells ? texts : written;
+  const styled = cells ? texts : placed;
+  const coloured = cells ? texts : written;
 
   const togglePalette = (which: Opens) => {
     useUIStore.getState().setLinkEditorFor(null);
@@ -531,7 +535,7 @@ export default function SelectionToolbar({
           )}
         </>
       )}
-      {!locked && styled.length > 0 && (
+      {!locked && coloured.length > 0 && (
         <IconButton
           label="Text format"
           icon={Bold}
@@ -676,23 +680,29 @@ export default function SelectionToolbar({
           ))}
         </Popover>
       )}
-      {picking === 'text' && styled.length > 0 && !locked && (
+      {picking === 'text' && coloured.length > 0 && !locked && (
         <Popover className="w-64 p-2" testId="text-format-popover">
           {written.length > 0 && (
-            <FormatButtons value={look} onPick={(format) => formatTexts(format, written)} />
-          )}
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            <TextAligns
-              value={common(styled, (t) => t.textAlign)}
-              onPick={(textAlign) => setText({ textAlign }, { textAlign })}
+            <FormatButtons
+              value={look}
+              oneLine={placed.length === 0}
+              onPick={(format) => formatTexts(format, written)}
             />
-            {labels.length > 0 && labels.length === texts.length && connectors.length === 0 && (
-              <VerticalAligns
-                value={common(styled, (t) => t.verticalAlign)}
-                onPick={(verticalAlign) => setText({ verticalAlign }, { verticalAlign })}
+          )}
+          {styled.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <TextAligns
+                value={common(styled, (t) => t.textAlign)}
+                onPick={(textAlign) => setText({ textAlign }, { textAlign })}
               />
-            )}
-          </div>
+              {labels.length > 0 && labels.length === texts.length && connectors.length === 0 && (
+                <VerticalAligns
+                  value={common(styled, (t) => t.verticalAlign)}
+                  onPick={(verticalAlign) => setText({ verticalAlign }, { verticalAlign })}
+                />
+              )}
+            </div>
+          )}
           {onlyText && (
             <Field label="Width">
               <div className="flex gap-1">
@@ -720,11 +730,16 @@ export default function SelectionToolbar({
                 label="Text colour"
                 colors={STROKE_COLORS}
                 role="stroke"
-                value={common(styled, (t) => t.strokeColor)}
+                value={common(coloured, (t) => t.strokeColor)}
                 onPaper={onlyNotes}
                 // Not the next shape's outline: only these words change
                 onChange={(color) =>
-                  applyStyle(styled, (el) => inkChange(el, color), {}, undoKey('text-strokeColor'))
+                  applyStyle(
+                    coloured,
+                    (el) => inkChange(el, color),
+                    {},
+                    undoKey('text-strokeColor'),
+                  )
                 }
               />
             </Field>
@@ -746,18 +761,20 @@ export default function SelectionToolbar({
               />
             </Field>
           )}
-          <Field label="Font">
-            <Select
-              label="Font"
-              size="sm"
-              value={common(styled, (t) => t.fontFamily) ?? ('' as FontFamily)}
-              placeholder="Mixed"
-              options={FONT_FAMILIES}
-              onChange={(fontFamily: FontFamily) =>
-                applyFont(styled, { fontFamily }, undoKey('fontFamily'))
-              }
-            />
-          </Field>
+          {styled.length > 0 && (
+            <Field label="Font">
+              <Select
+                label="Font"
+                size="sm"
+                value={common(styled, (t) => t.fontFamily) ?? ('' as FontFamily)}
+                placeholder="Mixed"
+                options={FONT_FAMILIES}
+                onChange={(fontFamily: FontFamily) =>
+                  applyFont(styled, { fontFamily }, undoKey('fontFamily'))
+                }
+              />
+            </Field>
+          )}
         </Popover>
       )}
       {picking === 'fill' && (

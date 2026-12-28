@@ -263,6 +263,7 @@ describe('exportToDrawio', () => {
       width: 220,
       height: 130,
       label: 'Billing',
+      runs: [{ text: 'Billing', italic: true }],
       targetDiagramId: 'child',
       portalStyle: 'card',
       thumbnailDataUrl: null,
@@ -292,7 +293,9 @@ describe('exportToDrawio', () => {
         ['child', []],
       ]),
     );
-    expect(xml).toContain('<UserObject id="billing" label="Billing" link="data:page/id,child">');
+    expect(xml).toContain(
+      '<UserObject id="billing" label="&lt;i&gt;Billing&lt;/i&gt;" link="data:page/id,child">',
+    );
     // Every connector's ends are on its page
     const first = xml.slice(0, xml.indexOf('</diagram>'));
     const ids = new Set([...first.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
@@ -307,6 +310,7 @@ describe('exportToDrawio', () => {
     const portals = back.elements.filter((e) => e.type === 'portal') as PortalElement[];
     expect(portals).toHaveLength(1);
     expect(portals[0]).toMatchObject({ label: 'Billing', targetDiagramId: nested.id });
+    expect(portals[0].runs).toEqual([{ text: 'Billing', italic: true }]);
     expect(portals[0].diagramId).toBe(shop.id);
     expect(nested).toMatchObject({ parentDiagramId: shop.id, parentPortalId: portals[0].id });
     // Read once (not again as an unlabelled box), and the connector still ends on it

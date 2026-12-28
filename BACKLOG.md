@@ -280,7 +280,7 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 **Text formatting, still to do**:
 
-- **Names of nested systems and frames can't be formatted**: they're names, kept as plain text; only free text and the labels in shapes and on connectors have bold, links and such.
+- ~~**Names of nested systems and frames can't be formatted**~~: done (`packages/math/src/names.ts` has a name as a text of its own, `apps/web/src/utils/heldTexts.ts` turns changes to it into changes to its element). They're written in place with the format bar (F2, or typing on one that's selected), and keep their formats in pictures, Markdown, draw.io and Mermaid files and agents' proposals. Left: a name is on one line, in its style's size and font; a link is the element's, not its words'; Miro and Excalidraw take frame names as plain text.
 
 **Links on shapes, still to do**:
 

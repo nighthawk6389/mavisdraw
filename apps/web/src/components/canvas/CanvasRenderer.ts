@@ -26,19 +26,20 @@ import {
   rangeBox,
   tableFills,
   FRAME_TITLE,
-  frameInk,
   frameLinkRoom,
   TABLE,
   tableLayout,
   tableLines,
   writtenCells,
   isTable,
+  nameText,
   trackBand,
   trackRange,
   type CellRef,
 } from '@mavisdraw/math';
 import type { CellSelection } from '../../stores/cellStore';
-import { fitName, frameTitleFont } from './frameTitle';
+import { drawName, drawWords } from './drawWords';
+import { FRAME_NAME_WEIGHT } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
 import { renderPortalSketchy, renderPortalClean } from '../elements/PortalRenderer';
@@ -102,9 +103,6 @@ import {
   styleColor,
   type CanvasStyle,
 } from '../../editor/canvasStyle';
-
-/** Behind words set as code: seen on paper, on a colour and in the dark. */
-const CODE_TINT = 'rgba(127, 127, 127, 0.18)';
 
 /** A hex colour at an opacity (rough.js fills take one colour). */
 function withAlpha(hex: string, alpha: number): string {
@@ -1130,17 +1128,12 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    const name = frame.name?.trim();
-    if (!name) return;
-    const { fontSize, height: line, gap } = FRAME_TITLE;
+    if (!frame.name?.trim()) return;
+    const { height: line, gap } = FRAME_TITLE;
     ctx.save();
     ctx.scale(1 / zoom, 1 / zoom);
-    ctx.font = frameTitleFont(fontSize);
-    ctx.fillStyle = frameInk(frame);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    const shown = fitName(name, width * zoom - frameLinkRoom(frame), (s) => ctx.measureText(s).width);
-    if (shown) ctx.fillText(shown, 0, -gap - line / 2);
+    const room = width * zoom - frameLinkRoom(frame);
+    drawName(ctx, nameText(frame), 0, -gap - line / 2, room, FRAME_NAME_WEIGHT);
     ctx.restore();
   }
 
@@ -1825,45 +1818,10 @@ export class CanvasRenderer {
         const format = formatOf(part);
         ctx.font = cssFont(fontSize, fontFamily, format);
         const partWidth = ctx.measureText(part.text).width;
-        this.drawWords(ctx, part.text, format, at, y + i * lineHeightPx, partWidth, fontSize);
+        drawWords(ctx, part.text, format, at, y + i * lineHeightPx, partWidth, fontSize);
         at += partWidth;
       }
     });
-  }
-
-  /** A stretch of a line in one format, in the current font, from `x` on the baseline `y`. */
-  private drawWords(
-    ctx: CanvasRenderingContext2D,
-    words: string,
-    format: TextFormat,
-    x: number,
-    y: number,
-    width: number,
-    fontSize: number,
-  ): void {
-    const ink = ctx.fillStyle;
-    if (format.highlight) {
-      // As a line of marker pen: the height of the words, so lines don't run together
-      ctx.fillStyle = format.highlight;
-      ctx.fillRect(x, y - fontSize * 0.92, width, fontSize * 1.2);
-      ctx.fillStyle = ink;
-    }
-    if (format.code) {
-      ctx.fillStyle = CODE_TINT;
-      ctx.beginPath();
-      const pad = fontSize * 0.1;
-      ctx.roundRect(x - pad, y - fontSize * 0.95, width + pad * 2, fontSize * 1.25, fontSize * 0.2);
-      ctx.fill();
-      ctx.fillStyle = ink;
-    }
-    const linked = !!format.link && !!parseLink(format.link);
-    const own = format.color ?? String(ink);
-    ctx.fillStyle = linked ? linkInk(own) : own;
-    ctx.fillText(words, x, y);
-    const thick = Math.max(1, fontSize / 15);
-    if (linked || format.underline) ctx.fillRect(x, y + fontSize * 0.12, width, thick);
-    if (format.strike) ctx.fillRect(x, y - fontSize * 0.3, width, thick);
-    ctx.fillStyle = ink;
   }
 
   /**

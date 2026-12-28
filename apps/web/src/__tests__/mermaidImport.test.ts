@@ -72,12 +72,12 @@ describe('what a Mermaid flowchart is drawn as', () => {
     const { all, named, labelOf, arrows } = await draw(`
       a["fa:fa-user <b>Ann</b> B"] --o|"\`**hi**\`"| b[Box]
       a ==> c[Clear]
-      subgraph s [System]
+      subgraph s ["<i>Sys</i>tem"]
         d
       end
       style a fill:#1864ab,stroke:none,color:white
       style b stroke:red,stroke-width:4px,stroke-dasharray:5
-      style s fill:gold,stroke:#e8590c
+      style s fill:gold,stroke:#e8590c,color:#1864ab
       linkStyle 0 stroke:teal,color:teal`);
     const ann = named('Ann B');
     expect(ann).toMatchObject({ icon: 'user', backgroundColor: '#1864ab', fillStyle: 'solid' });
@@ -105,6 +105,14 @@ describe('what a Mermaid flowchart is drawn as', () => {
     expect(thick).toMatchObject({ endArrowhead: 'arrow', strokeWidth: 3.5 });
     const system = all.find((el): el is PortalElement => el.type === 'portal')!;
     expect(system).toMatchObject({ backgroundColor: '#ffd700', strokeColor: '#e8590c' });
+    // (Its name in its own colour, the outline in its)
+    expect(system).toMatchObject({
+      label: 'System',
+      runs: [
+        { text: 'Sys', italic: true, color: '#1864ab' },
+        { text: 'tem', color: '#1864ab' },
+      ],
+    });
   });
 
   it('large enough for its words, whichever shape they’re in', async () => {

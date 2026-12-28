@@ -316,6 +316,12 @@ export interface PortalElement extends BaseElement {
   type: 'portal';
   targetDiagramId: string;
   label: string;
+  /**
+   * The label with its format, as a text's `runs`, where that differs from
+   * how its style has it (a card's is bold: `bold: false` is not). Read it
+   * with `nameText` (@mavisdraw/math).
+   */
+  runs?: TextRun[];
   thumbnailDataUrl: string | null;
   portalStyle: PortalStyle;
   githubLink: GitHubLink | null;
@@ -332,6 +338,8 @@ export interface FrameElement extends BaseElement {
   type: 'frame';
   /** Shown above its top left corner. */
   name: string;
+  /** The name with its format, as a text's `runs`. Read it with `nameText` (@mavisdraw/math). */
+  runs?: TextRun[];
 }
 
 /** A row or a column of a table. */

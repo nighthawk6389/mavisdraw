@@ -12,11 +12,13 @@ import {
   getBoundLabel,
   getBoundText,
   getElementLabel,
+  hasName,
   heldLine,
   indexComponents,
   labelParts,
   lookLines,
   nameKey as key,
+  nameSaid,
   parseLink,
   readLabel,
   readName,
@@ -161,6 +163,7 @@ function saidIn(scene: MavisDrawScene): (elementId: string) => Said {
   const byId = new Map(scene.elements.map((el) => [el.id, el]));
   return (elementId) => {
     const el = byId.get(elementId);
+    if (hasName(el)) return { name: writtenLabel(nameSaid(el)), under: [] };
     const label = el && getBoundLabel(el, byId);
     if (!label) return { name: '', under: [] };
     if (el.type === 'arrow' || el.type === 'line') {
@@ -560,8 +563,7 @@ export function diffMap(
     };
 
     for (const [h, w] of renames) {
-      const to = w.type === 'portal' ? w.label : saysThen(w.elementId).name;
-      request.rename!.push({ component: h.elementId, to });
+      request.rename!.push({ component: h.elementId, to: saysThen(w.elementId).name });
       if (!told.has(h)) {
         notes.push(
           `On ${path.join(' › ')}, "${h.label}" is proposed as renamed to "${w.label}". If "${w.label}" is another component in its place, have that proposal dismissed and call propose_map again with \`renamed: []\`.`,
@@ -578,12 +580,12 @@ export function diffMap(
         request.relink!.push({ component: h.elementId, link: link.link ?? null });
       }
       const says = saysThen(w.elementId);
-      if (h && h.type !== 'portal' && w.type !== 'portal') {
-        const now = saysNow(h.elementId);
-        // (One with a new name comes with its formats)
-        if (!renames.has(h) && reformatted(now.name, says.name)) {
-          request.rename!.push({ component: h.elementId, to: says.name });
-        }
+      const now = h && (h.type === 'portal') === (w.type === 'portal') && saysNow(h.elementId);
+      // (One with a new name comes with its formats)
+      if (now && !renames.has(h) && reformatted(now.name, says.name)) {
+        request.rename!.push({ component: h.elementId, to: says.name });
+      }
+      if (now && h.type !== 'portal') {
         const lines = newLines(now.under, says.under);
         if (lines)
           request.relabel!.push({ component: h.elementId, text: lines.join('\n') || null });
@@ -591,7 +593,7 @@ export function diffMap(
       if (!h) {
         if (w.type === 'portal') {
           request.add!.push({
-            name: w.label,
+            name: says.name,
             kind: 'system',
             ...contentsOf(w, goesTo),
             ...link,

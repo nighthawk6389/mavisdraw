@@ -170,13 +170,43 @@ describe('what labels say in a proposal', () => {
     ]);
   });
 
+  it('has formats in a system’s name too, but no links or new lines', () => {
+    expect(
+      changesOf({
+        add: [{ name: '*Billing* v2', kind: 'system' }],
+        rename: [{ component: 'API', to: 'API `v2`' }],
+      }),
+    ).toMatchObject([
+      { action: 'add', elementType: 'portal', label: 'Billing v2', written: '*Billing* v2' },
+      { action: 'modify', elementId: 'api', label: 'API v2', written: 'API `v2`' },
+    ]);
+    expect(build({ rename: [{ component: 'API', to: '**API**' }] })).toMatchObject({
+      ok: true,
+      proposal: { changes: [{ label: 'API', written: '**API**' }] },
+    });
+    const linked = build({
+      rename: [{ component: 'API', to: '[Public](https://acme.com)<br>*API*' }],
+      add: [{ name: '[Billing](https://acme.com)', kind: 'system' }],
+    });
+    expect(linked).toMatchObject({
+      ok: true,
+      notes: [
+        expect.stringContaining('"Billing" is a system, and words in a system\'s name'),
+        expect.stringContaining('"API" is a system, and words in a system\'s name'),
+      ],
+    });
+    const changes = linked.ok ? linked.proposal.changes : [];
+    expect(changes).toMatchObject([
+      { action: 'add', label: 'Billing' },
+      { action: 'modify', label: 'Public API', written: 'Public *API*' },
+    ]);
+    expect(changes[0]).not.toHaveProperty('written');
+  });
+
   it('can’t be under a system’s name, and that’s said', () => {
     expect(build({ relabel: [{ component: 'API', text: '• REST' }] })).toEqual({
       ok: false,
       error: '"API" is a system, which has no room for text under its name.',
-    });
-    expect(build({ rename: [{ component: 'API', to: '**API**' }] })).toMatchObject({
-      error: expect.stringContaining("a system's name can't have formats"),
     });
     expect(build({ add: [{ name: 'Billing', kind: 'system', text: '• x' }] })).toMatchObject({
       ok: true,

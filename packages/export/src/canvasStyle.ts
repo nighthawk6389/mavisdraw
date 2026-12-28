@@ -1,4 +1,4 @@
-import { formatOf, TABLE } from '@mavisdraw/math';
+import { formatOf, hasName, TABLE, type Named } from '@mavisdraw/math';
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isStickyNote, PATTERN_TONES } from './stencils.js';
 
@@ -130,11 +130,11 @@ export function dressElement<T extends MavisElement>(
   const fill = lower(el.backgroundColor ?? 'transparent');
   const changes: Partial<MavisElement> & { roundness?: number } = {};
 
-  if (el.type === 'text') {
+  if (el.type === 'text' || hasName(el)) {
     const color = stroke === INK ? BOARD_INK.text : BOARD_STROKES[stroke];
-    if (color) changes.strokeColor = color;
+    if (color && el.type === 'text') changes.strokeColor = color;
     // Words with a colour of their own, as the rest is
-    const { runs } = el as TextElement;
+    const { runs } = el as TextElement | Named;
     if (Array.isArray(runs) && runs.some((r) => r?.color || r?.highlight)) {
       (changes as Partial<TextElement>).runs = runs.map((r) => {
         const { color: ink, highlight } = formatOf(r);

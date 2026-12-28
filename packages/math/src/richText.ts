@@ -99,6 +99,13 @@ export const formatted = (runs: readonly TextRun[]): FormattedText => ({
   runs: storedRuns(runs),
 });
 
+/** Without the space before and after its words. */
+export function trimmed(value: FormattedText): FormattedText {
+  const { text } = value;
+  const from = text.length - text.trimStart().length;
+  return formatted(sliceRuns(textRuns(value), from, text.trimEnd().length));
+}
+
 const healed = new WeakMap<object, { text: string; runs: TextRun[] }>();
 
 /**
@@ -434,4 +441,30 @@ export function measureRuns(
   }
   return (from, to) =>
     sliceRuns(runs, from, to).reduce((width, r) => width + measure(r.text, formatOf(r)), 0);
+}
+
+/**
+ * Words on one line cut to a width, ending in "…" in the look of the last
+ * ones left; none when not even that fits.
+ */
+export function fitRuns(
+  runs: readonly TextRun[],
+  width: number,
+  measure: (text: string, format: TextFormat) => number,
+): TextRun[] {
+  const wide = (some: readonly TextRun[]) =>
+    some.reduce((sum, r) => sum + measure(r.text, formatOf(r)), 0);
+  if (wide(runs) <= width) return [...runs];
+  const cut = (at: number) => {
+    const left = plainText(runs).slice(0, at).trimEnd().length;
+    const kept = sliceRuns(runs, 0, left);
+    return merged([...kept, run('…', formatOf(kept[kept.length - 1]))]);
+  };
+  let [low, high] = [0, plainText(runs).length];
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (wide(cut(mid)) <= width) low = mid;
+    else high = mid - 1;
+  }
+  return low > 0 ? cut(low) : [];
 }

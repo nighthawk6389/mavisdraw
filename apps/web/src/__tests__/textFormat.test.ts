@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { MavisElement, TextElement } from '@mavisdraw/types';
+import type { MavisElement, PortalElement, TextElement } from '@mavisdraw/types';
 import * as actions from '../editor/actions';
 import {
   applyFont,
@@ -8,6 +8,7 @@ import {
   inkChange,
   isBlank,
   setAutoWidth,
+  textsOf,
   toggleFormat,
   toggleListFormat,
 } from '../editor/textFormat';
@@ -93,6 +94,47 @@ describe('formatting what is selected', () => {
     expect(text(b.label).runs).toEqual([{ text: 'Payments', italic: true }]);
   });
 
+  it('goes for the names of nested systems and frames, but no lists do', () => {
+    const portal = store().createElement('portal', D, 0, 0, 200, 120);
+    const frame = store().createElement('frame', D, 300, 0, 400, 300);
+    store().addElement({ ...portal, label: 'Billing' } as MavisElement);
+    store().addElement({ ...frame, name: 'Team A' } as MavisElement);
+    const runs = () => [portal.id, frame.id].map((id) => (get(id) as PortalElement).runs);
+    useSelectionStore.getState().selectAll([portal.id, frame.id]);
+    // A card's title is in bold already, a frame's name isn't: all of it first
+    toggleFormat('bold');
+    expect(runs()).toEqual([undefined, [{ text: 'Team A', bold: true }]]);
+    toggleFormat('bold');
+    expect(runs()).toEqual([[{ text: 'Billing', bold: false }], undefined]);
+    expect(toggleListFormat('bullet')).toBe(false);
+    expect(get(portal.id)).toMatchObject({ label: 'Billing', height: 120 });
+    store().undo();
+    expect(runs()).toEqual([undefined, [{ text: 'Team A', bold: true }]]);
+  });
+
+  it('is copied from a name and to one, whose title stays in bold', () => {
+    const portal = store().createElement('portal', D, 0, 0, 200, 120);
+    store().addElement({
+      ...portal,
+      label: 'Billing',
+      runs: [{ text: 'Billing', italic: true }],
+    } as MavisElement);
+    const b = labelled('Payments');
+    useSelectionStore.getState().select(portal.id);
+    actions.copyStyle();
+    useSelectionStore.getState().select(b.box);
+    actions.pasteStyle();
+    expect(text(b.label).runs).toEqual([{ text: 'Payments', italic: true }]);
+
+    toggleFormat('underline', [text(b.label)]);
+    actions.copyStyle();
+    useSelectionStore.getState().select(portal.id);
+    actions.pasteStyle();
+    expect((get(portal.id) as PortalElement).runs).toEqual([
+      { text: 'Billing', italic: true, underline: true },
+    ]);
+  });
+
   it('takes markers with nothing after them for no text', () => {
     expect(isBlank('• \n   1. ')).toBe(true);
     expect(isBlank('• a')).toBe(false);
@@ -119,6 +161,22 @@ describe('colours and widths', () => {
     const { box, label } = labelled('pay now', { runs });
     expect(inkChange(text(label), '#1971c2')).toEqual({ strokeColor: '#1971c2', runs: undefined });
     expect(inkChange(get(box), '#1971c2')).toEqual({ strokeColor: '#1971c2' });
+  });
+
+  it('a name in a colour of its own leaves the outline as it is', () => {
+    const portal = store().createElement('portal', D, 0, 0, 200, 120);
+    store().addElement({ ...portal, label: 'Billing', strokeColor: '#1971c2' } as MavisElement);
+    const [name] = textsOf([get(portal.id)]);
+    store().updateElementsSilent([{ id: name.id, changes: inkChange(name, '#e03131') }]);
+    expect(get(portal.id)).toMatchObject({
+      strokeColor: '#1971c2',
+      runs: [{ text: 'Billing', color: '#e03131' }],
+    });
+    // Back to the outline's: nothing of its own
+    const [red] = textsOf([get(portal.id)]);
+    expect(red.strokeColor).toBe('#e03131');
+    store().updateElementsSilent([{ id: red.id, changes: inkChange(red, '#1971c2') }]);
+    expect((get(portal.id) as PortalElement).runs).toBeUndefined();
   });
 
   it('free text wraps at its own width, or is as wide as its words', () => {

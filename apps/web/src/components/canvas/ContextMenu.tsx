@@ -13,7 +13,7 @@ import { useElementsStore } from '../../stores/elementsStore';
 import { useUIStore } from '../../stores/uiStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { columnKind, isFrame, isTable, titleCount, type ColumnKind } from '@mavisdraw/math';
+import { columnKind, hasName, isFrame, isTable, titleCount, type ColumnKind } from '@mavisdraw/math';
 import { useCellStore } from '../../stores/cellStore';
 import { mergedAmong, pickedIn, type PickedCells } from '../../editor/cells';
 import {
@@ -225,15 +225,15 @@ function buildItems(
     }
 
     const frames = selected.filter(isFrame);
-    if (single && frames.length === 1 && !single.isLocked) {
+    if (hasName(single ?? undefined) && !single!.isLocked) {
       items.push({
         kind: 'item',
-        id: 'rename-frame',
-        label: 'Rename frame',
-        hint: 'Enter',
-        run: () => getCanvasController()?.editLabel?.(single.id),
+        id: 'rename',
+        label: isFrame(single!) ? 'Rename frame' : 'Rename',
+        hint: 'F2',
+        run: () => getCanvasController()?.editLabel?.(single!.id),
       });
-      sep('s-frame');
+      sep('s-rename');
     }
 
     if (isTable(single ?? undefined) && !single!.isLocked) {

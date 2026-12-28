@@ -18,6 +18,7 @@ import {
   markdownTableAt,
   markdownWords,
   isTable,
+  nameRead,
   TABLE,
   tableLayout,
   trackNamed,
@@ -124,7 +125,7 @@ export function deserializeScene(
 
       if (type === 'portal') {
         const drillMatch = rest.match(/drills into "([^"]+)"/);
-        ctx.addPortal(readName(label), drillMatch?.[1] ?? null);
+        ctx.addPortal(label, drillMatch?.[1] ?? null);
       } else {
         ctx.addShape(type, readLabel(label), icon, pattern);
       }
@@ -290,6 +291,8 @@ const KEPT_SHAPES = new Set(['ellipse', 'diamond', 'triangle', 'cylinder', 'queu
 interface ParsedPortal {
   id: string;
   label: string;
+  /** …with its formats. */
+  name: FormattedText;
   targetDiagramTitle: string | null;
   githubLink: GitHubLink | null;
   diagramId: string;
@@ -411,11 +414,14 @@ class ParseContext {
     if (last && 'type' in last && last.type === 'table') (last.looks ??= []).push(written);
   }
 
-  addPortal(label: string, targetTitle: string | null): void {
+  addPortal(written: string, targetTitle: string | null): void {
     const id = genId();
+    const label = readName(written);
+    const name = readLabel(written);
     const portal: ParsedPortal = {
       id,
       label,
+      name: name.text.trim() ? name : { text: label },
       targetDiagramTitle: targetTitle,
       githubLink: null,
       diagramId: this.currentDiagramId,
@@ -697,7 +703,7 @@ class ParseContext {
         githubLink: p.githubLink,
         ...this.linkOf(p.link),
       };
-      elements.push(portal);
+      elements.push({ ...portal, ...nameRead(portal, p.name) } as PortalElement);
     }
 
     /** The row of a table that an end is at, when there's one of that name. */

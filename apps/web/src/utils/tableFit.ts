@@ -1,14 +1,11 @@
-import type { MavisElement, TableCell, TableElement, TextElement } from '@mavisdraw/types';
+import type { MavisElement, TableCell, TableElement } from '@mavisdraw/types';
 import {
-  cellChange,
   cellKey,
   cellSpace,
   cellText,
-  changeCells,
   heldAt,
   isTable,
   mergedCells,
-  parseCellTextId,
   scaleTable,
   settledTable,
   TABLE,
@@ -17,10 +14,7 @@ import {
 } from '@mavisdraw/math';
 import { wrappedTextHeight, wrappedTextSize } from './textLayout';
 
-/**
- * Tables on this screen: rows as high as their words, and a cell's words
- * found, and changed, as if they were a text element of their own.
- */
+/** Tables on this screen: rows as high as their words. */
 
 /** A row's words measured once for each width and font (until a font loads). */
 let heights = new WeakMap<TableCell, Map<string, number>>();
@@ -161,53 +155,4 @@ export function fittingTable(
   if (!fitted.angle || fitted.x !== before.x || fitted.y !== before.y) return fitted;
   if (fitted.width === before.width && fitted.height === before.height) return fitted;
   return { ...fitted, ...heldAt(before, fitted) };
-}
-
-interface Update {
-  id: string;
-  changes: Partial<MavisElement>;
-}
-
-/** Changes to cells' words as changes to their tables (all of one table's in one). */
-export function intoTables(
-  elements: ReadonlyMap<string, MavisElement>,
-  updates: readonly Update[],
-): Update[] {
-  const cells = new Map<string, Record<string, Partial<TableCell>>>();
-  const others: Update[] = [];
-  for (const update of updates) {
-    const at = parseCellTextId(update.id);
-    if (!at) {
-      others.push(update);
-      continue;
-    }
-    const key = cellKey(at.cell.row, at.cell.column);
-    const known = cells.get(at.tableId) ?? {};
-    const change = cellChange(update.changes as Partial<TextElement>);
-    cells.set(at.tableId, { ...known, [key]: { ...known[key], ...change } });
-  }
-  if (cells.size === 0) return others;
-  for (const [id, changes] of cells) {
-    const table = elements.get(id);
-    if (!isTable(table)) continue;
-    const at = others.findIndex((u) => u.id === id);
-    const own = at < 0 ? {} : others[at].changes;
-    const now = { ...table, ...own } as TableElement;
-    const update = { id, changes: { ...own, ...changeCells(now, changes) } };
-    if (at < 0) others.push(update);
-    else others[at] = update;
-  }
-  return others;
-}
-
-/** The text with this id: an element, or a cell's words. */
-export function textById(
-  elements: ReadonlyMap<string, MavisElement>,
-  id: string,
-): TextElement | null {
-  const el = elements.get(id);
-  if (el) return el.type === 'text' ? el : null;
-  const at = parseCellTextId(id);
-  const table = at && elements.get(at.tableId);
-  return at && isTable(table) ? cellText(table, at.cell) : null;
 }

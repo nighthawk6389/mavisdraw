@@ -50,11 +50,19 @@ import {
   cellText,
   changeCells,
   CONNECTOR_LABEL_WIDTH,
+  FRAME_TITLE,
   fromCorner,
+  hasName,
+  isFrame,
   isTable,
   linkInk,
+  nameText,
   parseCellTextId,
+  parseNameTextId,
+  PLAIN_FORMAT,
+  trimmed,
   type CellRef,
+  type Named,
 } from '@mavisdraw/math';
 import { isLinear } from '../../stores/elementBindings';
 import { toast } from '../../stores/toastStore';
@@ -77,8 +85,9 @@ import { sortByStacking, withoutHistory } from '../../stores/elementsStore';
 import { WheelInterpreter } from './wheel';
 import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
+import { nameFont } from './drawWords';
+import { FRAME_NAME_WEIGHT } from './frameTitle';
 import { elementWorldBounds } from './CanvasRenderer';
-import FrameNameEditor, { type FrameNaming } from './FrameNameEditor';
 import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
@@ -107,7 +116,7 @@ import { keptInDark } from '../../editor/darkCanvas';
 import CanvasAnnouncer from './CanvasAnnouncer';
 import TextFormatBar from '../toolbar/TextFormatBar';
 import { RichTextField } from '../../editor/richTextField';
-import { fittedText, isBlank, writtenChange } from '../../editor/textFormat';
+import { fittedText, isBlank, isNameText, writtenChange } from '../../editor/textFormat';
 import { openTable, pickCell, pickedBoxes, pickedCells, pickedIn, showCell } from '../../editor/cells';
 import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
 import { forgetMeasuredCells } from '../../utils/tableFit';
@@ -121,6 +130,8 @@ interface TextEditState {
   isNew: boolean;
   isShapeBinding: boolean;
   shapeId?: string;
+  /** The name something had, and its look: what Escape puts back. */
+  nameBefore?: Partial<Named>;
 }
 
 interface CanvasProps {
@@ -130,6 +141,9 @@ interface CanvasProps {
 }
 
 const DRILL_DOWN_DURATION = 300; // ms
+
+/** How long a name can be. */
+const NAME_LENGTH = 200;
 
 /** Shapes that take a text label inside them. */
 const LABELLED_SHAPES = new Set<string>([
@@ -166,9 +180,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // Text editing state
   const [textEditState, setTextEditState] = useState<TextEditState | null>(null);
-  /** The frame being named (its name is edited in place, not as text). */
-  const [naming, setNaming] = useState<FrameNaming | null>(null);
-  const closeNaming = useCallback(() => setNaming(null), []);
   /** A connector let go over empty canvas: what to put at its end (ShapeOffer). */
   const [shapeOffer, setShapeOffer] = useState<{
     connectorId: string;
@@ -364,8 +375,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   /** The text being edited: hidden on the canvas while its editor shows it. */
   const editingIdRef = useRef<string | null>(null);
   editingIdRef.current = textEditState?.elementId ?? null;
-  const namingIdRef = useRef<string | null>(null);
-  namingIdRef.current = naming?.frameId ?? null;
   const interactListRef = useRef<{ key: unknown[]; result: MavisElement[] }>({ key: [], result: [] });
 
   const computeElementList = useCallback((excludeLockedLayers: boolean): MavisElement[] => {
@@ -375,14 +384,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const erasing = excludeLockedLayers ? null : (interactionRef.current?.getErasing() ?? null);
     // The text being edited isn't drawn: its editor is in its place
     const editingId = excludeLockedLayers ? null : editingIdRef.current;
-    const namingId = excludeLockedLayers ? null : namingIdRef.current;
     const key = [
       useElementsStore.getState().elements,
       activeDiagramIdRef.current,
       layers,
       erasing?.version ?? 0,
       editingId,
-      namingId,
     ];
     const cached = cacheRef.current;
     if (cached.key.length === key.length && key.every((k, i) => k === cached.key[i])) {
@@ -393,6 +400,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const locked = new Set(layers.filter((l) => l.isLocked).map((l) => l.id));
     const diagramId = activeDiagramIdRef.current;
     const editingCell = editingId ? parseCellTextId(editingId) : null;
+    const editingName = editingId ? parseNameTextId(editingId) : null;
     const els: MavisElement[] = [];
     for (const el of useElementsStore.getState().elements.values()) {
       if (el.isDeleted || el.diagramId !== diagramId) continue;
@@ -401,8 +409,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (excludeLockedLayers && locked.has(el.layerId)) continue;
       if (el.id === editingId) continue;
       const shown =
-        el.id === namingId && el.type === 'frame'
-          ? { ...el, name: '' }
+        el.id === editingName && hasName(el)
+          ? withoutName(el)
           : el.id === editingCell?.tableId && isTable(el)
             ? withoutWords(el, editingCell.cell)
             : el;
@@ -474,13 +482,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   }, []);
 
   const startTextEditing = useCallback(
-    (element: MavisElement, isNew: boolean) => {
-      if (element.type === 'frame') {
-        if (element.isLocked) return;
-        editorOpenedByPressRef.current = true;
-        setNaming({ frameId: element.id, isNew });
-        return;
-      }
+    (target: MavisElement, isNew: boolean) => {
+      // What a nested system or a frame is called is written as a text is
+      const element = hasName(target) ? nameText(target) : target;
       // Only text, shapes and connectors have a label edited here: anything
       // else would hold back the next keys for an editor that never opens
       if (
@@ -515,6 +519,19 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         if (selection.size !== 1 || !selection.has(container!.id)) selectOnly(container!.id);
         pickCell(container as TableElement, inTable.cell);
         showCell(container as TableElement, inTable.cell);
+      }
+
+      if (hasName(target)) {
+        const { runs } = target;
+        setTextEditState({
+          elementId: element.id,
+          isNew,
+          isShapeBinding: false,
+          nameBefore: isFrame(target)
+            ? { name: target.name, runs }
+            : { label: target.label, runs },
+        });
+        return;
       }
 
       // Connectors: edit the existing label or start a new one at the midpoint
@@ -579,12 +596,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const store = useElementsStore.getState();
       const el = store.getElementById(id);
       if (!el || el.isDeleted || el.type !== 'text') return;
+      // (A name is never nothing: it's as it was until there's another)
+      if (isNameText(el) && !value.text.trim()) return;
       const same = el.text === value.text && JSON.stringify(el.runs) === JSON.stringify(value.runs);
       if (!same) store.updateElementSilent(id, writtenChange(el, value) as Partial<MavisElement>);
     }, 150);
   }, []);
 
-  const finalizeTextEdit = useCallback((reason: 'blur' | 'explicit' = 'explicit') => {
+  const finalizeTextEdit = useCallback((reason: 'blur' | 'explicit' | 'cancel' = 'explicit') => {
     if (!textEditState || committedEditRef.current === textEditState) return;
 
     // Ignore the spurious blur right after opening the editor (the mouseup of
@@ -601,8 +620,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     committedEditRef.current = textEditState;
     interactionRef.current?.resetClickTracking();
 
-    const value = field.value();
-    const blank = isBlank(value.text);
+    const named = parseNameTextId(textEditState.elementId);
+    const value = named === null ? field.value() : trimmed(field.value());
+    const blank = named === null ? isBlank(value.text) : !value.text;
 
     const store = useElementsStore.getState();
     // The whole edit is one undo step: a new label's creation, or the step
@@ -614,7 +634,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     }
 
     const inTable = parseCellTextId(textEditState.elementId);
-    if (blank && inTable) {
+    const { nameBefore } = textEditState;
+    if (named !== null && nameBefore && (blank || reason === 'cancel')) {
+      // Escape, or nothing typed: the name it had (part of what was streamed)
+      commit(() => store.updateElementSilent(named, nameBefore as Partial<MavisElement>));
+    } else if (blank && inTable) {
       // A cell is there with or without words
       const empty = { text: '', runs: undefined } as Partial<MavisElement>;
       commit(() => store.updateElementSilent(textEditState.elementId, empty));
@@ -645,6 +669,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     setTextEditState(null);
     rendererRef.current?.invalidateStatic();
   }, [textEditState, deleteElements]);
+
+  const finalizeTextEditRef = useRef(finalizeTextEdit);
+  finalizeTextEditRef.current = finalizeTextEdit;
 
   // ─── Thumbnail generation helper ──────────────────────────
 
@@ -1189,7 +1216,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const portal = useElementsStore.getState().elements.get(portalId);
         if (portal) handlePortalDrillDownRef.current(portal);
       },
-      editLabel: (elementId: string, typed?: string) => {
+      editLabel: (elementId: string, typed?: string, isNew = false) => {
         const el = useElementsStore.getState().getElementById(elementId);
         if (!el || el.isDeleted || el.isLocked) return;
         // Typed onto the selection: the words replace what was there
@@ -1200,8 +1227,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             typeaheadRef.current.text = typed + typeaheadRef.current.text;
           }
         };
-        if (el.type === 'text') {
-          start(el, false);
+        if (el.type === 'text' || hasName(el)) {
+          start(el, isNew);
           return;
         }
         const label = el.boundElements
@@ -1349,7 +1376,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         isToolLocked: () => useToolStore.getState().isToolLocked,
         newShapeSize: (tool) =>
           tool === 'shape' ? sizeOfShape(useToolStore.getState().shape) : null,
-        isEditingText: () => editingIdRef.current !== null || namingIdRef.current !== null,
+        isEditingText: () => editingIdRef.current !== null,
         invalidateStatic: () => renderer.invalidateStatic(),
         onPortalDrillDown: (portalElement: MavisElement) => {
           handlePortalDrillDown(portalElement);
@@ -1541,7 +1568,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   // after (it may be in a cached bitmap: draw everything)
   useEffect(() => {
     rendererRef.current?.invalidateStatic(true);
-  }, [textEditState, naming]);
+  }, [textEditState]);
 
   // Editing existing words opens their undo step now: the text written while
   // typing belongs to it, not to whatever was done before
@@ -1614,6 +1641,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       const el = useElementsStore.getState().getElementById(elementId);
       return el?.type === 'text' ? el : null;
     };
+    const ofName = parseNameTextId(elementId) !== null;
     const field = new RichTextField(editor, {
       onChange: streamTextEdit,
       ink: (color, role) => {
@@ -1622,13 +1650,16 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         return shownInk(color, role, paper);
       },
       placeLists: (value) => {
-        const label = labelNow();
+        const label = ofName ? null : labelNow();
         const zoom = rendererRef.current?.getViewport().getViewport().zoom ?? 1;
         if (!label) return [];
         return listLines({ ...label, ...value }, wrapWidthOf(label)).map(
           (l) => l && { ...l, indent: l.indent * zoom, hang: l.hang * zoom },
         );
       },
+      ...(ofName && {
+        oneLine: { longest: NAME_LENGTH, done: () => finalizeTextEditRef.current() },
+      }),
     });
     const label = labelNow();
     field.setValue(label ?? { text: '' });
@@ -1639,7 +1670,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const typedAhead = typeaheadRef.current?.text ?? '';
     typeaheadRef.current = null;
     // The caret at the end of what's there; or all of it, to be typed over
-    if (isNew || replaceOnOpenRef.current) field.selectAll();
+    if (isNew || ofName || replaceOnOpenRef.current) field.selectAll();
     else field.toEnd();
     replaceOnOpenRef.current = false;
     // An empty title starts in bold, as the others are
@@ -2049,6 +2080,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       // An input method is composing (Japanese, Chinese, Korean): its keys,
       // Enter included, are its own
       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      // A name: Enter keeps it, Escape leaves the one it had (as in a list of files)
+      if (textEditState?.nameBefore && (e.key === 'Escape' || e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopPropagation();
+        finalizeTextEdit(e.key === 'Escape' ? 'cancel' : 'explicit');
+        return;
+      }
       // Escape or Ctrl/Cmd+Enter finish; Enter adds a line, as in Excalidraw,
       // tldraw, Figma and Miro (clicking away finishes too)
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
@@ -2172,6 +2210,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const container = textEl.containerId
       ? useElementsStore.getState().elements.get(textEl.containerId)
       : undefined;
+    if (hasName(container)) return nameEditorStyles(container, textEl, zoom, screenPos);
     // Free text with a width of its own wraps at it, as in a shape
     const inShape =
       (!!container && !isLinear(container)) || (!container && textEl.autoResize === false);
@@ -2241,6 +2280,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   };
 
   const textEditorStyles = getTextEditorStyles();
+  /** The nested system or the frame whose name is being written. */
+  const nameHolder =
+    textEditState?.nameBefore && editingElement?.type === 'text'
+      ? useElementsStore.getState().elements.get(editingElement.containerId ?? '')
+      : undefined;
 
   // ─── Render ───────────────────────────────────────────────
 
@@ -2316,7 +2360,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           </div>
         </>
       )}
-      {!presenting && canEdit && !textEditState && !naming && !contextMenu && !shapeOffer && (
+      {!presenting && canEdit && !textEditState && !contextMenu && !shapeOffer && (
         <SelectionToolbar canvasRef={containerRef} onMore={openSelectionMenu} />
       )}
       {shapeOffer && (
@@ -2334,7 +2378,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       {contextMenu && (
         <ContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />
       )}
-      {naming && <FrameNameEditor key={naming.frameId} naming={naming} onDone={closeNaming} />}
       {textEditState && textEditorStyles && (
         <div style={textEditorStyles.frame} data-testid="text-editor-frame">
           <div
@@ -2343,8 +2386,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             contentEditable
             suppressContentEditableWarning
             role="textbox"
-            aria-multiline="true"
-            aria-label="Text"
+            aria-multiline={!nameHolder}
+            aria-label={!nameHolder ? 'Text' : isFrame(nameHolder) ? 'Frame name' : 'Name'}
             style={textEditorStyles.editor}
             onKeyDown={handleTextEditorKeyDown}
             onBlur={(e) => {
@@ -2359,6 +2402,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         <TextFormatBar
           field={textField}
           aroundId={(editingElement as TextElement).containerId ?? editingElement.id}
+          oneLine={!!nameHolder}
           canvasRef={containerRef}
           onLeave={finalizeTextEdit}
         />
@@ -2368,6 +2412,63 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 }
 
 // ─── Utility ──────────────────────────────────────────────────
+
+/**
+ * Where a name is written, and how it looks: on the line it's drawn on, as
+ * large (a frame's is at any zoom), and on past its end when it's longer.
+ */
+function nameEditorStyles(
+  holder: Named,
+  name: TextElement,
+  zoom: number,
+  at: Point,
+): { frame: React.CSSProperties; editor: React.CSSProperties & { '--link-ink': string } } {
+  const ofFrame = isFrame(holder);
+  const k = ofFrame ? 1 : zoom;
+  const { height, gap } = FRAME_TITLE;
+  // (A frame's own corner: its name keeps the same distance from it)
+  const top = ofFrame ? at.y + (holder.y - name.y) * zoom - gap - height : at.y;
+  const ink = shownInk(name.strokeColor, 'stroke', false);
+  const width = ofFrame ? 0 : name.width * k;
+  return {
+    frame: {
+      position: 'absolute',
+      left: `${at.x}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${name.height * k}px`,
+      display: 'flex',
+      alignItems: 'center',
+      ...(name.angle && { transform: `rotate(${name.angle}rad)` }),
+      pointerEvents: 'none',
+      zIndex: 100,
+    },
+    editor: {
+      pointerEvents: 'auto',
+      flexShrink: 0,
+      minWidth: ofFrame ? '72px' : '100%',
+      font: nameFont(name.fontSize * k, PLAIN_FORMAT, ofFrame ? FRAME_NAME_WEIGHT : undefined),
+      lineHeight: `${name.lineHeight}`,
+      color: ink,
+      '--link-ink': linkInk(ink),
+      textAlign: 'left',
+      outline: 'none',
+      border: 'none',
+      boxShadow: '0 0 0 1px rgba(37, 99, 235, 0.6)',
+      borderRadius: '2px',
+      background: 'transparent',
+      padding: '0',
+      margin: '0',
+      whiteSpace: 'pre',
+      caretColor: ink,
+    },
+  };
+}
+
+/** A nested system or a frame as it's drawn while its name is written: the editor shows that. */
+const withoutName = (el: Named): Named =>
+  // (One with none at all is drawn as "Portal")
+  isFrame(el) ? { ...el, name: '' } : { ...el, label: ' ' };
 
 /** A table as it's drawn while one of its cells is written in: the editor shows those words. */
 function withoutWords(table: TableElement, cell: CellRef): TableElement {

@@ -17,6 +17,8 @@ import {
   deserializeScene,
   findTarget,
   isNote,
+  labelParts,
+  namedAs,
   nameIn,
   nameKey,
   readWrittenLink,
@@ -24,7 +26,14 @@ import {
   writeTarget,
   type LabelEdit,
 } from '@mavisdraw/llm';
-import { isTable, tableName, trackNamed, type FormattedText } from '@mavisdraw/math';
+import {
+  hasName,
+  isTable,
+  nameRead,
+  tableName,
+  trackNamed,
+  type FormattedText,
+} from '@mavisdraw/math';
 import { shownLink } from '../../editor/links';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -159,12 +168,13 @@ function relabel(id: string, edit: LabelEdit, fontSize: number) {
 }
 
 /** What makes a shape a system that opens into `diagramId`: its name goes on its card. */
-function asSystem(el: MavisElement, diagramId: string, name: string | null) {
+function asSystem(el: MavisElement, diagramId: string, elements: Map<string, MavisElement>) {
   if (el.type === 'portal') return { targetDiagramId: diagramId };
-  return {
+  const label = labelOfShape(el, elements);
+  const system = {
     type: 'portal',
     targetDiagramId: diagramId,
-    label: name ?? 'System',
+    label: labelOf(el, elements) ?? 'System',
     thumbnailDataUrl: null,
     portalStyle: 'card',
     githubLink: null,
@@ -172,6 +182,9 @@ function asSystem(el: MavisElement, diagramId: string, name: string | null) {
     ...recolourFor(el, { type: 'portal' }),
     ...grownTo(el, PORTAL_SIZE.width, PORTAL_SIZE.height),
   };
+  // …in its formats
+  const looks = label && nameRead({ ...el, ...system } as PortalElement, labelParts(label).name);
+  return { ...system, ...looks };
 }
 
 /** Shapes in the groups their connections make. */
@@ -383,6 +396,8 @@ async function applyTo(
     if (type === 'portal') {
       const portal = shape as PortalElement;
       portal.label = change.label;
+      // (A copy: names are kept by the element they're of, which never changes)
+      Object.assign(portal, namedAs({ ...portal }, editOf(change)));
       // A system proposed from the code (PR checks) stays linked to its folder
       const codePath = change.properties?.codePath;
       if (typeof codePath === 'string' && codePath.length <= 300) portal.codePath = codePath;
@@ -704,7 +719,7 @@ async function applyTo(
         const asked = change.properties?.stencil;
         const opensInto = madeSystems.get(target.id);
         if (opensInto) {
-          Object.assign(props, asSystem(target, opensInto, labelOf(target, elements)));
+          Object.assign(props, asSystem(target, opensInto, elements));
         } else if (PATTERN_SHAPES.has(target.type)) {
           const type = PATTERN_SHAPES.has(change.elementType ?? '')
             ? change.elementType!
@@ -724,10 +739,10 @@ async function applyTo(
         const words = opensInto ? labelOfShape(target, elements) : undefined;
         if (words) useElementsStore.getState().deleteElements([words.id]);
         if (target.type === 'portal' || opensInto) {
-          if (change.label) {
-            useElementsStore
-              .getState()
-              .updateElement(target.id, { label: change.label } as Partial<MavisElement>);
+          const { elements: now, updateElement } = useElementsStore.getState();
+          const system = now.get(target.id);
+          if (change.label && hasName(system)) {
+            updateElement(target.id, namedAs(system, editOf(change)));
           }
         } else if (!isTable(target)) relabel(target.id, editOf(change), labelSize);
         result.modified++;

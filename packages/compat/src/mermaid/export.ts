@@ -11,6 +11,8 @@ import type {
 import {
   isCovered,
   isTable,
+  nameSaid,
+  nameText,
   tableLayout,
   tableWords,
   textRuns,
@@ -327,9 +329,9 @@ export function exportToMermaid(
         const portal = el as PortalElement;
         const title = portal.label || 'Nested diagram';
         const id = idFor(el, title);
-        lines.push(`${indent}subgraph ${id} [${quoted({ text: title })}]`);
-        // (Its name is in the colour of its outline)
-        styles.push([id, shapeStyle(portal, inkOf(portal))]);
+        const name = nameSaid({ ...portal, label: title });
+        lines.push(`${indent}subgraph ${id} [${quoted(name)}]`);
+        styles.push([id, shapeStyle(portal, inkOf(nameText(portal)))]);
         if (portal.targetDiagramId && !visited.has(portal.targetDiagramId)) {
           writeLevel(portal.targetDiagramId, `${indent}  `);
         }

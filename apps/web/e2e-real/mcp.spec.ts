@@ -583,6 +583,7 @@ test.describe('Coding agents (MCP)', () => {
   - text: • takes orders
 - [cylinder] "Orders DB"
 - [rectangle] "Web"
+- [portal] "Billing v1"
 
 ### Connections
 
@@ -599,7 +600,10 @@ test.describe('Coding agents (MCP)', () => {
     const proposed = await callTool(agent, 'propose_update', {
       project: 'Shop',
       description: 'Say more',
-      rename: [{ component: 'Orders API', to: '**Orders** API' }],
+      rename: [
+        { component: 'Orders API', to: '**Orders** API' },
+        { component: 'Billing v1', to: 'Billing `v1`' },
+      ],
       relabel: [
         { component: 'Orders API', text: '- takes [orders](https://acme.example/o)\n- `ships`' },
         { from: 'Orders API', to: 'Orders DB', text: 'reads, *writes*' },
@@ -607,10 +611,12 @@ test.describe('Coding agents (MCP)', () => {
       ],
     });
     expect(proposed.isError, proposed.text).toBe(false);
-    expect(proposed.text).toContain('3 labels to change');
+    expect(proposed.text).toContain('2 to rename, 3 labels to change');
 
     await page.getByRole('button', { name: 'Proposals · 1' }).click();
     const card = page.getByTestId('proposal');
+    await expect(card).toContainText('Format "Billing v1" as "Billing v1"');
+    await expect(card.locator('code', { hasText: 'v1' })).toBeVisible();
     await expect(card).toContainText('Format "Orders API" as "Orders API"');
     await expect(card.locator('strong', { hasText: 'Orders' })).toBeVisible();
     await expect(card).toContainText('takes orders (acme.example/o)');
@@ -626,7 +632,7 @@ test.describe('Coding agents (MCP)', () => {
         .filter((e) => e.type === type)
         .map((e) => e.id)
         .sort();
-    for (const type of ['rectangle', 'cylinder', 'arrow'])
+    for (const type of ['rectangle', 'cylinder', 'portal', 'arrow'])
       expect(ids(after, type)).toEqual(ids(before, type));
     expect(labelsOf(after)).toEqual(
       expect.arrayContaining(['Orders API\n• takes orders\n• ships', 'reads, writes', 'HTTPS']),
@@ -638,6 +644,7 @@ test.describe('Coding agents (MCP)', () => {
       '  - text: • takes [orders](https://acme.example/o)\n  - text: • `ships`',
     );
     expect(text).toContain('- "Orders API" -->[reads, *writes*] "Orders DB"');
+    expect(text).toContain('- [portal] "Billing `v1`"');
 
     // The same again changes nothing
     const again = await callTool(agent, 'propose_map', {

@@ -19,7 +19,7 @@ export interface CanvasController {
   /** Drill into the nested diagram behind a portal element. */
   openPortal?: (portalId: string) => void;
   /** Edit a shape's (or connector's) label; with `typed`, it's replaced by what's typed. */
-  editLabel?: (elementId: string, typed?: string) => void;
+  editLabel?: (elementId: string, typed?: string, isNew?: boolean) => void;
   /** Take hold of an element with a press on something beside the canvas: a drag moves it. */
   grab?: (elementId: string, press: PointerEvent) => void;
   /** Pan so a canvas point is in the middle of the screen (zoom unchanged). */

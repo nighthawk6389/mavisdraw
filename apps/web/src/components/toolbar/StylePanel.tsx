@@ -23,10 +23,16 @@ import { commonShape } from '../../editor/shapeChoice';
 import { cellTargets, pickedIn, pickedTexts } from '../../editor/cells';
 import { titlesOffered, toggleHeader } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
-import { isTable, titleCount } from '@mavisdraw/math';
+import { hasName, isTable, titleCount } from '@mavisdraw/math';
 import { Choice } from './styleControls';
 import { isNote } from '../../editor/notes';
-import { applyFont, commonFormat, formatTexts, inkChange } from '../../editor/textFormat';
+import {
+  applyFont,
+  commonFormat,
+  formatTexts,
+  inkChange,
+  textsOf,
+} from '../../editor/textFormat';
 import { FormatButtons } from './TextFormatBar';
 import {
   ArrangeButtons,
@@ -419,7 +425,11 @@ export default function StylePanel({
   };
 
   const hasTextSelected = textTargets.length > 0;
-  const writtenTexts = textTargets.filter((t) => t.text?.trim());
+  // What nested systems and frames are called: as large as they're drawn, in
+  // their own place, so only formats and a colour are for them
+  const names = preview ? [] : textsOf(targets.filter(hasName));
+  const inkedTexts = [...textTargets, ...names];
+  const writtenTexts = inkedTexts.filter((t) => t.text?.trim());
   const hasShapeSelected = targets.some((el) => ICON_SHAPES.has(el.type));
   const hasLinearSelected = targets.some((el) => el.type === 'arrow' || el.type === 'line');
   // Only the controls that apply: fill for shapes, outline width and style
@@ -760,7 +770,7 @@ export default function StylePanel({
       )}
 
       {/* Font Controls */}
-      {hasTextSelected && (
+      {inkedTexts.length > 0 && (
         <>
           <div className="w-full h-px bg-ui-border" />
           <h3 className="ui-label">Text</h3>
@@ -774,19 +784,20 @@ export default function StylePanel({
                 role="stroke"
                 onPaper={onlyNotes}
                 value={
-                  textTargets.every((t) => t.strokeColor === textTargets[0].strokeColor)
-                    ? textTargets[0].strokeColor
+                  inkedTexts.every((t) => t.strokeColor === inkedTexts[0].strokeColor)
+                    ? inkedTexts[0].strokeColor
                     : null
                 }
                 // Not the next shape's outline: only these labels change
                 onChange={(color) =>
-                  applyEach(textTargets, (el) => inkChange(el, color), {}, 'labelColour')
+                  applyEach(inkedTexts, (el) => inkChange(el, color), {}, 'labelColour')
                 }
               />
             </Section>
           )}
 
           {/* Font Family */}
+          {hasTextSelected && (
           <Section label="Font">
             <Select
               label="Font"
@@ -796,9 +807,10 @@ export default function StylePanel({
               onChange={(fontFamily: FontFamily) => setFont({ fontFamily })}
             />
           </Section>
+          )}
 
           {/* Font Size */}
-          {!sizesItself && (
+          {hasTextSelected && !sizesItself && (
           <Section label="Size">
             <CommitField
               inputMode="numeric"
@@ -820,6 +832,7 @@ export default function StylePanel({
             <Section label="Format">
               <FormatButtons
                 inPanel
+                oneLine={!hasTextSelected}
                 value={commonFormat(writtenTexts)}
                 onPick={(format) => formatTexts(format, writtenTexts)}
               />
@@ -827,6 +840,7 @@ export default function StylePanel({
           )}
 
           {/* Text Alignment */}
+          {hasTextSelected && (
           <Section label="Alignment">
             <div className="text-xs text-ui-subtle mb-0.5">Horizontal</div>
             <TextAligns
@@ -839,6 +853,7 @@ export default function StylePanel({
               onPick={(verticalAlign) => applyToText({ verticalAlign })}
             />
           </Section>
+          )}
         </>
       )}
 

@@ -4153,6 +4153,24 @@ function replaceRange(runs, from, to, by) {
   const middle = typeof by !== "string" ? by : [run(by, to > from ? formatOf(sliceRuns(runs, from, from + 1)[0]) : formatAt(runs, from))];
   return merged([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to)]);
 }
+function rangeFormat(runs, from = 0, to = Infinity) {
+  const parts = sliceRuns(runs, from, to).filter((r) => r.text.trim());
+  if (parts.length === 0)
+    return PLAIN_FORMAT;
+  const looks = parts.map(formatOf);
+  const all = (mark) => looks.every((l) => l[mark]);
+  const shared = (what) => looks.every((l) => l[what] === looks[0][what]) ? looks[0][what] : null;
+  return {
+    bold: all("bold"),
+    italic: all("italic"),
+    underline: all("underline"),
+    strike: all("strike"),
+    code: all("code"),
+    color: shared("color"),
+    highlight: shared("highlight"),
+    link: shared("link")
+  };
+}
 function formatRange(runs, change, from = 0, to = Infinity) {
   return merged([
     ...sliceRuns(runs, 0, from),
@@ -4162,7 +4180,10 @@ function formatRange(runs, change, from = 0, to = Infinity) {
 }
 
 // ../math/dist/frames.js
+var FRAME_TITLE = { fontSize: 14, height: 18, gap: 7 };
+var FRAME_STROKE = "#868e96";
 var isFrame = (el) => el?.type === "frame";
+var frameInk = (frame) => frame.strokeColor === FRAME_STROKE ? "#495057" : frame.strokeColor;
 
 // ../math/dist/tableLayout.js
 var TABLE = {
@@ -4794,6 +4815,8 @@ function webAddress(typed) {
     return safeUrl(`http://${text}`);
   return /\.[a-z][a-z0-9-]*$/i.test(host) ? safeUrl(`https://${text}`) : null;
 }
+var LINK_BADGE = { size: 20, right: 18, above: 14 };
+var frameLinkRoom = (frame) => frame.link ? LINK_BADGE.right + LINK_BADGE.size / 2 + 4 : 0;
 
 // ../math/dist/tableText.js
 function evened(rows) {
@@ -4918,6 +4941,113 @@ function markdownWords(written) {
     ...run2,
     text: run2.text.replace(WRITTEN_MARKS, (_, code) => String.fromCharCode(Number(code)))
   })));
+}
+
+// ../math/dist/names.js
+var PORTAL_TITLE = {
+  card: { fontSize: 13, bar: 32 },
+  expanded: { fontSize: 12, bar: 28 },
+  /** (As high as it is) */
+  badge: { fontSize: 12, bar: null },
+  /** Round the name, and the arrow at the other end of its line. */
+  pad: 8,
+  icon: 14
+};
+var isBold = (el) => el.type === "portal" && el.portalStyle !== "badge";
+var inkOf = (el) => isFrame(el) ? frameInk(el) : el.strokeColor;
+var NAME = "#name";
+var nameTextId = (id) => `${id}${NAME}`;
+var names = /* @__PURE__ */ new WeakMap();
+function nameText(el) {
+  const made = names.get(el);
+  if (made)
+    return made;
+  const said = isFrame(el) ? el.name : el.label;
+  const text = typeof said === "string" ? said.replace(/\s+/g, " ").trim() : "";
+  const bold = isBold(el);
+  const own = Array.isArray(el.runs) ? el.runs.map((r) => r && typeof r === "object" ? { ...r, bold: r.bold ?? bold } : r) : [{ text, bold }];
+  let runs = formatRange(textRuns({ text, runs: own }), { link: null });
+  const { color } = rangeFormat(runs);
+  if (color)
+    runs = formatRange(runs, { color: null });
+  const name = {
+    id: nameTextId(el.id),
+    type: "text",
+    diagramId: el.diagramId,
+    ...titleBox(el),
+    angle: el.angle ?? 0,
+    opacity: el.opacity,
+    strokeColor: color ?? inkOf(el),
+    backgroundColor: "transparent",
+    fillStyle: "none",
+    strokeWidth: 0,
+    strokeStyle: "solid",
+    roughness: 0,
+    seed: el.seed,
+    renderMode: el.renderMode,
+    layerId: el.layerId,
+    groupIds: [],
+    isLocked: el.isLocked,
+    isDeleted: el.isDeleted,
+    boundElements: [],
+    version: el.version,
+    updatedAt: el.updatedAt,
+    ...formatted(runs),
+    fontFamily: "sans-serif",
+    textAlign: "left",
+    verticalAlign: "middle",
+    containerId: el.id,
+    autoResize: false
+  };
+  names.set(el, name);
+  return name;
+}
+function titleBox(el) {
+  if (isFrame(el)) {
+    const { fontSize: fontSize2, height: height2, gap } = FRAME_TITLE;
+    const width = Math.max(1, el.width - frameLinkRoom(el));
+    return { x: el.x, y: el.y - gap - height2, width, height: height2, fontSize: fontSize2, lineHeight: 1.25 };
+  }
+  const { pad, icon } = PORTAL_TITLE;
+  const { fontSize, bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
+  const height = fontSize * 1.25;
+  return {
+    ...placedOn(el, {
+      x: pad,
+      y: ((bar ?? el.height) - height) / 2,
+      width: Math.max(1, el.width - pad * 3 - icon),
+      height
+    }),
+    fontSize,
+    lineHeight: 1.25
+  };
+}
+function nameChange(el, change) {
+  if (!("text" in change || "runs" in change || "strokeColor" in change))
+    return {};
+  const now = nameText(el);
+  const next = { ...now, ...change };
+  const bold = isBold(el);
+  const own = next.strokeColor === inkOf(el) ? null : next.strokeColor;
+  const { text, runs = [] } = formatted(formatRange(textRuns(next), { link: null }).map((r) => ({
+    ...r,
+    text: r.text.replace(/\s+/g, " "),
+    ...own && !r.color ? { color: own } : {}
+  })));
+  const differing = textRuns({ text, runs }).map(({ bold: isIt = false, ...r }) => isIt === bold ? r : { ...r, bold: isIt });
+  const plain = differing.every((r) => Object.keys(r).length === 1);
+  return {
+    ...text === now.text ? {} : isFrame(el) ? { name: text } : { label: text },
+    ...plain && !el.runs ? {} : { runs: plain ? void 0 : differing }
+  };
+}
+function nameRead(el, said) {
+  const runs = textRuns(said);
+  if (runs.some((r) => r.bold))
+    return nameChange(el, formatted(runs));
+  const now = textRuns(nameText(el));
+  const plain = isBold(el) && now.length > 0 && !now.some((r) => r.bold);
+  return nameChange(el, formatted(formatRange(runs, { bold: isBold(el) && !plain })));
 }
 
 // ../math/dist/colors.js
@@ -5281,8 +5411,8 @@ var VALID = {
   textAlign: (v) => SIDES.includes(v),
   verticalAlign: (v) => HEIGHTS.includes(v)
 };
-var valid = (look, names) => Object.entries(look ?? {}).filter(
-  ([field, value]) => names.has(field) && (value === null || VALID[field](value))
+var valid = (look, names2) => Object.entries(look ?? {}).filter(
+  ([field, value]) => names2.has(field) && (value === null || VALID[field](value))
 );
 var trackSize = (value) => typeof value === "number" && value >= TRACK.least && value <= TRACK.most;
 var NEW_TABLE = {
@@ -5380,7 +5510,7 @@ function deserializeScene(markdown, outside) {
       const rest = elementMatch[5] ?? "";
       if (type === "portal") {
         const drillMatch = rest.match(/drills into "([^"]+)"/);
-        ctx.addPortal(readName(label), drillMatch?.[1] ?? null);
+        ctx.addPortal(label, drillMatch?.[1] ?? null);
       } else {
         ctx.addShape(type, readLabel(label), icon, pattern);
       }
@@ -5546,11 +5676,14 @@ var ParseContext = class {
     const last = this.last;
     if (last && "type" in last && last.type === "table") (last.looks ??= []).push(written);
   }
-  addPortal(label, targetTitle) {
+  addPortal(written, targetTitle) {
     const id = genId();
+    const label = readName(written);
+    const name = readLabel(written);
     const portal = {
       id,
       label,
+      name: name.text.trim() ? name : { text: label },
       targetDiagramTitle: targetTitle,
       githubLink: null,
       diagramId: this.currentDiagramId
@@ -5794,7 +5927,7 @@ var ParseContext = class {
         githubLink: p.githubLink,
         ...this.linkOf(p.link)
       };
-      elements.push(portal);
+      elements.push({ ...portal, ...nameRead(portal, p.name) });
     }
     const rowAt = (id, name) => {
       const table = name ? elements.find((el) => el.id === id) : void 0;
@@ -5802,8 +5935,8 @@ var ParseContext = class {
       return track ? { track } : {};
     };
     for (const c of this.connections) {
-      const joins = (names) => !!names?.has(c.fromLabel) && names.has(c.toLabel);
-      const diagramId = joins(labelToId.get(c.diagramId)) ? c.diagramId : [...labelToId].find(([, names]) => joins(names))?.[0];
+      const joins = (names2) => !!names2?.has(c.fromLabel) && names2.has(c.toLabel);
+      const diagramId = joins(labelToId.get(c.diagramId)) ? c.diagramId : [...labelToId].find(([, names2]) => joins(names2))?.[0];
       if (diagramId === void 0) continue;
       const fromId = labelToId.get(diagramId).get(c.fromLabel);
       const toId = labelToId.get(diagramId).get(c.toLabel);
@@ -6036,10 +6169,10 @@ function checkMarkdown(markdown, outside) {
     }
   });
   for (const c of connections) {
-    const names = [c.from, c.to];
-    if (names.every((n) => levels[c.level].has(n))) continue;
-    if (levels.some((level) => names.every((n) => level.has(n)))) continue;
-    const undefinedNames = names.filter((n) => !levels.some((level) => level.has(n)));
+    const names2 = [c.from, c.to];
+    if (names2.every((n) => levels[c.level].has(n))) continue;
+    if (levels.some((level) => names2.every((n) => level.has(n)))) continue;
+    const undefinedNames = names2.filter((n) => !levels.some((level) => level.has(n)));
     for (const name of undefinedNames) {
       problems.push({
         line: c.line,
@@ -6047,7 +6180,7 @@ function checkMarkdown(markdown, outside) {
       });
     }
     if (undefinedNames.length === 0) {
-      const away = names.find((n) => !levels[c.level].has(n));
+      const away = names2.find((n) => !levels[c.level].has(n));
       problems.push({
         line: c.line,
         message: `connection to "${away}", which is on another level (dropped): connect the system it's in, or add "${away}" to this level's Elements too`
@@ -6055,7 +6188,7 @@ function checkMarkdown(markdown, outside) {
     }
   }
   for (const { table, row, line: line2, level } of rowEnds) {
-    const at = levels[level].has(table) ? level : levels.findIndex((names) => names.has(table));
+    const at = levels[level].has(table) ? level : levels.findIndex((names2) => names2.has(table));
     if (at < 0 || tables[at].get(table)?.has(row)) continue;
     const why = tables[at].has(table) ? `has no row called "${row}"` : "is not a table";
     problems.push({
@@ -6063,7 +6196,7 @@ function checkMarkdown(markdown, outside) {
       message: `connection to "${table}" \u203A "${row}": "${table}" ${why} (joined to it as a whole)`
     });
   }
-  for (const { table, row, column, names, line: line2, level } of inCells) {
+  for (const { table, row, column, names: names2, line: line2, level } of inCells) {
     const [rows, columns] = sizes[level].get(table);
     for (const [what, said, count] of [
       ["row", row, rows],
@@ -6074,7 +6207,7 @@ function checkMarkdown(markdown, outside) {
       const called = typeof said === "number" ? `${what} ${said}` : `${what} called "${said}"`;
       problems.push({ line: line2, message: `"${table}" has no ${called} (what's in it goes beside it)` });
     }
-    for (const name of names.filter((n) => !levels[level].has(n))) {
+    for (const name of names2.filter((n) => !levels[level].has(n))) {
       problems.push({
         line: line2,
         message: `"${name}" isn't defined on this level, so it's in no cell of "${table}"`

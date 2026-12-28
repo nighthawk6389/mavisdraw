@@ -45,6 +45,19 @@ describe('version diff', () => {
     });
   });
 
+  it('says a nested system renamed once, and one given other formats is restyled', () => {
+    const was = make('portal', {
+      label: 'Billing',
+      runs: [{ text: 'Billing', italic: true }],
+    } as Partial<MavisElement>);
+    const to = (more: object) => [{ ...was, version: 5, ...more } as MavisElement];
+    const details = (more: object) => diffDiagrams([was], to(more)).changes[0].details;
+    expect(details({ label: 'Pay', runs: [{ text: 'Pay', italic: true }] })).toEqual([
+      'Renamed “Billing” → “Pay”',
+    ]);
+    expect(details({ runs: [{ text: 'Billing', code: true }] })).toEqual(['Restyled']);
+  });
+
   it('tells a list under a name from the name', () => {
     const box = make('rectangle');
     const label = make('text', { containerId: box.id, text: 'Auth\n• a' } as Partial<MavisElement>);

@@ -42,29 +42,34 @@ const BUTTONS: { format: Format; label: string; keys: string; icon: LucideIcon }
 export function FormatButtons({
   value,
   onPick,
+  oneLine = false,
   inPanel = false,
 }: {
   value: Record<TextMark, boolean> & { list: ListKind | null };
   onPick: (format: Format) => void;
+  /** For names, which have no lists in them. */
+  oneLine?: boolean;
   /** All in the width of a panel, names on hover included (it would scroll sideways). */
   inPanel?: boolean;
 }) {
   const on = (format: Format) => (isTextMark(format) ? value[format] : value.list === format);
   return (
     <div role="group" aria-label="Text format" className="flex items-center gap-0.5">
-      {BUTTONS.map(({ format, label, keys, icon }, i) => (
-        <IconButton
-          key={format}
-          label={label}
-          shortcut={shortcut(keys)}
-          icon={icon}
-          tipSide="top"
-          pressed={on(format)}
-          onClick={() => onPick(format)}
-          className={inPanel ? '!size-7' : ''}
-          data-tip-align={inPanel ? (i < 2 ? 'start' : i > 4 ? 'end' : undefined) : undefined}
-        />
-      ))}
+      {BUTTONS.filter((b) => !oneLine || isTextMark(b.format)).map(
+        ({ format, label, keys, icon }, i) => (
+          <IconButton
+            key={format}
+            label={label}
+            shortcut={shortcut(keys)}
+            icon={icon}
+            tipSide="top"
+            pressed={on(format)}
+            onClick={() => onPick(format)}
+            className={inPanel ? '!size-7' : ''}
+            data-tip-align={inPanel ? (i < 2 ? 'start' : i > 4 ? 'end' : undefined) : undefined}
+          />
+        ),
+      )}
     </div>
   );
 }
@@ -78,12 +83,15 @@ const NONE: FieldFormat = { ...PLAIN_FORMAT, list: null };
 export default function TextFormatBar({
   field,
   aroundId,
+  oneLine = false,
   canvasRef,
   onLeave,
 }: {
   field: RichTextField;
   /** What the text is written in: its shape, or the text itself. */
   aroundId: string;
+  /** A name: no lists in it, and no links (what it's of has one). */
+  oneLine?: boolean;
   canvasRef: RefObject<HTMLElement | null>;
   /** The keyboard went from here to somewhere that isn't the text. */
   onLeave: () => void;
@@ -203,6 +211,7 @@ export default function TextFormatBar({
     >
       <FormatButtons
         value={format}
+        oneLine={oneLine}
         onPick={(picked) => (isTextMark(picked) ? field.toggle(picked) : field.toggleList(picked))}
       />
       <IconButton
@@ -216,19 +225,21 @@ export default function TextFormatBar({
           setColouring(!colouring);
         }}
       />
-      <IconButton
-        label="Link"
-        shortcut={shortcut('Mod+K')}
-        icon={Link2}
-        tipSide="top"
-        pressed={!!format.link}
-        aria-expanded={!!linking}
-        onClick={() => {
-          setColouring(false);
-          if (linking) done();
-          else setLinking(field.linkTarget());
-        }}
-      />
+      {!oneLine && (
+        <IconButton
+          label="Link"
+          shortcut={shortcut('Mod+K')}
+          icon={Link2}
+          tipSide="top"
+          pressed={!!format.link}
+          aria-expanded={!!linking}
+          onClick={() => {
+            setColouring(false);
+            if (linking) done();
+            else setLinking(field.linkTarget());
+          }}
+        />
+      )}
       {colouring && (
         // Pressing here leaves the words selected, to try one colour after another
         <div data-popover className="ui-popover absolute w-56 overflow-y-auto p-2.5">

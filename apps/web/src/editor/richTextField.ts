@@ -57,6 +57,8 @@ export interface FieldOptions {
   placeLists: (text: FormattedText) => (ListPlace | null)[];
   /** A colour as the canvas draws it for this person (its look can have its own). */
   ink?: (color: string, role: 'stroke' | 'fill') => string;
+  /** A name: one line, with no lists or links in it, which Enter is `done` with. */
+  oneLine?: { longest: number; done: () => void };
 }
 
 export interface ListPlace {
@@ -156,9 +158,18 @@ export class RichTextField {
   /** What it says, as kept on an element. Empty lines at the end aren't. */
   value(): FormattedText {
     // (A composition's letters are there to read, though it isn't over)
-    const runs = this.composing ? readRuns(this.root).runs : this.runs;
+    const runs = this.onOneLine(this.composing ? readRuns(this.root).runs : this.runs);
     const text = plainText(runs);
     return formatted(sliceRuns(runs, 0, text.length - (/\n+$/.exec(text)?.[0].length ?? 0)));
+  }
+
+  /** Words as they can be here: a name's on one line, without links. */
+  private onOneLine(runs: TextRun[]): TextRun[] {
+    if (!this.options.oneLine) return runs;
+    return formatRange(runs, { link: null }).map((r) => ({
+      ...r,
+      text: r.text.replace(/\s*\n\s*/g, ' '),
+    }));
   }
 
   setValue(value: FormattedText): void {
@@ -185,7 +196,8 @@ export class RichTextField {
     const { from, to } = this.selection();
     const look =
       from === to ? (this.pending ?? formatAt(this.runs, from)) : rangeFormat(this.runs, from, to);
-    return { ...look, list: listKind(plainText(this.runs), from, to) };
+    const listed = this.options.oneLine ? null : listKind(plainText(this.runs), from, to);
+    return { ...look, list: listed };
   }
 
   /** Ctrl/Cmd+K asks for a link: shown by this. Returns how to stop. */
@@ -262,12 +274,14 @@ export class RichTextField {
   }
 
   toggleList(kind: ListKind): void {
+    if (this.options.oneLine) return;
     const { from, to } = this.selection();
     this.apply(toggleList(this.runs, kind, from, to));
   }
 
   /** Move the list items selected a level in or out; false when there are none. */
   indent(by: 1 | -1): boolean {
+    if (this.options.oneLine) return false;
     const { from, to } = this.selection();
     const edit = indentList(this.runs, by, from, to);
     if (edit) this.apply(edit);
@@ -306,7 +320,7 @@ export class RichTextField {
     else if (!e.shiftKey && key === 'u') run(() => this.toggle('underline'));
     else if (!e.shiftKey && key === 'e') run(() => this.toggle('code'));
     else if (e.shiftKey && key === 'x') run(() => this.toggle('strike'));
-    else if (!e.shiftKey && key === 'k') run(() => this.askLink?.());
+    else if (!e.shiftKey && key === 'k') run(() => !this.options.oneLine && this.askLink?.());
     else if (e.shiftKey && e.code === 'Digit7') run(() => this.toggleList('number'));
     else if (e.shiftKey && e.code === 'Digit8') run(() => this.toggleList('bullet'));
     else if (key === 'z') run(() => (e.shiftKey ? this.redo() : this.undo()));
@@ -345,6 +359,11 @@ export class RichTextField {
         return;
       case 'insertText': {
         const typed = e.data ?? '';
+        const { oneLine } = this.options;
+        if (oneLine && from === to && plainText(this.runs).length >= oneLine.longest) {
+          e.preventDefault();
+          return;
+        }
         if (from === to) this.leaveLink(from);
         if (typed === ' ' && from === to && this.startList(from)) {
           e.preventDefault();
@@ -358,7 +377,7 @@ export class RichTextField {
       }
       case 'deleteContentBackward': {
         // Right after a marker: the line stays, its marker goes
-        const line = from === to ? this.lineAt(from) : null;
+        const line = from === to && !this.options.oneLine ? this.lineAt(from) : null;
         const marker = line && listMarker(line.words);
         if (line && marker && from === line.from + marker.length) {
           handle(() => {
@@ -416,6 +435,10 @@ export class RichTextField {
   }
 
   private enter(): void {
+    if (this.options.oneLine) {
+      this.options.oneLine.done();
+      return;
+    }
     const { from, to } = this.selection();
     const kept = this.pending;
     const runs = from === to ? this.runs : replaceRange(this.runs, from, to, '');
@@ -434,6 +457,7 @@ export class RichTextField {
 
   /** "- " or "* " typed at the start of a line starts a list ("1. " is one already). */
   private startList(at: number): boolean {
+    if (this.options.oneLine) return false;
     const line = this.lineAt(at);
     if (!/^ *[-*]$/.test(line.words.slice(0, at - line.from))) return false;
     this.apply({
@@ -471,7 +495,12 @@ export class RichTextField {
     const { from, to } = this.selection();
     // An address pasted on words links them
     const address = /^https?:\/\/\S+$/i.test(text.trim()) ? webAddress(text) : null;
-    if (address && from !== to && plainText(sliceRuns(this.runs, from, to)).trim()) {
+    if (
+      !this.options.oneLine &&
+      address &&
+      from !== to &&
+      plainText(sliceRuns(this.runs, from, to)).trim()
+    ) {
       this.setLink({ from, to, link: null }, address, text);
       return;
     }
@@ -482,11 +511,25 @@ export class RichTextField {
       // Not ours after all
     }
     if (runs && text) {
-      this.replaceSelection(textRuns({ text, runs }));
+      this.replaceSelection(this.fitting(textRuns({ text, runs })));
       return;
     }
     const read = pastedText(text, e.clipboardData?.getData('text/html') ?? '');
-    if (read.text) this.replaceSelection(read.runs ? textRuns(read) : read.text);
+    if (!read.text) return;
+    if (read.runs || this.options.oneLine) {
+      // (Plain words look like those around them)
+      const words = this.fitting(textRuns(read));
+      this.replaceSelection(read.runs ? words : plainText(words));
+    } else this.replaceSelection(read.text);
+  }
+
+  /** Words to paste as they can be here: as many as there's room for in a name. */
+  private fitting(runs: TextRun[]): TextRun[] {
+    const { oneLine } = this.options;
+    if (!oneLine) return runs;
+    const { from, to } = this.selection();
+    const others = plainText(this.runs).length - (to - from);
+    return sliceRuns(this.onOneLine(runs), 0, Math.max(0, oneLine.longest - others));
   }
 
   // ── Edits ──────────────────────────────────────────────────

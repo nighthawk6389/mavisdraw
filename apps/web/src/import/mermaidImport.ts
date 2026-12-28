@@ -19,7 +19,13 @@ import type {
   MermaidShape,
   MermaidStyle,
 } from '@mavisdraw/compat';
-import { isTable, trackNamed, type ConnectionSide } from '@mavisdraw/math';
+import {
+  isTable,
+  nameChange,
+  nameRead,
+  trackNamed,
+  type ConnectionSide,
+} from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -401,16 +407,18 @@ async function buildLevel(
     if (entity.kind === 'portal') {
       const sgId = entity.key.slice(3);
       const target = portalFor(sgId);
-      const portal: PortalElement = {
+      const card: PortalElement = {
         ...(store.createElement('portal', diagramId, x, y, entity.width, entity.height) as PortalElement),
         ...options.portalExtras?.(sgId),
         id: target.id,
         label: entity.label,
         targetDiagramId: target.targetDiagramId,
       };
-      const look = graph.subgraphs.get(sgId)?.style;
-      // (Its name is in the colour of its outline: the one it's to be read in)
-      paint(portal, look && { ...look, stroke: look.color ?? look.stroke });
+      const { style: look, runs } = graph.subgraphs.get(sgId) ?? {};
+      paint(card, look && { ...look, stroke: look.stroke ?? look.color });
+      const named = { ...card, ...nameRead(card, { text: entity.label, runs }) } as PortalElement;
+      const inked = look?.color ? nameChange(named, { strokeColor: look.color }) : {};
+      const portal = { ...named, ...inked } as PortalElement;
       elementFor.set(entity.key, portal);
       created.push(portal);
       continue;

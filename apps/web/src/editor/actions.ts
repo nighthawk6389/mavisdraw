@@ -18,14 +18,17 @@ import {
   contentsOf,
   formatRange,
   formatted,
+  hasName,
   isFormatted,
   isFrame,
   isTable,
+  nameText,
   rangeFormat,
   textRuns,
   withCellShapes,
   withContents,
   withoutContents,
+  type Named,
   type TextFormat,
 } from '@mavisdraw/math';
 import { writtenChange } from './textFormat';
@@ -469,6 +472,8 @@ export function flip(axis: FlipAxis): void {
 let copiedStyle: StylePrefs | null = null;
 /** Bold, italic…, when all of its text is, or none of it has a format. Not its links. */
 let copiedFormat: Omit<TextFormat, 'link'> | null = null;
+/** Whether it was a name in bold, or one that isn't; null: not a name. */
+let copiedTitle: boolean | null = null;
 
 /** The lines, stripes and room in its cells of a table it was copied from. */
 let copiedGrid: GridLook | null = null;
@@ -520,13 +525,30 @@ export function copyStyle(): boolean {
     style.fontSize = label.fontSize;
   }
   copiedStyle = style;
-  const words = source.type === 'text' ? source : label;
+  const words = source.type === 'text' ? source : hasName(source) ? nameText(source) : label;
   copiedFormat = null;
+  copiedTitle = null;
   if (words?.text.trim()) {
     const { link: _link, ...look } = rangeFormat(textRuns(words));
     if (Object.values(look).some(Boolean) || !isFormatted(words)) copiedFormat = look;
+    if (hasName(source) && copiedFormat) {
+      copiedTitle = look.bold;
+      // (A card's title is in bold by itself: nothing for another shape's words)
+      copiedFormat = { ...look, bold: look.bold && !usuallyBold(source) };
+    }
   }
   return true;
+}
+
+const usuallyBold = (el: Named): boolean =>
+  rangeFormat(textRuns(nameText({ ...el, runs: undefined }))).bold;
+
+/** A name in the copied format; in bold where its style has it so, unless a name was copied. */
+function namedAs(el: Named, format: Omit<TextFormat, 'link'>) {
+  const name = nameText(el);
+  const look = { ...format, bold: copiedTitle ?? (format.bold || usuallyBold(el)) };
+  const changes = writtenChange(name, formatted(formatRange(textRuns(name), look)));
+  return { id: name.id, changes: changes as Partial<MavisElement> };
 }
 
 /**
@@ -549,13 +571,15 @@ export function pasteStyle(): void {
   const updates: { id: string; changes: Partial<MavisElement> }[] = [];
   const done = new Set<string>();
   const add = (el: MavisElement, changes: StylePrefs) => {
-    if (done.has(el.id) || el.isLocked || Object.keys(changes).length === 0) return;
-    done.add(el.id);
+    if (done.has(el.id) || el.isLocked) return;
     const written =
       el.type === 'text' && copiedFormat && el.text.trim()
         ? writtenChange(el, formatted(formatRange(textRuns(el), copiedFormat)))
         : {};
-    updates.push({ id: el.id, changes: { ...changes, ...written } as Partial<MavisElement> });
+    const all = { ...changes, ...written } as Partial<MavisElement>;
+    if (Object.keys(all).length === 0) return;
+    done.add(el.id);
+    updates.push({ id: el.id, changes: all });
   };
   for (const el of selectedElements()) {
     const isLabel = el.type === 'text' && !!el.containerId;
@@ -579,6 +603,7 @@ export function pasteStyle(): void {
     );
     const label = labelOf(el);
     if (label) add(label, pick(font as Record<string, unknown>));
+    if (hasName(el) && !el.isLocked && copiedFormat) updates.push(namedAs(el, copiedFormat));
   }
   if (updates.length === 0) return;
   const store = useElementsStore.getState();

@@ -1,6 +1,9 @@
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable } from 'roughjs/bin/core';
 import type { PortalElement } from '@mavisdraw/types';
+import { nameText, PORTAL_TITLE } from '@mavisdraw/math';
+import { fontStack } from '../../utils/fonts';
+import { drawName } from '../canvas/drawWords';
 
 export type RoughDrawFn = (ctx: CanvasRenderingContext2D, drawable: Drawable) => void;
 
@@ -9,11 +12,12 @@ const CARD_RADIUS = 12;
 /** Corner radius for badge style. */
 const BADGE_RADIUS = 16;
 /** Title bar height for card style. */
-const TITLE_BAR_HEIGHT = 32;
+const TITLE_BAR_HEIGHT = PORTAL_TITLE.card.bar;
 /** Icon size for the drill-down arrow. */
-const ICON_SIZE = 14;
+const ICON_SIZE = PORTAL_TITLE.icon;
 /** Padding inside the portal card. */
-const PADDING = 8;
+const PADDING = PORTAL_TITLE.pad;
+const SANS = fontStack('sans-serif');
 
 // ─── Cached thumbnail images ──────────────────────────────────────
 const thumbnailImageCache = new Map<string, HTMLImageElement>();
@@ -68,6 +72,13 @@ function drawDrillDownIcon(
   ctx.restore();
 }
 
+/** Its name, in its words' own formats, the middle of the line at `y`. */
+function drawTitle(ctx: CanvasRenderingContext2D, element: PortalElement, y: number): void {
+  const name = nameText(element.label ? element : { ...element, label: 'Portal' });
+  drawName(ctx, name, PADDING, y, name.width);
+}
+
+/** Plain words on one line, cut to a width: what's inside it. */
 function drawLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -76,11 +87,10 @@ function drawLabel(
   maxWidth: number,
   fontSize: number,
   color: string,
-  bold = false,
 ): void {
   ctx.save();
   ctx.fillStyle = color;
-  ctx.font = `${bold ? 'bold ' : ''}${fontSize}px "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `${fontSize}px ${SANS}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
 
@@ -107,7 +117,7 @@ function drawElementCountIndicator(
 ): void {
   ctx.save();
   ctx.fillStyle = color;
-  ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = `11px ${SANS}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.globalAlpha = 0.5;
@@ -160,7 +170,7 @@ function renderCardClean(
   ctx: CanvasRenderingContext2D,
   element: PortalElement,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, label, thumbnailDataUrl } =
+  const { width, height, strokeColor, backgroundColor, strokeWidth, thumbnailDataUrl } =
     element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f8f9fb' : backgroundColor;
@@ -194,17 +204,7 @@ function renderCardClean(
   ctx.restore();
 
   // Label
-  const labelMaxWidth = width - PADDING * 2 - ICON_SIZE - PADDING;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    TITLE_BAR_HEIGHT / 2,
-    labelMaxWidth,
-    13,
-    strokeColor,
-    true,
-  );
+  drawTitle(ctx, element, TITLE_BAR_HEIGHT / 2);
 
   // Drill-down icon
   drawDrillDownIcon(
@@ -244,7 +244,7 @@ function renderCardSketchy(
   element: PortalElement,
   drawRough: RoughDrawFn,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed, label, thumbnailDataUrl } =
+  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed, thumbnailDataUrl } =
     element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f8f9fb' : backgroundColor;
@@ -272,17 +272,7 @@ function renderCardSketchy(
   );
 
   // Label
-  const labelMaxWidth = width - PADDING * 2 - ICON_SIZE - PADDING;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    TITLE_BAR_HEIGHT / 2,
-    labelMaxWidth,
-    13,
-    strokeColor,
-    true,
-  );
+  drawTitle(ctx, element, TITLE_BAR_HEIGHT / 2);
 
   // Drill-down icon
   drawDrillDownIcon(
@@ -322,7 +312,7 @@ function renderBadgeClean(
   ctx: CanvasRenderingContext2D,
   element: PortalElement,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, label } = element;
+  const { width, height, strokeColor, backgroundColor, strokeWidth } = element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f0f4ff' : backgroundColor;
 
@@ -339,18 +329,7 @@ function renderBadgeClean(
   }
 
   // Label + icon
-  const iconSpace = ICON_SIZE + PADDING;
-  const labelMaxWidth = width - PADDING * 2 - iconSpace;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    height / 2,
-    labelMaxWidth,
-    12,
-    strokeColor,
-    false,
-  );
+  drawTitle(ctx, element, height / 2);
 
   // Drill-down icon
   drawDrillDownIcon(
@@ -368,7 +347,7 @@ function renderBadgeSketchy(
   element: PortalElement,
   drawRough: RoughDrawFn,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed, label } = element;
+  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed } = element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f0f4ff' : backgroundColor;
 
@@ -385,18 +364,7 @@ function renderBadgeSketchy(
   );
 
   // Label + icon
-  const iconSpace = ICON_SIZE + PADDING;
-  const labelMaxWidth = width - PADDING * 2 - iconSpace;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    height / 2,
-    labelMaxWidth,
-    12,
-    strokeColor,
-    false,
-  );
+  drawTitle(ctx, element, height / 2);
 
   drawDrillDownIcon(
     ctx,
@@ -413,11 +381,11 @@ function renderExpandedClean(
   ctx: CanvasRenderingContext2D,
   element: PortalElement,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, label, thumbnailDataUrl } =
+  const { width, height, strokeColor, backgroundColor, strokeWidth, thumbnailDataUrl } =
     element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f8f9fb' : backgroundColor;
-  const headerHeight = 28;
+  const headerHeight = PORTAL_TITLE.expanded.bar;
 
   // Main rounded rectangle
   ctx.beginPath();
@@ -432,17 +400,7 @@ function renderExpandedClean(
   }
 
   // Header label bar
-  const labelMaxWidth = width - PADDING * 2 - ICON_SIZE - PADDING;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    headerHeight / 2,
-    labelMaxWidth,
-    12,
-    strokeColor,
-    true,
-  );
+  drawTitle(ctx, element, headerHeight / 2);
 
   // Drill-down icon
   drawDrillDownIcon(
@@ -495,11 +453,11 @@ function renderExpandedSketchy(
   element: PortalElement,
   drawRough: RoughDrawFn,
 ): void {
-  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed, label, thumbnailDataUrl } =
+  const { width, height, strokeColor, backgroundColor, strokeWidth, roughness, seed, thumbnailDataUrl } =
     element;
 
   const bgColor = backgroundColor === 'transparent' ? '#f8f9fb' : backgroundColor;
-  const headerHeight = 28;
+  const headerHeight = PORTAL_TITLE.expanded.bar;
 
   drawRough(
     ctx,
@@ -514,17 +472,7 @@ function renderExpandedSketchy(
   );
 
   // Label
-  const labelMaxWidth = width - PADDING * 2 - ICON_SIZE - PADDING;
-  drawLabel(
-    ctx,
-    label || 'Portal',
-    PADDING,
-    headerHeight / 2,
-    labelMaxWidth,
-    12,
-    strokeColor,
-    true,
-  );
+  drawTitle(ctx, element, headerHeight / 2);
 
   // Drill-down icon
   drawDrillDownIcon(
@@ -614,7 +562,7 @@ function drawGitHubIndicator(
   const label = `${element.githubLink.owner}/${element.githubLink.repo}`;
   const labelX = padX + iconSize + 4;
   const maxWidth = width - labelX - padX;
-  ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+  ctx.font = `10px ${SANS}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
 
@@ -645,7 +593,7 @@ function drawCollaborationBadge(
   ctx.save();
   const text = activeUsers === 1 ? '1 editing' : `${activeUsers} editing`;
   const fontSize = 10;
-  ctx.font = `${fontSize}px "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `${fontSize}px ${SANS}`;
   const metrics = ctx.measureText(text);
   const padX = 5;
   const padY = 3;

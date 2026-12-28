@@ -167,6 +167,23 @@ describe('what labels say', () => {
     ]);
   });
 
+  it('is in a system’s name too', () => {
+    const looks = SAID.replace('[portal] "Billing"', '[portal] "Billing `v2`"');
+    const [level] = diffMap(looks, said, said.rootDiagramId, 'why', [
+      { component: 'Billing', to: 'Billing v2' },
+    ]).levels;
+    expect(level.request.rename).toEqual([{ component: id('Billing'), to: 'Billing `v2`' }]);
+    // Its formats alone, and those of one that's new
+    const more = SAID.replace('[portal] "Billing"', '[portal] "*Billing*"').replace(
+      '- [cylinder] "Orders DB"',
+      '- [cylinder] "Orders DB"\n- [portal] "`Search`"',
+    );
+    expect(built(more).changes).toEqual([
+      expect.objectContaining({ action: 'add', label: 'Search', written: '`Search`' }),
+      { action: 'modify', elementId: id('Billing'), label: 'Billing', written: '*Billing*' },
+    ]);
+  });
+
   it('goes', () => {
     const edited = SAID.replace(/ {2}- text: .*\n/g, '').replace('[*SQL*]', '');
     expect(built(edited).changes).toEqual([

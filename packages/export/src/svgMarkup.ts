@@ -18,6 +18,7 @@ import {
   cellSpace,
   CONNECTOR_LABEL_WIDTH,
   connectorBadge,
+  fitRuns,
   FRAME_TITLE,
   LINK_BADGE,
   compareFrames,
@@ -25,13 +26,14 @@ import {
   elbowLane,
   labelWidth,
   formatOf,
-  frameInk,
   frameLinkRoom,
   isElbowObstacle,
+  isFrame,
   layoutLines,
   lineOffsets,
   linesWidth,
   measureRuns,
+  nameText,
   plainText,
   sliceRuns,
   TABLE,
@@ -48,6 +50,7 @@ import {
   pointAlongPolyline,
   routeElbow,
   type ElementLink,
+  type Named,
   type TextFormat,
   curvePath,
   curveSegments,
@@ -660,6 +663,8 @@ function written(
     space: number;
     /** The text's colour as kept, not turned light for a dark page. */
     stored: string;
+    /** How heavy words that aren't bold are (unsaid: as usual). */
+    weight?: number;
   },
   ink: string,
   ctx: Ctx,
@@ -673,6 +678,7 @@ function written(
   const spaced = lines.some((l) => /^\s|\s\s|\s$/.test(all.slice(l.from, l.to)));
   const font =
     `font-family="${FONTS[at.family] ?? SANS}" font-size="${at.size}"` +
+    (at.weight ? ` font-weight="${at.weight}"` : '') +
     (spaced ? ' xml:space="preserve"' : '');
   const bands: string[] = [];
   const spans = lines
@@ -928,17 +934,52 @@ function fitted(text: string, width: number, fontSize: number): string {
   return text.length > fits ? `${text.slice(0, Math.max(1, fits - 1)).trimEnd()}…` : text;
 }
 
+/**
+ * What a nested system or a frame is called, on one line `width` wide from
+ * `x`, its middle at `y`: cut to fit.
+ */
+function title(
+  el: Named,
+  at: { x: number; y: number; width: number; align?: string; weight?: number },
+  ctx: Ctx,
+): string {
+  const { fontSize: size, fontFamily: family, strokeColor, ...name } = nameText(el);
+  const runs = fitRuns(textRuns(name), at.width, (s, format) =>
+    ctx.measure(s, size, family, format),
+  );
+  const to = plainText(runs).length;
+  if (to === 0) return '';
+  const stored = safeColor(strokeColor, isFrame(el) ? '#495057' : '#1e1e1e');
+  return written(
+    { runs, lines: [{ from: 0, to, hang: 0, width: 0, list: null }] },
+    {
+      ...at,
+      // (Letters stand on the line: that far below the middle of them)
+      y: at.y + size * 0.35,
+      size,
+      family,
+      align: at.align ?? 'left',
+      lineHeight: 0,
+      space: 0,
+      stored,
+    },
+    ctx.pal.ink(stored),
+    ctx,
+  );
+}
+
 /** A frame: its area, and its name above it, no wider than it is (never sketched). */
 function frame(el: FrameElement, ctx: Ctx): string {
   const w = num(el.width);
   const h = num(el.height);
   const { defs, attr } = cleanFill(el);
-  const name = typeof el.name === 'string' ? el.name.trim() : '';
-  const { fontSize, height, gap } = FRAME_TITLE;
-  const title = name
-    ? `<text x="0" y="${-(gap + height / 2)}" dominant-baseline="central" font-family="${SANS}" font-size="${fontSize}" font-weight="500" fill="${ctx.pal.ink(safeColor(frameInk(el), '#495057'))}">${escapeXml(fitted(name, w - frameLinkRoom(el), fontSize))}</text>`
-    : '';
-  return `${defs}<rect width="${w}" height="${h}" rx="2" ${attr} ${strokeAttrs(el, ctx)} />${title}`;
+  const { height, gap } = FRAME_TITLE;
+  const name = title(
+    el,
+    { x: 0, y: -(gap + height / 2), width: w - frameLinkRoom(el), weight: 500 },
+    ctx,
+  );
+  return `${defs}<rect width="${w}" height="${h}" rx="2" ${attr} ${strokeAttrs(el, ctx)} />${name}`;
 }
 
 /**
@@ -1019,10 +1060,9 @@ function portal(el: PortalElement, ctx: Ctx): string {
   const h = num(el.height);
   const fill = safeColor(el.backgroundColor, 'transparent');
   const ink = strokeOf(el, ctx);
-  const label = typeof el.label === 'string' ? el.label : '';
   const box = `<rect width="${w}" height="${h}" rx="${CARD_RADIUS}" fill="${fill === 'transparent' ? ctx.pal.portalFill : fill}" ${strokeAttrs(el, ctx)} />`;
   if (el.portalStyle === 'badge' || h < CARD_TITLE + 12) {
-    return `${box}<text x="${num(w / 2)}" y="${num(h / 2)}" text-anchor="middle" dominant-baseline="central" font-family="${SANS}" font-size="13" font-weight="600" fill="${ink}">${escapeXml(fitted(label, w - 24, 13))}</text>`;
+    return box + title(el, { x: 12, y: h / 2, width: w - 24, align: 'center' }, ctx);
   }
   // As the editor's card: its name in a title bar, an arrow into it, and
   // the names of what's inside
@@ -1033,7 +1073,7 @@ function portal(el: PortalElement, ctx: Ctx): string {
     box,
     `<path d="M0 ${CARD_TITLE}V${r}A${r} ${r} 0 0 1 ${r} 0H${num(w - r)}A${r} ${r} 0 0 1 ${w} ${r}V${CARD_TITLE}Z" fill="${ink}" fill-opacity="0.08" />`,
     `<path d="M0 ${CARD_TITLE}H${w}" stroke="${ink}" stroke-opacity="0.15" />`,
-    `<text x="${CARD_PAD}" y="${ay}" dominant-baseline="central" font-family="${SANS}" font-size="13" font-weight="700" fill="${ink}">${escapeXml(fitted(label, w - CARD_PAD * 3 - 14, 13.5))}</text>`,
+    title(el, { x: CARD_PAD, y: ay, width: w - CARD_PAD * 3 - 14 }, ctx),
     `<path d="M${num(ax)} ${ay + 7}L${num(ax + 14)} ${ay - 7}M${num(ax + 8.4)} ${ay - 7}H${num(ax + 14)}V${ay - 1.4}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />`,
   ];
   const names = el.targetDiagramId ? ctx.contentsOf(el.targetDiagramId) : [];

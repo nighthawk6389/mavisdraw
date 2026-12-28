@@ -2,12 +2,18 @@ import { labelHtml } from '../html';
 import {
   cellSpace,
   compareFrames,
+  formatRange,
+  formatted,
   frameOfEach,
   hasEdge,
   isTable,
+  nameText,
   parseLink,
   pinnedSide,
   placedOn,
+  rangeFormat,
+  textRuns,
+  type Named,
 } from '@mavisdraw/math';
 import type {
   Arrowhead,
@@ -199,8 +205,9 @@ function frameToMxCell(el: FrameElement, parent: string): string {
   ]);
   dashes(styles, el);
   if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  const name = writtenName(el, styles);
   return (
-    `        <mxCell id="${el.id}" value="${htmlValue({ text: el.name })}" ` +
+    `        <mxCell id="${el.id}" value="${name}" ` +
     `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
     `        </mxCell>`
@@ -399,6 +406,16 @@ function shapeToMxCell(
   );
 }
 
+/** What a nested system or a frame is called; its colour, and bold for all of it, in its style. */
+function writtenName(el: Named, styles: Map<string, string>): string {
+  const { strokeColor, ...name } = nameText(el);
+  const runs = textRuns(name);
+  const { bold } = rangeFormat(runs);
+  if (bold) styles.set('fontStyle', '1');
+  styles.set('fontColor', strokeColor);
+  return htmlValue(bold ? formatted(formatRange(runs, { bold: false })) : name);
+}
+
 function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): string {
   const styles = new Map<string, string>([
     ['rounded', '1'],
@@ -406,12 +423,12 @@ function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): 
     ['whiteSpace', 'wrap'],
     ['html', '1'],
     ['verticalAlign', 'top'],
-    ['fontStyle', '1'],
     ['spacingTop', '6'],
     ['fillColor', el.backgroundColor !== 'transparent' ? el.backgroundColor : '#f8f9fb'],
     ['strokeColor', el.strokeColor],
     ['strokeWidth', String(el.strokeWidth)],
   ]);
+  const label = writtenName(el.label.trim() ? el : { ...el, label: 'Nested diagram' }, styles);
   const geometry =
     `<mxGeometry x="${el.x}" y="${el.y}" ` +
     `width="${el.width}" height="${el.height}" as="geometry" />`;
@@ -419,7 +436,6 @@ function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): 
     `<mxCell ${id}${value}style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `            ${geometry}\n` +
     `          </mxCell>`;
-  const label = htmlValue({ text: el.label || 'Nested diagram' });
   if (el.targetDiagramId && pages.has(el.targetDiagramId)) {
     return (
       `        <UserObject id="${el.id}" label="${label}" ` +

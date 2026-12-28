@@ -3,6 +3,7 @@ import type {
   DiagramProposal,
   LinearElement,
   MavisElement,
+  PortalElement,
   ProposedChange,
   RectangleElement,
   TextElement,
@@ -146,6 +147,44 @@ describe('the text under a name', () => {
     store().addElement(plain);
     await propose([{ action: 'modify', elementId: plain.id, label: 'Billing', under: '• cards' }]);
     expect(labelOf(store().elements.get(plain.id)!).text).toBe('Billing\n• cards');
+  });
+});
+
+describe('the name of a system', () => {
+  const system = () => live().find((el) => el.type === 'portal') as PortalElement;
+
+  it('comes with its formats, and changes with them', async () => {
+    await propose([
+      { action: 'add', elementType: 'portal', label: 'Billing v2', written: '*Billing* v2' },
+    ]);
+    const { id } = system();
+    expect(system()).toMatchObject({
+      label: 'Billing v2',
+      runs: [{ text: 'Billing', italic: true }, { text: ' v2' }],
+    });
+    // Another name keeps them on the words that stay
+    await propose([{ action: 'modify', elementId: id, label: 'Billing API' }]);
+    expect(system().runs).toEqual([{ text: 'Billing', italic: true }, { text: ' API' }]);
+    // Formats of their own are those it has, with what Markdown can't say
+    store().updateElement(id, { runs: [{ text: 'Billing API', underline: true }] } as never);
+    await propose([
+      { action: 'modify', elementId: id, label: 'Billing API', written: 'Billing `API`' },
+    ]);
+    expect(system().runs).toEqual([
+      { text: 'Billing ', underline: true },
+      { text: 'API', underline: true, code: true },
+    ]);
+    expect(written()).toContain('- [portal] "Billing `API`"');
+  });
+
+  it('is the box’s, formats and all, when a box becomes one', async () => {
+    const { id } = shape('Orders API');
+    await propose([{ action: 'modify', elementId: id, elementType: 'portal', under: '' }]);
+    expect(system()).toMatchObject({
+      id,
+      label: 'Orders API',
+      runs: [{ text: 'Orders' }, { text: ' API', bold: false }],
+    });
   });
 });
 

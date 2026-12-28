@@ -195,7 +195,7 @@ Portals represent drill-down sub-diagrams and/or links to GitHub repositories:
 
 | Part | Required | Description |
 |------|----------|-------------|
-| `"{label}"` | Yes | Portal display name |
+| `"{label}"` | Yes | What the system is called, with [formats](#formats) |
 | `→ drills into "{title}"` | No | Links to a nested diagram section (matched by title). Without one, it opens into an empty diagram |
 | `github: ...` | No | Links to a GitHub repository (see below) |
 
@@ -250,12 +250,14 @@ Any element or connection can open a web page, another diagram of the map or a s
 
 ### Formats
 
-What a shape, a note, a connection or a table's cell says can have formats, in the usual Markdown:
+What a shape, a nested system, a frame, a note, a connection or a table's cell says can have formats,
+in the usual Markdown:
 
 ```markdown
 - [rectangle] "**Orders** API<br>*(Java 21)*"
   - text: • takes [payments](https://acme.com/pay)
 - [cylinder] "`orders` DB"
+- [portal] "Billing *(v2)*" → drills into "Billing"
 
 - "Orders API (Java 21)" -->[**SQL**, `read-only`] "orders DB"
 ```
@@ -271,9 +273,13 @@ What a shape, a note, a connection or a table's cell says can have formats, in t
 written plain, on one line: `"Orders API (Java 21)"`. One written with its formats is understood as well,
 and capitals and extra spaces make no difference.
 
-A nested system's name, a frame's and a heading are plain text. Underline, colours, the marker pen and
-links on words to another diagram have no Markdown, so they aren't said; a coding agent's proposal that
-changes the words around them keeps them on the words that stay.
+**A nested system's name and a frame's** are on one line, and words in them can't be links: what they're
+the name of has one (a `- link:` line). A nested system's name is a title, drawn in bold: that isn't
+said, and `**bold**` in one means that the rest of it isn't. A heading is plain text.
+
+Underline, colours, the marker pen and links on words to another diagram have no Markdown, so they
+aren't said; a coding agent's proposal that changes the words around them keeps them on the words
+that stay.
 
 ### Text under a name
 

@@ -20,7 +20,7 @@ import {
   selectionFrame,
   setHitTestZoom,
 } from '../components/canvas/HitTesting';
-import { fitName, frameTitleBox } from '../components/canvas/frameTitle';
+import { frameTitleBox } from '../components/canvas/frameTitle';
 import { describeSelection } from '../components/canvas/keyboardSelection';
 
 const D = 'd';
@@ -118,8 +118,12 @@ describe('a frame', () => {
     const box = frameTitleBox({ ...f, name: 'A very long name indeed' }, 1)!;
     expect(box).toMatchObject({ x: 100, width: 60 });
     expect(box.y + box.height).toBeLessThan(100);
-    expect(fitName('Payments', 5, (s) => s.length)).toBe('Paym…');
-    expect(fitName('Payments', 8, (s) => s.length)).toBe('Payments');
+    // Words in bold take more room
+    const [plain, bold] = [undefined, [{ text: 'Pay', bold: true }]].map(
+      (runs) => frameTitleBox({ ...f, name: 'Pay', runs, width: 600 }, 1)!.width,
+    );
+    expect(bold).toBeGreaterThanOrEqual(plain);
+    expect(plain).toBeLessThan(60);
   });
 
   it('is announced by name', () => {
