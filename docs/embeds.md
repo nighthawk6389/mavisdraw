@@ -35,6 +35,9 @@ view-only share link takes it too (`/share/<token>?look=board`).
 - The image and the viewer share one renderer (`@mavisdraw/export/svg-markup`), which runs without a
   DOM. Every color, number and piece of text from the diagram is validated or escaped; the image is
   also served with `Content-Security-Policy: default-src 'none'` and `X-Content-Type-Options: nosniff`.
+- Lines break where the editor breaks them: the viewer measures words in the fonts themselves. The
+  image is drawn without any, from the letter widths of Arial and Helvetica; in the other fonts,
+  which a README can't load either, it goes by estimates.
 - Images are cacheable for 5 minutes and carry an ETag. The viewer refreshes every minute while
   visible.
 - Public endpoints are rate-limited to 600 requests per minute per IP.

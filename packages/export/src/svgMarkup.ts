@@ -9,6 +9,7 @@ import type {
   RectangleElement,
   TableElement,
   TextElement,
+  TextRun,
 } from '@mavisdraw/types';
 import {
   badgeSpots,
@@ -64,6 +65,7 @@ import {
   type CanvasStyle,
 } from './canvasStyle.js';
 import { computeElementsBounds } from './utils/bounds.js';
+import { sansWidth } from './letterWidths.js';
 import { LINK_ICON, LIST_ICON } from './linkIcons.js';
 
 export { computeElementsBounds };
@@ -622,8 +624,9 @@ const FONTS: Record<string, string> = {
 };
 const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
-/** Rough text width without a font engine (good enough for a label's backdrop). */
+/** Text width without a font engine: letter by letter in the usual font, else about right. */
 function approxWidth(line: string, size: number, family: string, format?: TextFormat): number {
+  if (!FONTS[family] && !format?.code) return sansWidth(line, size, !!format?.bold);
   const narrow = !['hand-drawn', 'monospace'].includes(family) && !format?.code;
   return line.length * size * (narrow ? 0.55 : 0.6) * (format?.bold ? 1.06 : 1);
 }
@@ -641,10 +644,10 @@ function laidOut(label: TextElement, size: number, maxWidth: number, measure: Me
 
 /**
  * Laid-out lines in a box `width` wide from `x`, the first one's baseline at
- * `y`, as tspans. The viewer places each line by its middle or its end, as
- * it's aligned (the widths here are estimates); a list's from its left.
+ * `y`. The viewer places each line by its middle or its end, as it's aligned
+ * (the widths here are estimates); a list's from its left.
  */
-function lineSpans(
+function written(
   { runs, lines }: ReturnType<typeof laidOut>,
   at: {
     x: number;
@@ -653,6 +656,7 @@ function lineSpans(
     size: number;
     lineHeight: number;
     align: string;
+    family: string;
     space: number;
     /** The text's colour as kept, not turned light for a dark page. */
     stored: string;
@@ -664,13 +668,20 @@ function lineSpans(
   const anchor = { left: 'start', center: 'middle', right: 'end' }[align];
   const edge = { left: 0, center: at.width / 2, right: at.width }[align];
   const offsets = lineOffsets(lines, at.width, align);
-  return lines
+  // Spaces at a line's start, or several together, are only kept if it's said
+  const all = plainText(runs);
+  const spaced = lines.some((l) => /^\s|\s\s|\s$/.test(all.slice(l.from, l.to)));
+  const font =
+    `font-family="${FONTS[at.family] ?? SANS}" font-size="${at.size}"` +
+    (spaced ? ' xml:space="preserve"' : '');
+  const bands: string[] = [];
+  const spans = lines
     .map((line, i) => {
       let words = sliceRuns(runs, line.from, line.to);
       let x = at.x + edge;
       let own = anchor;
       if (line.list !== null) {
-        // Leading spaces, a nested item's, aren't kept in SVG: they're in its x
+        // Leading spaces, a nested item's, are in its x: as wide as here
         const all = plainText(words);
         const indent = all.length - all.trimStart().length;
         words = sliceRuns(words, indent);
@@ -692,10 +703,6 @@ function lineSpans(
             (italic ? ' font-style="italic"' : '') +
             (code ? ` font-family="${FONTS.monospace}"` : '') +
             (fill !== ink ? ` fill="${fill}"` : '') +
-            // SVG has no background for words: a wide edge under them, joined up
-            (highlight
-              ? ` stroke="${highlight}" stroke-width="${num(at.size * 0.4)}" stroke-linejoin="round" paint-order="stroke"`
-              : '') +
             (drawn ? ` text-decoration="${drawn}"` : '');
           const words = look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
           const target = goes && linkAttributes(goes, ctx);
@@ -703,7 +710,101 @@ function lineSpans(
         })
         .join('');
       const placed = own === anchor ? '' : ` text-anchor="${own}"`;
-      return `<tspan x="${num(x)}" y="${num(at.y + i * at.lineHeight)}"${placed}>${inner}</tspan>`;
+      const span = `<tspan x="${num(x)}" y="${num(at.y + i * at.lineHeight)}"${placed}>`;
+      for (const band of bandsBehind(words)) {
+        const line = { x, y: at.y + i * at.lineHeight, size: at.size, anchor: own };
+        const { def, id } = bandFilter(line, plainText(words).length, band);
+        bands.push(
+          `${def}<text aria-hidden="true" pointer-events="none" ${font} fill="none" text-anchor="${anchor}" filter="url(#${id})">${span}${struck(words, band)}</tspan></text>`,
+        );
+      }
+      return `${span}${inner}</tspan>`;
+    })
+    .join('');
+  return `${bands.join('')}<text ${font} fill="${ink}" text-anchor="${anchor}">${spans}</text>`;
+}
+
+/** What's behind some of a line's words, in parts of their size, as the canvas has it. */
+interface Band {
+  under: (format: TextFormat) => boolean;
+  color: string;
+  opacity: number;
+  /** From the baseline up to its top, and from there down. */
+  rise: number;
+  height: number;
+  /** How far it goes past the words. */
+  pad: number;
+}
+
+/** A line of each marker pen used, then the tint names from code are on. */
+function bandsBehind(words: TextRun[]): Band[] {
+  const formats = words.map(formatOf);
+  const pens = new Set(formats.flatMap(({ highlight }) => highlight ?? []));
+  return [
+    ...Array.from(pens, (color) => ({
+      under: (f: TextFormat) => f.highlight === color,
+      color,
+      opacity: 1,
+      rise: 0.92,
+      height: 1.2,
+      pad: 0.04,
+    })),
+    ...(formats.some((f) => f.code)
+      ? [
+          {
+            under: (f: TextFormat) => f.code,
+            color: '#7f7f7f',
+            opacity: 0.18,
+            rise: 0.95,
+            height: 1.25,
+            pad: 0.1,
+          },
+        ]
+      : []),
+  ];
+}
+
+/**
+ * Only whoever draws the words knows how wide they are, so what's behind
+ * them can't be a box. So the words are drawn there once more, struck through: that goes
+ * from end to end of them, spaces and all. This filter then stretches it up
+ * and down, and cuts it straight.
+ */
+function bandFilter(
+  { x, y, size, anchor }: { x: number; y: number; size: number; anchor: string },
+  letters: number,
+  { color, opacity, rise, height, pad }: Band,
+): { def: string; id: string } {
+  // (No line is wider than its letters set in their own height, bold and all)
+  const width = (letters * 1.1 + 2) * size;
+  const left = x - { start: size, middle: width / 2, end: width - size }[anchor]!;
+  const box = [left, y - size * rise, width, size * height].map((n) => +num(n).toFixed(2));
+  // Named by what it does: the same one twice does no harm
+  const id = `band_${[...box, color.slice(1)].join('_')}`;
+  const [bx, by, w, h] = box;
+  return {
+    id,
+    def:
+      `<filter id="${id}" filterUnits="userSpaceOnUse" x="${bx}" y="${by}" width="${w}" height="${h}" color-interpolation-filters="sRGB">` +
+      `<feMorphology operator="dilate" radius="${+(size * pad).toFixed(2)} ${size}" />` +
+      // (Solid, however thin the line was drawn)
+      '<feComponentTransfer result="band"><feFuncA type="linear" slope="9" /></feComponentTransfer>' +
+      `<feFlood flood-color="${color}"${opacity < 1 ? ` flood-opacity="${opacity}"` : ''} /><feComposite operator="in" in2="band" /></filter>`,
+  };
+}
+
+/** A line's words for the band behind some of them: only those show, struck through. */
+function struck(words: TextRun[], { under }: Band): string {
+  return words
+    .map((r) => {
+      const format = formatOf(r);
+      const { bold, italic, code } = format;
+      const look =
+        (bold ? ' font-weight="700"' : '') +
+        (italic ? ' font-style="italic"' : '') +
+        (code ? ` font-family="${FONTS.monospace}"` : '') +
+        (under(format) ? ' fill="#000" text-decoration="line-through"' : '');
+      return look ? `<tspan${look}>${escapeXml(r.text)}</tspan>` : escapeXml(r.text);
     })
     .join('');
 }
@@ -761,7 +862,6 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
   const [mx, my] = connectorMidpoint(connector, ctx);
   const width = linesWidth(laid.lines);
   const height = laid.lines.length * lineHeight;
-  const family = FONTS[label.fontFamily] ?? SANS;
   const ink = strokeOf(label, ctx);
   const place = {
     x: mx - width / 2,
@@ -770,13 +870,13 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
     size,
     lineHeight,
     align: 'center',
+    family: label.fontFamily,
     stored: safeColor(label.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, label.fontFamily),
   };
-  const tspans = lineSpans(laid, place, ink, ctx);
   return (
     `<rect x="${num(mx - width / 2 - 6)}" y="${num(my - height / 2 - 2)}" width="${num(width + 12)}" height="${num(height + 4)}" rx="4" fill="${ctx.pal.background}" />` +
-    `<text font-family="${family}" font-size="${size}" fill="${ink}" text-anchor="middle">${tspans}</text>`
+    written(laid, place, ink, ctx)
   );
 }
 
@@ -794,11 +894,9 @@ function text(el: TextElement, ctx: Ctx, behind?: string): string {
     by += 0.1;
     laid = laidOut(el, size, w * by, ctx.measure);
   }
-  const anchor = el.textAlign === 'center' ? 'middle' : el.textAlign === 'right' ? 'end' : 'start';
   const total = laid.lines.length * lineHeight;
   const top =
     el.verticalAlign === 'middle' ? (h - total) / 2 : el.verticalAlign === 'bottom' ? h - total : 0;
-  const family = FONTS[el.fontFamily] ?? SANS;
   // Dark ink on a light fill (a sticky note) stays dark on a dark page
   const holder = el.containerId ? ctx.byId.get(el.containerId) : undefined;
   const paper = holder ? luminance(behind ?? fillOf(holder) ?? '') : null;
@@ -811,11 +909,11 @@ function text(el: TextElement, ctx: Ctx, behind?: string): string {
     size,
     lineHeight,
     align: el.textAlign,
+    family: el.fontFamily,
     stored: safeColor(el.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, el.fontFamily),
   };
-  const tspans = lineSpans(laid, place, ink, ctx);
-  return `<text font-family="${family}" font-size="${size}" fill="${ink}" text-anchor="${anchor}">${tspans}</text>`;
+  return written(laid, place, ink, ctx);
 }
 
 /** A nested system's card, as the editor draws it (PortalRenderer). */

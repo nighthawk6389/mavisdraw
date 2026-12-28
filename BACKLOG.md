@@ -276,7 +276,6 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 **Second pass (2026-12-27)**, on feel: arrows stay where they're dropped, and on the spot of a shape they're dropped on; a toolbar by the selection with the common changes; general shapes and arrowheads; text boxes, underline, colours, marker pens and two more fonts; notes stay paper in the dark. Left over:
 
-- **A marker pen in SVG exports and README images** has a soft, uneven edge: it's a wide outline of the letters, because README images and embeds can't measure words (`lineSpans` in `packages/export/src/svgMarkup.ts`). The canvas and PNG draw a straight band.
 - ~~**Mermaid's newer shape syntax** (`A@{ shape: cyl }`) isn't read on import~~: done, with everything else Mermaid 13 reads in a flowchart (`packages/compat/src/mermaid/flow.ts`), its colours, formats and line ends both ways. Left: shapes there's nothing like here (a lightning bolt, a lined or divided box) come in as the nearest one, pictures (`A@{ img: … }`) as a box with their label, and a brace beside a comment as words alone; an exported label's colours, code and marker pen are left out, as Mermaid shows none of them.
 
 **Text formatting, still to do**:

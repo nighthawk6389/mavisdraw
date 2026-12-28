@@ -3,6 +3,8 @@ import {
   API_URL,
   apiCreateProject,
   apiListDiagrams,
+  dragOnCanvas,
+  getActiveElements,
   interactiveCanvas,
   openProject,
   registerUser,
@@ -181,5 +183,75 @@ test.describe('Embeds', () => {
     await expect.poll(() => diagramRequests - loaded).toBe(2);
     await ctx.close();
     await viewer.close();
+  });
+
+  test('text breaks where it does in the editor, on a straight band of marker pen', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Writer');
+    const project = await apiCreateProject(context.request, user, 'Marked Words');
+    await openProject(page, 'Marked Words');
+    await page.keyboard.press('t');
+    await dragOnCanvas(page, { x: 300, y: 200 }, { x: 520, y: 260 });
+    await page.keyboard.type('Everything the checkout service ever talks to, will talk to or did');
+    await page.keyboard.press('Control+a');
+    const bar = page.getByTestId('text-format-bar');
+    await bar.getByRole('button', { name: 'Text colour' }).click();
+    await bar.getByRole('button', { name: 'Highlight: Yellow' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Text format' }).click();
+    await page.getByTestId('text-format-popover').getByRole('combobox', { name: 'Font' }).click();
+    await page.getByRole('option', { name: 'Serif', exact: true }).click();
+    await expect
+      .poll(async () => (await getActiveElements(page)).map((el) => el.fontFamily))
+      .toEqual(['serif']);
+    await waitForSaved(page);
+    const [text] = (await getActiveElements(page)) as unknown as [
+      { height: number; fontSize: number; lineHeight: number },
+    ];
+    const lines = Math.round(text.height / (text.fontSize * text.lineHeight));
+    expect(lines).toBeGreaterThan(2);
+
+    const res = await context.request.post(`${API_URL}/api/projects/${project.id}/embed`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+      data: {},
+    });
+    const { embed } = (await res.json()) as { embed: { token: string } };
+    await page.goto(`/embed.html?t=${embed.token}&theme=light`);
+    const written = page.locator('svg text:not([aria-hidden]) > tspan');
+    await expect(written).toHaveCount(lines);
+
+    // Along the top of the first line, above its letters: marker from end to end, none after
+    const [left, right, top, size] = await written.first().evaluate((line) => {
+      const text = line as SVGTextContentElement;
+      const box = text.getBoundingClientRect();
+      const { a: scale, d, f } = text.getScreenCTM()!;
+      const px = Number(text.closest('text')!.getAttribute('font-size')) * scale;
+      return [box.left, box.right, Number(text.getAttribute('y')) * d + f - px * 0.86, px];
+    });
+    // (Once it's faded in)
+    await expect(page.locator('.stage')).toHaveCSS('opacity', '1');
+    const shot = (await page.screenshot({ scale: 'css' })).toString('base64');
+    const colours = await page.evaluate(
+      async ([png, y, ...xs]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.canvas.width = image.width;
+        ctx.canvas.height = image.height;
+        ctx.drawImage(image, 0, 0);
+        return xs.map((x) => ctx.getImageData(Number(x), Number(y), 1, 1).data.join());
+      },
+      [
+        shot,
+        top,
+        ...Array.from({ length: 40 }, (_, i) => left + 1 + ((right - left - 2) * i) / 39),
+        right + size,
+      ] as const,
+    );
+    expect(new Set(colours.slice(0, -1))).toEqual(new Set(['255,236,153,255']));
+    expect(colours.at(-1)).toBe('255,255,255,255');
   });
 });

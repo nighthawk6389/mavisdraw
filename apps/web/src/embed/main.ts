@@ -1,12 +1,8 @@
-import '@fontsource/architects-daughter/latin-400.css';
-import '@fontsource/lora/latin-400.css';
-import '@fontsource/lora/latin-700.css';
-import '@fontsource/nunito/latin-400.css';
-import '@fontsource/nunito/latin-700.css';
-import type { MavisElement, ModelLink } from '@mavisdraw/types';
+import type { FontFamily, MavisElement, ModelLink } from '@mavisdraw/types';
 import { CANVAS_BACKGROUND } from '@mavisdraw/export/canvas-style';
 import { computeElementsBounds, renderSvgMarkup, safeColor } from '@mavisdraw/export/svg-markup';
 import { API_BASE } from '../services/apiBase';
+import { measureWords, whenFontsReady } from '../utils/fonts';
 import { linkList } from './linkList';
 import {
   ancestry,
@@ -328,6 +324,8 @@ async function start() {
       links: true,
       contentsOf: (id) => data.contents?.[id] ?? [],
       linksOf: (id) => data.links?.[id] ?? [],
+      // Lines break where the editor's do
+      measure: measureWords,
     });
     const svg = document.importNode(
       new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement,
@@ -405,12 +403,21 @@ async function start() {
     ring.addEventListener('animationend', () => ring.remove());
   };
 
+  /** Before it's drawn: the fonts its words are in, so they're measured in them. */
+  const fontsOf = (data: DiagramData) =>
+    whenFontsReady(
+      data.elements.flatMap((el): FontFamily[] =>
+        'fontFamily' in el && !el.isDeleted ? [el.fontFamily as FontFamily] : [],
+      ),
+    );
+
   const load = async (id: string, fresh = false): Promise<DiagramData> => {
     const cached = cache.get(id);
     if (cached && !fresh) return cached;
     const { diagram } = await getJson<{ diagram: DiagramData }>(
       `${api}/diagrams/${encodeURIComponent(id)}`,
     );
+    await fontsOf(diagram);
     cache.set(id, diagram);
     return diagram;
   };

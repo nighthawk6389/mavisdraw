@@ -692,13 +692,71 @@ describe('colours, underline and marker pens in a text', () => {
   it('are drawn on their words', () => {
     const svg = renderSvgMarkup([words]);
     expect(svg).toMatch(/<tspan fill="#e03131" text-decoration="underline">pay<\/tspan>/);
-    expect(svg).toMatch(/<tspan stroke="#ffec99" [^>]*paint-order="stroke">ship<\/tspan>/);
     expect(svg).toContain('Lora, Georgia');
+  });
+
+  it('put a straight band behind marked words, as wide as whoever draws them has them', () => {
+    const svg = renderSvgMarkup([words]);
+    // The words once more under themselves, struck through for a filter to stretch
+    const [, id, under] = /<filter id="([^"]+)".*?(<text aria-hidden.*?<\/text>)/.exec(svg)!;
+    expect(under).toContain(`filter="url(#${id})"`);
+    expect(under).toMatch(/pay and <tspan fill="#000" text-decoration="line-through">ship</);
+    expect(svg).toContain('<feFlood flood-color="#ffec99" />');
+    expect(svg.indexOf(under)).toBeLessThan(svg.indexOf('underline'));
+    // As high as the canvas draws it, on a line of its own
+    const [, top, height] = /<filter [^>]* y="([-\d.]+)" [^>]*height="([\d.]+)"/.exec(svg)!;
+    const [, baseline] = /<tspan [^>]*y="([-\d.]+)"/.exec(under)!;
+    expect(Number(baseline) - Number(top)).toBeCloseTo(20 * 0.92);
+    expect(Number(height)).toBe(24);
+  });
+
+  it('are on a tint where they’re from code, over any marker pen', () => {
+    const svg = renderSvgMarkup([
+      el({
+        ...words,
+        runs: [{ text: 'pay and ' }, { text: 'ship', highlight: '#ffec99', code: true }],
+      }),
+    ]);
+    const floods = svg.match(/<feFlood [^>]*>/g);
+    expect(floods).toEqual([
+      '<feFlood flood-color="#ffec99" />',
+      '<feFlood flood-color="#7f7f7f" flood-opacity="0.18" />',
+    ]);
+  });
+
+  it('keep spaces a line starts with, or has several of, as the canvas does', () => {
+    const svg = renderSvgMarkup([
+      el({ ...words, text: 'pay  and\n  ship', runs: [{ text: 'pay  and\n  ship' }] }),
+    ]);
+    expect(svg).toMatch(/<text [^>]*xml:space="preserve"[^>]*>.*>pay {2}and<.*> {2}ship</);
+    expect(renderSvgMarkup([words])).not.toContain('xml:space');
+  });
+
+  it('band each line and colour by itself, a list’s from its left', () => {
+    const list = el({
+      ...words,
+      text: '• pay\n• ship\nsend',
+      textAlign: 'center',
+      runs: [
+        { text: '• ' },
+        { text: 'pay\n• ship', highlight: '#ffec99' },
+        { text: '\n' },
+        { text: 'se', highlight: '#ffec99' },
+        { text: 'nd', highlight: '#b2f2bb', bold: true },
+      ],
+    });
+    const svg = renderSvgMarkup([list]);
+    const bands = svg.match(/<text aria-hidden.*?<\/text>/g)!;
+    expect(bands).toHaveLength(4);
+    expect(bands.map((b) => b.includes('text-anchor="start"'))).toEqual([true, true, false, false]);
+    expect(bands[3]).toMatch(/>se<tspan font-weight="700" fill="#000"[^>]*>nd</);
+    expect(new Set(svg.match(/<filter id="[^"]+"/g)).size).toBe(4);
   });
 
   it('stay readable on a dark page: dark words on a light marker', () => {
     const svg = renderSvgMarkup([words], { theme: 'dark' });
-    expect(svg).toMatch(/<tspan fill="#1e1e1e" stroke="#ffec99"[^>]*>ship<\/tspan>/);
+    expect(svg).toContain('<tspan fill="#1e1e1e">ship</tspan>');
+    expect(svg).toContain('flood-color="#ffec99"');
   });
 
   it('can’t bring anything but a colour into the picture', () => {
