@@ -5,7 +5,10 @@ import type {
   FrameElement,
   LinearElement,
   RectangleElement,
+  TableElement,
+  TrackBinding,
 } from '@mavisdraw/types';
+import { turnAbout } from '../../stores/shapeOutline';
 import { frameTitleBox } from './frameTitle';
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
@@ -18,8 +21,11 @@ import {
   pointAlongPolyline,
   getSegmentOrientation,
   isElbowObstacle,
+  isTable,
   routeElbow,
   smoothCurveSegments,
+  trackAnchor,
+  trackAtSide,
   type ElbowBox,
 } from '@mavisdraw/math';
 
@@ -1378,19 +1384,56 @@ export function getGroupElementIds(
 export type { AnchorPosition } from '@mavisdraw/types';
 import type { AnchorPosition } from '@mavisdraw/types';
 
+/** Where a connector can be joined to a shape. */
+export interface AnchorSpot {
+  position: AnchorPosition;
+  x: number;
+  y: number;
+  /** The same spot, 0–1 across the shape's box: what a connector's end is pinned to. */
+  at: [number, number];
+  /** The row or column of a table it's in the middle of. */
+  track?: TrackBinding;
+}
+
+const SIDE_MIDDLES: readonly [AnchorPosition, [number, number]][] = [
+  ['top', [0.5, 0]],
+  ['right', [1, 0.5]],
+  ['bottom', [0.5, 1]],
+  ['left', [0, 0.5]],
+];
+
+/** A table's: at the ends of the row and the column that `near` is in, or beside. */
+function tableSpots(table: TableElement, near: Point): Omit<AnchorSpot, 'x' | 'y'>[] {
+  const p = turnAbout(table, near, true);
+  return SIDE_MIDDLES.flatMap(([position]) => {
+    const along = position === 'left' || position === 'right' ? p.y - table.y : p.x - table.x;
+    const found = trackAtSide(table, position, along);
+    const track = found && { ...found, along: 0.5 };
+    const at = track && trackAnchor(table, track, position);
+    return at ? [{ position, at, track }] : [];
+  });
+}
+
 /**
- * Compute the 4 anchor points (edge midpoints) of an element.
+ * The spots on a shape's outline that connectors are drawn from and pulled
+ * to: the middles of its four sides. A table's (with `near`, the pointer) are
+ * those of the row and column there.
  */
-export function getAnchorPoints(element: MavisElement): { position: AnchorPosition; x: number; y: number }[] {
+export function getAnchorPoints(element: MavisElement, near?: Point): AnchorSpot[] {
   const cx = element.x + element.width / 2;
   const cy = element.y + element.height / 2;
 
-  const anchors: { position: AnchorPosition; x: number; y: number }[] = [
-    { position: 'top', x: cx, y: element.y },
-    { position: 'right', x: element.x + element.width, y: cy },
-    { position: 'bottom', x: cx, y: element.y + element.height },
-    { position: 'left', x: element.x, y: cy },
-  ];
+  const spots: Omit<AnchorSpot, 'x' | 'y'>[] =
+    near && isTable(element)
+      ? tableSpots(element, near)
+      : SIDE_MIDDLES.map(([position, at]) => ({ position, at }));
+  const anchors = spots.map(
+    (spot): AnchorSpot => ({
+      ...spot,
+      x: element.x + element.width * spot.at[0],
+      y: element.y + element.height * spot.at[1],
+    }),
+  );
   // A pattern's sit on its silhouette (a message bus's on its bar, not its taps)
   const polys =
     element.type === 'rectangle'
@@ -1410,31 +1453,32 @@ export function getAnchorPoints(element: MavisElement): { position: AnchorPositi
   const cos = Math.cos(element.angle);
   const sin = Math.sin(element.angle);
   return anchors.map((a) => ({
-    position: a.position,
+    ...a,
     x: cx + (a.x - cx) * cos - (a.y - cy) * sin,
     y: cy + (a.x - cx) * sin + (a.y - cy) * cos,
   }));
+}
+
+/** The way straight out of a shape through one of its sides (turned with it). */
+export function wayOut(element: MavisElement, side: AnchorPosition): Point {
+  const [x, y] = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] }[side];
+  const angle = element.angle ?? 0;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
 }
 
 /** How far outside the outline the connection dots sit (screen px). */
 export const ANCHOR_DOT_OFFSET_PX = 14;
 
 /**
- * Where the connection dots are drawn: `offset` outside each anchor, away
- * from the shape's centre. Off the outline, grabbing a shape by its edge
- * moves it instead of starting a connector (Miro puts them outside too).
+ * Where the connection dots are drawn: `offset` straight out from each
+ * anchor. Off the outline, grabbing a shape by its edge moves it instead of
+ * starting a connector (Miro puts them outside too).
  */
-export function getAnchorDots(
-  element: MavisElement,
-  offset: number,
-): { position: AnchorPosition; x: number; y: number }[] {
-  const cx = element.x + element.width / 2;
-  const cy = element.y + element.height / 2;
-  return getAnchorPoints(element).map((a) => {
-    const dx = a.x - cx;
-    const dy = a.y - cy;
-    const len = Math.hypot(dx, dy) || 1;
-    return { position: a.position, x: a.x + (dx / len) * offset, y: a.y + (dy / len) * offset };
+export function getAnchorDots(element: MavisElement, offset: number, near?: Point): AnchorSpot[] {
+  return getAnchorPoints(element, near).map((a) => {
+    const out = wayOut(element, a.position);
+    return { ...a, x: a.x + out.x * offset, y: a.y + out.y * offset };
   });
 }
 
@@ -1468,10 +1512,7 @@ export function offersQuickAdd(element: MavisElement, zoom: number): boolean {
 }
 
 /** Where a shape's add-next arrows are (canvas coordinates), one beside each side. */
-export function getQuickAddPoints(
-  element: MavisElement,
-  zoom: number,
-): { position: AnchorPosition; x: number; y: number }[] {
+export function getQuickAddPoints(element: MavisElement, zoom: number): AnchorSpot[] {
   return getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom);
 }
 
@@ -1499,7 +1540,7 @@ export function hitTestAnchorPoint(
   threshold: number = 10,
   offset: number = 0,
 ): AnchorPosition | null {
-  const anchors = getAnchorDots(element, offset);
+  const anchors = getAnchorDots(element, offset, canvasPoint);
   for (const anchor of anchors) {
     const dist = Math.hypot(canvasPoint.x - anchor.x, canvasPoint.y - anchor.y);
     if (dist <= threshold) {

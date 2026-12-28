@@ -1,9 +1,10 @@
-import type { TableCell, TableElement, TableTrack } from '@mavisdraw/types';
+import type { ConnectorBinding, TableCell, TableElement, TableTrack } from '@mavisdraw/types';
 import {
   cellBox,
   cellFill,
   cellKey,
   cellText,
+  firstCell,
   isCovered,
   mergeAreas,
   mergedCells,
@@ -56,6 +57,48 @@ export function drawioTables(cells: readonly DrawioCell[]): Map<string, DrawioTa
   return found;
 }
 
+/** Which row, and column, of the table read from a page each of its cells is (a row is in no one column). */
+export function partCells({
+  table,
+  rows,
+}: DrawioTable): Map<string, { row: string; column?: string }> {
+  const above = readLabelHtml(table.value).text.trim() !== '' ? 1 : 0;
+  const found = new Map<string, { row: string; column?: string }>();
+  rows.forEach(({ row, cells }, r) => {
+    const id = rowId(r + above);
+    found.set(row.id, { row: id });
+    cells.forEach((cell, c) => found.set(cell.id, { row: id, column: columnId(c) }));
+  });
+  return found;
+}
+
+/**
+ * The cell of a table's file that a connector at one of its rows or columns
+ * is joined to, and the spot on it (0–1 across): the row's own, or for a
+ * column (which has none) and a merged cell, the one at the table's side.
+ */
+export function partAt(
+  table: TableElement,
+  { track, anchor }: ConnectorBinding,
+): { id: string; at: [number, number] } | null {
+  if (!track || !anchor) return null;
+  const { rows, columns } = tableLayout(table);
+  const [x, y] = anchor;
+  if (track.axis === 'column') {
+    const row = rows.at(y < 0.5 ? 0 : -1);
+    if (!row || !table.columns[track.id]) return null;
+    const cell = firstCell(table, { row: row.id, column: track.id });
+    return { id: `${table.id}-${cell.row}-${cell.column}`, at: [track.along, y] };
+  }
+  const column = columns.at(x < 0.5 ? 0 : -1);
+  if (!column || !table.rows[track.id]) return null;
+  const cell = firstCell(table, { row: track.id, column: column.id });
+  const merged = mergedCells(table).get(cellKey(track.id, column.id));
+  return merged && merged.rows.length > 1
+    ? { id: `${table.id}-${cell.row}-${cell.column}`, at: [x, track.along] }
+    : { id: `${table.id}-${track.id}`, at: [x, track.along] };
+}
+
 /** Where on a table's box a spot on one of its rows or cells is (each 0–1 across). */
 export function spotOnTable(
   table: DrawioCell,
@@ -74,6 +117,9 @@ export function spotOnTable(
 
 const across = (cells: DrawioCell[]) =>
   [...cells].sort((a, b) => (a.geometry?.x ?? 0) - (b.geometry?.x ?? 0));
+
+const columnId = (i: number) => `c${i}`;
+const rowId = (i: number) => `r${i}`;
 
 type Look = Partial<Omit<TableCell, 'text' | 'runs'>>;
 
@@ -198,8 +244,6 @@ export function readDrawioTable(
       lines.slice(topTitles ? 1 : 0).flatMap((l) => l.cells.slice(1)),
     );
 
-  const columnId = (i: number) => `c${i}`;
-  const rowId = (i: number) => `r${i}`;
   const made: TableElement = {
     ...base,
     type: 'table',

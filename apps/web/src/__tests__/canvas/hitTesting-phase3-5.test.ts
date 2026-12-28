@@ -153,10 +153,10 @@ describe('Phase 3 - Anchor Points', () => {
 
       expect(anchors).toHaveLength(4);
       expect(anchors).toEqual([
-        { position: 'top', x: 200, y: 100 },
-        { position: 'right', x: 300, y: 150 },
-        { position: 'bottom', x: 200, y: 200 },
-        { position: 'left', x: 100, y: 150 },
+        { position: 'top', at: [0.5, 0], x: 200, y: 100 },
+        { position: 'right', at: [1, 0.5], x: 300, y: 150 },
+        { position: 'bottom', at: [0.5, 1], x: 200, y: 200 },
+        { position: 'left', at: [0, 0.5], x: 100, y: 150 },
       ]);
     });
 
@@ -166,10 +166,10 @@ describe('Phase 3 - Anchor Points', () => {
 
       expect(anchors).toHaveLength(4);
       expect(anchors).toEqual([
-        { position: 'top', x: 100, y: 50 },
-        { position: 'right', x: 150, y: 80 },
-        { position: 'bottom', x: 100, y: 110 },
-        { position: 'left', x: 50, y: 80 },
+        { position: 'top', at: [0.5, 0], x: 100, y: 50 },
+        { position: 'right', at: [1, 0.5], x: 150, y: 80 },
+        { position: 'bottom', at: [0.5, 1], x: 100, y: 110 },
+        { position: 'left', at: [0, 0.5], x: 50, y: 80 },
       ]);
     });
 
@@ -179,10 +179,10 @@ describe('Phase 3 - Anchor Points', () => {
 
       expect(anchors).toHaveLength(4);
       expect(anchors).toEqual([
-        { position: 'top', x: 50, y: 0 },
-        { position: 'right', x: 100, y: 40 },
-        { position: 'bottom', x: 50, y: 80 },
-        { position: 'left', x: 0, y: 40 },
+        { position: 'top', at: [0.5, 0], x: 50, y: 0 },
+        { position: 'right', at: [1, 0.5], x: 100, y: 40 },
+        { position: 'bottom', at: [0.5, 1], x: 50, y: 80 },
+        { position: 'left', at: [0, 0.5], x: 0, y: 40 },
       ]);
     });
   });

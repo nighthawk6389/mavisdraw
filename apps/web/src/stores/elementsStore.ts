@@ -17,6 +17,7 @@ import type {
   FrameElement,
   TableElement,
   Point,
+  TrackBinding,
 } from '@mavisdraw/types';
 import {
   FRAME_STROKE,
@@ -280,6 +281,8 @@ interface ElementsState {
     anchor?: [number, number],
     /** Kept at a connection dot whichever way the connector goes. */
     fixed?: boolean,
+    /** The table's row or column the end is at, and follows. */
+    track?: TrackBinding,
   ) => void;
 
   /**
@@ -956,6 +959,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     gap: number,
     anchor?: [number, number],
     fixed?: boolean,
+    track?: TrackBinding,
   ) => {
     const state = get();
     const arrow = state.elements.get(arrowId);
@@ -972,6 +976,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
         gap,
         ...(anchor && { anchor }),
         ...(anchor && fixed && { fixed }),
+        ...(anchor && track && { track }),
       });
       // Others joining the same two shapes make room for it
       reglueParallels(next, arrowId);

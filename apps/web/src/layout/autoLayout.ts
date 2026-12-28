@@ -1,6 +1,6 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
-import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame } from '@mavisdraw/math';
+import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
@@ -363,7 +363,8 @@ export async function tidyUpDiagram(
   const laid: LaidBox[] = [];
   for (const p of positions) {
     const box = { ...p, x: originX + p.x, y: originY + p.y };
-    if (nodes.has(p.id)) laid.push(box);
+    const shape = nodes.get(p.id);
+    if (shape) laid.push(isTable(shape) ? { ...box, table: shape } : box);
     updates.push({
       id: p.id,
       changes: frames.has(p.id)
@@ -381,7 +382,12 @@ export async function tidyUpDiagram(
   // way once every shape is in place (re-glued below).
   const ends = rightAngleEnds(
     laid,
-    arrows.map((a) => ({ from: a.startBinding!.elementId, to: a.endBinding!.elementId })),
+    arrows.map((a) => ({
+      from: a.startBinding!.elementId,
+      to: a.endBinding!.elementId,
+      fromTrack: a.startBinding!.track,
+      toTrack: a.endBinding!.track,
+    })),
   );
   arrows.forEach((a, i) => {
     const { startAnchor, endAnchor } = ends[i];

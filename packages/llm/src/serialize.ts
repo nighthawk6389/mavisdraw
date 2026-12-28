@@ -14,6 +14,7 @@ import {
   tableLayout,
   tableWords,
   toMarkdownTable,
+  trackName,
 } from '@mavisdraw/math';
 import type {
   FrameElement,
@@ -113,6 +114,18 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').replace(/"/g, "'").t
 
 const labelLine = (el: MavisElement, elementMap: Map<string, MavisElement>) =>
   oneLine(getElementLabel(el, elementMap));
+
+/** The row (or column) of a table that a connection is at, by its name: ` › "customer_id"`. */
+function rowOf(binding: LinearElement['startBinding'], shape: MavisElement): string {
+  const name = binding?.track && isTable(shape) ? trackName(shape, binding.track) : null;
+  return name ? ` › "${name}"` : '';
+}
+
+const arrowOf = ({ type, startArrowhead, endArrowhead }: LinearElement) => {
+  if (type !== 'arrow') return '---';
+  const drawn = (head: LinearElement['endArrowhead'] | undefined) => !!head && head !== 'none';
+  return drawn(startArrowhead) && drawn(endArrowhead) ? '<-->' : '-->';
+};
 
 // ── Internals ───────────────────────────────────────────────
 
@@ -221,17 +234,17 @@ function serializeDiagram(
         const toEl = conn.endBinding ? elementMap.get(conn.endBinding.elementId) : null;
         if (!fromEl || !toEl) continue;
 
-        const fromLabel = labelLine(fromEl, elementMap);
-        const toLabel = labelLine(toEl, elementMap);
+        const from = `"${labelLine(fromEl, elementMap)}"${rowOf(conn.startBinding, fromEl)}`;
+        const to = `"${labelLine(toEl, elementMap)}"${rowOf(conn.endBinding, toEl)}`;
 
         // Check for bound text label on the arrow
         const arrowLabel = oneLine(getBoundText(conn, elementMap) ?? '');
-        const arrowType = conn.type === 'arrow' ? '-->' : '---';
+        const arrowType = arrowOf(conn);
 
         if (arrowLabel) {
-          lines.push(`- "${fromLabel}" ${arrowType}[${arrowLabel}] "${toLabel}"`);
+          lines.push(`- ${from} ${arrowType}[${arrowLabel}] ${to}`);
         } else {
-          lines.push(`- "${fromLabel}" ${arrowType} "${toLabel}"`);
+          lines.push(`- ${from} ${arrowType} ${to}`);
         }
         pushLink(conn, linkable, lines);
       }

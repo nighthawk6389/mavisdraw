@@ -212,6 +212,13 @@ This sub-heading marks the start of the connection list.
 | `[{label}]` | No | Connection label in square brackets (e.g., `[REST]`, `[gRPC]`, `[HTTP/2]`) |
 | `"{to}"` | Yes | Target element label |
 
+`<-->` is an arrow both ways. An end at a table can be at one of its rows, called by what its first cell
+says (or any other of its cells), or at a column, by its title; it stays there as the table changes:
+
+```markdown
+- "Orders" › "customer_id" -->[belongs to] "Customers" › "id"
+```
+
 #### Line Connections
 
 ```
@@ -251,8 +258,10 @@ github-line     = "  - github: " , owner , "/" , repo , [ " @ " , path ] , [ " (
 text-line       = "  - text: " , text , newline
 link-line       = "  - link: " , ( address | "\"" , text , "\"" , [ " › \"" , label , "\"" ] ) , newline
 
-connection-line = "- \"" , label , "\" " , arrow , [ "[" , text , "]" ] , " \"" , label , "\"" , newline , [ link-line ]
-arrow           = "-->" | "---"
+connection-line = "- " , end , " " , arrow , [ "[" , text , "]" ] , " " , end , newline , [ link-line ]
+end             = "\"" , label , "\"" , [ " › \"" , row , "\"" ]
+row             = text  (* a cell of a table's row, or a column's title *)
+arrow           = "-->" | "<-->" | "---"
 
 text            = { any character except newline }
 owner           = { alphanumeric | "-" | "_" }

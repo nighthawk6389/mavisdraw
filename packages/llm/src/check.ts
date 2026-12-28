@@ -1,4 +1,5 @@
-import { isMarkdownTableAt, webAddress } from '@mavisdraw/math';
+import { isMarkdownTableAt, markdownTableAt, markdownWords, webAddress } from '@mavisdraw/math';
+import { readConnection } from './deserialize.js';
 import { readWrittenLink } from './serialize.js';
 import { STENCIL_KIND } from './stencils.js';
 
@@ -45,6 +46,9 @@ export function checkMarkdown(
   /** Which levels a title is of (two can have the same). */
   const titled = new Map<string, number[]>();
   const connections: Array<{ from: string; to: string; line: number; level: number }> = [];
+  /** What each table's cells say, for each level. */
+  const tables: Array<Map<string, Set<string>>> = [new Map()];
+  const rowEnds: Array<{ table: string; row: string; line: number; level: number }> = [];
   let section: 'elements' | 'connections' | null = null;
   const lines = markdown.split('\n');
   lines.forEach((raw, i) => {
@@ -58,7 +62,10 @@ export function checkMarkdown(
       else {
         section = null;
         // (The map's own title starts no level: the top one's there)
-        if (!/^Architecture:/i.test(title)) levels.push(new Map());
+        if (!/^Architecture:/i.test(title)) {
+          levels.push(new Map());
+          tables.push(new Map());
+        }
         const name = title.replace(/^Architecture:\s*/i, '');
         headings.add(name);
         titled.set(name, [...(titled.get(name) ?? []), levels.length - 1]);
@@ -89,6 +96,9 @@ export function checkMarkdown(
         // (A link can come between it and its rows)
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? '-')) next += 1;
+        const rows = markdownTableAt(lines, next)?.rows ?? [];
+        const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, ' ').trim());
+        tables[levels.length - 1].set(name, new Set(words));
         if (!isMarkdownTableAt(lines, next)) {
           problems.push({
             line,
@@ -118,8 +128,12 @@ export function checkMarkdown(
       const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
       if (drill) drills.push({ title: drill, line });
     } else if (section === 'connections') {
-      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line, level: levels.length - 1 });
+      const c = readConnection(text);
+      if (!c) return;
+      const level = levels.length - 1;
+      connections.push({ from: c.fromLabel, to: c.toLabel, line, level });
+      if (c.fromRow) rowEnds.push({ table: c.fromLabel, row: c.fromRow, line, level });
+      if (c.toRow) rowEnds.push({ table: c.toLabel, row: c.toRow, line, level });
     }
   });
   for (const c of connections) {
@@ -141,6 +155,15 @@ export function checkMarkdown(
         message: `connection to "${away}", which is on another level (dropped): connect the system it's in, or add "${away}" to this level's Elements too`,
       });
     }
+  }
+  for (const { table, row, line, level } of rowEnds) {
+    const at = levels[level].has(table) ? level : levels.findIndex((names) => names.has(table));
+    if (at < 0 || tables[at].get(table)?.has(row)) continue;
+    const why = tables[at].has(table) ? `has no row called "${row}"` : 'is not a table';
+    problems.push({
+      line,
+      message: `connection to "${table}" › "${row}": "${table}" ${why} (joined to it as a whole)`,
+    });
   }
   for (const d of drills) {
     if (!headings.has(d.title)) {

@@ -1,4 +1,14 @@
-import { facingSides, routeElbow, sideMidpoint, type ConnectionSide } from '@mavisdraw/math';
+import type { TrackBinding } from '@mavisdraw/types';
+import {
+  anchorPoint,
+  facingSides,
+  isSideOf,
+  routeElbow,
+  sideMidpoint,
+  trackAnchor,
+  type ConnectionSide,
+  type Grid,
+} from '@mavisdraw/math';
 
 interface Point {
   x: number;
@@ -12,6 +22,35 @@ export interface LaidBox {
   y: number;
   width: number;
   height: number;
+  /** A table's rows, columns and cells: connectors can be at one of them. */
+  table?: Grid;
+}
+
+/** Two shapes to join; at a table's row or column (`fromTrack`, `toTrack`), or as wholes. */
+export interface LaidConnector {
+  from: string;
+  to: string;
+  fromTrack?: TrackBinding;
+  toTrack?: TrackBinding;
+}
+
+/** Where a connector's end at a row or column of a table is: on the side of it that's nearer the other shape. */
+function trackEnd(
+  box: LaidBox,
+  track: TrackBinding | undefined,
+  facing: ConnectionSide,
+  other: LaidBox,
+): { side: ConnectionSide; anchor?: [number, number] } {
+  if (!track || !box.table) return { side: facing };
+  const before =
+    track.axis === 'row'
+      ? other.x + other.width / 2 < box.x + box.width / 2
+      : other.y + other.height / 2 < box.y + box.height / 2;
+  const [low, high]: ConnectionSide[] =
+    track.axis === 'row' ? ['left', 'right'] : ['top', 'bottom'];
+  const side = isSideOf(track, facing) ? facing : before ? low : high;
+  const anchor = trackAnchor(box.table, track, side);
+  return anchor ? { side, anchor } : { side: facing };
 }
 
 /**
@@ -20,12 +59,12 @@ export interface LaidBox {
  * where several connectors share a side, a fixed point along it for each
  * (spread over its middle, in the order of where they go) so they don't
  * share a stub or stack their labels. One alone on a side has no fixed
- * point: it meets the middle, as the editor glues it. Used by the import
- * layout and by the editor's Tidy up.
+ * point: it meets the middle, as the editor glues it. One at a table's row
+ * or column is there. Used by the import layout and by the editor's Tidy up.
  */
 export function rightAngleEnds(
   boxes: LaidBox[],
-  connectors: Array<{ from: string; to: string }>,
+  connectors: LaidConnector[],
 ): Array<{
   fromSide: ConnectionSide;
   toSide: ConnectionSide;
@@ -35,8 +74,17 @@ export function rightAngleEnds(
   const byId = new Map(boxes.map((b) => [b.id, b] as const));
   const centre = (b: LaidBox) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
   const sides = connectors.map((c) => {
-    const [fromSide, toSide] = facingSides(byId.get(c.from)!, byId.get(c.to)!);
-    return { fromSide, toSide };
+    const from = byId.get(c.from)!;
+    const to = byId.get(c.to)!;
+    const [leaving, arriving] = facingSides(from, to);
+    const start = trackEnd(from, c.fromTrack, leaving, to);
+    const end = trackEnd(to, c.toTrack, arriving, from);
+    return {
+      fromSide: start.side,
+      toSide: end.side,
+      ...(start.anchor && { startAnchor: start.anchor }),
+      ...(end.anchor && { endAnchor: end.anchor }),
+    };
   });
   const onSide = new Map<string, Array<{ index: number; end: 'start' | 'end'; toward: Point }>>();
   connectors.forEach((c, index) => {
@@ -44,11 +92,11 @@ export function rightAngleEnds(
     const to = byId.get(c.to)!;
     // Where each end's route really comes from: past its first turn (a
     // route around something in the way can come from the other side)
-    const { fromSide, toSide } = sides[index];
+    const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
     const route = routeElbow(
-      sideMidpoint(from, fromSide),
-      sideMidpoint(to, toSide),
+      startAnchor ? anchorPoint(from, startAnchor, 0) : sideMidpoint(from, fromSide),
+      endAnchor ? anchorPoint(to, endAnchor, 0) : sideMidpoint(to, toSide),
       from,
       to,
       others,
@@ -63,10 +111,11 @@ export function rightAngleEnds(
     };
     const starts = approach(route, fromSide, centre(to));
     const ends = approach([...route].reverse(), toSide, centre(from));
-    for (const [shape, side, end, toward] of [
-      [from, fromSide, 'start', starts],
-      [to, toSide, 'end', ends],
+    for (const [shape, side, end, toward, at] of [
+      [from, fromSide, 'start', starts, startAnchor],
+      [to, toSide, 'end', ends, endAnchor],
     ] as const) {
+      if (at) continue;
       const key = `${shape.id}\u0000${side}`;
       onSide.set(key, [...(onSide.get(key) ?? []), { index, end, toward }]);
     }

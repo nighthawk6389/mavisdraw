@@ -1,33 +1,45 @@
-import type { ConnectorBinding, LinearElement, MavisElement, Point } from '@mavisdraw/types';
+import type {
+  ConnectorBinding,
+  LinearElement,
+  MavisElement,
+  Point,
+  TrackBinding,
+} from '@mavisdraw/types';
+import {
+  anchorSide,
+  cellAt,
+  cellBox,
+  isTable,
+  trackAnchor,
+  trackAtSide,
+  trackTowards,
+  type CellRef,
+} from '@mavisdraw/math';
 import {
   anchorHolds,
   anchoredPoint,
   attachEnd,
   reglueArrowEndpoints,
 } from '../../stores/elementBindings';
-import { isDotAnchor, outlineSpot } from '../../stores/shapeOutline';
+import { isDotAnchor, outlineSpot, turnAbout } from '../../stores/shapeOutline';
+import { followedBinding, inMiddle } from '../../stores/trackBindings';
 import {
   ANCHOR_DOT_OFFSET_PX,
   findBindingTarget,
   findNearbyShapeForAnchors,
+  getAnchorDots,
   getAnchorPoints,
   type AnchorPosition,
+  type AnchorSpot,
 } from './HitTesting';
 
 /**
  * Where a connector's end goes when it's dragged to a shape. On or near the
  * outline it's pinned to that very spot, pulled to the middle of a side when
  * it's close to one; dropped well inside, it's attached to the shape as a
- * whole and its end keeps to the side that faces (Miro, draw.io).
+ * whole and its end keeps to the side that faces (Miro, draw.io). On a table
+ * it's a row or a column it joins, and follows.
  */
-
-/** The fixed attachment point (0–1 across a shape's box) of each connection dot. */
-export const ANCHOR_AT: Record<AnchorPosition, [number, number]> = {
-  top: [0.5, 0],
-  right: [1, 0.5],
-  bottom: [0.5, 1],
-  left: [0, 0.5],
-};
 
 /**
  * How far outside a shape's outline a dragged end is caught and pulled onto
@@ -56,12 +68,18 @@ export interface EndTarget {
   side?: AnchorPosition;
   /** Pinned at a dot although the connector crosses the shape: it stays there. */
   fixed?: boolean;
+  /** The table's row or column that spot is at. */
+  track?: TrackBinding;
+  /** Well inside a table: the cell it's in, whose row or column it joins. */
+  cell?: CellRef;
 }
 
 /** The shape a connector's end would attach to now, and where (`pin` null: as a whole). */
 export interface SnapTarget {
   element: MavisElement;
   pin: Point | null;
+  /** The row or column of a table it would join. */
+  track?: TrackBinding;
 }
 
 /** Whether `outer` is drawn around `inner` (a box around a group of others). */
@@ -75,26 +93,40 @@ export function surrounds(outer: MavisElement, inner: MavisElement): boolean {
   );
 }
 
-/** The dot of `element` that `p` is near: the dot beside the shape, or the side's own middle. */
-function dotNear(element: MavisElement, p: Point, zoom: number): AnchorPosition | null {
-  const cx = element.x + element.width / 2;
-  const cy = element.y + element.height / 2;
-  let best: AnchorPosition | null = null;
+/** The dot of `element` that `p` is near: where it's drawn, beside the shape. */
+function dotNear(element: MavisElement, p: Point, zoom: number): AnchorSpot | null {
+  let best: AnchorSpot | null = null;
   let bestDistance = Infinity;
-  for (const a of getAnchorPoints(element)) {
-    const out = Math.hypot(a.x - cx, a.y - cy) || 1;
-    const beside = ANCHOR_DOT_OFFSET_PX / zoom;
-    const dot = {
-      x: a.x + ((a.x - cx) / out) * beside,
-      y: a.y + ((a.y - cy) / out) * beside,
-    };
+  for (const dot of getAnchorDots(element, ANCHOR_DOT_OFFSET_PX / zoom, p)) {
     const toDot = Math.hypot(p.x - dot.x, p.y - dot.y);
     if (toDot * zoom <= DOT_REACH_PX && toDot < bestDistance) {
-      best = a.position;
+      best = dot;
       bestDistance = toDot;
     }
   }
   return best;
+}
+
+/** An end at a connection dot. */
+export const atDot = (
+  element: MavisElement,
+  { position, at, track }: Pick<AnchorSpot, 'position' | 'at' | 'track'>,
+): EndTarget => ({
+  element,
+  gap: 0,
+  anchor: at,
+  side: position,
+  ...(track && { track }),
+});
+
+/** The row or column that's at a spot on a table's side. */
+function trackAtSpot(element: MavisElement, anchor: [number, number]): { track?: TrackBinding } {
+  if (!isTable(element)) return {};
+  const side = anchorSide(anchor);
+  const across = side === 'left' || side === 'right';
+  const along = across ? anchor[1] * element.height : anchor[0] * element.width;
+  const track = trackAtSide(element, side, along);
+  return track ? { track } : {};
 }
 
 /** What a connector's end at `p` attaches to (null: nothing near enough). */
@@ -106,7 +138,7 @@ export function endTargetAt(
 ): EndTarget | null {
   const near = findNearbyShapeForAnchors(p.x, p.y, elements, exclude, DOTS_NEAR_PX / zoom);
   const dot = near && dotNear(near, p, zoom);
-  if (near && dot) return { element: near, gap: 0, anchor: ANCHOR_AT[dot], side: dot };
+  if (near && dot) return atDot(near, dot);
 
   const caught = findBindingTarget(p.x, p.y, elements, exclude, CATCH_PX / zoom);
   if (!caught) return null;
@@ -114,14 +146,27 @@ export function endTargetAt(
   const spot = outlineSpot(element, p);
   if (!spot) return { element, gap: 0 };
   const reach = Math.min(INSIDE_PX / zoom, Math.min(element.width, element.height) * INSIDE_SHARE);
-  if (spot.inside && spot.distance > reach) return { element, gap: 0 };
+  if (spot.inside && spot.distance > reach) {
+    if (!isTable(element)) return { element, gap: 0 };
+    const at = turnAbout(element, p, true);
+    const cell = cellAt(element, at.x - element.x, at.y - element.y);
+    return { element, gap: 0, ...(cell && { cell }) };
+  }
   // Close to the middle of a side: that, exactly
-  for (const a of getAnchorPoints(element)) {
+  for (const a of getAnchorPoints(element, p)) {
     if (Math.hypot(a.x - spot.point.x, a.y - spot.point.y) * zoom <= DOT_PULL_PX) {
-      return { element, gap: 0, anchor: ANCHOR_AT[a.position], side: a.position };
+      return atDot(element, a);
     }
   }
-  return { element, gap: 0, anchor: spot.anchor };
+  return { element, gap: 0, anchor: spot.anchor, ...trackAtSpot(element, spot.anchor) };
+}
+
+/** The row or column an end well inside a table joins, coming from `toward` (null: not known yet). */
+export function trackJoined(target: EndTarget, toward: Point | null): TrackBinding | null {
+  const { element, cell, track } = target;
+  if (track || !cell || !isTable(element)) return track ?? null;
+  const from = toward && turnAbout(element, toward, true);
+  return trackTowards(element, cell, from && { x: from.x - element.x, y: from.y - element.y });
 }
 
 /** The target as a connector stores it, `toward` where the connector goes from there. */
@@ -132,10 +177,38 @@ function bindingTo(
 ): ConnectorBinding {
   if ('elementId' in target) return target;
   const { element, gap, anchor } = target;
-  if (!anchor) return { elementId: element.id, gap };
-  const crossing =
-    isDotAnchor(anchor) && !anchorHolds(element, anchor, toward, straight) ? { fixed: true } : {};
-  return { elementId: element.id, gap, anchor, ...crossing };
+  const track = trackJoined(target, toward);
+  const to = { elementId: element.id, gap, ...(track && { track }) };
+  if (!anchor) return followedBinding(element, to, toward);
+  const binding: ConnectorBinding = { ...to, anchor };
+  const movable = track ? inMiddle(binding) : isDotAnchor(anchor);
+  if (movable && !anchorHolds(element, anchor, toward, straight)) binding.fixed = true;
+  return binding;
+}
+
+/** The middle of the cell of a table that an end is in, if it's well inside one. */
+function cellMiddle(end: EndTarget | ConnectorBinding, element: MavisElement): Point | null {
+  const cell = 'cell' in end && end.cell;
+  const box = cell && isTable(element) ? cellBox(element, cell) : null;
+  if (!box) return null;
+  const x = element.x + box.x + box.width / 2;
+  return turnAbout(element, { x, y: element.y + box.y + box.height / 2 });
+}
+
+/** What an end attaches to, just as `settledConnector` attached it. */
+export function asSettled(target: EndTarget, binding: ConnectorBinding | null): EndTarget {
+  if (!binding) return target;
+  const { anchor, fixed, track } = binding;
+  const { element, gap, side, cell } = target;
+  return {
+    element,
+    gap,
+    ...(anchor && { anchor }),
+    ...(side && { side }),
+    ...(fixed && { fixed }),
+    ...(track && { track }),
+    ...(cell && { cell }),
+  };
 }
 
 /**
@@ -168,6 +241,8 @@ export function settledConnector(
     if (other && element && (last === 1 || !straight)) {
       const { anchor } = other;
       if (straight && anchor) return anchoredPoint(element, anchor, 0);
+      const middle = cellMiddle(other, element);
+      if (middle) return middle;
       return { x: element.x + element.width / 2, y: element.y + element.height / 2 };
     }
     const [x, y] = linear.points[straight ? neighbour : far];

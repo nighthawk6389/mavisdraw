@@ -11,6 +11,7 @@ export * from './frames.js';
 export * from './tableLayout.js';
 export * from './tableChanges.js';
 export * from './tableCells.js';
+export * from './tableEnds.js';
 export * from './tableText.js';
 export * from './links.js';
 export { arrowheadParts, routeEnds, type HeadPart } from './arrowheads.js';

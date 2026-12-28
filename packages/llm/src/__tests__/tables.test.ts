@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MavisDrawScene, TableElement } from '@mavisdraw/types';
+import type { LinearElement, MavisDrawScene, TableElement } from '@mavisdraw/types';
 import {
   hasHeader,
   mergedCells,
   setHeader,
+  tableLayout,
   tableWords,
   textRuns,
   writtenCells,
@@ -141,5 +142,57 @@ describe('tables in Markdown', () => {
       { line: 5, message: expect.stringContaining('no rows') as string },
     ]);
     expect(checkMarkdown(MAP)).toEqual([]);
+  });
+
+  it('are joined at their rows and columns, by name', () => {
+    const map = `# Architecture: Shop
+
+### Elements
+
+- [table] "Orders"
+  | Orders | < |
+  | --- | --- |
+  | PK | id |
+  | FK | customer_id |
+
+- [table] "Customers"
+  | Customers | < |
+  | --- | --- |
+  | PK | id |
+
+- [rectangle] "Reports"
+
+### Connections
+
+- "Orders" › "customer_id" -->[belongs to] "Customers" › "id"
+- "Reports" <--> "Orders"
+- "Reports" --- "Customers"
+`;
+    expect(checkMarkdown(map)).toEqual([]);
+    const scene = deserializeScene(map);
+    const [orders, customers] = scene.elements.filter(
+      (el) => el.type === 'table',
+    ) as TableElement[];
+    const row = (table: TableElement, i: number) => tableLayout(table).rows[i].id;
+    const joins = scene.elements.filter(
+      (el) => el.type === 'arrow' || el.type === 'line',
+    ) as LinearElement[];
+    expect(joins[0].startBinding?.track).toEqual({ axis: 'row', id: row(orders, 2), along: 0.5 });
+    expect(joins[0].endBinding?.track).toEqual({ axis: 'row', id: row(customers, 1), along: 0.5 });
+    expect(joins[1]).toMatchObject({ type: 'arrow', startArrowhead: 'arrow' });
+    expect(joins[1].endBinding?.track).toBeUndefined();
+    expect(joins[2]).toMatchObject({ type: 'line', endArrowhead: 'none' });
+    const written = serializeScene(scene);
+    expect(written).toContain('- "Orders" › "customer_id" -->[belongs to] "Customers" › "id"');
+    expect(written).toContain('- "Reports" <--> "Orders"');
+    expect(written).toContain('- "Reports" --- "Customers"');
+
+    const wrong = map
+      .replace('› "customer_id"', '› "client_id"')
+      .replace('"Reports" ---', '"Reports" › "id" ---');
+    expect(checkMarkdown(wrong).map((p) => p.message)).toEqual([
+      'connection to "Orders" › "client_id": "Orders" has no row called "client_id" (joined to it as a whole)',
+      'connection to "Reports" › "id": "Reports" is not a table (joined to it as a whole)',
+    ]);
   });
 });

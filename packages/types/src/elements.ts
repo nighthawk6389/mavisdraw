@@ -217,6 +217,22 @@ export interface ConnectorBinding {
    * anchor that isn't a dot always stays.)
    */
   fixed?: boolean;
+  /**
+   * The row or column of a table the end is at, and follows as the table
+   * changes: `anchor` is worked out from it (packages/math/src/tableEnds.ts).
+   */
+  track?: TrackBinding;
+}
+
+/** A table's row (an end on its left or right side) or column (on its top or bottom). */
+export interface TrackBinding {
+  axis: 'row' | 'column';
+  id: string;
+  /**
+   * 0–1 down the row, or across the column. An end in the middle (0.5)
+   * changes sides with what it's joined to, as at a connection dot.
+   */
+  along: number;
 }
 
 export interface LinearElement extends BaseElement {

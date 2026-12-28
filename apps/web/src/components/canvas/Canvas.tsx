@@ -345,6 +345,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     portalActiveUsers,
     anchorTarget: interactionMgr?.getAnchorTarget() ?? null,
     hoveredAnchor: interactionMgr?.getHoveredAnchor() ?? null,
+    anchorNear: interactionMgr?.getAnchorNear() ?? null,
     quickAddTarget: interactionMgr?.getQuickAddTarget() ?? null,
     hoveredQuickAdd: interactionMgr?.getHoveredQuickAdd() ?? null,
     snapTarget: interactionMgr?.getSnapTarget() ?? null,
@@ -1030,6 +1031,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.smartGuides = mgr?.getSmartGuides() ?? [];
         state.anchorTarget = mgr?.getAnchorTarget() ?? null;
         state.hoveredAnchor = mgr?.getHoveredAnchor() ?? null;
+        state.anchorNear = mgr?.getAnchorNear() ?? null;
         state.quickAddTarget = mgr?.getQuickAddTarget() ?? null;
         state.hoveredQuickAdd = mgr?.getHoveredQuickAdd() ?? null;
         state.snapTarget = mgr?.getSnapTarget() ?? null;
@@ -1331,9 +1333,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           }
         },
         pushHistory,
-        bindArrow: (arrowId, endpoint, targetId, gap, anchor, fixed) => {
-          useElementsStore.getState().bindArrow(arrowId, endpoint, targetId, gap, anchor, fixed);
-        },
+        bindArrow: (...end) => useElementsStore.getState().bindArrow(...end),
         unbindArrow: (arrowId, endpoint, record) => {
           useElementsStore.getState().unbindArrow(arrowId, endpoint, record);
         },

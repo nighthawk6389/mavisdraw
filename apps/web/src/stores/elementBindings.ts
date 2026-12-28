@@ -27,6 +27,7 @@ import {
   stencilInsets,
 } from '@mavisdraw/export/library';
 import { wrappedTextSize } from '../utils/textLayout';
+import { followTracks, inMiddle } from './trackBindings';
 import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from './shapeOutline';
 
 /**
@@ -766,7 +767,7 @@ export function anchorHolds(
  * Whether a pinned end stays at its pin with the connector going `toward`.
  * A spot picked on the outline always does, and so does a connection dot
  * chosen although the connector crosses the shape (`fixed`); any other dot
- * only while its side faces (`anchorHolds`).
+ * (or the middle of a table's row) only while its side faces (`anchorHolds`).
  */
 function pinHolds(
   shape: MavisElement,
@@ -776,7 +777,8 @@ function pinHolds(
 ): boolean {
   const { anchor, fixed } = binding;
   if (!anchor) return false;
-  return !!fixed || !isDotAnchor(anchor) || anchorHolds(shape, anchor, toward, straight);
+  const moves = binding.track ? inMiddle(binding) : isDotAnchor(anchor);
+  return !!fixed || !moves || anchorHolds(shape, anchor, toward, straight);
 }
 
 /**
@@ -787,14 +789,16 @@ function pinHolds(
  */
 function glueEndpoints(
   next: Map<string, MavisElement>,
-  arrow: LinearElement,
+  connector: LinearElement,
   targetFor: (targetId: string) => MavisElement | null,
   always: boolean,
 ): void {
-  if (arrow.points.length < 2) return;
+  if (connector.points.length < 2) return;
+  // Ends at a table's row or column: wherever that is now
+  const arrow = followTracks(next, connector);
   const points = arrow.points.map((p) => [...p] as [number, number]);
   let glued = false;
-  let moved = false;
+  let moved = arrow !== connector;
   const setPoint = (index: number, x: number, y: number) => {
     const value: [number, number] = [x - arrow.x, y - arrow.y];
     if (value[0] !== points[index][0] || value[1] !== points[index][1]) moved = true;
@@ -822,7 +826,7 @@ function glueEndpoints(
   const last = points.length - 1;
   const start = arrow.startBinding ? targetFor(arrow.startBinding.elementId) : null;
   const end = arrow.endBinding ? targetFor(arrow.endBinding.elementId) : null;
-  if (arrow.autoRoute && (start || end) && rerouteAround(next, arrow, always)) return;
+  if (arrow.autoRoute && (start || end) && rerouteAround(next, arrow, always || moved)) return;
   // An auto-routed elbow connector leaves and arrives through the sides that
   // face each other, so its route runs between the shapes, not through them
   const autoElbow =

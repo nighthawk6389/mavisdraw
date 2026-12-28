@@ -12,6 +12,7 @@ import type {
 import {
   anchorPoint,
   cellKey,
+  isTable,
   mergedCells,
   routeElbow,
   sideMidpoint,
@@ -298,8 +299,13 @@ function layoutLevel(
   // facing back, around the shapes in the way. Shapes in line get a straight
   // one (the route is a single leg).
   const ends = rightAngleEnds(
-    nodes,
-    arrows.map((a) => ({ from: a.startBinding!.elementId, to: a.endBinding!.elementId })),
+    nodes.map((n) => (isTable(n) ? { ...boxOf(n), table: n } : n)),
+    arrows.map((a) => ({
+      from: a.startBinding!.elementId,
+      to: a.endBinding!.elementId,
+      fromTrack: a.startBinding!.track,
+      toTrack: a.endBinding!.track,
+    })),
   );
   const paths: Point[][] = arrows.map((a, i) => {
     const from = byId.get(a.startBinding!.elementId)!;
@@ -310,9 +316,9 @@ function layoutLevel(
       : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
     // Pinned where they're spread, so the editor keeps them apart; a spot
-    // picked for where the shapes were goes
-    a.startBinding = bindingAt(from.id, startAnchor);
-    a.endBinding = bindingAt(to.id, endAnchor);
+    // picked for where the shapes were goes (but not a table's row)
+    a.startBinding = bindingAt(from.id, startAnchor, a.startBinding!.track);
+    a.endBinding = bindingAt(to.id, endAnchor, a.endBinding!.track);
     const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
@@ -339,10 +345,17 @@ function layoutLevel(
   });
 }
 
-const bindingAt = (elementId: string, anchor?: [number, number] | null): ConnectorBinding => ({
+const boxOf = ({ id, x, y, width, height }: MavisElement) => ({ id, x, y, width, height });
+
+const bindingAt = (
+  elementId: string,
+  anchor?: [number, number] | null,
+  track?: ConnectorBinding['track'],
+): ConnectorBinding => ({
   elementId,
   gap: END_GAP,
   ...(anchor ? { anchor } : {}),
+  ...(anchor && track ? { track } : {}),
 });
 
 /** How many pairs of a level's connectors cross. */

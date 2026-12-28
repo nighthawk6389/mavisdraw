@@ -1,4 +1,5 @@
 import type {
+  ConnectorBinding,
   LinearElement,
   MavisElement,
   PortalElement,
@@ -167,8 +168,11 @@ function describe(
     binding && typeof binding === 'object'
       ? ((binding as { elementId?: string }).elementId ?? null)
       : null;
-  const anchorOf = (binding: unknown) =>
-    JSON.stringify((binding as { anchor?: unknown } | null)?.anchor ?? null);
+  // (At a table's row or column, where on the table that is follows from it)
+  const anchorOf = (binding: unknown) => {
+    const { anchor, track } = (binding ?? {}) as Partial<ConnectorBinding>;
+    return JSON.stringify(track ?? anchor ?? null);
+  };
   const reconnected =
     endOf(b.startBinding) !== endOf(a.startBinding) || endOf(b.endBinding) !== endOf(a.endBinding);
   const reanchored =

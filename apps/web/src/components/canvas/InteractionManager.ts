@@ -5,6 +5,7 @@ import type {
   LinearElement,
   TableElement,
   TextElement,
+  TrackBinding,
 } from '@mavisdraw/types';
 import type { Tool } from '../../stores/toolStore';
 import { anchoredPoint, labelledShapeMinHeight } from '../../stores/elementBindings';
@@ -61,10 +62,12 @@ import {
 import { simplifyTuplePoints, applyElbowSegmentDrag } from '@mavisdraw/math';
 import type { WheelIntent } from './wheel';
 import {
-  ANCHOR_AT,
+  asSettled,
+  atDot,
   endTargetAt,
   settledConnector,
   surrounds,
+  trackJoined,
   type EndTarget,
   type SnapTarget,
 } from './connectorEnds';
@@ -195,6 +198,8 @@ export interface InteractionCallbacks {
     anchor?: [number, number],
     /** Kept at a connection dot whichever way the connector goes. */
     fixed?: boolean,
+    /** The table's row or column the end is at, and follows. */
+    track?: TrackBinding,
   ) => void;
   /** `record: false`: part of the gesture's undo step, not one of its own. */
   unbindArrow: (arrowId: string, endpoint: 'start' | 'end', record?: boolean) => void;
@@ -422,6 +427,7 @@ export class InteractionManager {
   // Anchor / connection state (Phase 3)
   private anchorTarget: MavisElement | null = null;
   private hoveredAnchor: AnchorPosition | null = null;
+  private anchorNear: Point | null = null;
   private anchorSourceElement: MavisElement | null = null;
   /** The add-next arrow under the pointer, and the one pressed (a click on it adds a shape). */
   private hoveredQuickAdd: AnchorPosition | null = null;
@@ -587,6 +593,11 @@ export class InteractionManager {
 
   getHoveredAnchor(): AnchorPosition | null {
     return this.hoveredAnchor;
+  }
+
+  /** Where the pointer is on a table showing its connection dots: they're at the row and column there. */
+  getAnchorNear(): Point | null {
+    return this.anchorTarget && isTable(this.anchorTarget) ? this.anchorNear : null;
   }
 
   /**
@@ -976,7 +987,7 @@ export class InteractionManager {
       if (offering && quickHit && quickAnchor) {
         this.mode = 'creating-from-anchor';
         this.anchorSourceElement = offering;
-        this.startDraft({ element: offering, gap: 0, anchor: ANCHOR_AT[quickHit], side: quickHit });
+        this.startDraft(atDot(offering, quickAnchor));
         this.quickAddPressed = quickHit;
         this.startCanvasPoint = { x: quickAnchor.x, y: quickAnchor.y };
         this.creatingSeed = Math.floor(Math.random() * 2 ** 31);
@@ -991,17 +1002,12 @@ export class InteractionManager {
         const anchorHit = hitTestAnchorPoint(canvasPoint, dotsOn, this.anchorHitRadius(), this.anchorDotOffset());
         if (anchorHit) {
           const sourceElement = dotsOn;
-          const anchors = getAnchorPoints(sourceElement);
+          const anchors = getAnchorPoints(sourceElement, canvasPoint);
           const anchor = anchors.find((a) => a.position === anchorHit);
           if (anchor) {
             this.mode = 'creating-from-anchor';
             this.anchorSourceElement = sourceElement;
-            this.startDraft({
-              element: sourceElement,
-              gap: 0,
-              anchor: ANCHOR_AT[anchorHit],
-              side: anchorHit,
-            });
+            this.startDraft(atDot(sourceElement, anchor));
             this.startCanvasPoint = { x: anchor.x, y: anchor.y };
             this.creatingSeed = Math.floor(Math.random() * 2 ** 31);
             this.creatingId = '';
@@ -1232,6 +1238,7 @@ export class InteractionManager {
               : hit;
           const overShape = over && !skip.has(over.id) && isBindable(over) ? over : null;
           const { x, y } = canvasPoint;
+          this.anchorNear = canvasPoint;
           this.anchorTarget =
             overShape ?? findNearbyShapeForAnchors(x, y, elements, skip, this.anchorProximity());
           this.hoveredAnchor =
@@ -2437,8 +2444,10 @@ export class InteractionManager {
   /** Select a newly created element, hand portals their child diagram, leave the tool. */
   /** Attach a connector's end to a shape (at a fixed point when it's pinned to one). */
   private bind(arrowId: string, endpoint: 'start' | 'end', target: EndTarget): void {
-    const { element, gap, anchor, fixed } = target;
-    if (!anchor) this.callbacks.bindArrow(arrowId, endpoint, element.id, gap);
+    const { element, gap, anchor, fixed, track } = target;
+    if (track) {
+      this.callbacks.bindArrow(arrowId, endpoint, element.id, gap, anchor, fixed, track);
+    } else if (!anchor) this.callbacks.bindArrow(arrowId, endpoint, element.id, gap);
     else if (!fixed) this.callbacks.bindArrow(arrowId, endpoint, element.id, gap, anchor);
     else this.callbacks.bindArrow(arrowId, endpoint, element.id, gap, anchor, fixed);
   }
@@ -2452,11 +2461,8 @@ export class InteractionManager {
     this.anchorTarget = null;
     this.hoveredAnchor = null;
     this.hoveredQuickAdd = null;
-    // As settled: pinned where it was shown, though the connector may cross the shape
-    const kept = (target: EndTarget, binding: LinearElement['startBinding']): EndTarget =>
-      binding?.fixed ? { ...target, fixed: true } : target;
-    if (end) this.bind(draft.id, 'end', kept(end, settled.endBinding));
-    if (start) this.bind(draft.id, 'start', kept(start, settled.startBinding));
+    if (end) this.bind(draft.id, 'end', asSettled(end, settled.endBinding));
+    if (start) this.bind(draft.id, 'start', asSettled(start, settled.startBinding));
     this.finishCreation(settled, keepTool);
   }
 
@@ -2944,7 +2950,9 @@ export class InteractionManager {
     const { start, end } = this.draftTargets(draft);
     this.creatingElement = settledConnector(draft, start, end, this.callbacks.getElements());
     const [x, y] = draft.points[draft.points.length - 1];
-    this.showEndTarget(end, { x: draft.x + x, y: draft.y + y }, new Set([draft.id]));
+    const { endBinding } = this.creatingElement as LinearElement;
+    const at = { x: draft.x + x, y: draft.y + y };
+    this.showEndTarget(end && asSettled(end, endBinding), at, new Set([draft.id]));
   }
 
   /**
@@ -2971,7 +2979,7 @@ export class InteractionManager {
       ? settledConnector(moved, target, other, elements)
       : settledConnector(moved, other, target, elements);
     const binding = atStart ? settled.startBinding : settled.endBinding;
-    if (target && binding?.fixed) this.draftEnd = { ...target, fixed: true };
+    if (target) this.draftEnd = asSettled(target, binding);
     this.callbacks.updateElementSilent(arrow.id, {
       points: settled.points,
       startBinding: settled.startBinding,
@@ -2979,7 +2987,7 @@ export class InteractionManager {
       // One the app routes goes on being routed
       ...(original.autoRoute && { routingMode: settled.routingMode, autoRoute: true }),
     } as Partial<LinearElement>);
-    this.showEndTarget(target, pointer, new Set([arrow.id]));
+    this.showEndTarget(this.draftEnd, pointer, new Set([arrow.id]));
   }
 
   /**
@@ -2987,10 +2995,13 @@ export class InteractionManager {
    * dots of the shape it's on or near.
    */
   private showEndTarget(target: EndTarget | null, p: Point, exclude: Set<string>): void {
+    const track = target && trackJoined(target, null);
     this.snapTarget = target && {
       element: target.element,
       pin: target.anchor ? anchoredPoint(target.element, target.anchor, 0) : null,
+      ...(track && { track }),
     };
+    this.anchorNear = p;
     this.anchorTarget =
       target?.element ??
       findNearbyShapeForAnchors(

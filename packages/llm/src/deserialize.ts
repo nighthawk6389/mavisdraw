@@ -1,5 +1,6 @@
 import type { Diagram } from '@mavisdraw/types';
 import type {
+  ConnectorBinding,
   MavisElement,
   RectangleElement,
   PortalElement,
@@ -19,9 +20,11 @@ import {
   markdownWords,
   mergeAreas,
   newGrid,
+  isTable,
   setHeader,
   TABLE,
   textRuns,
+  trackNamed,
   webAddress,
   writtenAreas,
 } from '@mavisdraw/math';
@@ -141,12 +144,11 @@ export function deserializeScene(
       continue;
     }
 
-    // Connection line: - "from" --> "to" or - "from" -->[label] "to"
-    const connMatch = trimmed.match(
-      /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/,
-    );
-    if (connMatch) {
-      ctx.addConnection(connMatch[1], connMatch[3], connMatch[2] ?? null);
+    // Connection line: - "from" --> "to" or - "from" -->[label] "to"; either
+    // can be a row of a table: "Orders" › "customer_id"
+    const connection = readConnection(trimmed);
+    if (connection) {
+      ctx.addConnection(connection);
       continue;
     }
   }
@@ -155,6 +157,27 @@ export function deserializeScene(
 }
 
 // ── Parse Helpers ───────────────────────────────────────────
+
+/** An end of a connection as it's written: a shape's name, and a row's when it's at one of a table. */
+const WRITTEN_END = '"([^"]+)"(?:\\s*[›>]\\s*"([^"]+)")?';
+const CONNECTION = new RegExp(
+  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[([^\\]]*)\\])?\\s*${WRITTEN_END}\\s*$`,
+);
+
+/** A connection as a line of Markdown writes it, or null when it isn't one. */
+export function readConnection(line: string): WrittenConnection | null {
+  const found = CONNECTION.exec(line);
+  if (!found) return null;
+  const [, fromLabel, fromRow, arrow, label, toLabel, toRow] = found;
+  return {
+    fromLabel,
+    toLabel,
+    label: label ?? null,
+    heads: arrow === '<-->' ? 2 : arrow.includes('>') ? 1 : 0,
+    ...(fromRow && { fromRow }),
+    ...(toRow && { toRow }),
+  };
+}
 
 function parseConnectedTo(rest: string): string[] {
   const match = rest.match(/connected to\s+(.+)/);
@@ -233,10 +256,18 @@ interface ParsedPortal {
   link?: string;
 }
 
-interface ParsedConnection {
+interface WrittenConnection {
   fromLabel: string;
   toLabel: string;
   label: string | null;
+  /** How many arrowheads: a line (`---`), an arrow (`-->`) or one both ways (`<-->`). */
+  heads: 0 | 1 | 2;
+  /** The table's row (or column) it's at. */
+  fromRow?: string;
+  toRow?: string;
+}
+
+interface ParsedConnection extends WrittenConnection {
   diagramId: string;
   link?: string;
 }
@@ -348,8 +379,8 @@ class ParseContext {
     if (portal) portal.githubLink = link;
   }
 
-  addConnection(fromLabel: string, toLabel: string, label: string | null): void {
-    const connection = { fromLabel, toLabel, label, diagramId: this.currentDiagramId };
+  addConnection(written: WrittenConnection): void {
+    const connection = { ...written, diagramId: this.currentDiagramId };
     this.connections.push(connection);
     this.last = connection;
   }
@@ -567,6 +598,13 @@ class ParseContext {
       elements.push(portal);
     }
 
+    /** The row of a table that an end is at, when there's one of that name. */
+    const rowAt = (id: string, name: string | undefined): Pick<ConnectorBinding, 'track'> => {
+      const table = name ? elements.find((el) => el.id === id) : undefined;
+      const track = table && isTable(table) && trackNamed(table, name!);
+      return track ? { track } : {};
+    };
+
     // Create connections (arrows)
     for (const c of this.connections) {
       // Written under another level than the one they're both on: there
@@ -583,7 +621,7 @@ class ParseContext {
       const arrow: LinearElement = {
         ...baseProps,
         id: arrowId,
-        type: 'arrow',
+        type: c.heads === 0 ? 'line' : 'arrow',
         diagramId,
         x: 0,
         y: 0,
@@ -593,11 +631,11 @@ class ParseContext {
           [0, 0],
           [100, 0],
         ],
-        startBinding: { elementId: fromId, gap: 5 },
-        endBinding: { elementId: toId, gap: 5 },
+        startBinding: { elementId: fromId, gap: 5, ...rowAt(fromId, c.fromRow) },
+        endBinding: { elementId: toId, gap: 5, ...rowAt(toId, c.toRow) },
         routingMode: 'straight',
-        startArrowhead: 'none',
-        endArrowhead: 'arrow',
+        startArrowhead: c.heads === 2 ? 'arrow' : 'none',
+        endArrowhead: c.heads === 0 ? 'none' : 'arrow',
         ...this.linkOf(c.link),
       };
       elements.push(arrow);

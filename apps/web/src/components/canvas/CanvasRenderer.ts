@@ -27,6 +27,8 @@ import {
   tableLayout,
   tableLines,
   writtenCells,
+  isTable,
+  trackBand,
 } from '@mavisdraw/math';
 import { fitName, frameTitleFont } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
@@ -157,6 +159,8 @@ export interface RenderState {
   portalActiveUsers?: Map<string, number>;
   anchorTarget?: MavisElement | null;
   hoveredAnchor?: AnchorPosition | null;
+  /** Where the pointer was: a table's dots are at the row and column there. */
+  anchorNear?: Point | null;
   /** The shape showing add-next arrows beyond its dots, and the one under the pointer. */
   quickAddTarget?: MavisElement | null;
   hoveredQuickAdd?: AnchorPosition | null;
@@ -461,6 +465,7 @@ export class CanvasRenderer {
         state.remoteSelections,
         state.anchorTarget,
         state.hoveredAnchor,
+        state.anchorNear,
         state.quickAddTarget,
         state.hoveredQuickAdd,
         state.snapTarget,
@@ -922,6 +927,7 @@ export class CanvasRenderer {
         state.anchorTarget,
         state.hoveredAnchor ?? null,
         !!state.dotsOnOutline,
+        state.anchorNear ?? undefined,
       );
     }
     if (state.quickAddTarget && !state.quickAddTarget.isDeleted) {
@@ -2531,10 +2537,11 @@ export class CanvasRenderer {
     element: MavisElement,
     hoveredAnchor: AnchorPosition | null,
     onOutline: boolean,
+    near: Point | undefined,
   ): void {
     const { zoom } = this.viewport.getViewport();
     // Where the hit-test has them (turned with rotated shapes)
-    const anchors = getAnchorDots(element, onOutline ? 0 : ANCHOR_DOT_OFFSET_PX / zoom);
+    const anchors = getAnchorDots(element, onOutline ? 0 : ANCHOR_DOT_OFFSET_PX / zoom, near);
     ctx.save();
     for (const anchor of anchors) {
       const lit = hoveredAnchor === anchor.position;
@@ -2598,6 +2605,18 @@ export class CanvasRenderer {
     }
   }
 
+  /** The row or column of a table that a connector would join, lit. */
+  private renderBand(ctx: CanvasRenderingContext2D, table: MavisElement, band: Bounds): void {
+    ctx.save();
+    const [cx, cy] = [table.x + table.width / 2, table.y + table.height / 2];
+    ctx.translate(cx, cy);
+    ctx.rotate(table.angle ?? 0);
+    ctx.translate(-cx, -cy);
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+    ctx.fillRect(table.x + band.x, table.y + band.y, band.width, band.height);
+    ctx.restore();
+  }
+
   /**
    * The shape a connector's end attaches to, outlined as it's drawn: tinted
    * all over when it attaches to the shape as a whole; a dot on the very
@@ -2605,10 +2624,12 @@ export class CanvasRenderer {
    */
   private renderSnapFeedback(ctx: CanvasRenderingContext2D, target: SnapTarget): void {
     const zoom = this.viewport.getViewport().zoom;
-    const { element, pin } = target;
+    const { element, pin, track } = target;
     ctx.save();
+    const band = track && isTable(element) ? trackBand(element, track) : null;
+    if (band) this.renderBand(ctx, element, band);
     this.traceOutline(ctx, element);
-    if (!pin) {
+    if (!pin && !band) {
       ctx.fillStyle = 'rgba(37, 99, 235, 0.08)';
       ctx.fill();
     }

@@ -329,6 +329,46 @@ test.describe('Tables', () => {
     expect((await words(page))[1]).toEqual(['Ada', 'Payments\nMon\nSearch\nTue', '']);
   });
 
+  test('a connector joins a row, and stays at it as rows come and go', async ({ page }) => {
+    await filled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const t = await table(page);
+    const [, ada] = await middle(page, 1, 0);
+    const [right] = await at(page, t.x + t.width, 0);
+    // Out of the dot beside Ada's row, to nothing in particular
+    await page.mouse.move(right - 20, ada + 5);
+    await drag(page, [right + 14, ada], [right + 180, ada + 90]);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const start = () =>
+      page.evaluate(() => {
+        type Arrow = {
+          type: string;
+          y: number;
+          points: number[][];
+          startBinding: { track?: object };
+        };
+        const arrow = (
+          window as unknown as { __MAVISDRAW__: { getActiveElements: () => Arrow[] } }
+        ).__MAVISDRAW__
+          .getActiveElements()
+          .find((el) => el.type === 'arrow')!;
+        return { y: Math.round(arrow.y + arrow.points[0][1]), track: arrow.startBinding.track };
+      });
+    const adaRow = inOrder(t.rows)[1].id;
+    expect(await start()).toEqual({
+      y: Math.round(ada - (await at(page, 0, 0))[1]),
+      track: { axis: 'row', id: adaRow, along: 0.5 },
+    });
+    // A row above it
+    await page.mouse.click(...(await middle(page, 1, 0)), { button: 'right' });
+    await menuItem(page, 'Insert row above').click();
+    expect((await words(page))[2][0]).toBe('Ada');
+    const now = (await middle(page, 2, 0))[1] - (await at(page, 0, 0))[1];
+    expect((await start()).y).toBe(Math.round(now));
+  });
+
   test('moves as one, resizes with its cells, and never turns', async ({ page }) => {
     await filled(page);
     const before = await table(page);

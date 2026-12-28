@@ -168,8 +168,17 @@ describe('tables in draw.io files', () => {
     expect(cellFill(orders, { row: rows[1].id, column: columns[0].id })).toBe('#ffffff');
     expect(textRuns(writtenCells(orders)[0].text)).toEqual([{ text: 'Orders', bold: true }]);
     const edge = got.find((el) => el.type === 'arrow') as LinearElement;
-    expect(edge.startBinding).toMatchObject({ elementId: orders.id, anchor: [1, 0.8333] });
-    expect(edge.endBinding).toMatchObject({ elementId: customers.id, anchor: [0, 0.5] });
+    expect(edge.startBinding).toEqual({
+      elementId: orders.id,
+      gap: 0,
+      anchor: [1, 0.8333],
+      track: { axis: 'row', id: rows[2].id, along: 0.5 },
+    });
+    expect(edge.endBinding).toMatchObject({
+      elementId: customers.id,
+      anchor: [0, 0.5],
+      track: { axis: 'row', id: tableLayout(customers).rows[1].id },
+    });
     expect(got).toHaveLength(3);
   });
 
@@ -212,6 +221,48 @@ describe('tables in draw.io files', () => {
     expect(exportToMermaid('d', new Map([['d', [merged]]]))).toContain(
       '"Who does what<br>Checkout | <br> | "',
     );
+  });
+
+  it('keep connectors at the rows and columns they’re at, both ways', () => {
+    const at = (id: string, x: number, y: number, end: LinearElement['endBinding']) => ({
+      ...elements[2],
+      id,
+      x,
+      y,
+      endBinding: end,
+    });
+    const spot = (anchor: [number, number], track: object) =>
+      ({ elementId: 't', gap: 0, anchor, track }) as LinearElement['endBinding'];
+    const cells = { ...table.cells, 'y:b': { text: 'Both', to: 'z:b' } };
+    const xml = exportToDrawio(
+      [diagram],
+      new Map([
+        [
+          'd',
+          [
+            elements[0],
+            { ...table, cells },
+            at('row', 0, 0, spot([0, 0.4839], { axis: 'row', id: 'y', along: 0.5 })),
+            at('merged', 0, 0, spot([1, 0.4919], { axis: 'row', id: 'y', along: 0.25 })),
+            at('column', 0, 0, spot([0.7, 0], { axis: 'column', id: 'b', along: 0.5 })),
+          ] as unknown as MavisElement[],
+        ],
+      ]),
+    );
+    const targetOf = (id: string) => new RegExp(`<mxCell id="${id}"[^>]*>`).exec(xml)![0];
+    expect(targetOf('row')).toMatch(/entryX=0;entryY=0.5;.*target="t-y"/);
+    expect(targetOf('merged')).toMatch(/entryX=1;entryY=0.25;.*target="t-y-b"/);
+    expect(targetOf('column')).toMatch(/entryX=0.5;entryY=0;.*target="t-x-b"/);
+
+    const got = importFromDrawio(xml).elements;
+    const { rows, columns } = tableLayout(tableIn(got)!);
+    const ends = got.filter((el) => el.type === 'arrow') as LinearElement[];
+    expect(ends.map((el) => el.endBinding?.track)).toEqual([
+      { axis: 'row', id: rows[1].id, along: 0.5 },
+      { axis: 'row', id: rows[1].id, along: 0.25 },
+      { axis: 'column', id: columns[1].id, along: 0.5 },
+    ]);
+    expect(ends[2].endBinding?.anchor).toEqual([0.7, 0]);
   });
 
   it('leave a flowchart drawn in lanes as shapes', () => {

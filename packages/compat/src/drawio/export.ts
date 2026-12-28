@@ -13,7 +13,7 @@ import type {
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
 import { patternStyles } from './pattern';
-import { tableParts } from './tables';
+import { partAt, tableParts } from './tables';
 
 /**
  * Convert MavisDraw elements to draw.io XML format.
@@ -102,7 +102,7 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
     if (el.type === 'image') continue;
 
     const cellXml =
-      el.type === 'frame' ? frameToMxCell(el, parent) : elementToMxCell(el, boundTextMap, parent);
+      el.type === 'frame' ? frameToMxCell(el, parent) : elementToMxCell(el, boundTextMap, parent, byId);
     if (cellXml) lines.push(withLink(cellXml, el, pages));
   }
 
@@ -144,6 +144,7 @@ function elementToMxCell(
   el: MavisElement,
   boundTextMap: Map<string, TextElement>,
   parent: string,
+  shapes: ReadonlyMap<string, MavisElement>,
 ): string | null {
   switch (el.type) {
     case 'rectangle':
@@ -157,7 +158,7 @@ function elementToMxCell(
       return textToMxCell(el as TextElement, parent);
     case 'line':
     case 'arrow':
-      return linearToMxCell(el as LinearElement, boundTextMap);
+      return linearToMxCell(el as LinearElement, boundTextMap, shapes);
     case 'freedraw':
       return null; // draw.io doesn't support freedraw
     default:
@@ -411,6 +412,7 @@ const OUTLINED = new Set<Arrowhead>(['triangle-outline', 'diamond-outline', 'cir
 function linearToMxCell(
   el: LinearElement,
   boundTextMap: Map<string, TextElement>,
+  shapes: ReadonlyMap<string, MavisElement>,
 ): string {
   const styles = new Map<string, string>();
 
@@ -439,18 +441,21 @@ function linearToMxCell(
     styles.set('startArrow', 'none');
   }
 
-  // The spots its ends are pinned to
-  for (const [end, binding] of [
-    ['exit', el.startBinding],
-    ['entry', el.endBinding],
-  ] as const) {
-    if (!binding?.anchor) continue;
-    styles.set(`${end}X`, String(Math.round(binding.anchor[0] * 10000) / 10000));
-    styles.set(`${end}Y`, String(Math.round(binding.anchor[1] * 10000) / 10000));
-  }
-
-  const sourceId = el.startBinding?.elementId || '';
-  const targetId = el.endBinding?.elementId || '';
+  // What its ends are joined to (a table's row is a cell of its own), and the
+  // spots there they're pinned to
+  const joined = (end: 'exit' | 'entry', binding: LinearElement['startBinding']) => {
+    if (!binding) return '';
+    const table = shapes.get(binding.elementId);
+    const part = table && isTable(table) ? partAt(table, binding) : null;
+    const at = part?.at ?? binding.anchor;
+    if (at) {
+      styles.set(`${end}X`, String(Math.round(at[0] * 10000) / 10000));
+      styles.set(`${end}Y`, String(Math.round(at[1] * 10000) / 10000));
+    }
+    return part?.id ?? binding.elementId;
+  };
+  const sourceId = joined('exit', el.startBinding);
+  const targetId = joined('entry', el.endBinding);
   const sourceAttr = sourceId ? ` source="${sourceId}"` : '';
   const targetAttr = targetId ? ` target="${targetId}"` : '';
 

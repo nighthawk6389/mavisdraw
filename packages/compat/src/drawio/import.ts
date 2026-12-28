@@ -12,6 +12,7 @@ import type {
   TextElement,
   RenderMode,
   PortalElement,
+  TrackBinding,
 } from '@mavisdraw/types';
 import { diagramLink, pointAlongPolyline, webLink } from '@mavisdraw/math';
 import { readLabelHtml } from '../html';
@@ -31,6 +32,7 @@ import { patternOf, quarterTurned } from './pattern';
 import {
   drawioTableLook,
   drawioTables,
+  partCells,
   readDrawioTable,
   spotOnTable,
   type ReadCell,
@@ -265,7 +267,10 @@ function convertDrawioFile(file: DrawioFile): {
     // joined to one of them is joined to it
     const tables = drawioTables(dioDiag.cells);
     const tableOfPart = new Map<string, DrawioCell>();
-    for (const { table, rows } of tables.values()) {
+    const tracks = new Map<string, { row: string; column?: string }>();
+    for (const found of tables.values()) {
+      const { table, rows } = found;
+      for (const [id, at] of partCells(found)) tracks.set(id, at);
       for (const part of rows.flatMap(({ row, cells }) => [row, ...cells])) {
         tableOfPart.set(part.id, table);
         idMap.set(part.id, idMap.get(table.id)!);
@@ -323,7 +328,7 @@ function convertDrawioFile(file: DrawioFile): {
 
       const element = convertCell(cell, newId, diagramId, idMap, byId);
       if (element) {
-        if (cell.edge) pinToTables(element as LinearElement, cell, tableOfPart, byId);
+        if (cell.edge) pinToTables(element as LinearElement, cell, tableOfPart, tracks, byId);
         const link = linkOf(cell.link, i);
         if (link) element.link = link;
         // A container is a frame, unless connectors run to it (they can't to a frame)
@@ -743,11 +748,15 @@ function pinOf(style: Map<string, string>, end: 'exit' | 'entry'): Partial<Conne
   return { gap: 0, anchor: [x, y], ...(isDot(x, y) ? { fixed: true } : {}) };
 }
 
-/** An edge that ends at a row of a table stays at that row, on the side it comes to. */
+/**
+ * An edge that ends at a row of a table is at that row, on the side it comes
+ * to, and follows it; one at the top or bottom of a cell, at its column.
+ */
 function pinToTables(
   connector: LinearElement,
   edge: DrawioCell,
   tableOfPart: ReadonlyMap<string, DrawioCell>,
+  tracks: ReadonlyMap<string, { row: string; column?: string }>,
   cells: ReadonlyMap<string, DrawioCell>,
 ): void {
   const middle = (id: string | undefined) => {
@@ -761,10 +770,19 @@ function pinToTables(
     const part = cells.get(id ?? '');
     const table = tableOfPart.get(id ?? '');
     const binding = connector[end];
-    if (!part || !table || !binding) continue;
+    const at = tracks.get(id ?? '');
+    if (!part || !table || !binding || !at) continue;
     const right = (middle(other) ?? Infinity) >= (middle(table.id) ?? 0);
-    const anchor = spotOnTable(table, part, binding.anchor ?? [right ? 1 : 0, 0.5]);
-    connector[end] = { ...binding, gap: 0, anchor, fixed: true };
+    const [x, y] = binding.anchor ?? [right ? 1 : 0, 0.5];
+    const down = at.column !== undefined && (y === 0 || y === 1) && x > 0 && x < 1;
+    const track: TrackBinding = down
+      ? { axis: 'column', id: at.column!, along: x }
+      : { axis: 'row', id: at.row, along: y };
+    // On the table's own side: there's no way into it
+    const [spotX, spotY] = spotOnTable(table, part, [x, y]);
+    const side = x === 0 || x === 1 ? x : right ? 1 : 0;
+    const anchor: [number, number] = down ? [spotX, y] : [side, spotY];
+    connector[end] = { elementId: binding.elementId, gap: 0, anchor, track };
   }
 }
 

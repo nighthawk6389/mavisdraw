@@ -241,6 +241,8 @@ them (double-click fits a column to its words), the grips to reorder them, and u
 or after them to add more; right-click has the rest, titles along the top or down the side included.
 A cell has its own colour, alignment and text formatting. Copy cells from Excel or Google Sheets and
 paste them into a table, or onto the canvas for a new one. Two people can fill in one table at once.
+Draw a connector to a row or column (`customer_id` in Orders to `id` in Customers) and it stays there as
+rows come, go and move.
 Tables go to and from draw.io and Markdown, and are drawn in every picture and embed.
 
 ### Architecture shapes, patterns and icons

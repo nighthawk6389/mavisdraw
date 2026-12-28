@@ -4112,6 +4112,7 @@ var TABLE = {
   /** More than this many cells is a spreadsheet, not a diagram. */
   maxCells: 2e3
 };
+var isTable = (el) => el?.type === "table";
 var cellKey = (row, column) => `${row}:${column}`;
 var trackField = (axis) => axis === "row" ? "rows" : "columns";
 var finiteOr = (n, fallback) => typeof n === "number" && Number.isFinite(n) ? n : fallback;
@@ -4405,6 +4406,44 @@ function writtenCells(table) {
     const text = said ? cellText(table, { row, column }) : null;
     return text?.text.trim() ? [{ cell: { row, column }, text }] : [];
   }));
+}
+function tableWords(table) {
+  const { rows, columns } = tableLayout(table);
+  return rows.map((r) => columns.map((c) => {
+    const text = table.cells?.[cellKey(r.id, c.id)]?.text;
+    return typeof text === "string" && !isCovered(table, r.id, c.id) ? text : "";
+  }));
+}
+
+// ../math/dist/tableEnds.js
+var acrossRows = (side) => side === "left" || side === "right";
+var isSideOf = (track, side) => acrossRows(side) === (track.axis === "row");
+function endCell(table, track, side) {
+  const { rows, columns } = tableLayout(table);
+  const at = side === "left" || side === "top" ? 0 : -1;
+  return track.axis === "row" ? { row: track.id, column: columns.at(at)?.id ?? "" } : { row: rows.at(at)?.id ?? "", column: track.id };
+}
+function trackAnchor(table, track, side) {
+  const box = cellBox(table, endCell(table, track, side));
+  if (!box)
+    return null;
+  const { width, height } = tableLayout(table);
+  const along = Math.min(1, Math.max(0, track.along));
+  return track.axis === "row" ? [side === "right" ? 1 : 0, (box.y + box.height * along) / height] : [(box.x + box.width * along) / width, side === "bottom" ? 1 : 0];
+}
+var quoted = (words) => words.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+function trackNamed(table, name) {
+  const { rows, columns } = tableLayout(table);
+  const said = tableWords(table).map((row2) => row2.map(quoted));
+  const wanted = quoted(name);
+  if (!wanted)
+    return null;
+  const body = rows.flatMap((row2, r) => row2.header ? [] : [{ id: row2.id, words: said[r] }]);
+  const row = body.find(({ words }) => words[0] === wanted) ?? body.find(({ words }) => words.includes(wanted));
+  if (row)
+    return { axis: "row", id: row.id, along: 0.5 };
+  const column = said[0]?.indexOf(wanted) ?? -1;
+  return column < 0 ? null : { axis: "column", id: columns[column].id, along: 0.5 };
 }
 
 // ../math/dist/links.js
@@ -4709,15 +4748,30 @@ function deserializeScene(markdown, outside) {
       }
       continue;
     }
-    const connMatch = trimmed.match(
-      /^-\s+"([^"]+)"\s+--[->]+(?:\[([^\]]*)\])?\s+"([^"]+)"$/
-    );
-    if (connMatch) {
-      ctx.addConnection(connMatch[1], connMatch[3], connMatch[2] ?? null);
+    const connection = readConnection(trimmed);
+    if (connection) {
+      ctx.addConnection(connection);
       continue;
     }
   }
   return ctx.toScene();
+}
+var WRITTEN_END = '"([^"]+)"(?:\\s*[\u203A>]\\s*"([^"]+)")?';
+var CONNECTION = new RegExp(
+  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[([^\\]]*)\\])?\\s*${WRITTEN_END}\\s*$`
+);
+function readConnection(line2) {
+  const found = CONNECTION.exec(line2);
+  if (!found) return null;
+  const [, fromLabel, fromRow, arrow2, label, toLabel, toRow] = found;
+  return {
+    fromLabel,
+    toLabel,
+    label: label ?? null,
+    heads: arrow2 === "<-->" ? 2 : arrow2.includes(">") ? 1 : 0,
+    ...fromRow && { fromRow },
+    ...toRow && { toRow }
+  };
 }
 function parseConnectedTo(rest) {
   const match = rest.match(/connected to\s+(.+)/);
@@ -4833,8 +4887,8 @@ var ParseContext = class {
     const portal = this.portals.find((p) => p.id === this.lastPortalId);
     if (portal) portal.githubLink = link;
   }
-  addConnection(fromLabel, toLabel, label) {
-    const connection = { fromLabel, toLabel, label, diagramId: this.currentDiagramId };
+  addConnection(written) {
+    const connection = { ...written, diagramId: this.currentDiagramId };
     this.connections.push(connection);
     this.last = connection;
   }
@@ -5022,6 +5076,11 @@ var ParseContext = class {
       };
       elements.push(portal);
     }
+    const rowAt = (id, name) => {
+      const table = name ? elements.find((el) => el.id === id) : void 0;
+      const track = table && isTable(table) && trackNamed(table, name);
+      return track ? { track } : {};
+    };
     for (const c of this.connections) {
       const joins = (names) => !!names?.has(c.fromLabel) && names.has(c.toLabel);
       const diagramId = joins(labelToId.get(c.diagramId)) ? c.diagramId : [...labelToId].find(([, names]) => joins(names))?.[0];
@@ -5032,7 +5091,7 @@ var ParseContext = class {
       const arrow2 = {
         ...baseProps,
         id: arrowId,
-        type: "arrow",
+        type: c.heads === 0 ? "line" : "arrow",
         diagramId,
         x: 0,
         y: 0,
@@ -5042,11 +5101,11 @@ var ParseContext = class {
           [0, 0],
           [100, 0]
         ],
-        startBinding: { elementId: fromId, gap: 5 },
-        endBinding: { elementId: toId, gap: 5 },
+        startBinding: { elementId: fromId, gap: 5, ...rowAt(fromId, c.fromRow) },
+        endBinding: { elementId: toId, gap: 5, ...rowAt(toId, c.toRow) },
         routingMode: "straight",
-        startArrowhead: "none",
-        endArrowhead: "arrow",
+        startArrowhead: c.heads === 2 ? "arrow" : "none",
+        endArrowhead: c.heads === 0 ? "none" : "arrow",
         ...this.linkOf(c.link)
       };
       elements.push(arrow2);
@@ -5111,6 +5170,8 @@ function checkMarkdown(markdown, outside) {
   const links = [];
   const titled = /* @__PURE__ */ new Map();
   const connections = [];
+  const tables = [/* @__PURE__ */ new Map()];
+  const rowEnds = [];
   let section = null;
   const lines = markdown.split("\n");
   lines.forEach((raw, i) => {
@@ -5123,7 +5184,10 @@ function checkMarkdown(markdown, outside) {
       else if (/^connections$/i.test(title)) section = "connections";
       else {
         section = null;
-        if (!/^Architecture:/i.test(title)) levels.push(/* @__PURE__ */ new Map());
+        if (!/^Architecture:/i.test(title)) {
+          levels.push(/* @__PURE__ */ new Map());
+          tables.push(/* @__PURE__ */ new Map());
+        }
         const name = title.replace(/^Architecture:\s*/i, "");
         headings.add(name);
         titled.set(name, [...titled.get(name) ?? [], levels.length - 1]);
@@ -5153,6 +5217,9 @@ function checkMarkdown(markdown, outside) {
       if (type === "table") {
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? "-")) next += 1;
+        const rows = markdownTableAt(lines, next)?.rows ?? [];
+        const words = rows.flat().map((w) => markdownWords(w).text.replace(/\s+/g, " ").trim());
+        tables[levels.length - 1].set(name, new Set(words));
         if (!isMarkdownTableAt(lines, next)) {
           problems.push({
             line: line2,
@@ -5182,8 +5249,12 @@ function checkMarkdown(markdown, outside) {
       const drill = /drills into\s*"([^"]+)"/.exec(rest)?.[1];
       if (drill) drills.push({ title: drill, line: line2 });
     } else if (section === "connections") {
-      const c = /^-\s*"([^"]+)"\s*(?:-->|---|<-->)(?:\[[^\]]*\])?\s*"([^"]+)"/.exec(text);
-      if (c) connections.push({ from: c[1], to: c[2], line: line2, level: levels.length - 1 });
+      const c = readConnection(text);
+      if (!c) return;
+      const level = levels.length - 1;
+      connections.push({ from: c.fromLabel, to: c.toLabel, line: line2, level });
+      if (c.fromRow) rowEnds.push({ table: c.fromLabel, row: c.fromRow, line: line2, level });
+      if (c.toRow) rowEnds.push({ table: c.toLabel, row: c.toRow, line: line2, level });
     }
   });
   for (const c of connections) {
@@ -5204,6 +5275,15 @@ function checkMarkdown(markdown, outside) {
         message: `connection to "${away}", which is on another level (dropped): connect the system it's in, or add "${away}" to this level's Elements too`
       });
     }
+  }
+  for (const { table, row, line: line2, level } of rowEnds) {
+    const at = levels[level].has(table) ? level : levels.findIndex((names) => names.has(table));
+    if (at < 0 || tables[at].get(table)?.has(row)) continue;
+    const why = tables[at].has(table) ? `has no row called "${row}"` : "is not a table";
+    problems.push({
+      line: line2,
+      message: `connection to "${table}" \u203A "${row}": "${table}" ${why} (joined to it as a whole)`
+    });
   }
   for (const d of drills) {
     if (!headings.has(d.title)) {
@@ -5231,22 +5311,39 @@ function checkMarkdown(markdown, outside) {
 var dagreNs = __toESM(require_dagre(), 1);
 
 // ../export/src/rightAngle.ts
+function trackEnd(box, track, facing, other) {
+  if (!track || !box.table) return { side: facing };
+  const before = track.axis === "row" ? other.x + other.width / 2 < box.x + box.width / 2 : other.y + other.height / 2 < box.y + box.height / 2;
+  const [low, high] = track.axis === "row" ? ["left", "right"] : ["top", "bottom"];
+  const side = isSideOf(track, facing) ? facing : before ? low : high;
+  const anchor = trackAnchor(box.table, track, side);
+  return anchor ? { side, anchor } : { side: facing };
+}
 function rightAngleEnds(boxes, connectors) {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
   const sides = connectors.map((c) => {
-    const [fromSide, toSide] = facingSides(byId.get(c.from), byId.get(c.to));
-    return { fromSide, toSide };
+    const from = byId.get(c.from);
+    const to = byId.get(c.to);
+    const [leaving, arriving] = facingSides(from, to);
+    const start = trackEnd(from, c.fromTrack, leaving, to);
+    const end = trackEnd(to, c.toTrack, arriving, from);
+    return {
+      fromSide: start.side,
+      toSide: end.side,
+      ...start.anchor && { startAnchor: start.anchor },
+      ...end.anchor && { endAnchor: end.anchor }
+    };
   });
   const onSide = /* @__PURE__ */ new Map();
   connectors.forEach((c, index) => {
     const from = byId.get(c.from);
     const to = byId.get(c.to);
-    const { fromSide, toSide } = sides[index];
+    const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
     const route = routeElbow(
-      sideMidpoint(from, fromSide),
-      sideMidpoint(to, toSide),
+      startAnchor ? anchorPoint(from, startAnchor, 0) : sideMidpoint(from, fromSide),
+      endAnchor ? anchorPoint(to, endAnchor, 0) : sideMidpoint(to, toSide),
       from,
       to,
       others
@@ -5261,10 +5358,11 @@ function rightAngleEnds(boxes, connectors) {
     };
     const starts = approach(route, fromSide, centre(to));
     const ends = approach([...route].reverse(), toSide, centre(from));
-    for (const [shape2, side, end, toward] of [
-      [from, fromSide, "start", starts],
-      [to, toSide, "end", ends]
+    for (const [shape2, side, end, toward, at] of [
+      [from, fromSide, "start", starts, startAnchor],
+      [to, toSide, "end", ends, endAnchor]
     ]) {
+      if (at) continue;
       const key = `${shape2.id}\0${side}`;
       onSide.set(key, [...onSide.get(key) ?? [], { index, end, toward }]);
     }
@@ -6944,8 +7042,13 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     if (label) Object.assign(label, labelBox(n));
   }
   const ends = rightAngleEnds(
-    nodes,
-    arrows.map((a) => ({ from: a.startBinding.elementId, to: a.endBinding.elementId }))
+    nodes.map((n) => isTable(n) ? { ...boxOf(n), table: n } : n),
+    arrows.map((a) => ({
+      from: a.startBinding.elementId,
+      to: a.endBinding.elementId,
+      fromTrack: a.startBinding.track,
+      toTrack: a.endBinding.track
+    }))
   );
   const paths = arrows.map((a, i) => {
     const from = byId.get(a.startBinding.elementId);
@@ -6953,8 +7056,8 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     const { fromSide, toSide, startAnchor, endAnchor } = ends[i];
     const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
-    a.startBinding = bindingAt(from.id, startAnchor);
-    a.endBinding = bindingAt(to.id, endAnchor);
+    a.startBinding = bindingAt(from.id, startAnchor, a.startBinding.track);
+    a.endBinding = bindingAt(to.id, endAnchor, a.endBinding.track);
     const others = nodes.filter((n) => n.id !== from.id && n.id !== to.id);
     return routeElbow(start, end, from, to, others).map(([x, y]) => ({ x, y }));
   });
@@ -6978,10 +7081,12 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin) {
     }
   });
 }
-var bindingAt = (elementId, anchor) => ({
+var boxOf = ({ id, x, y, width, height }) => ({ id, x, y, width, height });
+var bindingAt = (elementId, anchor, track) => ({
   elementId,
   gap: END_GAP,
-  ...anchor ? { anchor } : {}
+  ...anchor ? { anchor } : {},
+  ...anchor && track ? { track } : {}
 });
 function crossingsOf(arrows) {
   const paths = arrows.map((a) => a.points.map(([x, y]) => ({ x: a.x + x, y: a.y + y })));
