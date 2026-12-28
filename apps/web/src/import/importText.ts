@@ -10,6 +10,7 @@ import {
   syncBoundElements,
 } from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
+import { undoAction } from '../editor/undoAction';
 import { registerNewDiagram } from '../services/diagramSync';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
@@ -172,10 +173,7 @@ function importCells(cells: PastedCell[][], at?: Point): boolean {
   useSelectionStore.getState().select(table.id);
   getCanvasController()?.invalidate();
   if (!at) getCanvasController()?.zoomToSelection();
-  toast(`Imported a table of ${cells.length} rows`, 'success', {
-    label: 'Undo',
-    run: () => useElementsStore.getState().undo(),
-  });
+  toast(`Imported a table of ${cells.length} rows`, 'success', undoAction());
   return true;
 }
 
@@ -320,7 +318,7 @@ export async function importScene(
       `Imported ${shapes} shape${shapes === 1 ? '' : 's'}` +
         (levels > 0 ? ` and ${levels} nested diagram${levels === 1 ? '' : 's'}` : ''),
       'success',
-      { label: 'Undo', run: () => useElementsStore.getState().undo() },
+      undoAction(),
     );
     return true;
   } catch (err) {

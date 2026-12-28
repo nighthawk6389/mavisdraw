@@ -1,7 +1,7 @@
 import type { Point } from '@mavisdraw/types';
 import { registerTextPasteHandler } from '../hooks/useClipboard';
 import { toast } from '../stores/toastStore';
-import { useElementsStore } from '../stores/elementsStore';
+import { undoAction } from '../editor/undoAction';
 import { getCanvasController } from '../components/canvas/canvasController';
 
 /** Cheap check (no parser loaded) for Mermaid flowchart text. */
@@ -30,7 +30,7 @@ export async function importMermaidText(text: string, at: Point): Promise<boolea
         ? `Imported ${plural(shapes, 'shape')} and ${plural(nested, 'nested diagram')} from Mermaid`
         : `Imported ${plural(shapes, 'shape')} from Mermaid`,
       'success',
-      { label: 'Undo', run: () => useElementsStore.getState().undo() },
+      undoAction(),
     );
     return true;
   } catch (err) {

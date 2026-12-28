@@ -3,6 +3,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useElementsStore } from '../../stores/elementsStore';
 import { toast } from '../../stores/toastStore';
+import { undoAction } from '../../editor/undoAction';
 import { findTemplate, TEMPLATES } from '../../templates/templates';
 import { activeDiagramIsEmpty, insertTemplate } from '../../templates/startup';
 import TemplateCards from './TemplateCards';
@@ -49,7 +50,7 @@ export default function TemplateDialog() {
       toast(
         `Added “${template.name}” (${result.diagrams} nested ${result.diagrams === 1 ? 'diagram' : 'diagrams'})`,
         'success',
-        { label: 'Undo', run: () => useElementsStore.getState().undo() },
+        undoAction(),
       );
       close();
     } catch (err) {
