@@ -317,7 +317,14 @@ export function computeElbowPoints(
     elbowLane(element, start, end, startShape, endShape),
     label,
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
-  elbowRoutes.set(element, { map: elementsMap, start: startShape, end: endShape, label, near, points });
+  elbowRoutes.set(element, {
+    map: elementsMap,
+    start: startShape,
+    end: endShape,
+    label,
+    near,
+    points,
+  });
   return points;
 }
 

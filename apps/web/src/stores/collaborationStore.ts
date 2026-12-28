@@ -15,6 +15,7 @@ import { refreshDiagramList } from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
 import { useNotificationStore } from './notificationStore';
 import type { CellSelection } from './cellStore';
+import { putBackInCells } from './cellShapes';
 import { fitTable } from '../utils/tableFit';
 
 /** True while remote changes are being written into the store (no echo back). */
@@ -615,11 +616,15 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
     elementsMap.observeDeep((events, transaction) => {
       if (transaction.local) return;
       const changed = new Set<string>();
+      /** Tables whose rows or columns changed. */
+      const relaid = new Set<string>();
       for (const event of events) {
+        const [id, field] = event.path;
         if (event.target === elementsMap) {
           event.changes.keys.forEach((_change, key) => changed.add(key));
-        } else if (typeof event.path[0] === 'string') {
-          changed.add(event.path[0]);
+        } else if (typeof id === 'string') {
+          changed.add(id);
+          if (field === 'rows' || field === 'columns') relaid.add(id);
         }
       }
       if (changed.size === 0) return;
@@ -638,6 +643,10 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       // version per element, so an unsaved local edit (one brought back from
       // the offline journal) isn't overwritten by the older copy it replaces
       if (!initialSyncDone) return;
+      const before = useElementsStore.getState().elements;
+      /** Those we changed too, before we had this: they don't know of ours. */
+      const together: string[] = [];
+      const grown: { id: string; changes: Partial<MavisElement> }[] = [];
       applyingRemote = true;
       try {
         applyRemoteChanges(() =>
@@ -651,14 +660,30 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
               }
               // What we did to it and haven't sent yet stays, where they didn't
               const merged = withOwnChanges(element, pending.get(id), next.get(id));
+              if (!isTable(merged)) {
+                next.set(id, merged);
+                continue;
+              }
               // (Two people's words in one row: as high as the longer)
-              next.set(id, isTable(merged) ? fitTable(merged, { growOnly: true }) : merged);
+              const fitted = fitTable(merged, { growOnly: true });
+              next.set(id, fitted);
+              const had = state.elements.get(id);
+              if (!had || element.version > had.version) continue;
+              if (relaid.has(id)) together.push(id);
+              if (fitted.rows !== merged.rows) grown.push({ id, changes: { rows: fitted.rows } });
             }
             return { elements: next };
           }),
         );
       } finally {
         applyingRemote = false;
+      }
+      // Both of ours is what's sent from here on, with what's in the cells in
+      // its place (not a step of ours to undo)
+      const now = useElementsStore.getState().elements;
+      const fixes = [...grown, ...together.flatMap((id) => putBackInCells(before, now, id))];
+      if (fixes.length > 0) {
+        applyRemoteChanges(() => useElementsStore.getState().updateElementsSilent(fixes));
       }
     });
 

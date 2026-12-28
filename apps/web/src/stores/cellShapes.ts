@@ -60,6 +60,39 @@ export function withFittedTables(elements: MavisElement[]): MavisElement[] {
 }
 
 /**
+ * What's to put right after a change to a table's rows or columns came in on
+ * top of one we made at the same moment (`before`: as we had it, `now`: with
+ * theirs). Each of us moved what's in the cells for our own change only, and
+ * one of those places won: two rows added above a note, and it's one down.
+ * It goes as far from the corner of its cell as it was, which everyone who
+ * works it out agrees on.
+ */
+export function putBackInCells(
+  before: Elements,
+  now: Elements,
+  tableId: string,
+): { id: string; changes: Partial<MavisElement> }[] {
+  const [was, is] = [before.get(tableId), now.get(tableId)];
+  if (!isTable(was) || !isTable(is) || was.isDeleted || is.isDeleted) return [];
+  const shapes = shapesInCells(was, before.values());
+  const moves = movesInCells(was, is, shapes, before.values());
+  const inside = new Set([
+    ...shapes.flatMap(({ elements }) => elements.map(({ id }) => id)),
+    ...moves.keys(),
+  ]);
+  return Array.from(inside).flatMap((id) => {
+    const [from, el] = [before.get(id)!, now.get(id)];
+    if (!el || el.isDeleted || el.isLocked) return [];
+    // (A label goes with its shape)
+    if (el.type === 'text' && el.containerId) return [];
+    const { dx, dy } = moves.get(id) ?? { dx: 0, dy: 0 };
+    const [x, y] = [from.x + dx, from.y + dy];
+    if (Math.abs(el.x - x) < 0.5 && Math.abs(el.y - y) < 0.5) return [];
+    return [{ id, changes: { x, y } }];
+  });
+}
+
+/**
  * Changes elements one by one, and takes the shapes in a table's cells
  * along as its rows and columns move: a row added above a note moves the
  * note down with the row it's in, as one undo step with it.
