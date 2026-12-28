@@ -291,6 +291,14 @@ canvas:focus-visible {
   [data-tip-align='end']:focus-visible::after {
     @apply translate-x-0;
   }
+  /* At the left edge: its left edges lined up */
+  [data-tip-align='start']::after {
+    @apply left-0 translate-x-0;
+  }
+  [data-tip-align='start']:hover::after,
+  [data-tip-align='start']:focus-visible::after {
+    @apply translate-x-0;
+  }
   [data-tip][aria-expanded='true']::after {
     @apply hidden;
   }

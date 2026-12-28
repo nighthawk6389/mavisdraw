@@ -42,14 +42,17 @@ const BUTTONS: { format: Format; label: string; keys: string; icon: LucideIcon }
 export function FormatButtons({
   value,
   onPick,
+  inPanel = false,
 }: {
   value: Record<TextMark, boolean> & { list: ListKind | null };
   onPick: (format: Format) => void;
+  /** All in the width of a panel, names on hover included (it would scroll sideways). */
+  inPanel?: boolean;
 }) {
   const on = (format: Format) => (isTextMark(format) ? value[format] : value.list === format);
   return (
     <div role="group" aria-label="Text format" className="flex items-center gap-0.5">
-      {BUTTONS.map(({ format, label, keys, icon }) => (
+      {BUTTONS.map(({ format, label, keys, icon }, i) => (
         <IconButton
           key={format}
           label={label}
@@ -58,6 +61,8 @@ export function FormatButtons({
           tipSide="top"
           pressed={on(format)}
           onClick={() => onPick(format)}
+          className={inPanel ? '!size-7' : ''}
+          data-tip-align={inPanel ? (i < 2 ? 'start' : i > 4 ? 'end' : undefined) : undefined}
         />
       ))}
     </div>

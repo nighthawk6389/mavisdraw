@@ -819,6 +819,7 @@ export default function StylePanel({
           {!preview && writtenTexts.length > 0 && (
             <Section label="Format">
               <FormatButtons
+                inPanel
                 value={commonFormat(writtenTexts)}
                 onPick={(format) => formatTexts(format, writtenTexts)}
               />
