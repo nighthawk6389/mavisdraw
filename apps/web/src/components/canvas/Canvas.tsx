@@ -117,6 +117,7 @@ import { keptInDark } from '../../editor/darkCanvas';
 import CanvasAnnouncer from './CanvasAnnouncer';
 import TextFormatBar from '../toolbar/TextFormatBar';
 import { RichTextField } from '../../editor/richTextField';
+import { readableBox } from '../../editor/pastedText';
 import { fittedText, isBlank, isNameText, writtenChange } from '../../editor/textFormat';
 import { openTable, pickCell, pickedBoxes, pickedCells, pickedIn, showCell } from '../../editor/cells';
 import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
@@ -1647,6 +1648,18 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const ofName = parseNameTextId(elementId) !== null;
     const field = new RichTextField(editor, {
       onChange: streamTextEdit,
+      // A paragraph pasted in free text wraps, rather than run off the screen
+      onPaste: () => {
+        const text = labelNow();
+        const renderer = rendererRef.current;
+        if (!text || text.containerId || text.autoResize === false || !renderer) return;
+        const width = containerRef.current?.clientWidth ?? window.innerWidth;
+        const box = readableBox(
+          { ...text, ...field.value() },
+          width / renderer.getViewport().getViewport().zoom,
+        );
+        if (box) useElementsStore.getState().updateElementSilent(text.id, box);
+      },
       ink: (color, role) => {
         const on = labelNow()?.containerId;
         const paper = !!on && isNote(useElementsStore.getState().elements.get(on));

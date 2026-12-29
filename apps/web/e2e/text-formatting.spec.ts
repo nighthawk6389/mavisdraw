@@ -606,3 +606,45 @@ test.describe('a text box drawn to a width', () => {
     expect(Math.round((await label(page))!.width)).toBe(160);
   });
 });
+
+test('a paragraph pasted wraps where it can be read, on the canvas or in a text just started', async ({
+  page,
+}) => {
+  await mockAuthAndOpenEditor(page);
+  const PARAGRAPH = 'Orders are written to the ledger once a payment has cleared, never before. '
+    .repeat(3)
+    .trim();
+  const paste = (into: 'canvas' | 'editor') =>
+    page.evaluate(
+      ([text, where]) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        (where === 'editor' ? document.activeElement! : document.body).dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+      },
+      [PARAGRAPH, into] as const,
+    );
+
+  await paste('canvas');
+  const pasted = await label(page);
+  expect(pasted).toMatchObject({ text: PARAGRAPH, autoResize: false, width: 600 });
+  expect(pasted!.height).toBeGreaterThanOrEqual(75);
+  await page.keyboard.press('Delete');
+
+  // Started with a double-click, then pasted into
+  const canvas = page.locator('canvas').last();
+  await canvas.dblclick({ position: { x: 400, y: 300 } });
+  await page.keyboard.type('Rule: ');
+  await paste('editor');
+  const editor = page.locator('[contenteditable="true"]');
+  await expect.poll(async () => (await editor.boundingBox())!.width).toBeLessThanOrEqual(601);
+  await page.keyboard.press('Escape');
+  const typed = await label(page);
+  expect(typed).toMatchObject({ text: `Rule: ${PARAGRAPH}`, autoResize: false, width: 600 });
+  expect(typed!.height).toBeGreaterThanOrEqual(75);
+
+  // One undo takes all of it away
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => label(page)).toBeUndefined();
+});

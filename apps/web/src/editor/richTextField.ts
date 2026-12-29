@@ -50,6 +50,8 @@ export interface FieldFormat extends TextFormat {
 export interface FieldOptions {
   /** The text changed. */
   onChange: () => void;
+  /** Words were pasted (after `onChange`). */
+  onPaste?: () => void;
   /**
    * Where the lines of a list go: how far in its words start, and how far
    * its marker hangs out of that, in pixels; null for a line in no list.
@@ -512,6 +514,7 @@ export class RichTextField {
     }
     if (runs && text) {
       this.replaceSelection(this.fitting(textRuns({ text, runs })));
+      this.options.onPaste?.();
       return;
     }
     const read = pastedText(text, e.clipboardData?.getData('text/html') ?? '');
@@ -521,6 +524,7 @@ export class RichTextField {
       const words = this.fitting(textRuns(read));
       this.replaceSelection(read.runs ? words : plainText(words));
     } else this.replaceSelection(read.text);
+    this.options.onPaste?.();
   }
 
   /** Words to paste as they can be here: as many as there's room for in a name. */

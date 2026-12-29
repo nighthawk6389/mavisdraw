@@ -7,13 +7,12 @@ import {
   pasteInternal,
   pasteInPlace,
 } from '../editor/actions';
-import { pastedText } from '../editor/pastedText';
+import { pastedText, pastedTextBox } from '../editor/pastedText';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { insertImageFile } from '../utils/imageInsert';
-import { measureText } from '../utils/fonts';
 import { canEdit } from '../stores/permissionStore';
 import { pasteCells, tableOf } from '../editor/cellPaste';
 import { pickedCells } from '../editor/cells';
@@ -61,18 +60,18 @@ function pasteText(text: string, html = ''): void {
   // Default: drop the text on the canvas as a text element
   const diagramId = useDiagramStore.getState().activeDiagramId;
   const base = store.createElement('text', diagramId, at.x, at.y, 200, 30) as TextElement;
-  const read = pastedText(text, html);
-  const size = measureText(read.text, base.fontSize, base.fontFamily, base.lineHeight, read.runs);
-  const el: TextElement = {
-    ...base,
-    ...read,
-    x: at.x - size.width / 2,
-    y: at.y - size.height / 2,
-    width: Math.max(20, size.width + 10),
-    height: Math.max(base.fontSize * base.lineHeight, size.height),
-  };
+  const words = { ...base, ...pastedText(text, html) };
+  const zoom = getCanvasController()?.getViewport?.().zoom ?? 1;
+  const view = { width: window.innerWidth / zoom, height: window.innerHeight / zoom };
+  const el: TextElement = { ...words, ...pastedTextBox(words, at, view) };
   store.addElement(el);
   useSelectionStore.getState().select(el.id);
+  // Pasted near an edge, a paragraph may run off it: its start is in view
+  if (el.autoResize === false) {
+    const { x, y, width, height } = el;
+    const box = { x, y, width, height: Math.min(height, view.height / 2) };
+    getCanvasController()?.panInto?.(box);
+  }
 }
 
 // Browsers that don't dispatch clipboard events on non-editable targets
