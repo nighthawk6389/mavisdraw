@@ -80,6 +80,16 @@ body {
 }
 
 /*
+ * Words on the canvas are measured, exported and shared in their font as it
+ * comes: the page's own letter shapes (and widths) stay out of them.
+ */
+canvas,
+.mavis-canvas-editor {
+  font-feature-settings: normal;
+  text-rendering: auto;
+}
+
+/*
  * The canvas in the dark theme: drawn as stored (the colours people chose)
  * and inverted for display, the way Excalidraw does it, so a black stroke
  * reads as white on a dark board. Images are inverted back when drawn
