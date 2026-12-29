@@ -100,9 +100,11 @@ test.describe('Offline', () => {
     // not 30 seconds later when the socket would give up
     await context.setOffline(true);
     await expect.poll(status, { timeout: 2_000 }).toBe('disconnected');
+    const saveFailed = page.waitForEvent('requestfailed', (r) => r.method() === 'PUT');
     await page.keyboard.press('r');
     await dragOnCanvas(page, { x: 150, y: 150 }, { x: 300, y: 250 });
     await expect(page.getByTestId('offline-indicator')).toContainText('kept on this device');
+    await saveFailed;
     // Back: live again without a reload, and the edit reaches the server
     await context.setOffline(false);
     await isConnected(page);
@@ -116,6 +118,9 @@ test.describe('Offline', () => {
         { timeout: 15_000 },
       )
       .toBe(1);
+    // …and nothing keeps saying it isn't saved
+    await expect(page.getByTestId('offline-indicator')).toHaveCount(0);
+    await expect(page.getByText('Save failed')).toHaveCount(0);
   });
 
   test('edits made offline survive closing the tab, and save once back online', async ({

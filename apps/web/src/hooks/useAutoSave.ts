@@ -9,7 +9,7 @@ import {
 } from '../services/saveTracker';
 import { toast } from '../stores/toastStore';
 import { acknowledge } from '../services/offlineJournal';
-import { isLiveSynced } from '../stores/collaborationStore';
+import { isLiveSynced, useCollaborationStore } from '../stores/collaborationStore';
 import { useElementsStore, applyRemoteChanges } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useAuthStore } from '../stores/authStore';
@@ -19,6 +19,21 @@ import { ensureDiagramOnServer } from '../services/diagramSync';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const DEBOUNCE_MS = 1500;
+
+/** How long after a failed save to try again by itself, longer each time. */
+const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
+
+/**
+ * After the network is back, how long the live room gets to rejoin (it then
+ * sends the edits itself) before they're saved the other way.
+ */
+const REJOIN_MS = 3_000;
+
+/** Worth trying again unasked: a dropped connection or a busy server, not a refusal. */
+function mayPassLater(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.statusCode >= 500 || err.statusCode === 408 || err.statusCode === 429;
+}
 
 /** Save one diagram (exported for tests). */
 export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): Promise<void> {
@@ -175,6 +190,20 @@ export function useAutoSave(activeDiagramId: string | null) {
   const savingRef = useRef<Promise<void> | null>(null);
   const againRef = useRef(false);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Failed saves in a row. */
+  const failuresRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const showSaved = useCallback(() => {
+    failuresRef.current = 0;
+    if (retryRef.current) clearTimeout(retryRef.current);
+    setSaveStatus('saved');
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => {
+      if (statusRef.current === 'saved') setSaveStatus('idle');
+    }, 3000);
+  }, [setSaveStatus]);
 
   const saveDirty = useCallback(async (): Promise<void> => {
     if (!useAuthStore.getState().isAuthenticated) return;
@@ -190,32 +219,41 @@ export function useAutoSave(activeDiagramId: string | null) {
           useElementsStore.getState().elements,
           useDiagramStore.getState().diagrams,
         );
-        if (dirty.length === 0) return;
+        if (dirty.length === 0) {
+          // What couldn't be saved has got there since (or was undone)
+          if (statusRef.current === 'error' || statusRef.current === 'saving') showSaved();
+          return;
+        }
 
-        setSaveStatus('saving');
+        // (Trying again unasked doesn't blink: it stays "not saved" until it is)
+        if (statusRef.current !== 'error') setSaveStatus('saving');
         // Parents before children so server-side parent checks pass. Each
         // diagram on its own: one that can't be saved (too large, gone, no
         // longer ours) mustn't keep every other level's edits from saving
         dirty.sort((a, b) => depth(a.diagram) - depth(b.diagram));
         let failed = false;
+        let worthRetrying = false;
         for (const { diagram, elements: els } of dirty) {
           try {
             await saveDiagram(diagram, els);
           } catch (err) {
             console.error(`Auto-save of diagram ${diagram.id} failed:`, err);
             failed = true;
+            worthRetrying ||= mayPassLater(err);
           }
         }
         if (failed) {
           // Shown until a later save gets everything through
           setSaveStatus('error');
+          if (retryRef.current) clearTimeout(retryRef.current);
+          // (Offline, it waits for the network instead: see below)
+          if (worthRetrying && navigator.onLine && mountedRef.current) {
+            const after = RETRY_MS[Math.min(failuresRef.current++, RETRY_MS.length - 1)];
+            retryRef.current = setTimeout(() => void saveDirty(), after);
+          }
           return;
         }
-        setSaveStatus('saved');
-        if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-        statusTimerRef.current = setTimeout(() => {
-          if (statusRef.current === 'saved') setSaveStatus('idle');
-        }, 3000);
+        showSaved();
       } while (againRef.current);
     };
 
@@ -223,7 +261,31 @@ export function useAutoSave(activeDiagramId: string | null) {
       savingRef.current = null;
     });
     return savingRef.current;
-  }, [setSaveStatus]);
+  }, [setSaveStatus, showSaved]);
+
+  // A save that failed is tried again once something could have changed: the
+  // network is back, or the live room is (it sends the edits itself). Without
+  // this, "Save failed" stayed up over work the server already had
+  useEffect(() => {
+    mountedRef.current = true;
+    const cameBack = () => {
+      if (statusRef.current !== 'error') return;
+      if (retryRef.current) clearTimeout(retryRef.current);
+      failuresRef.current = 0;
+      retryRef.current = setTimeout(() => void saveDirty(), REJOIN_MS);
+    };
+    const unsubscribe = useCollaborationStore.subscribe((state, prev) => {
+      if (!state.syncedDiagramId || state.syncedDiagramId === prev.syncedDiagramId) return;
+      if (statusRef.current === 'error') void saveDirty();
+    });
+    window.addEventListener('online', cameBack);
+    return () => {
+      mountedRef.current = false;
+      unsubscribe();
+      window.removeEventListener('online', cameBack);
+      if (retryRef.current) clearTimeout(retryRef.current);
+    };
+  }, [saveDirty]);
 
   // Let other code (version snapshots) save pending edits immediately
   useEffect(() => {
@@ -284,13 +346,15 @@ export function useAutoSave(activeDiagramId: string | null) {
 
   const manualSave = useCallback(async () => {
     if (!activeDiagramId || !isAuthenticated) return;
+    // (Asked for: show that it's trying)
+    if (statusRef.current === 'error') setSaveStatus('saving');
     await saveDirty();
     try {
       await apiSaveDiagram(activeDiagramId, 'manual');
     } catch (err) {
       console.error('Manual save snapshot failed:', err);
     }
-  }, [activeDiagramId, isAuthenticated, saveDirty]);
+  }, [activeDiagramId, isAuthenticated, saveDirty, setSaveStatus]);
 
   return { saveStatus, manualSave, saveNow: saveDirty };
 }

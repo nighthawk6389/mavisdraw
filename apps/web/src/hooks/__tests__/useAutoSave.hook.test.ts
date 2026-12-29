@@ -241,6 +241,113 @@ describe('useAutoSave', () => {
     expect(hook.saveStatus).toBe('saved');
   });
 
+  it('tries a failed save again by itself, less often each time, without blinking', async () => {
+    updateDiagram.mockRejectedValue(new TypeError('Failed to fetch'));
+    await mount();
+    const seen: string[] = [];
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('error');
+    for (const [ms, calls] of [
+      [4999, 1],
+      [1, 2],
+      [14_999, 2],
+      [1, 3],
+      [30_000, 4],
+      [60_000, 5],
+      [60_000, 6],
+    ]) {
+      await wait(ms);
+      seen.push(hook.saveStatus);
+      expect(updateDiagram).toHaveBeenCalledTimes(calls);
+    }
+    expect(new Set(seen)).toEqual(new Set(['error']));
+
+    updateDiagram.mockImplementation(async (_id, body) => ({
+      diagram: { elements: (body as SaveBody).elements ?? [] } as never,
+      conflicts: [],
+    }));
+    await wait(60_000);
+    expect(updateDiagram).toHaveBeenCalledTimes(7);
+    await wait(60_000);
+    expect(updateDiagram).toHaveBeenCalledTimes(7);
+    expect(hook.saveStatus).toBe('idle');
+  });
+
+  it('a save the server refuses isn’t repeated until something changes', async () => {
+    updateDiagram.mockRejectedValue(new api.ApiError('Request body is too large', 413));
+    await mount();
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('error');
+    await wait(120_000);
+    expect(updateDiagram).toHaveBeenCalledTimes(1);
+  });
+
+  it('offline: waits for the network, and "Save failed" goes once the live room has it', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    updateDiagram.mockRejectedValue(new TypeError('Failed to fetch'));
+    await mount();
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('error');
+    await wait(120_000);
+    expect(updateDiagram).toHaveBeenCalledTimes(1);
+
+    // Back online, and the live room rejoins before the wait for it is over
+    online.mockReturnValue(true);
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await wait(200);
+    await act(async () =>
+      useCollaborationStore.setState({
+        connectionStatus: 'connected',
+        syncedDiagramId: ROOT,
+        provider: { isAuthenticated: true } as never,
+      }),
+    );
+    await wait(0);
+    expect(hook.saveStatus).toBe('saved');
+    await wait(10_000);
+    expect(hook.saveStatus).toBe('idle');
+    // The room sent the shape; nothing went the other way too
+    expect(updateDiagram).toHaveBeenCalledTimes(1);
+  });
+
+  it('offline with no live room to rejoin: saves once the network is back', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    updateDiagram.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await mount();
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('error');
+    online.mockReturnValue(true);
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await wait(3000);
+    expect(updateDiagram).toHaveBeenCalledTimes(2);
+    expect(hook.saveStatus).toBe('saved');
+  });
+
+  it('Retry shows that it’s trying', async () => {
+    updateDiagram.mockRejectedValueOnce(new api.ApiError('Request body is too large', 413));
+    await mount();
+    await setElements([box('a', 1)]);
+    await wait(1500);
+    expect(hook.saveStatus).toBe('error');
+    let finish!: () => void;
+    updateDiagram.mockImplementationOnce(
+      (_id, body) =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ diagram: { elements: (body as SaveBody).elements } as never, conflicts: [] });
+        }),
+    );
+    await act(async () => void hook.manualSave());
+    expect(hook.saveStatus).toBe('saving');
+    await act(async () => finish());
+    await wait(0);
+    expect(hook.saveStatus).toBe('saved');
+  });
+
   it('a diagram that can’t be saved doesn’t keep the other levels from saving', async () => {
     const child = diagram(CHILD, { parentDiagramId: ROOT });
     useDiagramStore.setState({
