@@ -23,6 +23,7 @@ import {
   LINK_BADGE,
   compareFrames,
   elbowLabelPoint,
+  labelBackdrop,
   elbowLane,
   labelWidth,
   formatOf,
@@ -957,8 +958,19 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
     stored: safeColor(label.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, label.fontFamily),
   };
+  // (Its own line running along its edge is hidden too, as in the editor)
+  const back = labelBackdrop(
+    { x: mx - width / 2 - 6, y: my - height / 2 - 2, width: width + 12, height: height + 4 },
+    connector.routingMode === 'curved'
+      ? []
+      : routeOf(connector, ctx).map(([x, y]) => [
+          num(connector.x) + num(x),
+          num(connector.y) + num(y),
+        ]),
+    num(connector.strokeWidth),
+  );
   return (
-    `<rect x="${num(mx - width / 2 - 6)}" y="${num(my - height / 2 - 2)}" width="${num(width + 12)}" height="${num(height + 4)}" rx="4" fill="${ctx.pal.background}" />` +
+    `<rect x="${num(back.x)}" y="${num(back.y)}" width="${num(back.width)}" height="${num(back.height)}" rx="4" fill="${ctx.pal.background}" />` +
     written(laid, place, ink, ctx)
   );
 }

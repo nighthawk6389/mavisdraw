@@ -4,7 +4,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useRepoStore } from '../repo/repoStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
-import { toast } from '../stores/toastStore';
+import { toast, useToastStore } from '../stores/toastStore';
 import { findTemplate, type Template } from './templates';
 
 /**
@@ -92,6 +92,12 @@ export async function insertTemplate(
   return result;
 }
 
+/** How to open a nested system, in words that fit what's in the person's hand. */
+function lookInside(): string {
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  return `${touch ? 'Double-tap' : 'Double-click'} a box with a › in its corner to look inside.`;
+}
+
 export async function runStartupAction(action: StartupAction): Promise<void> {
   if (action.kind === 'map-repo') {
     useRepoStore.getState().setDialogOpen(true);
@@ -102,12 +108,24 @@ export async function runStartupAction(action: StartupAction): Promise<void> {
   try {
     const result = await insertTemplate(action.template, { x: 0, y: 0 }, { select: false });
     const levels = result.diagrams;
-    toast(
-      `Started from “${action.template.name}”${levels > 0 ? ` — double-click a box marked ↗ to look inside (${levels} nested ${levels === 1 ? 'diagram' : 'diagrams'})` : ''}`,
-      'success',
-      undefined,
-      10_000,
-    );
+    const hint = useToastStore
+      .getState()
+      .show(
+        `Started from “${action.template.name}”${levels > 0 ? `. ${lookInside()}` : ''}`,
+        'success',
+        undefined,
+        10_000,
+      );
+    // Once they've looked inside, it has done its work
+    const from = useDiagramStore.getState().activeDiagramId;
+    const stop = useDiagramStore.subscribe((s) => {
+      if (s.activeDiagramId !== from) done();
+    });
+    const done = () => {
+      stop();
+      useToastStore.getState().dismiss(hint);
+    };
+    setTimeout(done, 10_000);
   } catch (err) {
     toast(`Couldn't start from the template: ${err instanceof Error ? err.message : err}`, 'error');
   }

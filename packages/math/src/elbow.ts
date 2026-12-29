@@ -812,6 +812,42 @@ export function elbowLabelPoint(
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
+/** A line this near a label's edge reads as underlining it. */
+const GRAZE = 5;
+
+/**
+ * What a connector's label hides of its line, so the line doesn't cross the
+ * words: `box` (the label and its padding), grown over the stretches of its
+ * own route that run along an edge of it. On a small step of an elbow the
+ * line before and after would otherwise show as slivers above and below the
+ * words. `route` is where the line is drawn, in the box's coordinates.
+ */
+export function labelBackdrop(
+  box: ElbowBox,
+  route: readonly [number, number][],
+  strokeWidth: number,
+): ElbowBox {
+  const half = strokeWidth / 2;
+  let [left, top] = [box.x, box.y];
+  let [right, bottom] = [box.x + box.width, box.y + box.height];
+  for (let i = 1; i < route.length; i++) {
+    const [ax, ay] = route[i - 1];
+    const [bx, by] = route[i];
+    if (Math.abs(ay - by) < 0.5) {
+      if (Math.max(ax, bx) <= box.x || Math.min(ax, bx) >= box.x + box.width) continue;
+      if (Math.abs(ay - box.y) < half + GRAZE) top = Math.min(top, ay - half - 1);
+      if (Math.abs(ay - box.y - box.height) < half + GRAZE) {
+        bottom = Math.max(bottom, ay + half + 1);
+      }
+    } else if (Math.abs(ax - bx) < 0.5) {
+      if (Math.max(ay, by) <= box.y || Math.min(ay, by) >= box.y + box.height) continue;
+      if (Math.abs(ax - box.x) < half + GRAZE) left = Math.min(left, ax - half - 1);
+      if (Math.abs(ax - box.x - box.width) < half + GRAZE) right = Math.max(right, ax + half + 1);
+    }
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 // ── Segment manipulation helpers ─────────────────────────────────
 
 export type SegmentOrientation = 'horizontal' | 'vertical' | 'diagonal';

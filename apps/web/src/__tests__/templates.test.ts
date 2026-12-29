@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Diagram, LinearElement, PortalElement, TextElement } from '@mavisdraw/types';
 import { segmentCrossesRect } from '@mavisdraw/math';
 import { iconById } from '@mavisdraw/export/library';
-import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
+import {
+  computeElbowPoints,
+  connectorLabelBackdrop,
+  connectorLabelPoint,
+} from '../components/canvas/HitTesting';
 import { parseMermaid } from '@mavisdraw/compat';
 import { TEMPLATES, SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
 import {
@@ -120,6 +124,9 @@ describe('how templates look', () => {
             Math.abs(at.y - (s.y + s.height / 2)) < (label.height + s.height) / 2;
           expect(covers, `“${label.text}” on a shape`).toBe(false);
         }
+        // Nor on a step of its line too small for it, which would show as slivers
+        const back = connectorLabelBackdrop(arrow, label, at, map);
+        expect(back.height, `“${label.text}” on a small step`).toBeCloseTo(label.height + 4);
       }
     });
   }

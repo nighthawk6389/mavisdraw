@@ -80,8 +80,8 @@ export default function TemplateDialog() {
         </div>
         <div className="overflow-y-auto px-5 py-4">
           <p className="mb-3 text-sm text-ui-muted">
-            Each template is a multi-level map: boxes marked ↗ open into their own diagram.
-            Everything is editable.
+            Each template is a map with levels: a box with a › in its corner opens into its own
+            diagram. Everything can be changed.
           </p>
           <TemplateCards value={selected} onChange={setSelected} includeBlank={false} />
         </div>

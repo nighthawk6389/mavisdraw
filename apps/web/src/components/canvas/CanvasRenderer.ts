@@ -51,6 +51,7 @@ import {
   isBindable,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
+  connectorLabelBackdrop,
   connectorLabelPoint,
   shownResizeHandles,
   rotationHandleCenter,
@@ -1908,12 +1909,11 @@ export class CanvasRenderer {
     ctx.globalAlpha = label.opacity / 100;
     const width = linesWidth(lines);
     const height = lines.length * lineHeightPx;
-    const padX = 6;
-    const padY = 2;
 
+    const back = connectorLabelBackdrop(connector, { width, height }, mid, this.elementsMap);
     ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
     ctx.beginPath();
-    ctx.roundRect(mid.x - width / 2 - padX, mid.y - height / 2 - padY, width + padX * 2, height + padY * 2, 4);
+    ctx.roundRect(back.x, back.y, back.width, back.height, 4);
     ctx.fill();
 
     ctx.fillStyle = label.strokeColor;

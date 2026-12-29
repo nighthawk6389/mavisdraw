@@ -63,7 +63,12 @@ test.describe('Templates and first run', () => {
     // Look inside the shop
     const shop = (await getActiveElements(page)).find((e) => e.label === 'Online Shop')!;
     const c = await screenCenterOf(page, shop);
+    await expect(page.getByTestId('toast')).toContainText('Double-click a box');
     await page.mouse.dblclick(c.x, c.y);
+    // Done as it said: the hint goes
+    await expect(page.getByTestId('toast').filter({ hasText: 'Double-click a box' })).toHaveCount(
+      0,
+    );
     await expect
       .poll(async () => labels(await getActiveElements(page)))
       .toEqual(['Database', 'Message queue', 'Mobile App', 'Web App', 'Worker', '⧉ API']);

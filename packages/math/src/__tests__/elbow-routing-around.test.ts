@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
-import { elbowLabelPoint, isElbowObstacle, routeElbow, type ElbowBox } from '../elbow';
+import {
+  elbowLabelPoint,
+  isElbowObstacle,
+  labelBackdrop,
+  routeElbow,
+  type ElbowBox,
+} from '../elbow';
 
 /** Whether any segment of the route passes through the box's inside. */
 function goesThrough(route: [number, number][], b: ElbowBox): boolean {
@@ -202,5 +208,75 @@ describe('where an elbow connector’s label sits by default', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('what a connector’s label hides of its line', () => {
+  const box = { x: 0, y: 0, width: 100, height: 24 };
+
+  it('takes in the line running along its top and bottom on a small step', () => {
+    // In along the bottom edge, up in the middle, out along the top
+    const step: [number, number][] = [
+      [-60, 25],
+      [50, 25],
+      [50, -1],
+      [160, -1],
+    ];
+    expect(labelBackdrop(box, step, 2)).toEqual({ x: 0, y: -3, width: 100, height: 30 });
+  });
+
+  it('takes in the line running along its sides', () => {
+    const step: [number, number][] = [
+      [-2, -60],
+      [-2, 12],
+      [102, 12],
+      [102, 80],
+    ];
+    expect(labelBackdrop(box, step, 2)).toEqual({ x: -4, y: 0, width: 108, height: 24 });
+  });
+
+  it('is the label’s own box on a line through it, or one that stays clear of it', () => {
+    expect(
+      labelBackdrop(
+        box,
+        [
+          [-60, 12],
+          [160, 12],
+        ],
+        2,
+      ),
+    ).toEqual(box);
+    expect(
+      labelBackdrop(
+        box,
+        [
+          [50, -80],
+          [50, 80],
+        ],
+        2,
+      ),
+    ).toEqual(box);
+    // (Past its end, or well above it)
+    expect(
+      labelBackdrop(
+        box,
+        [
+          [-60, 25],
+          [0, 25],
+        ],
+        2,
+      ),
+    ).toEqual(box);
+    expect(
+      labelBackdrop(
+        box,
+        [
+          [-60, -14],
+          [160, -14],
+        ],
+        2,
+      ),
+    ).toEqual(box);
+    expect(labelBackdrop(box, [], 2)).toEqual(box);
   });
 });

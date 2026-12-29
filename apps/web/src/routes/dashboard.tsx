@@ -676,8 +676,7 @@ function Welcome({
           <span className="flex flex-col p-5">
             <span className="text-base font-semibold text-ui-fg">Explore a sample</span>
             <span className="mt-1 text-sm text-ui-muted">
-              An online shop in the C4 style, three levels deep. Double-click a system to look
-              inside.
+              An online shop in the C4 style, three levels deep: open a system to see what’s inside.
             </span>
           </span>
         </button>

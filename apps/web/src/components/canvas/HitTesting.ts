@@ -16,6 +16,7 @@ import {
   elbowLane,
   labelWidth,
   elbowLabelPoint,
+  labelBackdrop,
   fractionAlongPolyline,
   curveSegments,
   type CurveSegment,
@@ -368,6 +369,28 @@ export function connectorLabelPoint(
   }
   const [x, y] = pointAlongPolyline(route, t);
   return { x: el.x + x, y: el.y + y };
+}
+
+/** A connector's label as large as its words are drawn, and what it hides of its line. */
+export function connectorLabelBackdrop(
+  el: LinearElement,
+  size: { width: number; height: number },
+  at: Point,
+  elementsMap?: Map<string, MavisElement>,
+): ElbowBox {
+  const box = {
+    x: at.x - size.width / 2 - 6,
+    y: at.y - size.height / 2 - 2,
+    width: size.width + 12,
+    height: size.height + 4,
+  };
+  if (el.routingMode === 'curved') return box;
+  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  return labelBackdrop(
+    box,
+    route.map(([x, y]) => [el.x + x, el.y + y]),
+    el.strokeWidth,
+  );
 }
 
 /** A connector's label, for its size. */

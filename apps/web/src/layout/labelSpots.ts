@@ -1,6 +1,10 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { headReach, segmentCrossesRect } from '@mavisdraw/math';
-import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
+import {
+  computeElbowPoints,
+  connectorLabelBackdrop,
+  connectorLabelPoint,
+} from '../components/canvas/HitTesting';
 
 interface Box {
   x: number;
@@ -37,7 +41,8 @@ function headsOf(connector: LinearElement, route: Point[]): Array<[Point, Point]
 /**
  * Where laid-out connectors' labels go so each can be read as its own: off
  * the shapes, off each other, off its own arrowheads and other connectors'
- * lines where there's a spot that is. Returns the `labelPosition` for those that need one (the
+ * lines, and not on a step of its own line too small for it, where there's a
+ * spot that is. Returns the `labelPosition` for those that need one (the
  * rest are best where they'd be drawn anyway).
  */
 export function labelSpots(
@@ -89,6 +94,10 @@ export function labelSpots(
           }
         }
       });
+      // Its own line running along its edge: hidden there, so better elsewhere
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const back = connectorLabelBackdrop(connector, box, at, elements);
+      if (back.width > box.width + 13 || back.height > box.height + 5) total += 5;
       return total;
     };
     // Where it's drawn if nobody says: kept unless somewhere else is clearer
