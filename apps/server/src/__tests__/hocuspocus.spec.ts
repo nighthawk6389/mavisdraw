@@ -11,7 +11,7 @@ import {
   reapplyProjectAccess,
 } from '../ws/hocuspocus.js';
 import { seedElements } from '../ws/ydocElements.js';
-import { updateDiagram } from '../services/diagramService.js';
+import { getDiagramWithState, updateDiagram } from '../services/diagramService.js';
 
 vi.mock('../services/diagramService.js', () => ({
   getDiagram: vi.fn(),
@@ -179,5 +179,76 @@ describe('applyAccessChange (permissions change while connected)', () => {
     expect(conns[2].webSocket.close).toHaveBeenCalledWith(4403, 'Access revoked');
     // The same person in another project's room is untouched
     expect(conns[3].webSocket.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('leaving a room and coming back', () => {
+  const NAME = 'diagram:d1';
+  const stored = { yjsState: null, elements: [], viewBackgroundColor: '#fff' };
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  /** Saves that finish when told to, in the order they were started. */
+  function slowSaves() {
+    const finish: (() => void)[] = [];
+    vi.mocked(updateDiagram).mockImplementation(
+      () => new Promise((resolve) => finish.push(() => resolve({} as never))),
+    );
+    return finish;
+  }
+
+  beforeEach(() => {
+    vi.mocked(updateDiagram).mockReset();
+    vi.mocked(getDiagramWithState).mockReset();
+    vi.mocked(getDiagramWithState).mockResolvedValue(stored as never);
+  });
+
+  it('a room closed twice doesn’t take the one opened after it with it', async () => {
+    vi.mocked(updateDiagram).mockResolvedValue({} as never);
+    const server = createHocuspocusServer();
+    await server.openDirectConnection(NAME);
+    const old = server.documents.get(NAME)!;
+    old.removeDirectConnection();
+    await server.unloadDocument(old);
+    expect(server.documents.has(NAME)).toBe(false);
+
+    // Someone's back, in a fresh room, when a save of the old one is done
+    await server.openDirectConnection(NAME);
+    const fresh = server.documents.get(NAME)!;
+    expect(fresh).not.toBe(old);
+    await server.unloadDocument(old);
+
+    // The next person joins the same room, not a third one
+    expect(server.documents.get(NAME)).toBe(fresh);
+    await server.openDirectConnection(NAME);
+    expect(server.documents.get(NAME)).toBe(fresh);
+    expect(fresh.getConnectionsCount()).toBe(2);
+  });
+
+  it('two people leaving at once, and back while it’s still being saved, meet again', async () => {
+    const saves = slowSaves();
+    const server = createHocuspocusServer();
+    const olivia = await server.openDirectConnection(NAME);
+    const eddie = await server.openDirectConnection(NAME);
+    const old = server.documents.get(NAME)!;
+    void olivia.disconnect();
+    void eddie.disconnect();
+    await settled();
+    // (What the second of two sockets closing at once does)
+    await server.unloadDocument(old);
+
+    const back = server.openDirectConnection(NAME);
+    await settled();
+    // The room is read only once what was in the old one is saved
+    expect(getDiagramWithState).toHaveBeenCalledTimes(1);
+    while (saves.length > 0) {
+      saves.shift()!();
+      await settled();
+    }
+    await back;
+    const fresh = server.documents.get(NAME)!;
+    expect(fresh).toBeDefined();
+    await server.openDirectConnection(NAME);
+    expect(server.documents.get(NAME)).toBe(fresh);
+    expect(fresh.getConnectionsCount()).toBe(2);
   });
 });

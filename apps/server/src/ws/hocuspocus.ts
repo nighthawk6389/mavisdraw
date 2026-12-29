@@ -146,13 +146,19 @@ export function signalDocument(
   signals.set(key, Number(signals.get(key) ?? 0) + 1);
 }
 
-/** Write a live document to the database: readable JSON (REST, exports) plus the CRDT state. */
+/**
+ * Write a live document to the database: readable JSON (REST, exports) plus
+ * the CRDT state. Holds the diagram's lock, as a room may have closed by now:
+ * one opening again meanwhile waits, then loads what this wrote.
+ */
 export async function persistDocument(documentName: string, document: Y.Doc): Promise<void> {
   const diagramId = documentName.replace(DOCUMENT_PREFIX, '');
-  await updateDiagram(diagramId, {
-    elements: readLiveElements(document),
-    yjsState: encodeState(document),
-  });
+  await withDiagramLock(diagramId, () =>
+    updateDiagram(diagramId, {
+      elements: readLiveElements(document),
+      yjsState: encodeState(document),
+    }),
+  );
 }
 
 /**
@@ -173,8 +179,29 @@ export async function persistOpenDocuments(server: Pick<Hocuspocus, 'documents'>
   await Promise.all(pending);
 }
 
+/**
+ * A room can be closed twice: when two people leave at once, the second to go
+ * closes it while the first's save is still running, and the save closes it
+ * again when it's done. Someone may be back by then, in a new room of the same
+ * name, and Hocuspocus closes whichever has the name: the next person would
+ * get yet another room, where neither sees the other or their edits. So a
+ * room only ever closes itself.
+ */
+class LiveRooms extends Hocuspocus {
+  override async unloadDocument(document: Document): Promise<void> {
+    const { name } = document;
+    const isOpen = () => this.documents.get(name) === document;
+    if (!isOpen()) return;
+    await this.hooks('beforeUnloadDocument', { instance: this, documentName: name });
+    if (!isOpen() || document.getConnectionsCount() > 0) return;
+    this.documents.delete(name);
+    document.destroy();
+    await this.hooks('afterUnloadDocument', { instance: this, documentName: name });
+  }
+}
+
 export function createHocuspocusServer(): Hocuspocus {
-  const server = new Hocuspocus({
+  const server = new LiveRooms({
     port: 0, // Don't listen on its own port — we attach to Fastify
 
     async onAuthenticate({ token, documentName, connection, context }) {
