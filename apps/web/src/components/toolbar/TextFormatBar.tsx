@@ -21,7 +21,7 @@ import { shortcut } from '../../utils/platform';
 import { getVisualBounds } from '../canvas/HitTesting';
 import LinkPicker from '../links/LinkPicker';
 import IconButton from '../ui/IconButton';
-import { placeBar } from './placeToolbar';
+import { placeBar, watchOverCanvas } from './placeToolbar';
 import { Swatches } from './ColorPicker';
 import { isNote } from '../../editor/notes';
 import { HIGHLIGHT_COLORS, STROKE_COLORS } from '../../editor/styleChanges';
@@ -172,6 +172,7 @@ export default function TextFormatBar({
     observer.observe(field.root);
     if (canvasRef.current) observer.observe(canvasRef.current);
     const stops = [
+      watchOverCanvas(schedule),
       useViewportStore.subscribe(schedule),
       useElementsStore.subscribe((s, prev) => {
         if (s.elements.get(aroundId) !== prev.elements.get(aroundId)) schedule();

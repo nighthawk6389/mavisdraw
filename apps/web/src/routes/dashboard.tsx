@@ -38,6 +38,7 @@ import { useUIStore } from '../stores/uiStore';
 import { useCanvasStyleStore } from '../stores/canvasStyleStore';
 import { useThemeStore } from '../stores/themeStore';
 import NotificationBell from '../components/comments/NotificationBell';
+import Select from '../components/ui/Select';
 import TemplateCards, { BLANK, TemplatePicture } from '../components/templates/TemplateCards';
 import { SAMPLE_TEMPLATE_ID, findTemplate } from '../templates/templates';
 import { editedWhen } from '../utils/editedWhen';
@@ -52,6 +53,9 @@ type Space =
   | { kind: 'personal' }
   | { kind: 'shared' }
   | { kind: 'workspace'; id: string };
+
+/** A space as one word, to pick it from a list. */
+const spaceId = (s: Space) => (s.kind === 'workspace' ? `workspace:${s.id}` : s.kind);
 
 /** A project created without a name. */
 const UNTITLED = 'Untitled map';
@@ -318,11 +322,11 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
             <button
               type="button"
               onClick={() => useUIStore.getState().setShowAgentAccess(true)}
-              className="ui-btn ui-btn-ghost"
+              className="ui-btn ui-btn-ghost max-sm:h-10 max-sm:w-10 max-sm:px-0"
               title="Let coding agents (Claude Code, Cursor…) read your maps and propose updates"
             >
-              <Bot size={15} aria-hidden="true" />
-              Connect a coding agent
+              <Bot size={16} aria-hidden="true" />
+              <span className="max-sm:sr-only">Connect a coding agent</span>
             </button>
             <NotificationBell />
             <AccountMenu />
@@ -381,9 +385,35 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
         </nav>
 
         <main className="min-w-0 flex-1">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex min-w-0 items-center gap-4">
-              <h2 className="truncate text-2xl font-semibold tracking-tight text-ui-fg">{title}</h2>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 max-md:gap-3">
+            {/* (On a narrow screen its parts take their place in the rows by themselves) */}
+            <div className="flex min-w-0 items-center gap-4 max-md:contents">
+              <h2 className="truncate text-2xl font-semibold tracking-tight text-ui-fg max-md:sr-only">
+                {title}
+              </h2>
+              {/* No room for the list of spaces beside the projects: they're picked here */}
+              <Select
+                label="Space"
+                className="h-10 min-w-0 max-w-full flex-1 text-base font-semibold md:hidden"
+                value={spaceId(space)}
+                options={[
+                  { value: 'recent', label: 'Recent projects' },
+                  { value: 'personal', label: 'Your projects' },
+                  { value: 'shared', label: 'Shared with you' },
+                  ...workspaces.map((w) => ({
+                    value: `workspace:${w.id}`,
+                    label: w.name,
+                    hint: w.memberCount === 1 ? '1 member' : `${w.memberCount} members`,
+                  })),
+                  { value: 'new', label: 'New workspace…' },
+                ]}
+                onChange={(id) => {
+                  if (id === 'new') void newWorkspace();
+                  else if (id.startsWith('workspace:')) {
+                    setSpace({ kind: 'workspace', id: id.slice('workspace:'.length) });
+                  } else setSpace({ kind: id as 'recent' | 'personal' | 'shared' });
+                }}
+              />
               {currentWorkspace && (
                 <button
                   type="button"
@@ -394,7 +424,7 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                   Members ({currentWorkspace.memberCount})
                 </button>
               )}
-              <label className="relative">
+              <label className="relative max-md:order-last max-md:w-full">
                 <Search
                   size={15}
                   className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ui-subtle"
@@ -405,14 +435,14 @@ export default function Dashboard({ onOpenProject }: DashboardProps) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search projects..."
-                  className="ui-input w-64 pl-8"
+                  className="ui-input w-64 pl-8 max-md:h-10 max-md:w-full"
                 />
               </label>
             </div>
             {space.kind !== 'shared' && (
               <button
                 onClick={() => setShowCreateDialog(true)}
-                className="ui-btn ui-btn-primary h-9 px-4"
+                className="ui-btn ui-btn-primary h-9 px-4 max-md:h-10"
               >
                 <Plus size={16} aria-hidden="true" />
                 New Project

@@ -5,6 +5,7 @@ import { useDiagramStore } from '../../stores/diagramStore';
 import { useViewportStore } from '../../stores/viewportStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { useUIStore } from '../../stores/uiStore';
+import { useCompact } from '../../hooks/useNarrow';
 import { getCanvasController } from './canvasController';
 import { getVisualBounds } from './HitTesting';
 import { minimapLayout, minimapToCanvas, visibleBounds, type MinimapLayout } from './minimapLayout';
@@ -30,6 +31,7 @@ export default function Minimap() {
 }
 
 function MinimapCanvas() {
+  const compact = useCompact();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layoutRef = useRef<MinimapLayout | null>(null);
 
@@ -174,7 +176,11 @@ function MinimapCanvas() {
 
   return (
     <div
-      className="ui-island absolute bottom-[60px] right-3 z-20 animate-pop-in overflow-hidden"
+      className={`ui-island absolute z-20 animate-pop-in overflow-hidden ${
+        compact
+          ? 'bottom-[120px] right-2 sm:bottom-[60px]'
+          : 'bottom-[60px] right-3 coarse:bottom-[68px]'
+      }`}
       data-testid="minimap"
     >
       <canvas

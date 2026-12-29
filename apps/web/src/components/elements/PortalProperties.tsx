@@ -137,7 +137,7 @@ export default function PortalProperties() {
   const action = 'ui-btn ui-btn-sm w-full justify-start';
   return (
     <div
-      className="ui-island flex w-60 animate-slide-in-right flex-col gap-3 p-3"
+      className="ui-island flex w-60 max-sm:w-full animate-slide-in-right flex-col gap-3 p-3"
       data-testid="portal-properties"
       role="group"
       aria-label="Portal"

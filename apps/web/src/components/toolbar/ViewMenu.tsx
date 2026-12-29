@@ -7,7 +7,7 @@ import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import { shortcut } from '../../utils/platform';
 import { SlidersIcon } from './icons';
 
-interface Toggle {
+export interface Toggle {
   id: string;
   label: string;
   hint?: string;
@@ -16,18 +16,8 @@ interface Toggle {
   testId?: string;
 }
 
-/**
- * The toolbar's view switches in one menu (panels, grid and snapping, the
- * hand-drawn look, dark mode), so the toolbar fits short screens. It stays
- * open while you flip several; Escape or a click elsewhere closes it.
- */
-export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => void }) {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const [top, setTop] = useState(0);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLElement | null>(null);
-  const open = anchor !== null;
-
+/** What can be shown or not, and how the canvas behaves: each with its state and its switch. */
+export function useViewToggles(): Toggle[] {
   const ui = {
     showStylePanel: useUIStore((s) => s.showStylePanel),
     showLayerPanel: useUIStore((s) => s.showLayerPanel),
@@ -40,7 +30,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
   const theme = useThemeStore((s) => s.theme);
   const canvasStyle = useCanvasStyleStore((s) => s.style);
 
-  const toggles: Toggle[] = [
+  return [
     {
       id: 'style',
       label: 'Style panel',
@@ -104,6 +94,21 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
       testId: 'theme-toggle',
     },
   ];
+}
+
+/**
+ * The toolbar's view switches in one menu (panels, grid and snapping, the
+ * hand-drawn look, dark mode), so the toolbar fits short screens. It stays
+ * open while you flip several; Escape or a click elsewhere closes it.
+ */
+export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => void }) {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const [top, setTop] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLElement | null>(null);
+  const open = anchor !== null;
+
+  const toggles = useViewToggles();
 
   // Beside the button, its bottom level with the button's, kept on screen
   useLayoutEffect(() => {

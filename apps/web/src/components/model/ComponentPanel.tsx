@@ -91,7 +91,7 @@ export default function ComponentPanel({ elementId, canEdit, embedded = false }:
       className={
         embedded
           ? 'border-t border-ui-border pt-3 text-sm'
-          : 'ui-island pointer-events-auto min-h-0 w-60 animate-slide-in-right overflow-y-auto p-3 text-sm'
+          : 'ui-island pointer-events-auto min-h-0 w-60 animate-slide-in-right overflow-y-auto p-3 text-sm max-sm:w-full'
       }
       data-testid="component-panel"
       aria-label="Component"

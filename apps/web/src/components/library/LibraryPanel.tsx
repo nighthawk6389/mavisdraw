@@ -21,6 +21,7 @@ import { LibraryIcon } from './LibraryIcon';
 import { PlainPreview, StencilPreview } from './StencilPreview';
 import { shortName } from '../toolbar/ShapeChooser';
 import { CloseButton } from '../ui/Panel';
+import { useCompact } from '../../hooks/useNarrow';
 
 type Tab = Provider | 'all' | 'patterns' | 'shapes';
 
@@ -186,6 +187,7 @@ function PatternGrid({
  */
 export default function LibraryPanel() {
   const setShowLibrary = useUIStore((s) => s.setShowLibrary);
+  const compact = useCompact();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
 
@@ -245,12 +247,13 @@ export default function LibraryPanel() {
       ref={panelRef}
       data-testid="library-panel"
       aria-label="Shape library"
-      className="ui-popover flex max-h-[70vh] w-80 flex-col"
+      className={`ui-popover flex w-80 flex-col max-sm:w-full ${compact ? 'max-h-full' : 'max-h-[70vh]'}`}
     >
       <header className="flex items-center gap-2 border-b border-ui-border p-2">
         <input
           type="search"
-          autoFocus
+          // (A finger would get the keyboard, over what there is to pick)
+          autoFocus={!compact}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -272,7 +275,7 @@ export default function LibraryPanel() {
             type="button"
             onClick={() => setTab(t)}
             aria-pressed={tab === t}
-            className={`rounded px-2 py-0.5 text-xs ${
+            className={`rounded px-2 py-0.5 text-xs coarse:px-2.5 coarse:py-1.5 ${
               tab === t
                 ? 'bg-ui-accent-soft font-medium text-ui-accent'
                 : 'text-ui-subtle hover:bg-ui-hover'
@@ -284,7 +287,13 @@ export default function LibraryPanel() {
           </button>
         ))}
       </nav>
-      <div className="flex-1 overflow-y-auto">
+      <div
+        className="flex-1 overflow-y-auto overscroll-contain"
+        // On a phone it covers the canvas: out of the way of what was just added
+        onClick={(e) => {
+          if (compact && (e.target as Element).closest('button')) setShowLibrary(false);
+        }}
+      >
         {tiles && (
           <div data-testid="library-patterns" aria-label="Patterns" role="group" className="pb-1">
             {tab === 'all' && (
@@ -319,7 +328,7 @@ export default function LibraryPanel() {
                   );
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-ui-hover"
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-ui-hover coarse:py-2.5"
                 title={`Add ${entry.name}${entry.provider === 'generic' ? '' : ` (${PROVIDERS[entry.provider].label})`}`}
               >
                 <LibraryIcon id={entry.icon} color={PROVIDERS[entry.provider].color} />

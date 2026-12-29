@@ -10,6 +10,7 @@ import {
 import {
   Bold,
   ChevronDown,
+  ChevronRight,
   Ellipsis,
   Eraser,
   Link2,
@@ -68,12 +69,13 @@ import { useCellStore } from '../../stores/cellStore';
 import LinkPicker from '../links/LinkPicker';
 import { connectorSpot, setLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
-import { unionVisualBounds } from '../canvas/HitTesting';
+import { getCanvasController } from '../canvas/canvasController';
+import { getVisualBounds, unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
 import Select from '../ui/Select';
 import ColorPicker, { Swatches } from './ColorPicker';
 import { selectionStyleKey } from './StylePanel';
-import { placeBar } from './placeToolbar';
+import { placeBar, watchOverCanvas } from './placeToolbar';
 import { FormatButtons } from './TextFormatBar';
 import CommitField from './CommitField';
 import ShapeChooser, { ShapeGlyph } from './ShapeChooser';
@@ -243,12 +245,13 @@ export default function SelectionToolbar({
         .filter((el): el is MavisElement => !!el && !el.isDeleted);
       const bounds = unionVisualBounds(live);
       const { zoom, scrollX, scrollY } = useViewportStore.getState();
-      const box = bounds && {
-        x: bounds.x * zoom + scrollX,
-        y: bounds.y * zoom + scrollY,
-        width: bounds.width * zoom,
-        height: bounds.height * zoom,
-      };
+      const onScreen = (b: { x: number; y: number; width: number; height: number }) => ({
+        x: b.x * zoom + scrollX,
+        y: b.y * zoom + scrollY,
+        width: b.width * zoom,
+        height: b.height * zoom,
+      });
+      const box = bounds && onScreen(bounds);
       if (!box) {
         bar.style.visibility = 'hidden';
         return;
@@ -258,6 +261,13 @@ export default function SelectionToolbar({
         canvas,
         withBadges(box, live.filter(isConnector), elements),
         live.every(isConnector) ? 'near' : 'handles',
+        // On a short arrow, off the shapes it joins
+        live.length === 1 && isConnector(live[0])
+          ? [live[0].startBinding, live[0].endBinding].flatMap((end) => {
+              const shape = end && elements.get(end.elementId);
+              return shape && !shape.isDeleted ? [onScreen(getVisualBounds(shape))] : [];
+            })
+          : [],
       );
     };
     const schedule = () => {
@@ -265,6 +275,7 @@ export default function SelectionToolbar({
     };
     place();
     const stops = [
+      watchOverCanvas(schedule),
       useViewportStore.subscribe(schedule),
       useElementsStore.subscribe((s, prev) => {
         if (s.elements !== prev.elements) schedule();
@@ -434,11 +445,22 @@ export default function SelectionToolbar({
       role="toolbar"
       aria-label="Selection"
       data-testid="selection-toolbar"
-      // (On a phone it wraps, in the room beside the tools)
-      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-4.5rem)] max-sm:flex-wrap max-sm:gap-x-0"
+      // (On a phone it wraps when it needs to)
+      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-1rem)] max-sm:flex-wrap max-sm:gap-x-0"
       style={{ visibility: 'hidden' }}
       onMouseDown={keepFocus}
     >
+      {selected.length === 1 && selected[0].type === 'portal' && (
+        // (A double-click opens it too, which nobody can see)
+        <button
+          type="button"
+          className="ui-btn ui-btn-ghost ui-btn-sm gap-1 text-ui-accent hover:text-ui-accent-hover"
+          onClick={() => getCanvasController()?.openPortal?.(selected[0].id)}
+        >
+          Open
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      )}
       {locked ? (
         <button
           type="button"

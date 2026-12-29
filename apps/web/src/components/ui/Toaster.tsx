@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useToastStore } from '../../stores/toastStore';
 import { usePresentStore } from '../../stores/presentStore';
+import { useCompact } from '../../hooks/useNarrow';
 
 const KIND_ICON = {
   info: <Info size={16} className="shrink-0 text-ui-accent" aria-hidden="true" />,
@@ -11,17 +12,25 @@ const KIND_ICON = {
 
 /**
  * Bottom-center notifications; announced to screen readers. While presenting,
- * at the top: the bottom is the presentation's stop card.
+ * at the top: the bottom is the presentation's stop card. On a phone too: the
+ * bottom is where its tools are.
  */
 export default function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
   const presenting = usePresentStore((s) => s.presenting);
+  const compact = useCompact();
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 ${
-        presenting ? 'top-16' : 'bottom-6'
+      data-over-canvas
+      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-3 ${
+        presenting
+          ? 'top-16'
+          : compact
+            ? // (Held sideways, to the right: a selection's toolbar fits beside it)
+              'top-14 sm:items-end sm:pl-[376px]'
+            : 'bottom-6'
       }`}
       role="status"
       aria-live="polite"

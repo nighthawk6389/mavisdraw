@@ -60,15 +60,16 @@ export default function ToolButton({
     <button
       type="button"
       // Shorter on short screens, so every tool fits without scrolling
-      className={`relative flex h-[clamp(24px,3.6vh,36px)] w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent active:scale-95 ${
+      className={`relative flex h-[clamp(24px,3.6vh,36px)] w-9 shrink-0 coarse:h-[clamp(32px,4.5vh,44px)] coarse:w-11 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent active:scale-95 ${
         isActive
           ? 'bg-ui-accent-soft text-ui-accent'
           : 'text-ui-muted hover:bg-ui-hover hover:text-ui-fg'
       }`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      onMouseEnter={(e) => show(e.currentTarget)}
-      onMouseLeave={() => onTip(null)}
+      // (Not after a tap: nothing would take it away)
+      onPointerEnter={(e) => e.pointerType === 'mouse' && show(e.currentTarget)}
+      onPointerLeave={() => onTip(null)}
       onPointerDown={() => onTip(null)}
       onFocus={(e) => {
         if (focusVisible(e.currentTarget)) show(e.currentTarget);
@@ -87,7 +88,7 @@ export default function ToolButton({
       {showKey && shortcut && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-medium leading-none text-ui-subtle"
+          className="pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-medium leading-none text-ui-subtle coarse:hidden"
         >
           {shortcut}
         </span>

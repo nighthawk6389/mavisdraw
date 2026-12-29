@@ -739,6 +739,18 @@ export function zoomToFit(): void {
   getCanvasController()?.zoomToFit();
 }
 
+/** What's selected in view, if it isn't: the view moves (and zooms out) only as far as it must. */
+export function revealSelection(): void {
+  const { elements } = useElementsStore.getState();
+  const bounds = unionVisualBounds(
+    selectedIds().flatMap((id) => {
+      const el = elements.get(id);
+      return el && !el.isDeleted ? [el] : [];
+    }),
+  );
+  if (bounds) getCanvasController()?.reveal?.(bounds);
+}
+
 export function zoomToSelection(): void {
   getCanvasController()?.zoomToSelection();
 }

@@ -832,7 +832,7 @@ test.describe('Tables', () => {
     const inView = async () => {
       const box = await editor(page).boundingBox();
       const tools = (await page.getByTestId('toolbar').boundingBox())!;
-      return !!box && box.x > tools.x + tools.width && box.x + box.width < 390;
+      return !!box && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height < tools.y;
     };
     await expect.poll(inView).toBe(true);
     await page.keyboard.press('Tab');

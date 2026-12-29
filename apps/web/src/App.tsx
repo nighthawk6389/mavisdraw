@@ -51,6 +51,7 @@ import GitHubConnectDialog from './components/github/GitHubConnectDialog';
 import ShareDialog from './components/collaboration/ShareDialog';
 import { useKeyboard } from './hooks/useKeyboard';
 import { useClipboard } from './hooks/useClipboard';
+import { isCompact, useCompact } from './hooks/useNarrow';
 import { installDiagramAsCodePaste } from './import/diagramAsCode';
 import { installScenePaste } from './import/importText';
 import Toaster from './components/ui/Toaster';
@@ -168,7 +169,8 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   useEffect(() => {
     if (!projectId || treeDecidedFor.current === projectId) return;
     treeDecidedFor.current = projectId;
-    useUIStore.getState().openDiagramTreeFor(diagramCount);
+    // (On a phone it would cover the map)
+    if (!isCompact()) useUIStore.getState().openDiagramTreeFor(diagramCount);
   }, [projectId, diagramCount]);
 
   // A project just created from a template (or to map a repository): do it now
@@ -228,6 +230,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
     const id = Array.from(selectedIds)[0];
     return settledSelectedIds.has(id) ? id : null;
   }, [selectedIds, settledSelectedIds]);
+  const compact = useCompact();
   const showPortalProperties = useElementsStore((s) =>
     settledSingleId ? s.elements.get(settledSingleId)?.type === 'portal' : false,
   );
@@ -264,7 +267,11 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           {!inPresentation && (
             <div
               data-over-canvas
-              className="pointer-events-none absolute bottom-3 left-3 top-3 z-40 flex items-start"
+              className={`pointer-events-none absolute z-40 flex ${
+                compact
+                  ? 'inset-x-2 bottom-2 justify-center sm:justify-start'
+                  : 'bottom-3 left-3 top-3 items-start'
+              }`}
             >
               <Toolbar />
             </div>
@@ -279,7 +286,11 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
 
           {/* Shape library: architecture shapes and cloud services */}
           {showLibrary && canEditProject && !inPresentation && (
-            <div className="absolute left-[64px] top-3 z-30">
+            <div
+              className={`absolute z-30 ${
+                compact ? 'inset-x-2 bottom-[68px] top-2' : 'left-[64px] top-3 coarse:left-[72px]'
+              }`}
+            >
               <Suspense fallback={null}>
                 <LibraryPanel />
               </Suspense>
@@ -288,13 +299,21 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
 
           {/* What's selected, floating over the canvas's right side (above
               the overview map and zoom controls): selecting never resizes
-              the canvas or moves the view */}
+              the canvas or moves the view. On a phone it's a sheet over the
+              tools, when asked for (the selection's Style button): there
+              it would cover what was just tapped */}
           {!inPresentation && (
             <div
               data-testid="inspector"
               data-over-canvas
-              className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2 max-sm:left-[60px] max-sm:top-auto max-sm:max-h-[42%]"
-              style={{ bottom: showMinimap ? 200 : 56 }}
+              className={`absolute right-3 top-3 z-30 flex-col items-end gap-2 max-sm:left-2 max-sm:right-2 max-sm:top-auto max-sm:max-h-[42%] ${
+                compact && canEditProject && !showStylePanel ? 'hidden' : 'flex'
+              } ${
+                compact
+                  ? 'overflow-y-auto overscroll-contain rounded-island empty:hidden max-sm:*:w-full *:shrink-0'
+                  : 'pointer-events-none'
+              }`}
+              style={{ bottom: compact ? 68 : showMinimap ? 200 : 56 }}
             >
               {showPortalProperties && (
                 <div className="pointer-events-auto">

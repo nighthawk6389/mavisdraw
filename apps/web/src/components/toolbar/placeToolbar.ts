@@ -31,6 +31,8 @@ export function placeToolbar(
   around: 'handles' | 'near' = 'handles',
   /** What floats over the canvas already (the tools, the style panel): it keeps clear of them. */
   taken: Box[] = [],
+  /** The shapes a connector joins: it stays off them too when that isn't far. */
+  ends: Box[] = [],
 ): { x: number; y: number; side: 'above' | 'below' } | null {
   const right = selection.x + selection.width;
   const bottom = selection.y + selection.height;
@@ -47,23 +49,42 @@ export function placeToolbar(
     y,
     side,
   });
-  const above = selection.y - gap - bar.height;
-  if (above >= EDGE) return at(above, 'above');
-  const below = bottom + gap;
-  if (below + bar.height <= canvas.height - EDGE) return at(below, 'below');
-  return at(EDGE, 'below');
+  let above = selection.y - gap - bar.height;
+  let below = bottom + gap;
+  for (const end of ends) {
+    if (!meet({ x, y: 0, ...bar }, { ...end, y: 0, height: 1 })) continue;
+    const over = end.y - GAP - bar.height;
+    const under = end.y + end.height + GAP;
+    if (above - over < MOST_ASIDE) above = Math.min(above, over);
+    if (under - below < MOST_ASIDE) below = Math.max(below, under);
+  }
+  const spots = [
+    ...(above >= EDGE ? [at(above, 'above')] : []),
+    ...(below + bar.height <= canvas.height - EDGE ? [at(below, 'below')] : []),
+    at(EDGE, 'below'),
+  ];
+  // Beside what's in the way there may be no room (a phone), but on another
+  // side of the selection; if nowhere, where the least of it is covered
+  const covered = spots.map((spot) =>
+    taken.reduce((area, box) => area + shared({ ...spot, ...bar }, box), 0),
+  );
+  return spots[covered.indexOf(Math.min(...covered))];
 }
+
+/** How much two boxes overlap. */
+const shared = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+const meet = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 /** The nearest x that clears what's in the way: past it, towards the middle of the canvas. */
 function beside(taken: Box[], bar: Box, canvas: Size): number {
   let { x } = bar;
   for (const box of taken) {
-    const covers =
-      x < box.x + box.width + EDGE &&
-      x + bar.width + EDGE > box.x &&
-      bar.y < box.y + box.height &&
-      bar.y + bar.height > box.y;
-    if (!covers) continue;
+    const { y, width, height } = bar;
+    if (!meet({ x: x - EDGE, y, width: width + 2 * EDGE, height }, box)) continue;
     const onLeft = box.x + box.width / 2 < canvas.width / 2;
     const clear = onLeft ? box.x + box.width + EDGE : box.x - EDGE - bar.width;
     // (A phone hasn't room for both)
@@ -109,14 +130,41 @@ export function placePopover(
   return { x: x - bar.x, y: up ? -GAP - height : bar.height + GAP, maxHeight };
 }
 
+const floating = () => Array.from(document.querySelectorAll<HTMLElement>('[data-over-canvas]'));
+
 /** What floats over the canvas (the tools, the inspector's panels), as boxes in it. */
 function overCanvas(canvas: HTMLElement): Box[] {
   const page = canvas.getBoundingClientRect();
-  return Array.from(document.querySelectorAll('[data-over-canvas] > *')).flatMap((el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return [];
-    return [{ x: r.left - page.left, y: r.top - page.top, width: r.width, height: r.height }];
+  return floating().flatMap((holder) => {
+    const at = holder.getBoundingClientRect();
+    return (Array.from(holder.children) as HTMLElement[]).flatMap((el) => {
+      const { offsetWidth: width, offsetHeight: height } = el;
+      if (width === 0 || height === 0) return [];
+      // (Where it is once it has slid in, not on its way there)
+      const x = at.left - page.left + el.offsetLeft;
+      return [{ x, y: at.top - page.top + el.offsetTop, width, height }];
+    });
   });
+}
+
+/** Calls back when something over the canvas comes, goes or changes size. Returns how to stop. */
+export function watchOverCanvas(changed: () => void): () => void {
+  const holders = floating();
+  const sizes = new ResizeObserver(changed);
+  const watch = () => {
+    sizes.disconnect();
+    holders.forEach((holder) => Array.from(holder.children).forEach((el) => sizes.observe(el)));
+  };
+  const comings = new MutationObserver(() => {
+    watch();
+    changed();
+  });
+  holders.forEach((holder) => comings.observe(holder, { childList: true }));
+  watch();
+  return () => {
+    sizes.disconnect();
+    comings.disconnect();
+  };
 }
 
 /**
@@ -128,10 +176,11 @@ export function placeBar(
   canvas: HTMLElement,
   around: Box,
   beyond: 'handles' | 'near',
+  ends: Box[] = [],
 ): void {
   const size = { width: bar.offsetWidth, height: bar.offsetHeight };
   const room = { width: canvas.clientWidth, height: canvas.clientHeight };
-  const at = placeToolbar(around, size, room, beyond, overCanvas(canvas));
+  const at = placeToolbar(around, size, room, beyond, overCanvas(canvas), ends);
   bar.style.visibility = at ? 'visible' : 'hidden';
   if (!at) return;
   const x = Math.round(at.x);

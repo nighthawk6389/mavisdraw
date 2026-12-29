@@ -2,6 +2,7 @@ import type { Point } from '@mavisdraw/types';
 import { registerTextPasteHandler } from '../hooks/useClipboard';
 import { toast } from '../stores/toastStore';
 import { undoAction } from '../editor/undoAction';
+import { revealSelection } from '../editor/actions';
 import { getCanvasController } from '../components/canvas/canvasController';
 
 /** Cheap check (no parser loaded) for a Mermaid flowchart or entity relationship diagram. */
@@ -38,6 +39,8 @@ export async function importMermaidText(text: string, at: Point): Promise<boolea
     const graph = compat.parseMermaid(text);
     const result = await importMermaidGraph(graph, at);
     getCanvasController()?.invalidate();
+    // All of it: larger than the window, it ran off both sides
+    revealSelection();
     const shapes = plural(graph.nodes.size, compat.isMermaidEr(text) ? 'table' : 'shape');
     const nested = result.diagrams;
     toast(

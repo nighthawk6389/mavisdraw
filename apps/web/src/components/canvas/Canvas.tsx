@@ -98,6 +98,7 @@ import { installUndoReveal } from '../../editor/revealUndo';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
+import { useCompact } from '../../hooks/useNarrow';
 import UndoRedoControls from './UndoRedoControls';
 import Minimap from './Minimap';
 import type {
@@ -195,6 +196,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const canEdit = usePermissionStore((s) => s.canEdit);
+  const compact = useCompact();
   /** The selection's menu, from its toolbar. */
   const openSelectionMenu = useCallback((x: number, y: number) => {
     const renderer = rendererRef.current;
@@ -1185,7 +1187,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           left >= (frame.left ?? 0) + margin / 2 &&
           right <= w - (frame.right ?? 0) - margin / 2 &&
           top >= margin / 2 &&
-          bottom <= h - margin / 2
+          bottom <= h - (frame.bottom ?? 0) - margin / 2
         ) {
           return;
         }
@@ -1196,9 +1198,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       },
       panInto: (bounds) => {
         const { width: w, height: h } = containerSize();
-        const { left = 0, right = 0 } = fitFrame(container, w);
+        const { left = 0, right = 0, bottom = 0 } = fitFrame(container, w);
         const from = motion.destination();
-        const to = panInto(from, bounds, { left, top: 0, right: w - right, bottom: h });
+        const to = panInto(from, bounds, { left, top: 0, right: w - right, bottom: h - bottom });
         if (to !== from) void motion.glideTo(to, ZOOM_MS);
       },
       centerOn: (point: Point) => {
@@ -2369,8 +2371,16 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       {!presenting && (
         <>
           <Minimap />
-          {/* Bottom right: undo and redo, then the zoom */}
-          <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex items-end gap-2">
+          {/* Bottom right: undo and redo, then the zoom. On a phone, above
+              the tools (upright), or beside them */}
+          <div
+            data-over-canvas
+            className={`pointer-events-none absolute z-20 flex items-end gap-2 ${
+              compact
+                ? 'inset-x-2 bottom-[68px] justify-between sm:bottom-2 sm:left-auto'
+                : 'bottom-3 right-3'
+            }`}
+          >
             <UndoRedoControls />
             <ZoomControls />
           </div>
@@ -2549,12 +2559,20 @@ const sameView = (a: Viewport, b: Viewport): boolean =>
 
 /**
  * Where content is framed when the canvas fits it: clear of the tools on the
- * left and the inspector on the right (with something selected it floats
- * there), and never closer than 150%, so a level with one box isn't shown huge.
+ * left (or along the bottom of a phone) and the inspector on the right (with
+ * something selected it floats there), and never closer than 150%, so a level
+ * with one box isn't shown huge.
  */
 function fitFrame(container: HTMLElement, width: number): FitFrame {
   const box = container.getBoundingClientRect();
-  const tools = document.querySelector('[data-testid="toolbar"]')?.getBoundingClientRect();
+  const boxOf = (id: string) =>
+    document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+  const tools = boxOf('toolbar');
+  if (tools && tools.width > tools.height) {
+    // A phone: the tools along the bottom, and undo and zoom above them
+    const top = Math.min(tools.top, boxOf('zoom-controls')?.top ?? tools.top);
+    return { bottom: Math.min(Math.max(0, box.bottom - top), box.height / 3), maxZoom: 1.5 };
+  }
   const left =
     tools && tools.width > 0 && tools.left < box.left + box.width / 2
       ? Math.max(0, tools.right - box.left)

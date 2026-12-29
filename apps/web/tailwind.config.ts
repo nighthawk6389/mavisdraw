@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import defaultTheme from 'tailwindcss/defaultTheme';
+import plugin from 'tailwindcss/plugin';
 
 /** A design token (an RGB triple in a CSS variable), usable with Tailwind's opacity modifiers. */
 const token = (name: string) => `rgb(var(--ui-${name}) / <alpha-value>)`;
@@ -84,5 +85,13 @@ export default {
       },
     },
   },
-  plugins: [],
+  // A finger doesn't hover: the last thing tapped would stay lit
+  future: { hoverOnlyWhenSupported: true },
+  plugins: [
+    // A finger, or a mouse: `coarse:h-11`
+    plugin(({ addVariant }) => {
+      addVariant('coarse', '@media (pointer: coarse)');
+      addVariant('fine', '@media (pointer: fine)');
+    }),
+  ],
 } satisfies Config;

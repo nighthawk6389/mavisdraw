@@ -6,6 +6,7 @@ import { useElementsStore } from '../../stores/elementsStore';
 import type { MavisElement } from '@mavisdraw/types';
 import { diffElementMaps } from '../../stores/history';
 import { PanelHeader } from '../ui/Panel';
+import { useCompact } from '../../hooks/useNarrow';
 import { removedLevelsKey } from '../../editor/removedLevels';
 
 interface TreeNodeProps {
@@ -73,7 +74,7 @@ function TreeNode({
   return (
     <div>
       <div
-        className={`flex items-center h-7 px-1 cursor-pointer rounded-md group relative transition-colors
+        className={`flex items-center h-7 coarse:h-11 px-1 cursor-pointer rounded-md group relative transition-colors
           ${isActive ? 'bg-ui-accent-soft font-medium text-ui-accent' : 'hover:bg-ui-hover text-ui-fg'}
         `}
         aria-current={isActive ? 'page' : undefined}
@@ -84,7 +85,7 @@ function TreeNode({
       >
         {/* Expand/collapse toggle */}
         <button
-          className={`w-4 h-4 flex items-center justify-center text-xs mr-1 flex-shrink-0
+          className={`w-4 h-4 coarse:h-11 coarse:w-9 flex items-center justify-center text-xs mr-1 flex-shrink-0
             ${hasChildren ? 'text-ui-subtle' : 'text-transparent'}`}
           onClick={(e) => {
             e.stopPropagation();
@@ -108,7 +109,7 @@ function TreeNode({
           />
         ) : (
           <span
-            className={`flex-1 text-xs truncate ${isActive ? 'font-semibold' : ''}`}
+            className={`flex-1 text-xs coarse:text-sm truncate ${isActive ? 'font-semibold' : ''}`}
             title={node.diagram.title}
           >
             {node.diagram.title}
@@ -231,6 +232,7 @@ function parseCountsKey(key: string): Map<string, number> {
 export default function DiagramTreeSidebar() {
   const showDiagramTree = useUIStore((s) => s.showDiagramTree);
   const toggleDiagramTree = useUIStore((s) => s.toggleDiagramTree);
+  const compact = useCompact();
   const diagrams = useDiagramStore((s) => s.diagrams);
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
   const navigateToDiagram = useDiagramStore((s) => s.navigateToDiagram);
@@ -276,6 +278,15 @@ export default function DiagramTreeSidebar() {
     [createDiagram],
   );
 
+  const navigate = useCallback(
+    (diagramId: string) => {
+      navigateToDiagram(diagramId);
+      // (On a phone it covers the diagram just picked)
+      if (compact) toggleDiagramTree();
+    },
+    [navigateToDiagram, compact, toggleDiagramTree],
+  );
+
   if (!showDiagramTree) return null;
 
   return (
@@ -298,7 +309,7 @@ export default function DiagramTreeSidebar() {
             node={node}
             activeDiagramId={activeDiagramId}
             depth={0}
-            onNavigate={navigateToDiagram}
+            onNavigate={navigate}
             onRename={handleRename}
             onDelete={handleDelete}
             onCreateChild={handleCreateChild}

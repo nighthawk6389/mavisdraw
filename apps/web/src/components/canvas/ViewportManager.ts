@@ -18,6 +18,8 @@ export interface FitFrame {
   /** Covered on the right (the inspector) */
   right?: number;
   top?: number;
+  /** Covered at the bottom (a phone's tools) */
+  bottom?: number;
   /** Never closer than this */
   maxZoom?: number;
 }
@@ -144,7 +146,7 @@ export class ViewportManager {
     const left = frame.left ?? 0;
     const top = frame.top ?? 0;
     const areaWidth = viewportWidth - left - (frame.right ?? 0);
-    const areaHeight = viewportHeight - top;
+    const areaHeight = viewportHeight - top - (frame.bottom ?? 0);
     const availableWidth = areaWidth - padding * 2;
     const availableHeight = areaHeight - padding * 2;
 

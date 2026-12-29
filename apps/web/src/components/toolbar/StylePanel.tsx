@@ -456,7 +456,7 @@ export default function StylePanel({
       <aside
         data-testid="style-panel"
         aria-label="Style"
-        className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3 overflow-y-auto p-3 [scrollbar-width:thin]"
+        className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3 max-sm:w-full overflow-y-auto p-3 [scrollbar-width:thin]"
       >
         <SectionTitle
         actions={
@@ -513,7 +513,7 @@ export default function StylePanel({
     <aside
       data-testid="style-panel"
       aria-label="Style"
-      className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 overflow-y-auto p-3 [scrollbar-width:thin]"
+      className="ui-island pointer-events-auto flex min-h-0 w-60 animate-slide-in-right flex-col gap-3.5 max-sm:w-full overflow-y-auto p-3 [scrollbar-width:thin]"
     >
       <SectionTitle
         actions={

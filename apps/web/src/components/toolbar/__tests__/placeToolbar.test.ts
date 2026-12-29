@@ -47,6 +47,42 @@ describe('placeToolbar', () => {
       placeToolbar({ x: 80, y: 300, width: 40, height: 40 }, BAR, phone, 'handles', [tools])!.x,
     ).toBe(8);
   });
+
+  it('goes to the other side of the selection when what’s in the way leaves no room beside it', () => {
+    const phone = { width: 220, height: 600 };
+    const place = (y: number, taken: Parameters<typeof placeToolbar>[4]) =>
+      placeToolbar({ x: 60, y, width: 80, height: 60 }, BAR, phone, 'handles', taken)!;
+    const message = { x: 8, y: 0, width: 204, height: 60 };
+    const tools = { x: 8, y: 530, width: 204, height: 62 };
+    // A message above, the tools below
+    expect(place(110, [message, tools])).toMatchObject({ y: 216, side: 'below' });
+    expect(place(440, [message, tools])).toMatchObject({ y: 354, side: 'above' });
+    // Nowhere is free: where the least of it is covered
+    const sheet = { x: 8, y: 200, width: 204, height: 400 };
+    expect(place(110, [{ ...message, height: 30 }, sheet]).y).toBe(24);
+  });
+
+  it('stays off the shapes a short arrow joins, not going far for that', () => {
+    const line = { x: 400, y: 300, width: 40, height: 0 };
+    const place = (height: number) =>
+      placeToolbar(
+        line,
+        BAR,
+        CANVAS,
+        'near',
+        [],
+        [
+          { x: 260, y: 300 - height / 2, width: 140, height },
+          { x: 440, y: 300 - height / 2, width: 140, height },
+        ],
+      )!;
+    expect(place(100)).toMatchObject({ y: 250 - 6 - 40, side: 'above' });
+    // (A shape as tall as the canvas: by the arrow after all)
+    expect(place(500).y).toBe(236);
+    // One that's not under it is no matter
+    const far = [{ x: 0, y: 200, width: 100, height: 200 }];
+    expect(placeToolbar(line, BAR, CANVAS, 'near', [], far)!.y).toBe(236);
+  });
 });
 
 describe('placePopover', () => {

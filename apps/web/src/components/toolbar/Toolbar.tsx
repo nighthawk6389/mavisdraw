@@ -2,58 +2,14 @@ import React, { Fragment, useState } from 'react';
 import ToolButton, { type ToolTip } from './ToolButton';
 import ViewMenu from './ViewMenu';
 import ShapesMenu from './ShapesMenu';
-import { useToolStore, type Tool } from '../../stores/toolStore';
+import { useToolStore } from '../../stores/toolStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useUIStore } from '../../stores/uiStore';
+import { useCompact, useShortTouch } from '../../hooks/useNarrow';
 import { shortcut } from '../../utils/platform';
-import {
-  ArrowIcon,
-  CommentIcon,
-  DatastoreIcon,
-  DiamondIcon,
-  EllipseIcon,
-  EraserIcon,
-  HandIcon,
-  LibraryShapesIcon,
-  LineIcon,
-  NoteIcon,
-  FrameIcon,
-  TableIcon,
-  PencilIcon,
-  PortalIcon,
-  QueueIcon,
-  RectangleIcon,
-  SelectIcon,
-  TextIcon,
-  TreeIcon,
-} from './icons';
-
-interface ToolConfig {
-  tool: Tool;
-  icon: React.ReactNode;
-  label: string;
-  shortcut: string;
-}
-
-const TOOLS: ToolConfig[] = [
-  { tool: 'select', icon: <SelectIcon />, label: 'Select · Alt+drag to lasso', shortcut: 'V' },
-  { tool: 'hand', icon: <HandIcon />, label: 'Hand (pan)', shortcut: 'H' },
-  { tool: 'rectangle', icon: <RectangleIcon />, label: 'Rectangle', shortcut: 'R' },
-  { tool: 'ellipse', icon: <EllipseIcon />, label: 'Ellipse', shortcut: 'E' },
-  { tool: 'diamond', icon: <DiamondIcon />, label: 'Diamond', shortcut: 'D' },
-  { tool: 'cylinder', icon: <DatastoreIcon />, label: 'Datastore', shortcut: 'B' },
-  { tool: 'queue', icon: <QueueIcon />, label: 'Queue', shortcut: 'U' },
-  { tool: 'line', icon: <LineIcon />, label: 'Line', shortcut: 'L' },
-  { tool: 'arrow', icon: <ArrowIcon />, label: 'Arrow', shortcut: 'A' },
-  { tool: 'freedraw', icon: <PencilIcon />, label: 'Freedraw', shortcut: 'P' },
-  { tool: 'eraser', icon: <EraserIcon />, label: 'Eraser', shortcut: 'X' },
-  { tool: 'text', icon: <TextIcon />, label: 'Text', shortcut: 'T' },
-  { tool: 'note', icon: <NoteIcon />, label: 'Sticky note', shortcut: 'N' },
-  { tool: 'frame', icon: <FrameIcon />, label: 'Frame', shortcut: 'F' },
-  { tool: 'table', icon: <TableIcon />, label: 'Table', shortcut: shortcut('Shift+T') },
-  { tool: 'portal', icon: <PortalIcon />, label: 'Portal (a nested diagram)', shortcut: 'O' },
-  { tool: 'comment', icon: <CommentIcon />, label: 'Comment', shortcut: 'C' },
-];
+import { LibraryShapesIcon, TreeIcon } from './icons';
+import { IN_SHAPES_MENU, TOOLS, VIEWER_TOOLS } from './tools';
+import PhoneToolbar from './PhoneToolbar';
 
 /**
  * Arrow keys move between the toolbar's buttons (Home/End: first/last), as
@@ -77,7 +33,12 @@ function moveFocusWithArrows(event: React.KeyboardEvent<HTMLElement>) {
 
 const Divider = () => <div className="my-1 h-px w-6 shrink-0 bg-ui-border" aria-hidden="true" />;
 
+/** The tools: down the left side, or along the bottom of a phone. */
 export default function Toolbar() {
+  return useCompact() ? <PhoneToolbar /> : <SideToolbar />;
+}
+
+function SideToolbar() {
   // One field each: the whole stores change for things the toolbar doesn't show
   const activeTool = useToolStore((s) => s.activeTool);
   const isToolLocked = useToolStore((s) => s.isToolLocked);
@@ -85,9 +46,14 @@ export default function Toolbar() {
   const toggleToolLock = useToolStore((s) => s.toggleToolLock);
   const canEdit = usePermissionStore((s) => s.canEdit);
   // Viewers navigate and comment; they don't get drawing tools
-  const tools = canEdit
-    ? TOOLS
-    : TOOLS.filter((t) => t.tool === 'select' || t.tool === 'hand' || t.tool === 'comment');
+  // On a tablet, only the box beside the shapes: the menu has the others too
+  const fewer = useShortTouch();
+  const inMenu = fewer && IN_SHAPES_MENU.includes(activeTool);
+  const tools = !canEdit
+    ? VIEWER_TOOLS
+    : fewer
+      ? TOOLS.filter((t) => !IN_SHAPES_MENU.includes(t.tool))
+      : TOOLS;
   const showDiagramTree = useUIStore((s) => s.showDiagramTree);
   const toggleDiagramTree = useUIStore((s) => s.toggleDiagramTree);
   const showLibrary = useUIStore((s) => s.showLibrary);
@@ -103,7 +69,7 @@ export default function Toolbar() {
       onKeyDown={moveFocusWithArrows}
       onScroll={() => setTip(null)}
       // A floating island; scrolls on short screens rather than cutting off its last buttons
-      className="ui-island pointer-events-auto flex max-h-full w-11 shrink-0 animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
+      className="ui-island pointer-events-auto flex max-h-full w-11 shrink-0 coarse:w-[52px] animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
     >
       {tools.map((config) => (
         <Fragment key={config.tool}>
@@ -123,7 +89,9 @@ export default function Toolbar() {
             onTip={setTip}
           />
           {/* Every other shape, after the ones with a button of their own */}
-          {config.tool === 'queue' && <ShapesMenu onTip={setTip} />}
+          {config.tool === (fewer ? 'rectangle' : 'queue') && canEdit && (
+            <ShapesMenu onTip={setTip} current={inMenu ? activeTool : null} />
+          )}
         </Fragment>
       ))}
 

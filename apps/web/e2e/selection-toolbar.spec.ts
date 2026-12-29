@@ -238,14 +238,50 @@ test.describe('The toolbar by the selection', () => {
     await expect(toolbar(page)).toHaveCount(0);
   });
 
+  test('stays beside the component’s panel, which comes after it', async ({ page }) => {
+    // A small laptop, and a shape near the right
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await draw(page, 'r', [900, 160], [1140, 230]);
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
+    const panel = page.getByTestId('component-panel');
+    const b = (await canvas(page).boundingBox())!;
+    await page.mouse.click(b.x + 400, b.y + 500);
+    await expect(panel).toHaveCount(0);
+    await page.mouse.click(b.x + 920, b.y + 170);
+    await expect(panel).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [bar, beside] = [(await toolbar(page).boundingBox())!, (await panel.boundingBox())!];
+        // (Level with it, so one has to give way)
+        expect(bar.y).toBeLessThan(beside.y + beside.height);
+        return bar.x + bar.width <= beside.x;
+      })
+      .toBe(true);
+  });
+
+  test('leaves the shapes a short arrow joins in sight', async ({ page }) => {
+    await draw(page, 'r', [400, 300], [540, 400]);
+    await draw(page, 'r', [620, 300], [760, 400]);
+    await draw(page, 'a', [540, 350], [620, 350]);
+    await expect
+      .poll(async () => (await elements(page)).filter((e) => e.type === 'arrow').length)
+      .toBe(1);
+    await expect(toolbar(page).getByRole('button', { name: 'Arrowheads' })).toBeVisible();
+    const b = (await canvas(page).boundingBox())!;
+    const bar = (await toolbar(page).boundingBox())!;
+    expect(bar.y + bar.height <= b.y + 300 || bar.y >= b.y + 400).toBe(true);
+  });
+
   test('fits on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await draw(page, 'r', [200, 560], [320, 620]);
     await expect(toolbar(page)).toBeVisible();
     const bar = (await toolbar(page).boundingBox())!;
-    // Beside the tools, not under them
+    // Above the tools, not under them
     const tools = (await page.getByTestId('toolbar').boundingBox())!;
-    expect(bar.x).toBeGreaterThanOrEqual(tools.x + tools.width);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(tools.y);
+    expect(bar.x).toBeGreaterThanOrEqual(0);
     expect(bar.x + bar.width).toBeLessThanOrEqual(390);
     // So does what opens from it
     await toolbar(page).getByRole('button', { name: 'Change shape' }).click();
