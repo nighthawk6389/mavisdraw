@@ -17,8 +17,10 @@ import {
 
 interface GitHubState {
   connections: GitHubConnection[];
-  /** The GitHubs this server can connect accounts on (null: not asked yet). */
+  /** The GitHubs this server can connect accounts on (null: not known yet). */
   hosts: GitHubHost[] | null;
+  /** The server couldn't be asked which those are. */
+  unknown: boolean;
   /** GitHub's own window is open, asking for permission. */
   waiting: boolean;
   repos: GitHubRepo[];
@@ -62,6 +64,7 @@ let stopWaiting: (() => void) | null = null;
 export const useGitHubStore = create<GitHubState>((set) => ({
   connections: [],
   hosts: null,
+  unknown: false,
   waiting: false,
   repos: [],
   branches: [],
@@ -73,9 +76,10 @@ export const useGitHubStore = create<GitHubState>((set) => ({
   initialize: async () => {
     try {
       const { connections, hosts } = await apiGetGitHubStatus();
-      set({ connections, hosts: hosts ?? [] });
+      set({ connections, hosts: hosts ?? [], unknown: false });
     } catch {
-      // Silently fail — user may not be authenticated yet
+      // (Offline, or not signed in yet)
+      set({ unknown: true });
     }
   },
 

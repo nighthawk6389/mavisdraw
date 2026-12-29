@@ -17,6 +17,7 @@ export default function ConnectGitHub({
   className?: string;
 }) {
   const hosts = useGitHubStore((s) => s.hosts);
+  const unknown = useGitHubStore((s) => s.unknown);
   const error = useGitHubStore((s) => s.error);
   const waiting = useGitHubStore((s) => s.waiting);
   const busy = useGitHubStore((s) => s.isLoading);
@@ -27,7 +28,20 @@ export default function ConnectGitHub({
     if (!useGitHubStore.getState().hosts) void useGitHubStore.getState().initialize();
   }, []);
 
-  if (!hosts) return null;
+  if (!hosts) {
+    return unknown ? (
+      <p className={`text-xs text-ui-subtle ${className}`}>
+        Couldn’t check whether GitHub is connected.{' '}
+        <button
+          type="button"
+          className="font-medium text-ui-accent hover:underline"
+          onClick={() => void useGitHubStore.getState().initialize()}
+        >
+          Try again
+        </button>
+      </p>
+    ) : null;
+  }
   if (hosts.length === 0) {
     return (
       <p className={`text-xs text-ui-subtle ${className}`} data-testid="github-unavailable">

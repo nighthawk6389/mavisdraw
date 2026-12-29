@@ -21,25 +21,30 @@ export default function RepoPicker({
   value: string;
   onChange: (fullName: string) => void;
 }) {
-  const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [listed, setListed] = useState<{
+    connectionId: string;
+    repos: GitHubRepo[];
+    failed: string | null;
+  } | null>(null);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    setRepos(null);
-    setFailed(null);
     apiListAllGitHubRepos(connectionId)
-      .then((all) => !cancelled && setRepos(all))
+      .then((repos) => !cancelled && setListed({ connectionId, repos, failed: null }))
       .catch((err: unknown) => {
         if (cancelled) return;
-        setRepos([]);
-        setFailed(err instanceof Error ? err.message : 'The repositories couldn’t be listed.');
+        const failed = err instanceof Error ? err.message : 'The repositories couldn’t be listed.';
+        setListed({ connectionId, repos: [], failed });
       });
     return () => {
       cancelled = true;
     };
   }, [connectionId]);
+  // (Another account's aren't this one's: still to come)
+  const current = listed?.connectionId === connectionId ? listed : null;
+  const repos = current?.repos ?? null;
+  const failed = current?.failed ?? null;
 
   const found = useMemo(() => {
     const q = query.trim().toLowerCase();

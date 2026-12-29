@@ -48,6 +48,18 @@ describe('listing every repository of an account', () => {
   });
 });
 
+describe('what GitHub is connected', () => {
+  it('says when the server couldn’t be asked, and stops once it could', async () => {
+    fetched.mockReset();
+    fetched.mockRejectedValueOnce(new Error('offline'));
+    await useGitHubStore.getState().initialize();
+    expect(useGitHubStore.getState()).toMatchObject({ hosts: null, unknown: true });
+    fetched.mockResolvedValueOnce({ connections: [], hosts: [] });
+    await useGitHubStore.getState().initialize();
+    expect(useGitHubStore.getState()).toMatchObject({ hosts: [], unknown: false });
+  });
+});
+
 describe('connecting a GitHub account', () => {
   const popup = { location: { href: '' }, close: vi.fn() };
   const answer = (data: object, origin = window.location.origin) =>
