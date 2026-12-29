@@ -287,6 +287,21 @@ Hands-on review of a production build: sign-up, sample, templates, drawing, ever
 
 - ~~**Links inside a new system can't leave it**~~: done. A new system's `contents` can link to any diagram or shape of the map, and a proposal's links can go to what it makes itself: those are kept by name and found when it's applied (`madeBy` and `findTarget` in `packages/llm`, `linkTo` in `applyProposal.ts`). A link to what another proposal of the same `propose_map` adds is made if that one is applied first; the review says so.
 
+### Walk-through as a new user (2026-12-29) — what's still open
+
+Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, offline and a 400-shape map, on a laptop, a small laptop, an iPad and an iPhone (emulated in Chromium). Editing and collaboration held up; these didn't:
+
+- **"Save failed" stays up after coming back online** (`apps/web/src/hooks/useAutoSave.ts`): a REST save that fails while offline sets the status to `error`, and nothing clears it once the live connection has sent the edits. The work is on the server, but the top bar shows a red "Save failed · Retry" until the next save (3 of 3 tries, still there after 32s).
+- **"Map a repository" is a dead end for GitHub** (`components/repo/RepoMapDialog.tsx`, `components/elements/PortalProperties.tsx`): both say to connect GitHub in the header, where there's no such item (it's More → GitHub connections…). The dialog should have a Connect button.
+- **The template messages point at a mark that's gone** (`templates/startup.ts`, `components/templates/TemplateDialog.tsx`): "a box marked ↗", but nested systems have shown a chevron since the new shapes. It also says "double-click" on touchscreens and covers the zoom controls for about 10 seconds.
+- **The editor on a phone** (`components/toolbar/Toolbar.tsx`, the empty-canvas hint): all 21 buttons are squeezed into one column 24px high each (a finger needs about 44), keyboard letters are shown, and the starter hint sits partly under the toolbar.
+- **The dashboard on a phone**: "Recent projects" is cut to "Rece…" and the account button touches the edge of the screen.
+- **A label on a small step breaks its line** (seen on "consumes" in the sample's second level): the label covers the step and leaves slivers of line above and below it.
+- **Long pasted text doesn't wrap**: a paragraph becomes one line (1,484px for 157 characters), running off both sides of the screen.
+- **The selection toolbar goes under the component panel** on a small laptop (1280px) when the shape is on the right, hiding its last button; and beside a short arrow it covers the shapes at both ends.
+- **Dialogs open with their Close button's tooltip showing** when opened from the keyboard (Export, Keyboard shortcuts), and a tooltip stays after a tap on touchscreens.
+- **Separate groups in pasted Mermaid stack in one column** (100 small groups made a strip too tall for the 10% minimum zoom), instead of being packed into rows.
+
 ### Testing / CI
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.
