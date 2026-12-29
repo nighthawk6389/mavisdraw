@@ -33,7 +33,10 @@ export function useModalDialog(
     if (!open || !dialog) return;
     const returnTo = document.activeElement as HTMLElement | null;
     if (!dialog.contains(document.activeElement)) {
-      (focusableIn(dialog)[0] ?? dialog).focus();
+      // Its first field, to type in; else itself, which says its name. Not
+      // its first button: that's Close, whose tooltip would cover the title
+      const first = focusableIn(dialog)[0];
+      (first?.matches('input, textarea, select') ? first : dialog).focus();
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -53,7 +56,7 @@ export function useModalDialog(
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+      if (event.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {

@@ -270,6 +270,36 @@ test.describe('Top bar', () => {
   });
 });
 
+test.describe('Dialogs from the keyboard', () => {
+  test('open without a tooltip over them, and Tab goes round inside', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await canvas(page).click({ position: { x: 600, y: 300 } });
+    for (const [keys, name] of [
+      ['Shift+?', 'Keyboard shortcuts'],
+      ['Control+Shift+e', 'Export'],
+    ]) {
+      await page.keyboard.press(keys);
+      const dialog = page.getByRole('dialog', { name });
+      await expect(dialog).toBeVisible();
+      const close = dialog.getByRole('button', { name: /Close/ }).first();
+      const tip = () => close.evaluate((el) => getComputedStyle(el, '::after').opacity);
+      // Focus is in the dialog, whose name is read out; no button has it yet
+      await page.waitForTimeout(700);
+      expect(await tip()).toBe('0');
+      const inside = () => dialog.evaluate((el) => el.contains(document.activeElement));
+      expect(await inside()).toBe(true);
+      // A person who gets to Close with Tab does see its name
+      await page.keyboard.press('Shift+Tab');
+      expect(await inside()).toBe(true);
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
+      await expect.poll(tip).toBe('1');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+});
+
 test.describe('Moving the view', () => {
   /** Press Zoom in, and every level shown on the way from there. */
   const levelsShown = (page: Page, presses: number) =>

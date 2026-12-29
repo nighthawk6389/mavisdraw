@@ -177,11 +177,11 @@ canvas:focus-visible {
     @apply fixed inset-0 animate-fade-in bg-[rgb(10_12_18/0.36)] backdrop-blur-[3px];
   }
   .ui-dialog {
-    @apply animate-dialog-in rounded-2xl border border-ui-border bg-ui-surface text-ui-fg shadow-dialog;
+    @apply animate-dialog-in rounded-2xl border border-ui-border bg-ui-surface text-ui-fg shadow-dialog focus:outline-none;
   }
   /* A panel docked beside the canvas (comments, versions, tour…) and its top */
   .ui-side-panel {
-    @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface max-sm:absolute max-sm:inset-0 max-sm:z-50 max-sm:w-full;
+    @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface max-sm:absolute max-sm:inset-0 max-sm:!z-50 max-sm:!w-full;
   }
   .ui-panel-head {
     @apply flex h-11 shrink-0 items-center gap-1 border-b border-ui-border pl-3 pr-1.5;
@@ -283,13 +283,22 @@ canvas:focus-visible {
   [data-tip-side='top']::after {
     @apply bottom-[calc(100%+8px)] top-auto translate-y-[2px];
   }
-  [data-tip]:hover::after {
-    @apply translate-x-[-50%] translate-y-0 opacity-100 delay-500;
+  /* (A finger doesn't hover: the last thing tapped would keep its label up) */
+  @media (hover: hover) {
+    [data-tip]:hover::after {
+      @apply translate-x-[-50%] translate-y-0 opacity-100 delay-500;
+    }
+    [data-tip-side='right']:hover::after {
+      @apply translate-x-0 -translate-y-1/2;
+    }
+    [data-tip-align='end']:hover::after,
+    [data-tip-align='start']:hover::after {
+      @apply translate-x-0;
+    }
   }
   [data-tip]:focus-visible::after {
     @apply translate-x-[-50%] translate-y-0 opacity-100;
   }
-  [data-tip-side='right']:hover::after,
   [data-tip-side='right']:focus-visible::after {
     @apply translate-x-0 -translate-y-1/2;
   }
@@ -297,7 +306,6 @@ canvas:focus-visible {
   [data-tip-align='end']::after {
     @apply left-auto right-0 translate-x-0;
   }
-  [data-tip-align='end']:hover::after,
   [data-tip-align='end']:focus-visible::after {
     @apply translate-x-0;
   }
@@ -305,7 +313,6 @@ canvas:focus-visible {
   [data-tip-align='start']::after {
     @apply left-0 translate-x-0;
   }
-  [data-tip-align='start']:hover::after,
   [data-tip-align='start']:focus-visible::after {
     @apply translate-x-0;
   }
