@@ -164,15 +164,15 @@ function editableNow(texts: readonly TextElement[]): TextElement[] {
 function reformat(texts: TextElement[], change: (t: TextElement) => FormattedText): boolean {
   const open = editableNow(texts);
   if (open.length === 0 || !usePermissionStore.getState().canEdit) return false;
-  refit(
-    open.map((t) => ({ el: t, change: writtenChange(t, change(t)) })),
-    `format:${open.map((t) => t.id).join()}:${Date.now()}`,
-  );
+  refit(open.map((t) => ({ el: t, change: writtenChange(t, change(t)) })));
   return true;
 }
 
-/** Give texts another look, and shapes the room they need for it. One undo step. */
-function refit(changes: { el: TextElement; change: Partial<TextElement> }[], undoKey: string) {
+/**
+ * Give texts another look, and shapes the room they need for it. One undo
+ * step, or one with the changes before it that had the same `undoKey`.
+ */
+function refit(changes: { el: TextElement; change: Partial<TextElement> }[], undoKey?: string) {
   const store = useElementsStore.getState();
   store.pushHistory(undoKey);
   store.updateElementsSilent(changes.flatMap(({ el, change }) => fittedText(el, change)));
@@ -200,10 +200,7 @@ export function toggleListFormat(kind: ListKind, from = selectedTexts()): boolea
 export function setAutoWidth(texts: readonly TextElement[], auto: boolean): void {
   const open = editableNow(texts).filter((t) => (t.autoResize === false) === auto);
   if (open.length === 0) return;
-  refit(
-    open.map((el) => ({ el, change: { autoResize: auto } })),
-    `autoWidth:${open.map((t) => t.id).join()}:${Date.now()}`,
-  );
+  refit(open.map((el) => ({ el, change: { autoResize: auto } })));
 }
 
 /** A marker pen over whole texts (null: none). */
