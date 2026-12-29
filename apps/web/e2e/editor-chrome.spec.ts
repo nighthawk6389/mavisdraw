@@ -65,6 +65,21 @@ test.describe('Toolbar', () => {
     await expect(tip).toHaveCount(0);
   });
 
+  test('a tooltip shows when what covered its button goes from under the mouse', async ({
+    page,
+  }) => {
+    const rectangle = page.getByRole('button', { name: 'Rectangle' });
+    const tip = page.getByRole('tooltip');
+    await rectangle.hover();
+    await expect(tip).toHaveText(/Rectangle/);
+    // The diagrams sidebar takes its place, and gives it back (React has no
+    // "enter" for that: what the mouse left is no longer there)
+    await page.keyboard.press('Alt+1');
+    await expect(tip).toHaveCount(0);
+    await page.keyboard.press('Alt+1');
+    await expect(tip).toHaveText(/Rectangle/);
+  });
+
   test('undo and redo buttons', async ({ page }) => {
     const undo = page.getByTestId('undo-redo').getByRole('button', { name: 'Undo' });
     const redo = page.getByTestId('undo-redo').getByRole('button', { name: 'Redo' });

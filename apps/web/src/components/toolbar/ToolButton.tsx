@@ -67,8 +67,9 @@ export default function ToolButton({
       }`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      // (Not after a tap: nothing would take it away)
-      onPointerEnter={(e) => e.pointerType === 'mouse' && show(e.currentTarget)}
+      // Not after a tap: nothing would take it away. "Over", as React has no
+      // "enter" when what the mouse was on has gone (a card just clicked)
+      onPointerOver={(e) => e.pointerType === 'mouse' && show(e.currentTarget)}
       onPointerLeave={() => onTip(null)}
       onPointerDown={() => onTip(null)}
       onFocus={(e) => {
