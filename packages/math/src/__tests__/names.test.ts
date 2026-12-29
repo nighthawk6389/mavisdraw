@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameElement, PortalElement, TextRun } from '@mavisdraw/types';
-import { nameChange, nameRead, nameSaid, nameText, nameTextId, parseNameTextId } from '../names.js';
+import {
+  nameChange,
+  nameRead,
+  nameSaid,
+  nameText,
+  nameTextId,
+  parseNameTextId,
+  PORTAL_TITLE,
+  portalTile,
+} from '../names.js';
 import { fitRuns, formatRange, textRuns } from '../richText.js';
 import { parseCellTextId } from '../tableCells.js';
 
@@ -36,6 +45,9 @@ const after = <T extends PortalElement | FrameElement>(
   change: Parameters<typeof nameChange>[1],
 ): T => ({ ...el, ...nameChange(el, change) }) as T;
 const looks = (el: PortalElement | FrameElement) => textRuns(nameText(el));
+/** Where a card's name starts. */
+const TILE = portalTile(portal())!;
+const NAME_X = TILE.x + TILE.size + PORTAL_TITLE.pad;
 
 describe('names as texts', () => {
   it('has a name’s own id, which no cell has', () => {
@@ -55,12 +67,19 @@ describe('names as texts', () => {
   });
 
   it('is where it’s drawn: in the bar of a card, above a frame, turned with its shape', () => {
-    expect(nameText(portal())).toMatchObject({ x: 108, width: 162, fontSize: 13, angle: 0 });
-    expect(nameText(portal()).y).toBeCloseTo(200 + (32 - 16.25) / 2);
+    expect(nameText(portal())).toMatchObject({
+      // (Beside its icon's tile, and clear of the way in)
+      x: 100 + NAME_X,
+      width: 200 - NAME_X - PORTAL_TITLE.pad * 2 - PORTAL_TITLE.icon,
+      fontSize: 14,
+      angle: 0,
+    });
+    expect(nameText(portal()).y).toBeCloseTo(200 + (38 - 17.5) / 2);
     expect(nameText(frame())).toMatchObject({ x: 100, y: 175, width: 200, height: 18 });
     const turned = nameText(portal({ angle: Math.PI }));
-    expect(turned.x + turned.width / 2).toBeCloseTo(200 - (189 - 200));
-    expect(turned.y + turned.height / 2).toBeCloseTo(260 + (260 - 216));
+    const straight = nameText(portal());
+    expect(turned.x + turned.width / 2).toBeCloseTo(400 - (straight.x + straight.width / 2));
+    expect(turned.y + turned.height / 2).toBeCloseTo(520 - (200 + 19));
   });
 
   it('keeps only what differs from how its style has it', () => {
@@ -98,8 +117,10 @@ describe('names as texts', () => {
     ]);
   });
 
-  it('has the colour of its outline until it’s given one, and that again after', () => {
-    expect(nameText(portal()).strokeColor).toBe('#1971c2');
+  it('is in ink until it’s given a colour, and that again after', () => {
+    expect(nameText(portal()).strokeColor).toBe('#1e1e1e');
+    // …in white on a dark card
+    expect(nameText(portal({ backgroundColor: '#1864ab' })).strokeColor).toBe('#ffffff');
     expect(nameText(frame({ strokeColor: '#868e96' })).strokeColor).toBe('#495057');
 
     const red = after(portal(), { strokeColor: '#e03131' });
@@ -110,7 +131,7 @@ describe('names as texts', () => {
     const both = after(red, { runs: [{ text: 'Order service', bold: true, italic: true }] });
     expect(both.runs).toEqual([{ text: 'Order service', color: '#e03131', italic: true }]);
 
-    expect(after(red, { strokeColor: '#1971c2' }).runs).toBeUndefined();
+    expect(after(red, { strokeColor: '#1e1e1e' }).runs).toBeUndefined();
   });
 
   it('is written again on one line, without links in it', () => {

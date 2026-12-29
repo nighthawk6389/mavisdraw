@@ -1,5 +1,6 @@
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isGeneralShape, stencilById } from '@mavisdraw/export/library';
+import { BOX_CORNER } from '@mavisdraw/math';
 import { labelledShapeMinHeight } from '../stores/elementBindings';
 import { recolourFor } from './patternStyle';
 import { applyStyle } from './styleChanges';
@@ -54,7 +55,7 @@ export function drawnAs(
   const changes: Record<string, unknown> = { type: choice.type, ...recolourFor(el, choice) };
   if (choice.stencil || (el as RectangleElement).stencil) changes.stencil = choice.stencil;
   if (choice.type === 'rectangle' && (el as RectangleElement).roundness === undefined) {
-    changes.roundness = 8;
+    changes.roundness = BOX_CORNER;
   }
   // (A general shape has no glyph to fit: it keeps the size it was given)
   const least = def && !isGeneralShape(def.id) ? def.size : { width: 0, height: 0 };

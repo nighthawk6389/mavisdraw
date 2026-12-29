@@ -1,3 +1,4 @@
+import { BOX_CORNER } from '@mavisdraw/math';
 import type { ElementType, Arrowhead, RoutingMode } from '@mavisdraw/types';
 
 /**
@@ -213,6 +214,6 @@ export function mapStrokeStyle(style: Map<string, string>): 'solid' | 'dashed' |
  * Check if rectangle is rounded.
  */
 export function mapRoundness(style: Map<string, string>): number {
-  if (style.get('rounded') === '1') return 8;
+  if (style.get('rounded') === '1') return BOX_CORNER;
   return 0;
 }

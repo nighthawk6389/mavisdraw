@@ -93,7 +93,7 @@ describe('a sticky note', () => {
     const el = newNote(D, 0, 0);
     expect(recolourFor(el, { stencil: 'topic' })).toMatchObject({
       strokeColor: '#f08c00',
-      strokeWidth: 2,
+      strokeWidth: 1.5,
     });
     expect(recolourFor(el, { type: 'rectangle' })).toMatchObject({
       backgroundColor: 'transparent',

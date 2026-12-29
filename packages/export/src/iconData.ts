@@ -542,6 +542,11 @@ export const ICONS: Record<string, IconDefinition> = {
       'M10 16A6 6 0 1 0 22 16A6 6 0 1 0 10 16Z',
     ],
   },
+  // (MavisDraw's own, not Lucide's)
+  lambda: {
+    label: 'Function',
+    paths: ['M7.5 4H9A2 2 0 0 1 10.9 5.3L15.6 18.7A2 2 0 0 0 17.5 20H18', 'M12 8.6L6.5 20'],
+  },
   'arrow-right-left': {
     label: 'Gateway',
     paths: ['m16 3 4 4-4 4', 'M20 7H4', 'm8 21-4-4 4-4', 'M4 17h16'],

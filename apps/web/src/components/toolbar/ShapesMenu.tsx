@@ -73,7 +73,14 @@ export default function ShapesMenu({ onTip }: { onTip: (tip: ToolTip | null) => 
         testId="shapes-button"
         icon={
           <span className="relative flex">
-            <ShapeGlyph choice={shape} width={22} height={18} color="currentColor" />
+            {/* (An outline, as the other tools' icons are) */}
+            <ShapeGlyph
+              choice={shape}
+              width={18}
+              height={16}
+              color="currentColor"
+              fillOpacity={0}
+            />
             <svg
               viewBox="0 0 6 6"
               width={5}
@@ -129,7 +136,13 @@ export default function ShapesMenu({ onTip }: { onTip: (tip: ToolTip | null) => 
                   active && sameShape(shape, s.choice) ? 'bg-ui-accent-soft' : 'hover:bg-ui-hover'
                 }`}
               >
-                <ShapeGlyph choice={s.choice} width={32} height={22} color="currentColor" />
+                <ShapeGlyph
+                  choice={s.choice}
+                  width={32}
+                  height={22}
+                  color="currentColor"
+                  fillOpacity={0.05}
+                />
               </button>
             ))}
           </div>

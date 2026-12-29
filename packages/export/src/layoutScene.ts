@@ -19,6 +19,7 @@ import {
   changeCells,
   isTable,
   mergedCells,
+  PORTAL_TITLE,
   routeElbow,
   shapesInCells,
   sideMidpoint,
@@ -30,8 +31,17 @@ import {
   type CellShape,
 } from '@mavisdraw/math';
 import { rightAngleEnds } from './rightAngle.js';
-import { LABEL_PADDING, labelInsets, labelPadding, labelRoom, labelShare } from './library.js';
-import { patternColors, stencilById } from './stencils.js';
+import {
+  LABEL_PADDING,
+  iconRoom,
+  labelInsets,
+  labelPadding,
+  labelRoom,
+  labelShare,
+  portalCard,
+  roomBesideIcon,
+} from './library.js';
+import { patternColors, stencilById, TONE_OUTLINE } from './stencils.js';
 
 const dagre = (dagreNs as unknown as { default?: typeof dagreNs }).default ?? dagreNs;
 
@@ -96,14 +106,18 @@ const isPlain = (el: MavisElement) =>
 const stencilOf = (el: MavisElement) =>
   el.type === 'rectangle' ? ((el as RectangleElement).stencil ?? null) : null;
 
-/** Where a shape's label goes: the part of it that holds words (as the editor places it). */
-export function labelBox(el: MavisElement): {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-} {
-  return labelRoom({ ...el, stencil: stencilOf(el) });
+/**
+ * Where a shape's label goes: the part of it that holds words (as the editor
+ * places it), beside its icon when the words given fit there.
+ */
+export function labelBox(
+  el: MavisElement,
+  words = '',
+): { x: number; y: number; width: number; height: number } {
+  const shape = { ...el, stencil: stencilOf(el) };
+  const beside = roomBesideIcon(shape);
+  const longest = estimateTextWidth(words.replace(/\s+/g, '\n'), 16);
+  return beside && longest <= beside.width ? beside : labelRoom(shape);
 }
 
 /** What's said of a table's sizes where it's written: those aren't for the words to decide. */
@@ -171,7 +185,16 @@ function sizeFor(el: MavisElement, label: string): { width: number; height: numb
     return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
   }
   const k = labelShare(el.type);
-  const wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24) / k;
+  let wanted: number;
+  if (el.type === 'portal') {
+    // Its name's in bold, on one line between its icon and the way in
+    const { name } = portalCard({ ...(el as PortalElement), ...base });
+    wanted = estimateTextWidth(label, PORTAL_TITLE.card.fontSize) * 1.08 + base.width - name.width;
+  } else {
+    // (Its icon's tile takes some of it, at its left)
+    const icon = iconRoom({ ...el, ...base, stencil: null });
+    wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24 + icon) / k;
+  }
   const width = Math.round(
     Math.min(MAX_NODE_WIDTH / (k < 1 ? k : 1), Math.max(base.width, wanted)),
   );
@@ -189,7 +212,7 @@ function heightFor(
 ): number {
   if (!label) return 0;
   const probe = { ...el, ...size } as MavisElement;
-  const box = labelBox(probe);
+  const box = labelBox(probe, label);
   const lines = wrappedLines(label, box.width, 16);
   const needed = lines * 16 * 1.25;
   const caps = labelInsets(probe.type, probe.width, probe.height, stencilOf(probe));
@@ -297,7 +320,7 @@ function layoutLevel(
   }
   for (const n of nodes) {
     const label = labelOf(n.id);
-    if (label) Object.assign(label, labelBox(n));
+    if (label) Object.assign(label, labelBox(n, label.text));
   }
 
   // Each connector at right angles, as the editor routes one (elbow): from
@@ -542,6 +565,7 @@ export function layoutScene(
         n.fillStyle = 'solid';
         // Paper has no outline
         if (stencilOf(n) === 'sticky-note') n.strokeWidth = 0;
+        else if (n.strokeWidth === 2) n.strokeWidth = TONE_OUTLINE;
       }
     }
     const inCells = putInCells(cells, byId);

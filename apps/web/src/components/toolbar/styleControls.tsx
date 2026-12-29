@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { TONE_OUTLINE } from '@mavisdraw/export/library';
 import { arrowheadParts } from '@mavisdraw/math';
 import type {
   Arrowhead,
@@ -107,7 +108,8 @@ export function StrokeWidths({
         <Choice
           key={w.value}
           label={w.label}
-          pressed={value === w.value}
+          // (A shape coloured by what it is has a finer one, unless another's picked)
+          pressed={value === w.value || (w.value === 2 && value === TONE_OUTLINE)}
           onClick={() => onPick(w.value)}
         >
           {/* The line itself, at that width */}

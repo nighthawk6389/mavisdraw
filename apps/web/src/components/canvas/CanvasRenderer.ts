@@ -42,7 +42,7 @@ import { drawName, drawWords } from './drawWords';
 import { FRAME_NAME_WEIGHT } from './frameTitle';
 import { ViewportManager } from './ViewportManager';
 import { GridRenderer } from './GridRenderer';
-import { renderPortalSketchy, renderPortalClean } from '../elements/PortalRenderer';
+import { renderPortal, type CardPen } from '../elements/PortalRenderer';
 import {
   ROTATION_HANDLE_RADIUS_PX,
   SELECTION_PADDING_PX,
@@ -61,17 +61,26 @@ import { baselineInLine, cssFont } from '../../utils/fonts';
 import type { Drawable } from 'roughjs/bin/core';
 import { changedSince, liveSpan, type LivePlan } from './staticLayerPlan';
 import {
-  cylinderPaths,
+  DETAIL_HAND,
   detailWidth,
   iconById,
+  iconOf,
   iconPlacement,
-  queuePaths,
-  shadeOf,
+  inkOn,
   isStickyNote,
-  stencilById,
+  onTile,
+  roundRect,
+  shadeOf,
+  shapePaths,
+  STEADY_HAND,
+  tilePath,
+  wordsBox,
+  type Box,
+  type IconPlacement,
   type StencilPaths,
+  type Tile,
 } from '@mavisdraw/export/library';
-import { keepInDark } from '../../editor/darkCanvas';
+import { keepInDark, liftedInDark } from '../../editor/darkCanvas';
 
 import type { AnchorPosition, Viewport } from '@mavisdraw/types';
 import {
@@ -109,6 +118,21 @@ function withAlpha(hex: string, alpha: number): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
+
+/** What's drawn from here on casts no shadow: only a shape's fill does. */
+function noShadow(ctx: CanvasRenderingContext2D): void {
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+}
+
+const LINEAR = new Set<string>(['arrow', 'line', 'freedraw']);
+
+/** `StencilPaths`, ready to draw. */
+type DrawnPaths = Record<
+  'details' | 'shade' | 'solid' | 'glyph' | 'spots',
+  Path2D[]
+> & { body: Path2D };
 
 /** How long the layer bitmaps outlive the last frame that used them. */
 const LAYER_KEEP_MS = 5000;
@@ -354,6 +378,7 @@ export class CanvasRenderer {
   setDarkMode(dark: boolean): void {
     if (dark === this.darkMode) return;
     this.darkMode = dark;
+    this.dressed = new WeakMap();
     this.needsStaticRedraw = true;
     this.needsFullStaticRedraw = true;
     this.wake();
@@ -378,6 +403,7 @@ export class CanvasRenderer {
     let dressed = style === 'paper' ? element : this.dressed.get(element);
     if (!dressed) {
       dressed = dressElement(element, style);
+      if (this.darkMode) dressed = liftedInDark(dressed, element);
       this.dressed.set(element, dressed);
     }
     return (this.darkMode && this.onNote(element) ? this.keep(dressed) : dressed) as T;
@@ -1031,8 +1057,7 @@ export class CanvasRenderer {
         this.roughRouteFor.set(element, route);
       }
     }
-    const dependsOnOthers = element.type === 'portal';
-    this.cacheElement = renderMode === 'sketchy' && !dependsOnOthers ? element : null;
+    this.cacheElement = renderMode === 'sketchy' ? element : null;
     this.cachePart = 0;
 
     // On the board, cards sit on it with a soft shadow (clean lines only:
@@ -1049,20 +1074,14 @@ export class CanvasRenderer {
 
     switch (element.type) {
       case 'rectangle':
-        this.renderRectangle(ctx, element, renderMode);
+      case 'diamond':
+      case 'triangle':
+      case 'cylinder':
+      case 'queue':
+        this.renderShape(ctx, element, renderMode);
         break;
       case 'ellipse':
         this.renderEllipse(ctx, element, renderMode);
-        break;
-      case 'diamond':
-        this.renderDiamond(ctx, element, renderMode);
-        break;
-      case 'triangle':
-        this.renderTriangle(ctx, element, renderMode);
-        break;
-      case 'cylinder':
-      case 'queue':
-        this.renderCurvedEnds(ctx, element, renderMode);
         break;
       case 'line':
       case 'arrow':
@@ -1074,14 +1093,8 @@ export class CanvasRenderer {
         break;
       case 'portal': {
         const portal = element as PortalElement;
-        const activeCount = portalActiveUsers?.get(portal.targetDiagramId) ?? 0;
-        if (renderMode === 'sketchy') {
-          renderPortalSketchy(ctx, this.roughCanvas, portal, (c, drawable) => {
-            this.drawRoughShape(c, () => drawable);
-          }, activeCount);
-        } else {
-          renderPortalClean(ctx, portal, activeCount);
-        }
+        const people = portalActiveUsers?.get(portal.targetDiagramId) ?? 0;
+        renderPortal(ctx, portal, this.cardPen(ctx, portal, renderMode), people);
         break;
       }
       case 'image':
@@ -1094,16 +1107,12 @@ export class CanvasRenderer {
         this.renderTable(ctx, element, renderMode, style);
         break;
       default:
-        this.renderRectangle(ctx, element as unknown as RectangleElement, renderMode);
+        this.renderShape(ctx, element, renderMode);
         break;
     }
 
-    if (card) {
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-    }
-    if (element.icon) this.renderIcon(ctx, element);
+    if (card) noShadow(ctx);
+    this.renderIcon(ctx, element, renderMode);
 
     this.cacheElement = null;
     ctx.restore();
@@ -1291,29 +1300,91 @@ export class CanvasRenderer {
 
   /** Icons as Path2D, made once per icon. */
   private iconPaths = new Map<string, Path2D[]>();
+  /** Where shapes' icons go: worked out once for a shape and the label in it. */
+  private iconSpots = new WeakMap<
+    MavisElement,
+    { label: TextElement | null; at: IconPlacement | null }
+  >();
 
-  /** The shape's icon (top left, or top centre for round shapes), in its stroke colour. */
-  private renderIcon(ctx: CanvasRenderingContext2D, element: MavisElement): void {
-    if (
-      element.type === 'text' ||
-      element.type === 'arrow' ||
-      element.type === 'line' ||
-      element.type === 'freedraw'
-    ) {
-      return;
+  /** The shape's icon: on a tile beside its label, on its lid, or above the label. */
+  private renderIcon(
+    ctx: CanvasRenderingContext2D,
+    element: MavisElement,
+    renderMode: RenderMode,
+  ): void {
+    if (element.type === 'text' || element.type === 'portal' || LINEAR.has(element.type)) return;
+    const icon = iconOf(element);
+    if (!icon) return;
+    const label = this.labelIn(element);
+    let spot = this.iconSpots.get(element);
+    if (!spot || spot.label !== label) {
+      const words = label && this.wordsIn(ctx, element, label);
+      spot = { label, at: iconPlacement(element, words) };
+      this.iconSpots.set(element, spot);
     }
-    const def = iconById(element.icon);
-    const at = def && iconPlacement(element);
-    if (!def || !at) return;
-    let paths = this.iconPaths.get(element.icon!);
+    const { at } = spot;
+    if (!at) return;
+    if (at.tile) this.renderTile(ctx, element, at.tile, icon, renderMode);
+    else this.drawIcon(ctx, icon, at, element.strokeColor);
+  }
+
+  /** The label in a shape, if it has one with words in it. */
+  private labelIn(element: MavisElement): TextElement | null {
+    for (const { id, type } of element.boundElements ?? []) {
+      const label = type === 'text' ? this.elementsMap.get(id) : undefined;
+      if (label?.type === 'text' && !label.isDeleted && (label as TextElement).text) {
+        return label as TextElement;
+      }
+    }
+    return null;
+  }
+
+  /** Where a label's words are, in its shape's own coordinates. */
+  private wordsIn(ctx: CanvasRenderingContext2D, element: MavisElement, label: TextElement): Box {
+    const lines = this.textLines(ctx, label, textRuns(label), label.width || Infinity);
+    const height = lines.length * label.fontSize * label.lineHeight;
+    return wordsBox(element, label, { width: linesWidth(lines), height });
+  }
+
+  /** An icon on its tile, filled with the shape's outline colour. */
+  private renderTile(
+    ctx: CanvasRenderingContext2D,
+    element: MavisElement,
+    tile: Tile,
+    icon: string,
+    renderMode: RenderMode,
+  ): void {
+    const { strokeColor } = element;
+    ctx.fillStyle = strokeColor;
+    if (renderMode === 'sketchy') {
+      // Not kept with the shape's own drawing: it moves when the label changes
+      const kept = this.cacheElement;
+      this.cacheElement = null;
+      this.drawRoughShape(ctx, () =>
+        this.roughCanvas.generator.path(tilePath(tile), this.solidFace(element)),
+      );
+      this.cacheElement = kept;
+    } else {
+      ctx.fill(new Path2D(tilePath(tile)));
+    }
+    this.drawIcon(ctx, icon, onTile(tile), inkOn(strokeColor));
+  }
+
+  private drawIcon(
+    ctx: CanvasRenderingContext2D,
+    icon: string,
+    at: { x: number; y: number; size: number },
+    ink: string,
+  ): void {
+    let paths = this.iconPaths.get(icon);
     if (!paths) {
-      paths = def.paths.map((d) => new Path2D(d));
-      this.iconPaths.set(element.icon!, paths);
+      paths = (iconById(icon)?.paths ?? []).map((d) => new Path2D(d));
+      this.iconPaths.set(icon, paths);
     }
     ctx.save();
     ctx.translate(at.x, at.y);
     ctx.scale(at.size / 24, at.size / 24);
-    ctx.strokeStyle = element.strokeColor;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1322,27 +1393,43 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** How rough.js fills a small solid face (a tile, a dot): with care, or it'd be a blot. */
+  private solidFace(element: MavisElement): Record<string, unknown> {
+    return {
+      seed: element.seed,
+      stroke: 'none',
+      fill: element.strokeColor,
+      fillStyle: 'solid',
+      roughness: Math.min(STEADY_HAND, element.roughness),
+      preserveVertices: true,
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // Shape renderers — Sketchy (Rough.js) & Clean (Path2D)
   // ---------------------------------------------------------------------------
 
-  private renderRectangle(
+  /** A box, or a shape drawn from paths. */
+  private renderShape(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
     renderMode: RenderMode,
   ): void {
-    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
-    const roundness = (element as RectangleElement).roundness ?? 0;
-    const stencil = stencilById((element as RectangleElement).stencil);
-    if (stencil) {
-      this.renderStencil(ctx, element, stencil.paths(width, height), renderMode);
+    const paths = shapePaths(element);
+    if (paths) {
+      this.renderPaths(ctx, element, paths, renderMode);
       return;
     }
+    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
+    const roundness = (element as RectangleElement).roundness ?? 0;
 
     if (renderMode === 'sketchy') {
       this.drawRoughShape(ctx, () => {
         const options = this.buildRoughOptions(element);
-        return this.roughCanvas.generator.rectangle(0, 0, width, height, options);
+        const { generator } = this.roughCanvas;
+        return roundness > 0
+          ? generator.path(roundRect(0, 0, width, height, roundness), options)
+          : generator.rectangle(0, 0, width, height, options);
       });
     } else {
       this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
@@ -1395,106 +1482,55 @@ export class CanvasRenderer {
     }
   }
 
-  private renderDiamond(
-    ctx: CanvasRenderingContext2D,
-    element: MavisElement,
-    renderMode: RenderMode,
-  ): void {
-    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
-
-    // Diamond: midpoint of each side
-    const points: [number, number][] = [
-      [width / 2, 0],
-      [width, height / 2],
-      [width / 2, height],
-      [0, height / 2],
-    ];
-
-    if (renderMode === 'sketchy') {
-      this.drawRoughShape(ctx, () => {
-        const options = this.buildRoughOptions(element);
-        return this.roughCanvas.generator.polygon(points, options);
-      });
-    } else {
-      this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-
-      ctx.beginPath();
-      ctx.moveTo(points[0][0], points[0][1]);
-      for (let i = 1; i < points.length; i++) {
-        ctx.lineTo(points[i][0], points[i][1]);
-      }
-      ctx.closePath();
-
-      this.fillClean(ctx, element);
-      if (strokeWidth > 0) {
-        ctx.stroke();
-      }
-    }
-  }
-
-  private renderTriangle(
-    ctx: CanvasRenderingContext2D,
-    element: MavisElement,
-    renderMode: RenderMode,
-  ): void {
-    const { width, height, strokeColor, strokeWidth, strokeStyle } = element;
-
-    const points: [number, number][] = [
-      [width / 2, 0],
-      [width, height],
-      [0, height],
-    ];
-
-    if (renderMode === 'sketchy') {
-      this.drawRoughShape(ctx, () => {
-        const options = this.buildRoughOptions(element);
-        return this.roughCanvas.generator.polygon(points, options);
-      });
-    } else {
-      this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-
-      ctx.beginPath();
-      ctx.moveTo(points[0][0], points[0][1]);
-      for (let i = 1; i < points.length; i++) {
-        ctx.lineTo(points[i][0], points[i][1]);
-      }
-      ctx.closePath();
-
-      this.fillClean(ctx, element);
-      if (strokeWidth > 0) {
-        ctx.stroke();
-      }
-    }
-  }
+  /** Shapes' paths, made once for each (elements are never changed in place). */
+  private drawnPaths = new WeakMap<MavisElement, DrawnPaths>();
 
   /**
-   * A shape drawn from paths (patterns, databases, queues): its fill, the
-   * faces a shade darker (a lid, an end cap, a glyph's chip) for depth, its
-   * outline over them, then its inner lines, lighter, and whole even when
-   * the outline is dashed.
+   * A shape drawn from paths (a pattern, a database, a diamond): its fill,
+   * the faces a shade darker (a lid, a fold) for depth and the solid ones (a
+   * tile, a browser's bar), its outline over them, its inner lines, lighter,
+   * and whole even when the outline is dashed, and what's on the solid faces.
    */
-  private renderStencil(
+  private renderPaths(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
-    { body, details, shade = [] }: StencilPaths,
+    paths: StencilPaths,
     renderMode: RenderMode,
   ): void {
     const { strokeColor, fillStyle, strokeWidth, strokeStyle } = element;
+    const { body, details, shade = [], solid = [] } = paths;
     const tone = shadeOf(element);
+    let drawn = this.drawnPaths.get(element);
+    if (!drawn) {
+      const made = (ds: string[] = []) => ds.map((d) => new Path2D(d));
+      drawn = {
+        body: new Path2D(body),
+        details: made(details),
+        shade: made(shade),
+        solid: made(solid),
+        glyph: made(paths.glyph),
+        spots: made(paths.spots),
+      };
+      this.drawnPaths.set(element, drawn);
+    }
     if (renderMode === 'sketchy') {
-      this.drawRoughShape(ctx, () =>
-        this.roughCanvas.generator.path(body, this.buildRoughOptions(element)),
-      );
+      const { generator } = this.roughCanvas;
+      this.drawRoughShape(ctx, () => generator.path(body, this.buildRoughOptions(element)));
       for (const d of shade) {
         this.drawRoughShape(ctx, () => {
           const options = this.buildRoughOptions(element);
           options.stroke = 'none';
           options.fill = tone.color;
           options.fillStyle = fillStyle === 'none' ? 'hachure' : fillStyle;
-          // A light hatch where the shape has no fill
-          if (tone.opacity < 1) options.fill = withAlpha(tone.color, 0.45);
-          return this.roughCanvas.generator.path(d, options);
+          // A light hatch (its few strokes need more than a wash does) where it has no fill
+          if (tone.opacity < 1) {
+            options.fill = withAlpha(tone.color, fillStyle === 'solid' ? tone.opacity : 0.45);
+          }
+          return generator.path(d, options);
         });
+      }
+      for (const d of solid) {
+        this.drawRoughShape(ctx, () => generator.path(d, this.solidFace(element)));
       }
       for (const d of details) {
         this.drawRoughShape(ctx, () => {
@@ -1503,43 +1539,71 @@ export class CanvasRenderer {
           delete options.fillStyle;
           delete options.strokeLineDash;
           options.strokeWidth = detailWidth(strokeWidth);
-          return this.roughCanvas.generator.path(d, options);
+          options.roughness = Math.min(DETAIL_HAND, element.roughness);
+          return generator.path(d, options);
         });
       }
-      return;
+    } else {
+      this.fillClean(ctx, element, drawn.body);
+      noShadow(ctx);
+      if (drawn.shade.length > 0) {
+        ctx.save();
+        ctx.globalAlpha *= tone.opacity;
+        ctx.fillStyle = tone.color;
+        for (const path of drawn.shade) ctx.fill(path);
+        ctx.restore();
+      }
+      ctx.fillStyle = strokeColor;
+      for (const path of drawn.solid) ctx.fill(path);
+      if (strokeWidth > 0) {
+        this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
+        ctx.stroke(drawn.body);
+        ctx.setLineDash([]);
+        ctx.lineWidth = detailWidth(strokeWidth);
+        for (const path of drawn.details) ctx.stroke(path);
+      }
     }
-    const outline = new Path2D(body);
-    this.fillClean(ctx, element, outline);
-    if (shade.length > 0) {
-      ctx.save();
-      ctx.globalAlpha *= tone.opacity;
-      ctx.fillStyle = tone.color;
-      for (const d of shade) ctx.fill(new Path2D(d));
-      ctx.restore();
-    }
-    if (strokeWidth > 0) {
-      this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
-      ctx.stroke(outline);
-      ctx.setLineDash([]);
-      ctx.lineWidth = detailWidth(strokeWidth);
-      for (const d of details) ctx.stroke(new Path2D(d));
-    }
+    if (drawn.glyph.length + drawn.spots.length === 0) return;
+    const ink = inkOn(strokeColor);
+    ctx.fillStyle = ink;
+    for (const path of drawn.spots) ctx.fill(path);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = paths.glyphWidth ?? 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const path of drawn.glyph) ctx.stroke(path);
   }
 
-  /** Datastores (cylinder) and queues (a cylinder on its side): outline, shaded end, rim. */
-  private renderCurvedEnds(
+  /** What draws a nested system's card, clean or by hand. */
+  private cardPen(
     ctx: CanvasRenderingContext2D,
     element: MavisElement,
     renderMode: RenderMode,
-  ): void {
-    const { width, height } = element;
-    if (element.type === 'cylinder') {
-      const { body, rim, lid } = cylinderPaths(width, height);
-      this.renderStencil(ctx, element, { body, details: [rim], shade: [lid] }, renderMode);
-    } else {
-      const { body, rim, cap } = queuePaths(width, height);
-      this.renderStencil(ctx, element, { body, details: [rim], shade: [cap] }, renderMode);
-    }
+  ): CardPen {
+    const { strokeColor, strokeWidth, strokeStyle } = element;
+    return {
+      sheet: (d, fill) => {
+        if (renderMode === 'sketchy') {
+          this.drawRoughShape(ctx, () =>
+            this.roughCanvas.generator.path(d, {
+              ...this.buildRoughOptions(element),
+              fill,
+              fillStyle: 'solid',
+            }),
+          );
+          return;
+        }
+        const path = new Path2D(d);
+        ctx.fillStyle = fill;
+        ctx.fill(path);
+        noShadow(ctx);
+        if (strokeWidth <= 0) return;
+        this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
+        ctx.stroke(path);
+      },
+      tile: (tile, icon) => this.renderTile(ctx, element, tile, icon, renderMode),
+    };
   }
 
   private renderLinear(
@@ -1871,9 +1935,10 @@ export class CanvasRenderer {
   /** Laid-out label lines by font, width and words: measuring every frame was most of a pan. */
   private wrapCache = new Map<string, TextLine[]>();
 
-  /** Fonts changed (a web font finished loading): wrapped widths are stale. */
+  /** Fonts changed (a web font finished loading): widths, and what they place, are stale. */
   clearTextLayoutCache(): void {
     this.wrapCache.clear();
+    this.iconSpots = new WeakMap();
   }
 
   private textLines(
@@ -2071,6 +2136,8 @@ export class CanvasRenderer {
       strokeWidth: element.strokeWidth,
       roughness: element.roughness,
       seed: element.seed,
+      // Its lines wander between corners, and meet at them
+      preserveVertices: true,
     };
 
     // Fill

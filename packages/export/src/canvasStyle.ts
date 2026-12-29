@@ -1,4 +1,4 @@
-import { formatOf, hasName, TABLE, type Named } from '@mavisdraw/math';
+import { BOX_CORNER, formatOf, hasName, TABLE, type Named } from '@mavisdraw/math';
 import type { MavisElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { isStickyNote, PATTERN_TONES } from './stencils.js';
 
@@ -73,6 +73,7 @@ const BOARD_TONES: Record<string, { strokeColor: string; backgroundColor: string
   client: { strokeColor: '#7c3aed', backgroundColor: '#ede9fe' },
   external: { strokeColor: '#6b7280', backgroundColor: '#f3f4f6' },
   failure: { strokeColor: '#ef4444', backgroundColor: '#fee2e2' },
+  system: { strokeColor: '#0d9488', backgroundColor: '#f0fdfa' },
 };
 
 const BOARD_INK = {
@@ -83,15 +84,20 @@ const BOARD_INK = {
 };
 
 /** Shapes drawn as a card on the board (connectors, text and pictures aren't). */
-const CARDS = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
+const CARDS = new Set([
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+  'cylinder',
+  'queue',
+  'portal',
+]);
 const LINES = new Set(['arrow', 'line', 'freedraw']);
 
 /** On a dark page: dark cards, and connectors light enough to follow. */
 const DARK_CARD = { strokeColor: '#3d4859', backgroundColor: '#1c2433' };
 const DARK_CONNECTOR = '#9aa4b2';
-
-/** Rounded corners for a board's boxes, unless they're rounder already. */
-const BOARD_CORNER = 12;
 
 const lower = (c: string) => c.trim().toLowerCase();
 
@@ -145,7 +151,8 @@ export function dressElement<T extends MavisElement>(
         };
       });
     }
-  } else if (el.type === 'table') {
+  }
+  if (el.type === 'table') {
     // (Its cells' own colours are for whoever draws them: `styleColor`)
     if (stroke === INK || stroke === TABLE.stroke) changes.strokeColor = BOARD_INK.outline;
     else if (BOARD_STROKES[stroke]) changes.strokeColor = BOARD_STROKES[stroke];
@@ -170,8 +177,9 @@ export function dressElement<T extends MavisElement>(
       if (BOARD_FILLS[fill]) changes.backgroundColor = BOARD_FILLS[fill];
     }
     const rect = el as unknown as RectangleElement;
-    if (el.type === 'rectangle' && !rect.stencil && (rect.roundness ?? 0) < BOARD_CORNER) {
-      changes.roundness = BOARD_CORNER;
+    if (el.type === 'rectangle' && !rect.stencil && (rect.roundness ?? 0) < BOX_CORNER) {
+      // Rounded, unless it's rounder already
+      changes.roundness = BOX_CORNER;
     }
   }
   return Object.keys(changes).length > 0 ? ({ ...el, ...changes } as T) : el;
@@ -181,7 +189,7 @@ export function dressElement<T extends MavisElement>(
 export function castsShadow(el: MavisElement, style: CanvasStyle): boolean {
   if (el.backgroundColor === 'transparent' || el.fillStyle === 'none') return false;
   return (
-    (style === 'board' && (CARDS.has(el.type) || el.type === 'portal' || el.type === 'table')) ||
+    (style === 'board' && (CARDS.has(el.type) || el.type === 'table')) ||
     isStickyNote(el as RectangleElement)
   );
 }

@@ -97,7 +97,9 @@ test('a repository becomes a nested map, and the map is kept in line with the co
     const text = top.find((e) => e.type === 'text' && e.text === label)!;
     return top.find((e) => e.id === text.containerId)!;
   };
-  expect(shapeOf('PostgreSQL')).toMatchObject({ type: 'cylinder', icon: 'database' });
+  // (Drawn as one, a database needs no picture of one on it)
+  expect(shapeOf('PostgreSQL')).toMatchObject({ type: 'cylinder' });
+  expect(shapeOf('PostgreSQL').icon).toBeUndefined();
   expect(shapeOf('Redis')).toMatchObject({ type: 'rectangle', stencil: 'cache' });
   expect(shapeOf('Stripe')).toMatchObject({
     type: 'rectangle',
@@ -274,7 +276,7 @@ test('services are drawn with the databases, caches, topics and queues they use'
   });
   expect(shapeOf(top, 'orders (PostgreSQL database)')).toMatchObject({
     type: 'cylinder',
-    icon: 'database',
+    strokeColor: '#1971c2',
   });
   expect(shapeOf(top, 'Redis')).toMatchObject({ type: 'rectangle', stencil: 'cache' });
 
@@ -330,7 +332,7 @@ test('services are drawn with the databases, caches, topics and queues they use'
 
   const now = await getActiveElements(page);
   expect(labels(now)).toContain('Ledger');
-  expect(shapeOf(now, 'Ledger')).toMatchObject({ type: 'cylinder', icon: 'database' });
+  expect(shapeOf(now, 'Ledger')).toMatchObject({ type: 'cylinder', strokeColor: '#1971c2' });
   expect(arrowLabel(now, portal(now, 'billing'), shapeOf(now, 'Ledger'))).toBe('reads/writes');
   expect(arrowLabel(now, shapeOf(now, 'order-placed (Kafka topic)'), portal(now, 'payments'))).toBe(
     'consumed by',

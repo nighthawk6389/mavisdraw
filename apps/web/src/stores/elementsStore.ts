@@ -26,6 +26,7 @@ import {
   isFrame,
   newGrid,
   withContents,
+  BOX_CORNER,
 } from '@mavisdraw/math';
 import { intoHolders, textById } from '../utils/heldTexts';
 import { cellMover } from './cellShapes';
@@ -46,7 +47,6 @@ import {
   syncBoundElements,
   withBoundLabels,
 } from './elementBindings';
-import { BOX_CORNER } from '../editor/shapeDefaults';
 import {
   type HistoryEntry,
   COALESCE_WINDOW_MS,

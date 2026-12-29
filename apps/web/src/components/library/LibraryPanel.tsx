@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  patternColors,
   PROVIDERS,
   searchCatalog,
   searchShapes,
@@ -17,7 +18,7 @@ import {
   libraryDragData,
 } from '../../editor/insertFromLibrary';
 import { LibraryIcon } from './LibraryIcon';
-import { StencilPreview } from './StencilPreview';
+import { PlainPreview, StencilPreview } from './StencilPreview';
 import { shortName } from '../toolbar/ShapeChooser';
 import { CloseButton } from '../ui/Panel';
 
@@ -31,22 +32,23 @@ const PATTERNS_IN_ALL = 6;
 
 /** The shape each entry becomes, beside its name. */
 function ShapeHint({ entry }: { entry: CatalogEntry }) {
+  const color = entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color;
   if (entry.stencil) {
     return (
       <span className="text-ui-subtle" title="Drawn as this pattern">
-        <StencilPreview
-          id={entry.stencil}
-          width={28}
-          height={18}
-          color={entry.provider === 'generic' ? undefined : PROVIDERS[entry.provider].color}
-        />
+        <StencilPreview id={entry.stencil} width={28} height={18} color={color} />
       </span>
     );
   }
   if (entry.shape === 'rectangle') return null;
   return (
-    <span className="text-[10px] uppercase tracking-wide text-ui-subtle">
-      {entry.shape === 'cylinder' ? 'datastore' : 'queue'}
+    <span title={entry.shape === 'cylinder' ? 'Drawn as a database' : 'Drawn as a queue'}>
+      <PlainPreview
+        type={entry.shape}
+        width={28}
+        height={18}
+        color={color ?? patternColors({ type: entry.shape })?.strokeColor}
+      />
     </span>
   );
 }

@@ -70,6 +70,7 @@ import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibra
 import ShapeOffer from './ShapeOffer';
 import SelectionToolbar from '../toolbar/SelectionToolbar';
 import { addConnectedShape, deleteSelection, shapeAtConnectorEnd } from '../../editor/actions';
+import { colourDrawnShape } from '../../editor/patternStyle';
 import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { importFile } from '../../import/importText';
@@ -1321,9 +1322,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             return newShape(useToolStore.getState().shape, activeDiagramIdRef.current, x, y, w, h);
           }
           const elementType = type as Parameters<typeof createElement>[0];
-          return useElementsStore
+          const made = useElementsStore
             .getState()
             .createElement(elementType, activeDiagramIdRef.current, x, y, w, h);
+          colourDrawnShape(made);
+          return made;
         },
         addElement,
         updateElement,

@@ -4223,13 +4223,13 @@ function trackOrder(tracks) {
 }
 function place(tracks, fallback) {
   let start = 0;
-  const placed = trackOrder(tracks).map((id) => {
+  const placed2 = trackOrder(tracks).map((id) => {
     const size = Math.max(1, finiteOr(tracks[id].size, fallback));
     const track = { id, start, size, header: tracks[id].header === true };
     start += size;
     return track;
   });
-  return [placed, start];
+  return [placed2, start];
 }
 var layouts = /* @__PURE__ */ new WeakMap();
 function tableLayout(table) {
@@ -4945,16 +4945,33 @@ function markdownWords(written) {
 
 // ../math/dist/names.js
 var PORTAL_TITLE = {
-  card: { fontSize: 13, bar: 32 },
-  expanded: { fontSize: 12, bar: 28 },
+  card: { fontSize: 14, bar: 38 },
+  expanded: { fontSize: 13, bar: 36 },
   /** (As high as it is) */
-  badge: { fontSize: 12, bar: null },
+  badge: { fontSize: 13, bar: null },
   /** Round the name, and the arrow at the other end of its line. */
-  pad: 8,
-  icon: 14
+  pad: 9,
+  icon: 12,
+  /** The tile before the name, with its icon. */
+  tile: 22
 };
+function portalTile(el) {
+  const { pad, tile } = PORTAL_TITLE;
+  const { bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
+  const high = bar ?? el.height;
+  if (el.width < 90 || el.height < tile + 4)
+    return null;
+  return { x: pad, y: (high - tile) / 2, size: tile };
+}
 var isBold = (el) => el.type === "portal" && el.portalStyle !== "badge";
-var inkOf = (el) => isFrame(el) ? frameInk(el) : el.strokeColor;
+var inkOf = (el) => isFrame(el) ? frameInk(el) : isDark(el.backgroundColor) ? "#ffffff" : "#1e1e1e";
+function isDark(color) {
+  const hex2 = /^#([0-9a-f]{6})$/i.exec(color ?? "")?.[1];
+  if (!hex2)
+    return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex2.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
 var NAME = "#name";
 var nameTextId = (id) => `${id}${NAME}`;
 var names = /* @__PURE__ */ new WeakMap();
@@ -5011,11 +5028,13 @@ function titleBox(el) {
   const { pad, icon } = PORTAL_TITLE;
   const { fontSize, bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
   const height = fontSize * 1.25;
+  const tile = portalTile(el);
+  const x = tile ? tile.x + tile.size + pad : pad;
   return {
     ...placedOn(el, {
-      x: pad,
+      x,
       y: ((bar ?? el.height) - height) / 2,
-      width: Math.max(1, el.width - pad * 3 - icon),
+      width: Math.max(1, el.width - x - pad * 2 - icon),
       height
     }),
     fontSize,
@@ -5088,6 +5107,9 @@ function colorCalled(written, of) {
   const light = named(BACKGROUND_COLORS, `light ${name}`);
   return (of === "fill" ? light : void 0) ?? named(STROKE_COLORS, name) ?? named(BACKGROUND_COLORS, name) ?? light ?? null;
 }
+
+// ../math/dist/boxes.js
+var BOX_CORNER = 12;
 
 // ../llm/src/labels.ts
 var isNote = (el) => el.type === "rectangle" && el.stencil === "sticky-note";
@@ -5567,12 +5589,12 @@ var CONNECTION = new RegExp(
 function readConnection(line2) {
   const found = CONNECTION.exec(line2);
   if (!found) return null;
-  const [, fromLabel, fromRow, arrow2, label, toLabel, toRow] = found;
+  const [, fromLabel, fromRow, arrow, label, toLabel, toRow] = found;
   return {
     fromLabel: readName(fromLabel),
     toLabel: readName(toLabel),
     label: label || null,
-    heads: arrow2 === "<-->" ? 2 : arrow2.includes(">") ? 1 : 0,
+    heads: arrow === "<-->" ? 2 : arrow.includes(">") ? 1 : 0,
     ...fromRow && { fromRow: readName(fromRow) },
     ...toRow && { toRow: readName(toRow) }
   };
@@ -5796,7 +5818,7 @@ var ParseContext = class {
     }));
     const held = new Map(this.shapes.map((s) => [s.id, cellsOf2(s)]));
     const looksSaid = /* @__PURE__ */ new Map();
-    const placed = /* @__PURE__ */ new Map();
+    const placed2 = /* @__PURE__ */ new Map();
     const shapes = [...this.shapes].sort(
       (a, b) => Number(inCells.has(a.id)) - Number(inCells.has(b.id))
     );
@@ -5817,7 +5839,7 @@ var ParseContext = class {
       return at;
     };
     for (const s of shapes) {
-      const { x, y } = placed.get(s.id) ?? (s.type === "table" ? { x: 100, y: tableY } : next());
+      const { x, y } = placed2.get(s.id) ?? (s.type === "table" ? { x: 100, y: tableY } : next());
       if (s.type === "table") {
         let table = {
           ...baseProps,
@@ -5854,7 +5876,7 @@ var ParseContext = class {
         for (const { cell, ids } of cells) {
           const at = cellBox(table, cell);
           ids.forEach(
-            (id, i) => placed.set(id, {
+            (id, i) => placed2.set(id, {
               x: x + at.x + CELL_ROOM,
               y: y + at.y + CELL_ROOM + i * (TALLEST + CELL_ROOM)
             })
@@ -5874,7 +5896,7 @@ var ParseContext = class {
         y,
         width: WIDTH,
         height: s.type === "cylinder" ? TALLEST : 80,
-        ...kept ? {} : { roundness: 8 },
+        ...kept ? {} : { roundness: BOX_CORNER },
         ...s.icon ? { icon: s.icon } : {},
         ...s.stencil ? { stencil: s.stencil } : {},
         ...this.linkOf(s.link)
@@ -5910,7 +5932,7 @@ var ParseContext = class {
       return section?.id ?? "";
     };
     for (const p of this.portals) {
-      const { x, y } = placed.get(p.id) ?? next();
+      const { x, y } = placed2.get(p.id) ?? next();
       const portal = {
         ...baseProps,
         id: p.id,
@@ -5941,7 +5963,7 @@ var ParseContext = class {
       const fromId = labelToId.get(diagramId).get(c.fromLabel);
       const toId = labelToId.get(diagramId).get(c.toLabel);
       const arrowId = genId();
-      const arrow2 = {
+      const arrow = {
         ...baseProps,
         id: arrowId,
         type: c.heads === 0 ? "line" : "arrow",
@@ -5961,7 +5983,7 @@ var ParseContext = class {
         endArrowhead: c.heads === 0 ? "none" : "arrow",
         ...this.linkOf(c.link)
       };
-      elements.push(arrow2);
+      elements.push(arrow);
       if (c.label) {
         const textId = genId();
         const text = {
@@ -5982,7 +6004,7 @@ var ParseContext = class {
           lineHeight: 1.25
         };
         elements.push(text);
-        arrow2.boundElements = [{ id: textId, type: "text" }];
+        arrow.boundElements = [{ id: textId, type: "text" }];
       }
       const fromEl = elements.find((e) => e.id === fromId);
       const toEl = elements.find((e) => e.id === toId);
@@ -6331,6 +6353,539 @@ function rightAngleEnds(boxes, connectors) {
   return result;
 }
 
+// ../export/src/iconData.ts
+var ICONS = {
+  server: {
+    label: "Server",
+    paths: [
+      "M4 2H20A2 2 0 0 1 22 4V8A2 2 0 0 1 20 10H4A2 2 0 0 1 2 8V4A2 2 0 0 1 4 2Z",
+      "M4 14H20A2 2 0 0 1 22 16V20A2 2 0 0 1 20 22H4A2 2 0 0 1 2 20V16A2 2 0 0 1 4 14Z",
+      "M6 6L6.01 6",
+      "M6 18L6.01 18"
+    ]
+  },
+  database: {
+    label: "Database",
+    paths: [
+      "M3 5A9 3 0 1 0 21 5A9 3 0 1 0 3 5Z",
+      "M3 5V19A9 3 0 0 0 21 19V5",
+      "M3 12A9 3 0 0 0 21 12"
+    ]
+  },
+  cloud: { label: "Cloud", paths: ["M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"] },
+  "hard-drive": {
+    label: "Storage",
+    paths: [
+      "M22 12L2 12",
+      "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+      "M6 16L6.01 16",
+      "M10 16L10.01 16"
+    ]
+  },
+  container: {
+    label: "Container",
+    paths: [
+      "M22 7.7c0-.6-.4-1.2-.8-1.5l-6.3-3.9a1.72 1.72 0 0 0-1.7 0l-10.3 6c-.5.2-.9.8-.9 1.4v6.6c0 .5.4 1.2.8 1.5l6.3 3.9a1.72 1.72 0 0 0 1.7 0l10.3-6c.5-.3.9-1 .9-1.5Z",
+      "M10 21.9V14L2.1 9.1",
+      "m10 14 11.9-6.9",
+      "M14 19.8v-8.1",
+      "M18 17.5V9.4"
+    ]
+  },
+  cpu: {
+    label: "Compute",
+    paths: [
+      "M6 4H18A2 2 0 0 1 20 6V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18V6A2 2 0 0 1 6 4Z",
+      "M10 9H14A1 1 0 0 1 15 10V14A1 1 0 0 1 14 15H10A1 1 0 0 1 9 14V10A1 1 0 0 1 10 9Z",
+      "M15 2v2",
+      "M15 20v2",
+      "M2 15h2",
+      "M2 9h2",
+      "M20 15h2",
+      "M20 9h2",
+      "M9 2v2",
+      "M9 20v2"
+    ]
+  },
+  globe: {
+    label: "Web",
+    paths: [
+      "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z",
+      "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
+      "M2 12h20"
+    ]
+  },
+  shield: {
+    label: "Security",
+    paths: [
+      "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+    ]
+  },
+  lock: {
+    label: "Lock",
+    paths: [
+      "M5 11H19A2 2 0 0 1 21 13V20A2 2 0 0 1 19 22H5A2 2 0 0 1 3 20V13A2 2 0 0 1 5 11Z",
+      "M7 11V7a5 5 0 0 1 10 0v4"
+    ]
+  },
+  user: {
+    label: "User",
+    paths: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M8 7A4 4 0 1 0 16 7A4 4 0 1 0 8 7Z"]
+  },
+  users: {
+    label: "Users",
+    paths: [
+      "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+      "M5 7A4 4 0 1 0 13 7A4 4 0 1 0 5 7Z",
+      "M22 21v-2a4 4 0 0 0-3-3.87",
+      "M16 3.13a4 4 0 0 1 0 7.75"
+    ]
+  },
+  smartphone: {
+    label: "Mobile",
+    paths: [
+      "M7 2H17A2 2 0 0 1 19 4V20A2 2 0 0 1 17 22H7A2 2 0 0 1 5 20V4A2 2 0 0 1 7 2Z",
+      "M12 18h.01"
+    ]
+  },
+  monitor: {
+    label: "Desktop",
+    paths: [
+      "M4 3H20A2 2 0 0 1 22 5V15A2 2 0 0 1 20 17H4A2 2 0 0 1 2 15V5A2 2 0 0 1 4 3Z",
+      "M8 21L16 21",
+      "M12 17L12 21"
+    ]
+  },
+  laptop: {
+    label: "Laptop",
+    paths: [
+      "M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"
+    ]
+  },
+  "app-window": {
+    label: "Web app",
+    paths: [
+      "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z",
+      "M10 4v4",
+      "M2 8h20",
+      "M6 4v4"
+    ]
+  },
+  mail: {
+    label: "Email",
+    paths: [
+      "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z",
+      "m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
+    ]
+  },
+  "message-square": {
+    label: "Chat",
+    paths: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"]
+  },
+  zap: {
+    label: "Function",
+    paths: [
+      "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+    ]
+  },
+  layers: {
+    label: "Layers",
+    paths: [
+      "m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z",
+      "m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65",
+      "m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"
+    ]
+  },
+  "git-branch": {
+    label: "Branch",
+    paths: [
+      "M6 3L6 15",
+      "M15 6A3 3 0 1 0 21 6A3 3 0 1 0 15 6Z",
+      "M3 18A3 3 0 1 0 9 18A3 3 0 1 0 3 18Z",
+      "M18 9a9 9 0 0 1-9 9"
+    ]
+  },
+  box: {
+    label: "Component",
+    paths: [
+      "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z",
+      "m3.3 7 8.7 5 8.7-5",
+      "M12 22V12"
+    ]
+  },
+  package: {
+    label: "Package",
+    paths: [
+      "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",
+      "M12 22V12",
+      "m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7",
+      "m7.5 4.27 9 5.15"
+    ]
+  },
+  boxes: {
+    label: "Packages",
+    paths: [
+      "M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z",
+      "m7 16.5-4.74-2.85",
+      "m7 16.5 5-3",
+      "M7 16.5v5.17",
+      "M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z",
+      "m17 16.5-5-3",
+      "m17 16.5 4.74-2.85",
+      "M17 16.5v5.17",
+      "M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z",
+      "M12 8 7.26 5.15",
+      "m12 8 4.74-2.85",
+      "M12 13.5V8"
+    ]
+  },
+  network: {
+    label: "Network",
+    paths: [
+      "M17 16H21A1 1 0 0 1 22 17V21A1 1 0 0 1 21 22H17A1 1 0 0 1 16 21V17A1 1 0 0 1 17 16Z",
+      "M3 16H7A1 1 0 0 1 8 17V21A1 1 0 0 1 7 22H3A1 1 0 0 1 2 21V17A1 1 0 0 1 3 16Z",
+      "M10 2H14A1 1 0 0 1 15 3V7A1 1 0 0 1 14 8H10A1 1 0 0 1 9 7V3A1 1 0 0 1 10 2Z",
+      "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3",
+      "M12 12V8"
+    ]
+  },
+  router: {
+    label: "Router",
+    paths: [
+      "M4 14H20A2 2 0 0 1 22 16V20A2 2 0 0 1 20 22H4A2 2 0 0 1 2 20V16A2 2 0 0 1 4 14Z",
+      "M6.01 18H6",
+      "M10.01 18H10",
+      "M15 10v4",
+      "M17.84 7.17a4 4 0 0 0-5.66 0",
+      "M20.66 4.34a8 8 0 0 0-11.31 0"
+    ]
+  },
+  radio: {
+    label: "Pub/sub",
+    paths: [
+      "M4.9 19.1C1 15.2 1 8.8 4.9 4.9",
+      "M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5",
+      "M10 12A2 2 0 1 0 14 12A2 2 0 1 0 10 12Z",
+      "M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5",
+      "M19.1 4.9C23 8.8 23 15.1 19.1 19"
+    ]
+  },
+  activity: {
+    label: "Monitoring",
+    paths: [
+      "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+    ]
+  },
+  search: { label: "Search", paths: ["M3 11A8 8 0 1 0 19 11A8 8 0 1 0 3 11Z", "m21 21-4.3-4.3"] },
+  key: {
+    label: "Secrets",
+    paths: [
+      "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
+      "m21 2-9.6 9.6",
+      "M2 15.5A5.5 5.5 0 1 0 13 15.5A5.5 5.5 0 1 0 2 15.5Z"
+    ]
+  },
+  file: {
+    label: "File",
+    paths: [
+      "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+      "M14 2v4a2 2 0 0 0 2 2h4"
+    ]
+  },
+  folder: {
+    label: "Folder",
+    paths: [
+      "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+    ]
+  },
+  archive: {
+    label: "Bucket",
+    paths: [
+      "M3 3H21A1 1 0 0 1 22 4V7A1 1 0 0 1 21 8H3A1 1 0 0 1 2 7V4A1 1 0 0 1 3 3Z",
+      "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8",
+      "M10 12h4"
+    ]
+  },
+  "credit-card": {
+    label: "Payments",
+    paths: [
+      "M4 5H20A2 2 0 0 1 22 7V17A2 2 0 0 1 20 19H4A2 2 0 0 1 2 17V7A2 2 0 0 1 4 5Z",
+      "M2 10L22 10"
+    ]
+  },
+  "chart-column": {
+    label: "Analytics",
+    paths: ["M3 3v16a2 2 0 0 0 2 2h16", "M18 17V9", "M13 17V5", "M8 17v-3"]
+  },
+  workflow: {
+    label: "Workflow",
+    paths: [
+      "M5 3H9A2 2 0 0 1 11 5V9A2 2 0 0 1 9 11H5A2 2 0 0 1 3 9V5A2 2 0 0 1 5 3Z",
+      "M7 11v4a2 2 0 0 0 2 2h4",
+      "M15 13H19A2 2 0 0 1 21 15V19A2 2 0 0 1 19 21H15A2 2 0 0 1 13 19V15A2 2 0 0 1 15 13Z"
+    ]
+  },
+  cog: {
+    label: "Worker",
+    paths: [
+      "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z",
+      "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+      "M12 2v2",
+      "M12 22v-2",
+      "m17 20.66-1-1.73",
+      "M11 10.27 7 3.34",
+      "m20.66 17-1.73-1",
+      "m3.34 7 1.73 1",
+      "M14 12h8",
+      "M2 12h2",
+      "m20.66 7-1.73 1",
+      "m3.34 17 1.73-1",
+      "m17 3.34-1 1.73",
+      "m11 13.73-4 6.93"
+    ]
+  },
+  bell: {
+    label: "Notifications",
+    paths: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.94 1.94 0 0 0 3.4 0"]
+  },
+  scale: {
+    label: "Balancer",
+    paths: [
+      "m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z",
+      "m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z",
+      "M7 21h10",
+      "M12 3v18",
+      "M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"
+    ]
+  },
+  "share-2": {
+    label: "Fan-out",
+    paths: [
+      "M15 5A3 3 0 1 0 21 5A3 3 0 1 0 15 5Z",
+      "M3 12A3 3 0 1 0 9 12A3 3 0 1 0 3 12Z",
+      "M15 19A3 3 0 1 0 21 19A3 3 0 1 0 15 19Z",
+      "M8.59 13.51L15.42 17.49",
+      "M15.41 6.51L8.59 10.49"
+    ]
+  },
+  "list-ordered": {
+    label: "Queue",
+    paths: [
+      "M10 12h11",
+      "M10 18h11",
+      "M10 6h11",
+      "M4 10h2",
+      "M4 6h1v4",
+      "M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"
+    ]
+  },
+  "memory-stick": {
+    label: "Cache",
+    paths: [
+      "M6 19v-3",
+      "M10 19v-3",
+      "M14 19v-3",
+      "M18 19v-3",
+      "M8 11V9",
+      "M16 11V9",
+      "M12 11V9",
+      "M2 15h20",
+      "M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z"
+    ]
+  },
+  timer: {
+    label: "Scheduler",
+    paths: ["M10 2L14 2", "M12 14L15 11", "M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z"]
+  },
+  gauge: { label: "Metrics", paths: ["m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0"] },
+  fingerprint: {
+    label: "Identity",
+    paths: [
+      "M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4",
+      "M14 13.12c0 2.38 0 6.38-1 8.88",
+      "M17.29 21.02c.12-.6.43-2.3.5-3.02",
+      "M2 12a10 10 0 0 1 18-6",
+      "M2 16h.01",
+      "M21.8 16c.2-2 .131-5.354 0-6",
+      "M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2",
+      "M8.65 22c.21-.66.45-1.32.57-2",
+      "M9 6.8a6 6 0 0 1 9 5.2v2"
+    ]
+  },
+  webhook: {
+    label: "Webhook",
+    paths: [
+      "M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2",
+      "m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06",
+      "m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"
+    ]
+  },
+  "brain-circuit": {
+    label: "Machine learning",
+    paths: [
+      "M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z",
+      "M9 13a4.5 4.5 0 0 0 3-4",
+      "M6.003 5.125A3 3 0 0 0 6.401 6.5",
+      "M3.477 10.896a4 4 0 0 1 .585-.396",
+      "M6 18a4 4 0 0 1-1.967-.516",
+      "M12 13h4",
+      "M12 18h6a2 2 0 0 1 2 2v1",
+      "M12 8h8",
+      "M16 8V5a2 2 0 0 1 2-2",
+      "M15.5 13A0.5 0.5 0 1 0 16.5 13A0.5 0.5 0 1 0 15.5 13Z",
+      "M17.5 3A0.5 0.5 0 1 0 18.5 3A0.5 0.5 0 1 0 17.5 3Z",
+      "M19.5 21A0.5 0.5 0 1 0 20.5 21A0.5 0.5 0 1 0 19.5 21Z",
+      "M19.5 8A0.5 0.5 0 1 0 20.5 8A0.5 0.5 0 1 0 19.5 8Z"
+    ]
+  },
+  bot: {
+    label: "AI agent",
+    paths: [
+      "M12 8V4H8",
+      "M6 8H18A2 2 0 0 1 20 10V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18V10A2 2 0 0 1 6 8Z",
+      "M2 14h2",
+      "M20 14h2",
+      "M15 13v2",
+      "M9 13v2"
+    ]
+  },
+  "shopping-cart": {
+    label: "Shop",
+    paths: [
+      "M7 21A1 1 0 1 0 9 21A1 1 0 1 0 7 21Z",
+      "M18 21A1 1 0 1 0 20 21A1 1 0 1 0 18 21Z",
+      "M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"
+    ]
+  },
+  warehouse: {
+    label: "Warehouse",
+    paths: [
+      "M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z",
+      "M6 18h12",
+      "M6 14h12",
+      "M6 10H18V22H6Z"
+    ]
+  },
+  "radio-tower": {
+    label: "Broadcast",
+    paths: [
+      "M4.9 16.1C1 12.2 1 5.8 4.9 1.9",
+      "M7.8 4.7a6.14 6.14 0 0 0-.8 7.5",
+      "M10 9A2 2 0 1 0 14 9A2 2 0 1 0 10 9Z",
+      "M16.2 4.8c2 2 2.26 5.11.8 7.47",
+      "M19.1 1.9a9.96 9.96 0 0 1 0 14.1",
+      "M9.5 18h5",
+      "m8 22 4-11 4 11"
+    ]
+  },
+  image: {
+    label: "Images",
+    paths: [
+      "M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z",
+      "M7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9Z",
+      "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"
+    ]
+  },
+  video: {
+    label: "Video",
+    paths: [
+      "m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5",
+      "M4 6H14A2 2 0 0 1 16 8V16A2 2 0 0 1 14 18H4A2 2 0 0 1 2 16V8A2 2 0 0 1 4 6Z"
+    ]
+  },
+  inbox: {
+    label: "Inbox",
+    paths: [
+      "M22 12L16 12L14 15L10 15L8 12L2 12",
+      "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+    ]
+  },
+  send: {
+    label: "Send",
+    paths: [
+      "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z",
+      "m21.854 2.147-10.94 10.939"
+    ]
+  },
+  split: {
+    label: "Router",
+    paths: ["M16 3h5v5", "M8 3H3v5", "M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3", "m15 9 6-6"]
+  },
+  filter: { label: "Filter", paths: ["M22 3L2 3L10 12.46L10 19L14 21L14 12.46L22 3Z"] },
+  landmark: {
+    label: "Bank",
+    paths: [
+      "M3 22L21 22",
+      "M6 18L6 11",
+      "M10 18L10 11",
+      "M14 18L14 11",
+      "M18 18L18 11",
+      "M12 2L20 7L4 7Z"
+    ]
+  },
+  "building-2": {
+    label: "Organisation",
+    paths: [
+      "M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z",
+      "M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2",
+      "M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2",
+      "M10 6h4",
+      "M10 10h4",
+      "M10 14h4",
+      "M10 18h4"
+    ]
+  },
+  earth: {
+    label: "Global",
+    paths: [
+      "M21.54 15H17a2 2 0 0 0-2 2v4.54",
+      "M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17",
+      "M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05",
+      "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z"
+    ]
+  },
+  "file-text": {
+    label: "Document",
+    paths: [
+      "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+      "M14 2v4a2 2 0 0 0 2 2h4",
+      "M10 9H8",
+      "M16 13H8",
+      "M16 17H8"
+    ]
+  },
+  "calendar-clock": {
+    label: "Cron",
+    paths: [
+      "M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5",
+      "M16 2v4",
+      "M8 2v4",
+      "M3 10h5",
+      "M17.5 17.5 16 16.3V14",
+      "M10 16A6 6 0 1 0 22 16A6 6 0 1 0 10 16Z"
+    ]
+  },
+  // (MavisDraw's own, not Lucide's)
+  lambda: {
+    label: "Function",
+    paths: ["M7.5 4H9A2 2 0 0 1 10.9 5.3L15.6 18.7A2 2 0 0 0 17.5 20H18", "M12 8.6L6.5 20"]
+  },
+  "arrow-right-left": {
+    label: "Gateway",
+    paths: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"]
+  },
+  "id-card": {
+    label: "Directory",
+    paths: [
+      "M16 10h2",
+      "M16 14h2",
+      "M6.17 15a3 3 0 0 1 5.66 0",
+      "M7 11A2 2 0 1 0 11 11A2 2 0 1 0 7 11Z",
+      "M4 5H20A2 2 0 0 1 22 7V17A2 2 0 0 1 20 19H4A2 2 0 0 1 2 17V7A2 2 0 0 1 4 5Z"
+    ]
+  }
+};
+
 // ../export/src/paths.ts
 var f = (n) => String(Math.round(n * 100) / 100);
 var clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -6360,14 +6915,50 @@ function roundRect(x, y, w, h, r) {
     `A ${f(rr)} ${f(rr)} 0 0 1 ${f(x + rr)} ${f(y)} Z`
   ].join(" ");
 }
+function roundPoly(corners, r) {
+  const TIP = 2.5;
+  const n = corners.length;
+  const parts = corners.map(([x, y], i) => {
+    const [ax, ay] = corners[(i + n - 1) % n];
+    const [bx, by] = corners[(i + 1) % n];
+    const a = Math.hypot(ax - x, ay - y);
+    const b = Math.hypot(bx - x, by - y);
+    const go = i ? "L" : "M";
+    if (!(a > 0) || !(b > 0)) return `${go} ${f(x)} ${f(y)}`;
+    const [ux, uy, vx, vy] = [(ax - x) / a, (ay - y) / a, (bx - x) / b, (by - y) / b];
+    const half = Math.acos(clamp(ux * vx + uy * vy, -1, 1)) / 2;
+    const [sin, tan] = [Math.sin(half), Math.tan(half)];
+    const rr = Math.min(r, Math.min(a, b) * 0.45 * tan, sin < 0.999 ? TIP / (1 / sin - 1) : 0);
+    if (!(rr > 0.2)) return `${go} ${f(x)} ${f(y)}`;
+    const back = rr / tan;
+    const sweep = ux * vy - uy * vx < 0 ? 1 : 0;
+    return `${go} ${f(x + ux * back)} ${f(y + uy * back)} A ${f(rr)} ${f(rr)} 0 0 ${sweep} ${f(x + vx * back)} ${f(y + vy * back)}`;
+  });
+  return `${parts.join(" ")} Z`;
+}
+function placed(d, x, y, size) {
+  const k = size / 24;
+  const t = d.trim().split(/\s+/);
+  const out = [];
+  for (let i = 0; i < t.length; ) {
+    const cmd = t[i++];
+    out.push(cmd);
+    if (cmd === "A") {
+      out.push(f(Number(t[i++]) * k), f(Number(t[i++]) * k), t[i++], t[i++], t[i++]);
+    }
+    if (cmd !== "Z") out.push(f(x + Number(t[i++]) * k), f(y + Number(t[i++]) * k));
+  }
+  return out.join(" ");
+}
 var ellipse = (cx, cy, rx, ry) => `M ${f(cx - rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)} Z`;
 var circle = (cx, cy, r) => ellipse(cx, cy, r, r);
 
 // ../export/src/basicShapes.ts
 var NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
-var outline = (corners, details = []) => ({
-  body: poly(corners, true),
-  details
+var softCorner = (w, h) => clamp(Math.min(w, h) * 0.1, 2, 10);
+var outline = (w, h, corners) => ({
+  body: roundPoly(corners, softCorner(w, h)),
+  details: []
 });
 var shape = (definition) => ({ ...definition, category: "Shapes", takesIcon: true });
 var scaled = (corners, w, h) => corners.map(([x, y]) => [x * w, y * h]);
@@ -6383,18 +6974,37 @@ var STAR = PENTAGON.flatMap((point, i) => {
   const turn = (i + 0.5) * 2 * Math.PI / 5;
   return [point, [0.5 + 0.5257 * INNER * Math.sin(turn), 0.5528 - 0.5528 * INNER * Math.cos(turn)]];
 });
+var CLOUD = { width: 180, height: 112 };
 var PUFFS = [
-  { to: [0.068, 0.48], r: [0.192, 0.3] },
-  { to: [0.33, 0.192], r: [0.199, 0.309] },
-  { to: [0.694, 0.158], r: [0.204, 0.318] },
-  { to: [0.944, 0.524], r: [0.199, 0.31] },
-  { to: [0.853, 1], r: [0.179, 0.278] }
+  { x: 32, y: 80, r: 32 },
+  { x: 60, y: 48, r: 30 },
+  { x: 107, y: 42, r: 42 },
+  { x: 146, y: 78, r: 34 }
 ];
+function crossing(a, b) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const along = (d * d + a.r * a.r - b.r * b.r) / (2 * d);
+  const off = Math.sqrt(Math.max(0, a.r * a.r - along * along));
+  const [ux, uy] = [(b.x - a.x) / d, (b.y - a.y) / d];
+  return [a.x + ux * along + uy * off, a.y + uy * along - ux * off];
+}
+function cloudPath(w, h) {
+  const [kx, ky] = [w / CLOUD.width, h / CLOUD.height];
+  const at = ([x, y]) => `${f(x * kx)} ${f(y * ky)}`;
+  const last = PUFFS[PUFFS.length - 1];
+  const arcs = PUFFS.map((puff, i) => {
+    const next = PUFFS[i + 1];
+    const to = next ? crossing(puff, next) : [last.x, last.y + last.r];
+    return `A ${f(puff.r * kx)} ${f(puff.r * ky)} 0 0 1 ${at(to)}`;
+  });
+  return `M ${at([PUFFS[0].x, PUFFS[0].y + PUFFS[0].r])} ${arcs.join(" ")} Z`;
+}
 function wave(x, y, w, a) {
   const c = w / 2;
   const r = f(c * c / (8 * a) + a / 2);
   return `L ${f(x + w)} ${f(y)} A ${r} ${r} 0 0 0 ${f(x + c)} ${f(y)} A ${r} ${r} 0 0 1 ${f(x)} ${f(y)}`;
 }
+var pageTop = (x, y, right, r) => `M ${f(x)} ${f(y + r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)} L ${f(right - r)} ${f(y)} A ${f(r)} ${f(r)} 0 0 1 ${f(right)} ${f(y + r)}`;
 var waveHeight = (h) => clamp(h * 0.12, 2, 16);
 var slant = (w, h) => Math.min(w * 0.22, h * 0.45);
 var arrowHead = (w, h, heads = 1) => Math.min(w * 0.7 / heads, h * 0.6);
@@ -6426,7 +7036,7 @@ var SHAPES = [
     keywords: "parallelogram input output io data slanted",
     paths: (w, h) => {
       const k = slant(w, h);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w, 0],
         [w - k, h],
@@ -6443,7 +7053,7 @@ var SHAPES = [
     keywords: "trapezoid trapezium manual operation funnel",
     paths: (w, h) => {
       const k = slant(w, h);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, h],
@@ -6460,7 +7070,7 @@ var SHAPES = [
     keywords: "hexagon six sides preparation port adapter",
     paths: (w, h) => {
       const k = Math.min(w * 0.25, h * 0.29);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, h / 2],
@@ -6480,7 +7090,7 @@ var SHAPES = [
     description: "A five-sided shape, its point at the top.",
     size: { width: 160, height: 150 },
     keywords: "pentagon five sides",
-    paths: (w, h) => outline(scaled(PENTAGON, w, h)),
+    paths: (w, h) => outline(w, h, scaled(PENTAGON, w, h)),
     insets: (w, h) => ({ top: h * 0.24, right: w * 0.1, bottom: 0, left: w * 0.1 })
   }),
   shape({
@@ -6491,7 +7101,7 @@ var SHAPES = [
     keywords: "octagon eight sides stop sign",
     paths: (w, h) => {
       const k = Math.min(w, h) * 0.293;
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, k],
@@ -6513,7 +7123,7 @@ var SHAPES = [
     description: "A five-pointed star, to make something stand out.",
     size: { width: 170, height: 162 },
     keywords: "star favourite favorite highlight important rating",
-    paths: (w, h) => outline(scaled(STAR, w, h)),
+    paths: (w, h) => outline(w, h, scaled(STAR, w, h)),
     insets: (w, h) => ({ top: h * 0.32, right: w * 0.22, bottom: h * 0.2, left: w * 0.22 })
   }),
   shape({
@@ -6524,7 +7134,7 @@ var SHAPES = [
     keywords: "cross plus add medical health",
     paths: (w, h) => {
       const k = Math.min(w, h) * 0.3;
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w - k, k],
@@ -6548,14 +7158,9 @@ var SHAPES = [
     id: "cloud",
     name: "Cloud",
     description: "A cloud: a network, the internet, or anything out of sight.",
-    size: { width: 180, height: 112 },
+    size: CLOUD,
     keywords: "cloud internet network web outside",
-    paths: (w, h) => ({
-      body: `M ${f(w * 0.148)} ${f(h)} ` + PUFFS.map(
-        ({ to, r }) => `A ${f(r[0] * w)} ${f(r[1] * h)} 0 0 1 ${f(to[0] * w)} ${f(to[1] * h)}`
-      ).join(" ") + " Z",
-      details: []
-    }),
+    paths: (w, h) => ({ body: cloudPath(w, h), details: [] }),
     insets: (w, h) => ({ top: h * 0.2, right: w * 0.1, bottom: h * 0.04, left: w * 0.1 })
   }),
   shape({
@@ -6565,16 +7170,20 @@ var SHAPES = [
     size: { width: 180, height: 104 },
     keywords: "speech bubble callout comment say quote chat",
     paths: (w, h) => {
-      const b = h - tailHeight(h);
-      const r = Math.min(12, b / 2, w * 0.1);
-      const c = (x, y) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
+      const tail = tailHeight(h);
+      const b = h - tail;
+      const r = Math.min(14, b / 2, w * 0.1);
+      const c = (x2, y) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x2)} ${f(y)}`;
+      const x = Math.max(r, w * 0.17);
+      const t = Math.min(3, tail * 0.15);
       return {
         body: [
           `M ${f(r)} 0 L ${f(w - r)} 0`,
           c(w, r),
           `L ${f(w)} ${f(b - r)}`,
           c(w - r, b),
-          `L ${f(w * 0.38)} ${f(b)} L ${f(w * 0.16)} ${f(h)} L ${f(w * 0.2)} ${f(b)} L ${f(r)} ${f(b)}`,
+          `L ${f(x + tail * 1.1)} ${f(b)} L ${f(x + t * 1.5)} ${f(h - t * 0.4)}`,
+          `A ${f(t)} ${f(t)} 0 0 1 ${f(x)} ${f(h - t * 1.2)} L ${f(x)} ${f(b)} L ${f(r)} ${f(b)}`,
           c(0, b - r),
           `L 0 ${f(r)}`,
           c(r, 0),
@@ -6594,7 +7203,7 @@ var SHAPES = [
     paths: (w, h) => {
       const k = sideBar(w);
       return {
-        body: roundRect(0, 0, w, h, 0),
+        body: roundRect(0, 0, w, h, softCorner(w, h)),
         details: [line(k, 0, k, h), line(w - k, 0, w - k, h)]
       };
     },
@@ -6608,7 +7217,10 @@ var SHAPES = [
     keywords: "document page paper report file doc",
     paths: (w, h) => {
       const a = waveHeight(h);
-      return { body: `M 0 0 L ${f(w)} 0 ${wave(0, h - a, w, a)} Z`, details: [] };
+      return {
+        body: `${pageTop(0, 0, w, softCorner(w, h))} ${wave(0, h - a, w, a)} Z`,
+        details: []
+      };
     },
     insets: (_w, h) => ({ ...NO_INSETS, bottom: waveHeight(h) })
   }),
@@ -6623,20 +7235,15 @@ var SHAPES = [
       const a = waveHeight(h);
       const right = w - 2 * s;
       const low = h - a;
+      const r = softCorner(w, h) * 0.7;
+      const turn = (x, y) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
+      const behind = (n) => `L ${f(n * s)} ${f((2 - n) * s + r)} ${turn(n * s + r, (2 - n) * s)} L ${f(right + n * s - r)} ${f((2 - n) * s)} ${turn(right + n * s, (2 - n) * s + r)} `;
       return {
         // The front page, and what shows of the two behind it
-        body: `M 0 ${f(2 * s)} L ${f(s)} ${f(2 * s)} L ${f(s)} ${f(s)} L ${f(2 * s)} ${f(s)} L ${f(2 * s)} 0 L ${f(w)} 0 L ${f(w)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - s)} L ${f(right)} ${f(low - s)} ${wave(0, low, right, a)} Z`,
+        body: `M 0 ${f(2 * s + r)} ${turn(r, 2 * s)} L ${f(s)} ${f(2 * s)} L ${f(s)} ${f(s + r)} ${turn(s + r, s)} L ${f(2 * s)} ${f(s)} ${behind(2)}L ${f(w)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - s)} L ${f(right)} ${f(low - s)} ${wave(0, low, right, a)} Z`,
         details: [
-          poly([
-            [s, 2 * s],
-            [right, 2 * s],
-            [right, low - s]
-          ]),
-          poly([
-            [2 * s, s],
-            [w - s, s],
-            [w - s, low - 2 * s]
-          ])
+          `M ${f(s)} ${f(2 * s)} L ${f(right - r)} ${f(2 * s)} ${turn(right, 2 * s + r)} L ${f(right)} ${f(low - s)}`,
+          `M ${f(2 * s)} ${f(s)} L ${f(w - s - r)} ${f(s)} ${turn(w - s, s + r)} L ${f(w - s)} ${f(low - 2 * s)}`
         ]
       };
     },
@@ -6653,7 +7260,7 @@ var SHAPES = [
     description: "A box with a sloping top: something a person types in.",
     size: { width: 180, height: 90 },
     keywords: "manual input keyboard form entry sloping",
-    paths: (w, h) => outline([
+    paths: (w, h) => outline(w, h, [
       [0, Math.min(h * 0.25, 30)],
       [w, 0],
       [w, h],
@@ -6669,7 +7276,7 @@ var SHAPES = [
     keywords: "step chevron stage phase process timeline",
     paths: (w, h) => {
       const k = Math.min(w * 0.22, h * 0.4);
-      return outline([
+      return outline(w, h, [
         [0, 0],
         [w - k, 0],
         [w, h / 2],
@@ -6692,7 +7299,7 @@ var SHAPES = [
     paths: (w, h) => {
       const d = arrowHead(w, h);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [0, s],
         [w - d, s],
         [w - d, 0],
@@ -6718,7 +7325,7 @@ var SHAPES = [
     paths: (w, h) => {
       const d = arrowHead(w, h);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [w, s],
         [d, s],
         [d, 0],
@@ -6744,7 +7351,7 @@ var SHAPES = [
     paths: (w, h) => {
       const d = arrowHead(h, w);
       const s = w * SHAFT;
-      return outline([
+      return outline(w, h, [
         [w / 2, 0],
         [w, d],
         [w - s, d],
@@ -6770,7 +7377,7 @@ var SHAPES = [
     paths: (w, h) => {
       const d = arrowHead(h, w);
       const s = w * SHAFT;
-      return outline([
+      return outline(w, h, [
         [s, 0],
         [w - s, 0],
         [w - s, h - d],
@@ -6796,7 +7403,7 @@ var SHAPES = [
     paths: (w, h) => {
       const d = arrowHead(w, h, 2);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [0, h / 2],
         [d, 0],
         [d, s],
@@ -6828,7 +7435,7 @@ var SHAPES = [
         [w - k, h]
       ];
       return {
-        body: poly(
+        body: roundPoly(
           [
             [0, k],
             [k, 0],
@@ -6837,7 +7444,7 @@ var SHAPES = [
             [w - k, h],
             [0, h]
           ],
-          true
+          softCorner(w, h) * 0.6
         ),
         shade: [
           poly(
@@ -6850,7 +7457,8 @@ var SHAPES = [
             true
           )
         ],
-        details: [poly(front), line(w - k, k, w, 0)]
+        // (To where its rounded corner is)
+        details: [poly(front), line(w - k, k, w - 1, 1)]
       };
     },
     insets: (w, h) => ({ ...NO_INSETS, top: cubeDepth(w, h), right: cubeDepth(w, h) })
@@ -6863,18 +7471,25 @@ var SHAPES = [
     keywords: "folder package directory tab namespace uml",
     paths: (w, h) => {
       const t = tabHeight(h);
-      const tab = w * 0.4;
-      return outline(
-        [
-          [0, 0],
-          [tab, 0],
-          [tab + t * 0.6, t],
-          [w, t],
-          [w, h],
-          [0, h]
+      const tab = w * 0.38;
+      const r = softCorner(w, h);
+      const corners = [
+        [0, 0],
+        [tab, 0],
+        [tab + t * 0.8, t],
+        [w, t],
+        [w, h],
+        [0, h]
+      ];
+      const back = Math.min(t * 0.5, r);
+      return {
+        body: roundPoly(corners, r),
+        // The tab, behind the front
+        shade: [
+          `M 0 ${f(t)} L 0 ${f(back)} A ${f(back)} ${f(back)} 0 0 1 ${f(back)} 0 L ${f(tab - 2)} 0 L ${f(tab + t * 0.8)} ${f(t)} Z`
         ],
-        [line(0, t, tab + t * 0.6, t)]
-      );
+        details: [line(0, t, tab + t * 0.8, t)]
+      };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: tabHeight(h) })
   })
@@ -6885,23 +7500,6 @@ function topBand(w, depth, r) {
   const rr = clamp(r, 0, Math.min(w / 2, depth));
   return `M 0 ${f(depth)} L 0 ${f(rr)} A ${f(rr)} ${f(rr)} 0 0 1 ${f(rr)} 0 L ${f(w - rr)} 0 A ${f(rr)} ${f(rr)} 0 0 1 ${f(w)} ${f(rr)} L ${f(w)} ${f(depth)} Z`;
 }
-function bottomBand(w, h, y, r) {
-  const rr = clamp(r, 0, Math.min(w / 2, h - y));
-  return `M 0 ${f(y)} L ${f(w)} ${f(y)} L ${f(w)} ${f(h - rr)} A ${f(rr)} ${f(rr)} 0 0 1 ${f(w - rr)} ${f(h)} L ${f(rr)} ${f(h)} A ${f(rr)} ${f(rr)} 0 0 1 0 ${f(h - rr)} Z`;
-}
-function head(x, y, dx, dy, size) {
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const back = (side) => [
-    x - ux * size + -uy * size * 0.6 * side,
-    y - uy * size + ux * size * 0.6 * side
-  ];
-  const [ax, ay] = back(1);
-  const [bx, by] = back(-1);
-  return `M ${f(ax)} ${f(ay)} L ${f(x)} ${f(y)} L ${f(bx)} ${f(by)}`;
-}
-var arrow = (x1, y1, x2, y2, size) => `${line(x1, y1, x2, y2)} ${head(x2, y2, x2 - x1, y2 - y1, size)}`;
 var NO_INSETS2 = { top: 0, right: 0, bottom: 0, left: 0 };
 var pipeEnd = (w, h) => clamp(Math.min(w * 0.12, h * 0.25), 2, 18);
 function pipe(w, h) {
@@ -6915,6 +7513,14 @@ function pipe(w, h) {
     cap: ellipse(w - rx, ry, rx, ry)
   };
 }
+function flap(w, d, k) {
+  const [dx, dy] = [w / 2 - k, d - k];
+  const len = Math.hypot(dx, dy) || 1;
+  const back = Math.min(8, len * 0.3);
+  const [bx, by] = [dx / len * back, dy / len * back];
+  const r = back * (dx / dy);
+  return `M ${f(k)} ${f(k)} L ${f(w / 2 - bx)} ${f(d - by)} A ${f(r)} ${f(r)} 0 0 0 ${f(w / 2 + bx)} ${f(d - by)} L ${f(w - k)} ${f(k)}`;
+}
 function drum(w, h, ry) {
   return {
     body: `M 0 ${f(ry)} L 0 ${f(h - ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
@@ -6922,30 +7528,79 @@ function drum(w, h, ry) {
   };
 }
 var lidDepth = (w, h) => clamp(Math.min(h * 0.12, w * 0.25), 2, 18);
+function cacheTile(w, h) {
+  const ry = lidDepth(w, h);
+  const room = h - 3 * ry;
+  const size = clamp(Math.min(room * 0.6, w * 0.22), 12, 40);
+  const x = clamp(w * 0.07, 6, 14);
+  return { x, y: ry * 2 + (room - size) / 2, size, inset: x + size + 2 };
+}
 var busTap = (h) => clamp(h * 0.2, 4, 16);
 var warehouseBand = (h) => clamp(h * 0.1, 3, 14);
-function glyphBox(w, h, cy = h / 2) {
-  const g = clamp(Math.min(h * 0.5, w * 0.28), 14, 40);
-  const pad = clamp(h * 0.16, 8, 16);
-  return { x: pad, y: cy - g / 2, g, cy, inset: pad + g + pad * 0.6 };
+var boxCorner = (h) => Math.min(12, h * 0.2);
+function tileBox(w, h, cy = h / 2) {
+  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
+  const x = clamp((h - size) / 2, 6, 14);
+  return { x, y: cy - size / 2, size, inset: x + size + 2 };
 }
-function chip(b) {
-  const p = b.g * 0.2;
-  return roundRect(b.x - p, b.y - p, b.g + p * 2, b.g + p * 2, b.g * 0.22);
+var tilePath = (t) => roundRect(t.x, t.y, t.size, t.size, t.size * 0.28);
+var TILE_GLYPH = 0.62;
+function glyphOnTile(t, glyph) {
+  const size = t.size * TILE_GLYPH;
+  const pad = (t.size - size) / 2;
+  return {
+    solid: [tilePath(t)],
+    glyph: glyph.map((d) => placed(d, t.x + pad, t.y + pad, size)),
+    glyphWidth: size / 24 * 2.1
+  };
 }
 function glyphShape(glyph) {
   return {
-    paths: (w, h) => {
-      const b = glyphBox(w, h);
-      return {
-        body: roundRect(0, 0, w, h, Math.min(10, h * 0.2)),
-        details: glyph(b.x, b.y, b.g, b.cy),
-        shade: [chip(b)]
-      };
-    },
-    insets: (w, h) => ({ ...NO_INSETS2, left: glyphBox(w, h).inset })
+    paths: (w, h) => ({
+      body: roundRect(0, 0, w, h, boxCorner(h)),
+      details: [],
+      ...glyphOnTile(tileBox(w, h), glyph)
+    }),
+    insets: (w, h) => ({ ...NO_INSETS2, left: tileBox(w, h).inset })
   };
 }
+var GLYPHS = {
+  // One way in, one of two ways out
+  router: [
+    "M 3 12 L 7 12 L 13 5.5 L 20 5.5",
+    "M 17 2.5 L 20 5.5 L 17 8.5",
+    "M 11 16.3 L 13 18.5 L 20 18.5",
+    "M 17 15.5 L 20 18.5 L 17 21.5"
+  ],
+  splitter: [
+    "M 3 12 L 21 12",
+    "M 21 4.5 L 12.5 4.5 A 3.5 3.5 0 0 0 9 8 L 9 16 A 3.5 3.5 0 0 0 12.5 19.5 L 21 19.5"
+  ],
+  aggregator: [
+    "M 3 4.5 L 9.5 4.5 A 3.5 3.5 0 0 1 13 8 L 13 16 A 3.5 3.5 0 0 1 9.5 19.5 L 3 19.5",
+    "M 3 12 L 21 12",
+    "M 17.5 8.5 L 21 12 L 17.5 15.5"
+  ],
+  // A square becomes a circle
+  translator: [
+    roundRect(2.5, 2.5, 8, 8, 1.8),
+    circle(17.5, 17.5, 4),
+    "M 14.5 6.5 L 15 6.5 A 2.5 2.5 0 0 1 17.5 9 L 17.5 10",
+    "M 6.5 14 L 6.5 15 A 2.5 2.5 0 0 0 9 17.5 L 9.8 17.5"
+  ],
+  filter: ["M 3 4 L 21 4 L 14.2 12 L 14.2 18 L 9.8 20.5 L 9.8 12 Z"],
+  // Through the one opening in a wall
+  gateway: [
+    "M 12 2.5 L 12 7",
+    "M 12 17 L 12 21.5",
+    "M 3 12 L 21 12",
+    "M 17.5 8.5 L 21 12 L 17.5 15.5"
+  ],
+  clock: [circle(12, 12, 9), "M 12 6.8 L 12 12 L 15.4 13.9"],
+  search: [circle(10.5, 10.5, 6.8), "M 15.6 15.6 L 20.8 20.8"],
+  bolt: ["M 13.2 2.5 L 4.5 13.6 L 11.2 13.6 L 10.4 21.5 L 19.5 10 L 12.6 10 Z"],
+  cross: ["M 6 6 L 18 18", "M 18 6 L 6 18"]
+};
 var STENCILS = [
   // Messaging
   {
@@ -6960,17 +7615,15 @@ var STENCILS = [
       const fan = clamp(w * 0.16, 14, 34);
       const p = pipe(w - fan, h);
       const x0 = w - fan;
-      const tip = clamp(h * 0.12, 4, 8);
+      const dot = clamp(h * 0.06, 2.5, 4.5);
       const spread = Math.min(h * 0.34, fan);
+      const ends = [-spread, 0, spread].map((dy) => [w - dot, h / 2 + dy]);
       return {
         body: p.body,
+        // A copy to every subscriber
         shade: [p.cap],
-        details: [
-          p.rim,
-          arrow(x0, h / 2, w - 1, h / 2 - spread, tip),
-          arrow(x0, h / 2, w - 1, h / 2, tip),
-          arrow(x0, h / 2, w - 1, h / 2 + spread, tip)
-        ]
+        solid: ends.map(([x, y]) => circle(x, y, dot)),
+        details: ends.map(([x, y]) => line(x0, h / 2, x, y))
       };
     },
     outline: (w, h) => {
@@ -7002,23 +7655,21 @@ var STENCILS = [
     keywords: "event stream log kafka kinesis pulsar redpanda partition append",
     paths: (w, h) => {
       const band = clamp(h * 0.3, 12, 26);
-      const y = h - band;
+      const side = clamp(band * 0.4, 5, 10);
+      const high = band - side * 0.6;
+      const y = h - high - side;
       const n = clamp(Math.round(w / 26), 4, 12);
-      const cw = w / n;
-      const cells = Array.from({ length: n - 1 }, (_, i) => line(cw * (i + 1), y, cw * (i + 1), h));
-      const cx = w - cw / 2;
+      const gap = clamp(high * 0.2, 2, 4);
+      const wide = (w - side * 2 - gap * (n - 1)) / n;
+      const cells = Array.from(
+        { length: n },
+        (_, i) => roundRect(side + i * (wide + gap), y, wide, high, Math.min(4, high * 0.25))
+      );
       return {
-        body: roundRect(0, 0, w, h, 6),
-        shade: [bottomBand(w, h, y, 6)],
-        details: [
-          line(0, y, w, y),
-          ...cells,
-          poly([
-            [cx - band * 0.15, y + band * 0.3],
-            [cx + band * 0.15, y + band / 2],
-            [cx - band * 0.15, y + band * 0.7]
-          ])
-        ]
+        body: roundRect(0, 0, w, h, boxCorner(h)),
+        // The records so far, and where the next one goes
+        solid: cells.slice(0, -1),
+        details: [cells[n - 1]]
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS2, bottom: clamp(h * 0.3, 12, 26) })
@@ -7035,17 +7686,14 @@ var STENCILS = [
       const p = pipe(w, h);
       const r = clamp(h * 0.16, 6, 11);
       const cx = p.rx + r + 6;
-      const cy = h / 2;
-      const d = r * 0.5;
+      const g = r * 1.25;
       return {
         body: p.body,
-        shade: [p.cap, circle(cx, cy, r)],
-        details: [
-          p.rim,
-          circle(cx, cy, r),
-          line(cx - d, cy - d, cx + d, cy + d),
-          line(cx + d, cy - d, cx - d, cy + d)
-        ]
+        shade: [p.cap],
+        solid: [circle(cx, h / 2, r)],
+        glyph: GLYPHS.cross.map((d) => placed(d, cx - g / 2, h / 2 - g / 2, g)),
+        glyphWidth: r * 0.2,
+        details: []
       };
     },
     insets: (w, h) => {
@@ -7063,26 +7711,17 @@ var STENCILS = [
     keywords: "message event command envelope payload",
     paths: (w, h) => {
       const d = clamp(h * 0.36, 8, 28);
-      return {
-        body: roundRect(0, 0, w, h, 4),
-        shade: [
-          poly(
-            [
-              [2, 2],
-              [w / 2, d],
-              [w - 2, 2]
-            ],
-            true
-          )
+      const r = Math.min(10, h * 0.14);
+      const k = r * 0.3;
+      const point = roundPoly(
+        [
+          [k, k],
+          [w - k, k],
+          [w / 2, d + 4]
         ],
-        details: [
-          poly([
-            [2, 2],
-            [w / 2, d],
-            [w - 2, 2]
-          ])
-        ]
-      };
+        8
+      );
+      return { body: roundRect(0, 0, w, h, r), shade: [point], details: [flap(w, d + 4, k)] };
     },
     insets: (_w, h) => ({ ...NO_INSETS2, top: clamp(h * 0.36, 8, 28) })
   },
@@ -7097,18 +7736,19 @@ var STENCILS = [
     paths: (w, h) => {
       const top = busTap(h);
       const bh = h - top * 2;
-      const tap = (x, y1, y2) => [
-        line(x, y1, x, y2),
-        line(x - 5, y1, x + 5, y1)
-      ];
+      const dot = Math.min(4, top * 0.3);
+      const above = [0.2, 0.5, 0.8].map((k) => w * k);
+      const below = [0.35, 0.65].map((k) => w * k);
       return {
-        body: roundRect(0, top, w, bh, Math.min(bh / 2, 12)),
+        body: roundRect(0, top, w, bh, Math.min(bh / 2, 14)),
+        // What's plugged into it
+        solid: [
+          ...above.map((x) => circle(x, dot, dot)),
+          ...below.map((x) => circle(x, h - dot, dot))
+        ],
         details: [
-          ...tap(w * 0.2, 0, top),
-          ...tap(w * 0.5, 0, top),
-          ...tap(w * 0.8, 0, top),
-          ...tap(w * 0.35, h, top + bh),
-          ...tap(w * 0.65, h, top + bh)
+          ...above.map((x) => line(x, dot, x, top)),
+          ...below.map((x) => line(x, h - dot, x, top + bh))
         ]
       };
     },
@@ -7122,26 +7762,7 @@ var STENCILS = [
     tone: "messaging",
     size: { width: 190, height: 70 },
     keywords: "router content-based routing switch dispatch",
-    ...glyphShape((x, _y, g, cy) => {
-      const jx = x + g * 0.38;
-      const k = g * 0.12;
-      const tip = g * 0.14;
-      return [
-        line(x, cy, jx - k, cy),
-        poly(
-          [
-            [jx - k, cy],
-            [jx, cy - k],
-            [jx + k, cy],
-            [jx, cy + k]
-          ],
-          true
-        ),
-        arrow(jx + k, cy, x + g, cy - g * 0.4, tip),
-        arrow(jx + k, cy, x + g, cy, tip),
-        arrow(jx + k, cy, x + g, cy + g * 0.4, tip)
-      ];
-    })
+    ...glyphShape(GLYPHS.router)
   },
   {
     id: "splitter",
@@ -7151,17 +7772,7 @@ var STENCILS = [
     tone: "messaging",
     size: { width: 190, height: 70 },
     keywords: "splitter split fan-out batch items",
-    ...glyphShape((x, _y, g, cy) => {
-      const bx = x + g * 0.38;
-      const tip = g * 0.14;
-      return [
-        line(x, cy, bx, cy),
-        line(bx, cy - g * 0.4, bx, cy + g * 0.4),
-        arrow(bx, cy - g * 0.4, x + g, cy - g * 0.4, tip),
-        arrow(bx, cy, x + g, cy, tip),
-        arrow(bx, cy + g * 0.4, x + g, cy + g * 0.4, tip)
-      ];
-    })
+    ...glyphShape(GLYPHS.splitter)
   },
   {
     id: "aggregator",
@@ -7171,17 +7782,7 @@ var STENCILS = [
     tone: "messaging",
     size: { width: 190, height: 70 },
     keywords: "aggregator aggregate combine join collect batch",
-    ...glyphShape((x, _y, g, cy) => {
-      const bx = x + g * 0.62;
-      const tip = g * 0.14;
-      return [
-        line(x, cy - g * 0.4, bx, cy - g * 0.4),
-        line(x, cy, bx, cy),
-        line(x, cy + g * 0.4, bx, cy + g * 0.4),
-        line(bx, cy - g * 0.4, bx, cy + g * 0.4),
-        arrow(bx, cy, x + g, cy, tip)
-      ];
-    })
+    ...glyphShape(GLYPHS.aggregator)
   },
   {
     id: "translator",
@@ -7191,14 +7792,7 @@ var STENCILS = [
     tone: "messaging",
     size: { width: 190, height: 70 },
     keywords: "translator transformer transform convert mapper adapter schema",
-    ...glyphShape((x, _y, g, cy) => {
-      const s = g * 0.32;
-      return [
-        roundRect(x, cy - s / 2, s, s, 2),
-        arrow(x + s + 2, cy, x + g - s - 2, cy, g * 0.12),
-        circle(x + g - s / 2, cy, s / 2)
-      ];
-    })
+    ...glyphShape(GLYPHS.translator)
   },
   {
     id: "filter",
@@ -7208,19 +7802,7 @@ var STENCILS = [
     tone: "messaging",
     size: { width: 190, height: 70 },
     keywords: "filter predicate drop select",
-    ...glyphShape((x, _y, g, cy) => [
-      poly(
-        [
-          [x, cy - g * 0.4],
-          [x + g, cy - g * 0.4],
-          [x + g * 0.6, cy + g * 0.05],
-          [x + g * 0.6, cy + g * 0.42],
-          [x + g * 0.4, cy + g * 0.42],
-          [x + g * 0.4, cy + g * 0.05]
-        ],
-        true
-      )
-    ])
+    ...glyphShape(GLYPHS.filter)
   },
   {
     id: "gateway",
@@ -7230,12 +7812,7 @@ var STENCILS = [
     tone: "compute",
     size: { width: 190, height: 70 },
     keywords: "gateway api gateway ingress edge proxy entry",
-    ...glyphShape((x, _y, g, cy) => [
-      line(x + g * 0.3, cy - g * 0.45, x + g * 0.3, cy + g * 0.45),
-      line(x + g * 0.7, cy - g * 0.45, x + g * 0.7, cy + g * 0.45),
-      line(x + g * 0.22, cy - g * 0.45, x + g * 0.78, cy - g * 0.45),
-      arrow(x, cy, x + g, cy, g * 0.14)
-    ])
+    ...glyphShape(GLYPHS.gateway)
   },
   // Data
   {
@@ -7247,24 +7824,18 @@ var STENCILS = [
     size: { width: 160, height: 96 },
     keywords: "cache redis memcached valkey in-memory",
     paths: (w, h) => {
-      const ry = lidDepth(w, h);
-      const b = glyphBox(w, h, (2 * ry + h - ry) / 2);
-      const g = Math.min(b.g, (h - 3 * ry) * 0.8);
-      const at = (u, v) => [b.x + u * g, b.cy - g / 2 + v * g];
-      const d = drum(w, h, ry);
-      const bolt = poly(
-        [at(0.58, 0), at(0.18, 0.56), at(0.46, 0.56), at(0.36, 1), at(0.82, 0.4), at(0.54, 0.4)],
-        true
-      );
+      const d = drum(w, h, lidDepth(w, h));
+      const tile = cacheTile(w, h);
       return {
         body: d.body,
-        shade: [d.lid, bolt],
-        details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`, bolt]
+        details: [],
+        ...glyphOnTile(tile, GLYPHS.bolt),
+        shade: [d.lid]
       };
     },
     insets: (w, h) => {
       const ry = lidDepth(w, h);
-      return { top: ry * 2, bottom: ry, left: glyphBox(w, h).inset, right: 0 };
+      return { top: ry * 2, bottom: ry, left: cacheTile(w, h).inset, right: 0 };
     }
   },
   {
@@ -7282,7 +7853,7 @@ var STENCILS = [
         body: `M 0 ${f(ry)} L ${f(t)} ${f(h - ry)} A ${f(w / 2 - t)} ${f(ry)} 0 0 0 ${f(w - t)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
         // Looking into the bucket
         shade: [ellipse(w / 2, ry, w / 2, ry)],
-        details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`]
+        details: []
       };
     },
     insets: (w, h) => {
@@ -7300,21 +7871,11 @@ var STENCILS = [
     keywords: "search index elasticsearch opensearch solr meilisearch typesense full-text",
     paths: (w, h) => {
       const fold = clamp(Math.min(w, h) * 0.22, 8, 18);
-      const b = glyphBox(w, h);
-      const r = b.g * 0.3;
-      const cx = b.x + r + 1;
-      const cy = b.cy - b.g * 0.1;
+      const r = boxCorner(h) * 0.8;
+      const c = (x, y) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
       return {
-        body: poly(
-          [
-            [0, 0],
-            [w - fold, 0],
-            [w, fold],
-            [w, h],
-            [0, h]
-          ],
-          true
-        ),
+        // A page with its corner turned down
+        body: `M ${f(r)} 0 L ${f(w - fold)} 0 L ${f(w)} ${f(fold)} L ${f(w)} ${f(h - r)} ${c(w - r, h)} L ${f(r)} ${f(h)} ${c(0, h - r)} L 0 ${f(r)} ${c(r, 0)} Z`,
         shade: [
           poly(
             [
@@ -7323,21 +7884,19 @@ var STENCILS = [
               [w, fold]
             ],
             true
-          ),
-          circle(cx, cy, r)
+          )
         ],
         details: [
           poly([
             [w - fold, 0],
             [w - fold, fold],
             [w, fold]
-          ]),
-          circle(cx, cy, r),
-          line(cx + r * 0.7, cy + r * 0.7, b.x + b.g * 0.85, b.cy + b.g * 0.4)
-        ]
+          ])
+        ],
+        ...glyphOnTile(tileBox(w, h), GLYPHS.search)
       };
     },
-    insets: (w, h) => ({ ...NO_INSETS2, left: glyphBox(w, h).inset, right: 4 })
+    insets: (w, h) => ({ ...NO_INSETS2, left: tileBox(w, h).inset, right: 4 })
   },
   {
     id: "warehouse",
@@ -7355,7 +7914,7 @@ var STENCILS = [
       return {
         body: d.body,
         shade: [d.lid],
-        details: [disk(ry), disk(ry + gap), disk(ry + gap * 2)]
+        details: [disk(ry + gap), disk(ry + gap * 2)]
       };
     },
     insets: (w, h) => {
@@ -7370,13 +7929,12 @@ var STENCILS = [
     category: "Systems",
     description: "A system outside yours that yours depends on: a SaaS API, a partner, another company.",
     takesIcon: true,
+    icon: "globe",
+    iconTile: tileBox,
     tone: "external",
     size: { width: 170, height: 80 },
     keywords: "external system saas third-party partner api vendor",
-    paths: (w, h) => ({
-      body: roundRect(0, 0, w, h, 10),
-      details: [roundRect(4, 4, w - 8, h - 8, 7)]
-    }),
+    paths: (w, h) => ({ body: roundRect(0, 0, w, h, boxCorner(h)), details: [] }),
     insets: () => ({ top: 4, right: 4, bottom: 4, left: 4 })
   },
   {
@@ -7390,9 +7948,13 @@ var STENCILS = [
     paths: (w, h) => {
       const r = clamp(Math.min(w * 0.17, h * 0.17), 6, 24);
       const top = r * 2 + 4;
+      const s = Math.min(w * 0.3, (h - top) * 0.55);
+      const b = Math.min(12, (h - top) * 0.2);
+      const c = (k, x, y) => `A ${f(k)} ${f(k)} 0 0 1 ${f(x)} ${f(y)}`;
+      const head = circle(w / 2, r + 1, r);
       return {
-        body: `${circle(w / 2, r + 1, r)} ${roundRect(0, top, w, h - top, Math.min(w * 0.22, (h - top) * 0.45))}`,
-        shade: [circle(w / 2, r + 1, r)],
+        body: `${head} M ${f(s)} ${f(top)} L ${f(w - s)} ${f(top)} ${c(s, w, top + s)} L ${f(w)} ${f(h - b)} ${c(b, w - b, h)} L ${f(b)} ${f(h)} ${c(b, 0, h - b)} L 0 ${f(top + s)} ${c(s, s, top)} Z`,
+        solid: [head],
         details: []
       };
     },
@@ -7411,16 +7973,18 @@ var STENCILS = [
     keywords: "web app browser frontend spa website react vue angular client",
     paths: (w, h) => {
       const bar = clamp(h * 0.18, 10, 18);
-      const dot = bar * 0.16;
+      const dot = bar * 0.14;
+      const r = Math.min(12, h * 0.12);
+      const at = [0.7, 1.2, 1.7].map((k) => bar * k);
       return {
-        body: roundRect(0, 0, w, h, 8),
-        shade: [topBand(w, bar, 8)],
-        details: [
-          line(0, bar, w, bar),
-          circle(bar * 0.6, bar / 2, dot),
-          circle(bar * 1.05, bar / 2, dot),
-          circle(bar * 1.5, bar / 2, dot)
-        ]
+        body: roundRect(0, 0, w, h, r),
+        solid: [topBand(w, bar, r)],
+        // Its buttons and its address
+        spots: [
+          ...at.map((x) => circle(x, bar / 2, dot)),
+          ...w > bar * 5 ? [roundRect(bar * 2.4, bar * 0.3, w - bar * 3, bar * 0.4, bar * 0.2)] : []
+        ],
+        details: []
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS2, top: clamp(h * 0.18, 10, 18) })
@@ -7433,13 +7997,18 @@ var STENCILS = [
     tone: "client",
     size: { width: 96, height: 160 },
     keywords: "mobile app ios android phone tablet react-native flutter client",
-    paths: (w, h) => ({
-      body: roundRect(0, 0, w, h, Math.min(w * 0.18, 16)),
-      details: [
-        line(w * 0.4, h * 0.05, w * 0.6, h * 0.05),
-        line(w * 0.35, h * 0.94, w * 0.65, h * 0.94)
-      ]
-    }),
+    paths: (w, h) => {
+      const thick = clamp(h * 0.03, 2.5, 5);
+      return {
+        body: roundRect(0, 0, w, h, Math.min(w * 0.2, 20)),
+        // Its camera, and the bar to swipe home
+        solid: [
+          roundRect(w * 0.36, h * 0.035, w * 0.28, thick * 1.3, thick),
+          roundRect(w * 0.33, h * 0.965 - thick * 0.8, w * 0.34, thick * 0.8, thick)
+        ],
+        details: []
+      };
+    },
     insets: (_w, h) => ({ top: h * 0.09, bottom: h * 0.09, left: 4, right: 4 })
   },
   {
@@ -7447,13 +8016,20 @@ var STENCILS = [
     name: "Function",
     category: "Systems",
     description: "Code that runs on demand, per request or event (Lambda, Cloud Functions).",
+    icon: "lambda",
+    // Clear of the slanted side
+    iconTile: (w, h) => {
+      const size = clamp(Math.min(h * 0.44, w * 0.2), 14, 36);
+      const k = Math.min(h * 0.3, w * 0.15);
+      return { x: k * (size / h) + clamp(h * 0.1, 4, 8), y: (h - size) / 2, size };
+    },
     tone: "compute",
-    size: { width: 160, height: 70 },
+    size: { width: 180, height: 70 },
     keywords: "function serverless lambda faas cloud functions handler",
     paths: (w, h) => {
       const k = Math.min(h * 0.3, w * 0.15);
       return {
-        body: poly(
+        body: roundPoly(
           [
             [k, 0],
             [w - k, 0],
@@ -7462,7 +8038,7 @@ var STENCILS = [
             [k, h],
             [0, h / 2]
           ],
-          true
+          Math.min(10, h * 0.14)
         ),
         details: []
       };
@@ -7480,11 +8056,7 @@ var STENCILS = [
     tone: "compute",
     size: { width: 190, height: 70 },
     keywords: "scheduled job cron batch nightly timer periodic",
-    ...glyphShape((x, _y, g, cy) => {
-      const cx = x + g / 2;
-      const r = g * 0.45;
-      return [circle(cx, cy, r), line(cx, cy, cx, cy - r * 0.6), line(cx, cy, cx + r * 0.45, cy)];
-    })
+    ...glyphShape(GLYPHS.clock)
   }
 ];
 var PATTERN_TONES = {
@@ -7494,6 +8066,7 @@ var PATTERN_TONES = {
   client: { strokeColor: "#7048e8", backgroundColor: "#f3f0ff" },
   external: { strokeColor: "#868e96", backgroundColor: "#f8f9fa" },
   failure: { strokeColor: "#e03131", backgroundColor: "#fff5f5" },
+  system: { strokeColor: "#0c8599", backgroundColor: "#f3fbfc" },
   note: { strokeColor: "#1e1e1e", backgroundColor: "#ffec99" }
 };
 var KIND_TONE = {
@@ -7503,8 +8076,14 @@ var KIND_TONE = {
   external: "external",
   person: "client"
 };
+var TYPE_TONE = {
+  cylinder: "data",
+  queue: "messaging",
+  portal: "system"
+};
+var TONE_OUTLINE = 1.5;
 function patternColors(look) {
-  const tone = stencilById(look.stencil)?.tone ?? (look.type === "cylinder" ? "data" : look.type === "queue" ? "messaging" : void 0) ?? (look.kind ? KIND_TONE[look.kind] : void 0);
+  const tone = stencilById(look.stencil)?.tone ?? TYPE_TONE[look.type ?? ""] ?? (look.kind ? KIND_TONE[look.kind] : void 0);
   return tone ? PATTERN_TONES[tone] : null;
 }
 var noteFold = (w, h) => clamp(Math.min(w, h) * 0.12, 6, 28);
@@ -7553,7 +8132,62 @@ function stencilInsets(id, w, h) {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS2;
 }
 
+// ../export/src/portalCard.ts
+var SHEET = 5;
+var CORNER = 12;
+var LINE = 18;
+var FONT2 = 12;
+function portalCard(el, repository = false) {
+  const { pad, icon } = PORTAL_TITLE;
+  const { bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
+  const w = el.width;
+  const badge = bar === null;
+  const stacked = !badge && el.height >= bar + SHEET && w >= 48;
+  const h = stacked ? el.height - SHEET : el.height;
+  const corner = clamp(Math.min(w, h) / 2, 0, CORNER);
+  const tile = portalTile(el);
+  const at = { x: w - pad - icon / 2, y: (bar ?? h) / 2 };
+  const c = 4;
+  const x = tile ? tile.x + tile.size + pad : pad;
+  const inside = (bar ?? 0) - 1;
+  const says = repository && !badge && h - inside >= LINE;
+  const top = inside + (says ? LINE : 0);
+  const room = h - top - pad + 2;
+  return {
+    under: stacked ? roundRect(9, h - corner, w - 18, corner + SHEET, corner * 0.75) : null,
+    body: roundRect(0, 0, w, h, corner),
+    tile,
+    name: { x, y: at.y, width: Math.max(1, w - x - pad * 2 - icon) },
+    repository: says ? inside + LINE / 2 : null,
+    chevron: `M ${f(at.x - c / 2)} ${f(at.y - c)} L ${f(at.x + c / 2)} ${f(at.y)} L ${f(at.x - c / 2)} ${f(at.y + c)}`,
+    list: !badge && room >= LINE ? {
+      x,
+      y: top,
+      width: w - x - pad,
+      line: LINE,
+      fontSize: FONT2,
+      fits: Math.floor(room / LINE)
+    } : null,
+    picture: !badge && room > pad ? { x: pad, y: top + 1, width: w - pad * 2, height: h - top - 1 - pad } : null
+  };
+}
+
 // ../export/src/library.ts
+function iconById(id) {
+  if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(ICONS, id)) return null;
+  return ICONS[id];
+}
+function iconOf(el) {
+  if (iconById(el.icon)) return el.icon;
+  return el.type === "rectangle" && stencilById(el.stencil)?.icon || null;
+}
+function sideTile(el) {
+  const w = Math.abs(el.width);
+  const h = Math.abs(el.height);
+  if (el.type !== "rectangle" || w < 72 || h < 28) return null;
+  const stencil = stencilById(el.stencil);
+  return stencil ? stencil.iconTile?.(w, h) ?? null : tileBox(w, h);
+}
 var LABEL_PADDING = 10;
 function labelShare(type) {
   if (type === "ellipse") return Math.SQRT1_2;
@@ -7588,21 +8222,31 @@ function labelRoom(shape2) {
     height: Math.max(20, height * k - caps.top - caps.bottom - pad * 2)
   };
 }
+function roomBesideIcon(shape2) {
+  const tile = iconOf(shape2) ? sideTile(shape2) : null;
+  if (!tile) return null;
+  const room = labelRoom(shape2);
+  const left = Math.max(room.x, shape2.x + tile.x + tile.size + 2 + LABEL_PADDING);
+  const width = room.x + room.width - left;
+  return width >= 48 ? { ...room, x: left, width } : null;
+}
+function iconRoom(shape2) {
+  const beside = roomBesideIcon(shape2);
+  return beside ? labelRoom(shape2).width - beside.width : 0;
+}
 function cylinderPaths(w, h) {
   const ry = Math.max(2, Math.min(h * 0.12, w * 0.25, 18));
   const rx = w / 2;
   const body = `M 0 ${ry} L 0 ${h - ry} A ${rx} ${ry} 0 0 0 ${w} ${h - ry} L ${w} ${ry} A ${rx} ${ry} 0 0 0 0 ${ry} Z`;
-  const rim = `M 0 ${ry} A ${rx} ${ry} 0 0 0 ${w} ${ry}`;
   const lid = `M 0 ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 0 ${ry} Z`;
-  return { body, rim, lid, ry };
+  return { body, lid, ry };
 }
 function queuePaths(w, h) {
   const rx = Math.max(2, Math.min(w * 0.12, h * 0.25, 18));
   const ry = h / 2;
   const body = `M ${rx} 0 L ${w - rx} 0 A ${rx} ${ry} 0 0 1 ${w - rx} ${h} L ${rx} ${h} A ${rx} ${ry} 0 0 1 ${rx} 0 Z`;
-  const rim = `M ${w - rx} 0 A ${rx} ${ry} 0 0 0 ${w - rx} ${h}`;
   const cap = `M ${w - 2 * rx} ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 ${w - 2 * rx} ${ry} Z`;
-  return { body, rim, cap, rx };
+  return { body, cap, rx };
 }
 var ROWS = {
   generic: [
@@ -7868,8 +8512,11 @@ function wrapWords(text, width, fontSize) {
 var wrappedLines = (text, width, fontSize) => wrapWords(text, width, fontSize).length;
 var isPlain2 = (el) => el.strokeColor.toLowerCase() === "#1e1e1e" && el.backgroundColor === "transparent";
 var stencilOf = (el) => el.type === "rectangle" ? el.stencil ?? null : null;
-function labelBox(el) {
-  return labelRoom({ ...el, stencil: stencilOf(el) });
+function labelBox(el, words = "") {
+  const shape2 = { ...el, stencil: stencilOf(el) };
+  const beside = roomBesideIcon(shape2);
+  const longest = estimateTextWidth(words.replace(/\s+/g, "\n"), 16);
+  return beside && longest <= beside.width ? beside : labelRoom(shape2);
 }
 function fittedTable(table, said) {
   const { rows, columns } = tableLayout(table);
@@ -7915,7 +8562,14 @@ function sizeFor(el, label) {
     return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
   }
   const k = labelShare(el.type);
-  const wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24) / k;
+  let wanted;
+  if (el.type === "portal") {
+    const { name } = portalCard({ ...el, ...base });
+    wanted = estimateTextWidth(label, PORTAL_TITLE.card.fontSize) * 1.08 + base.width - name.width;
+  } else {
+    const icon = iconRoom({ ...el, ...base, stencil: null });
+    wanted = (estimateTextWidth(label, 16) + labelPadding(el.type) * 2 + 24 + icon) / k;
+  }
   const width = Math.round(
     Math.min(MAX_NODE_WIDTH / (k < 1 ? k : 1), Math.max(base.width, wanted))
   );
@@ -7927,7 +8581,7 @@ function sizeFor(el, label) {
 function heightFor(el, size, label) {
   if (!label) return 0;
   const probe = { ...el, ...size };
-  const box = labelBox(probe);
+  const box = labelBox(probe, label);
   const lines = wrappedLines(label, box.width, 16);
   const needed = lines * 16 * 1.25;
   const caps = labelInsets(probe.type, probe.width, probe.height, stencilOf(probe));
@@ -8011,7 +8665,7 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
   }
   for (const n of nodes) {
     const label = labelOf(n.id);
-    if (label) Object.assign(label, labelBox(n));
+    if (label) Object.assign(label, labelBox(n, label.text));
   }
   const ends = rightAngleEnds(
     nodes.map((n) => isTable(n) ? { ...boxOf2(n), table: n } : n),
@@ -8069,7 +8723,7 @@ function cellsOf(nodes) {
   })).filter(({ shapes }) => shapes.length > 0);
 }
 function putInCells(cells, byId) {
-  const placed = /* @__PURE__ */ new Map();
+  const placed2 = /* @__PURE__ */ new Map();
   for (const { table: id, shapes } of cells) {
     let table = { ...byId.get(id) };
     const stacks = /* @__PURE__ */ new Map();
@@ -8098,13 +8752,13 @@ function putInCells(cells, byId) {
       const at = cellBox(table, cell);
       let y = at.y + CELL_ROOM + (words.get(key) ?? 0);
       for (const el of elements) {
-        placed.set(el.id, { table: id, x: at.x + CELL_ROOM, y });
+        placed2.set(el.id, { table: id, x: at.x + CELL_ROOM, y });
         y += el.height + CELL_ROOM;
       }
     }
     Object.assign(byId.get(id), table);
   }
-  return new Map([...placed].reverse());
+  return new Map([...placed2].reverse());
 }
 var bindingAt = (elementId, anchor, track) => ({
   elementId,
@@ -8187,6 +8841,7 @@ function layoutScene(scene, options = {}) {
         n.backgroundColor = colors.backgroundColor;
         n.fillStyle = "solid";
         if (stencilOf(n) === "sticky-note") n.strokeWidth = 0;
+        else if (n.strokeWidth === 2) n.strokeWidth = TONE_OUTLINE;
       }
     }
     const inCells = putInCells(cells, byId);

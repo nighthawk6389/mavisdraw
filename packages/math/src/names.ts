@@ -13,19 +13,41 @@ export const hasName = (el: Pick<MavisElement, 'type'> | null | undefined): el i
 
 /** A nested system's name: how large it is in each style, and how high the bar it's in. */
 export const PORTAL_TITLE = {
-  card: { fontSize: 13, bar: 32 },
-  expanded: { fontSize: 12, bar: 28 },
+  card: { fontSize: 14, bar: 38 },
+  expanded: { fontSize: 13, bar: 36 },
   /** (As high as it is) */
-  badge: { fontSize: 12, bar: null },
+  badge: { fontSize: 13, bar: null },
   /** Round the name, and the arrow at the other end of its line. */
-  pad: 8,
-  icon: 14,
+  pad: 9,
+  icon: 12,
+  /** The tile before the name, with its icon. */
+  tile: 22,
 } as const;
+
+/** Where a nested system's tile is, before its name; null when it's too small for both. */
+export function portalTile(
+  el: Pick<PortalElement, 'portalStyle' | 'width' | 'height'>,
+): { x: number; y: number; size: number } | null {
+  const { pad, tile } = PORTAL_TITLE;
+  const { bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
+  const high = bar ?? el.height;
+  if (el.width < 90 || el.height < tile + 4) return null;
+  return { x: pad, y: (high - tile) / 2, size: tile };
+}
 
 /** A card's title is in bold, like a heading; the others aren't. */
 const isBold = (el: Named): boolean => el.type === 'portal' && el.portalStyle !== 'badge';
 
-const inkOf = (el: Named): string => (isFrame(el) ? frameInk(el) : el.strokeColor);
+/** Words on a nested system are in ink, as a label in a shape is, or white on a dark one. */
+const inkOf = (el: Named): string =>
+  isFrame(el) ? frameInk(el) : isDark(el.backgroundColor) ? '#ffffff' : '#1e1e1e';
+
+function isDark(color: string): boolean {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color ?? '')?.[1];
+  if (!hex) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
 
 const NAME = '#name';
 
@@ -104,11 +126,13 @@ function titleBox(el: Named) {
   const { pad, icon } = PORTAL_TITLE;
   const { fontSize, bar } = PORTAL_TITLE[el.portalStyle] ?? PORTAL_TITLE.card;
   const height = fontSize * 1.25;
+  const tile = portalTile(el);
+  const x = tile ? tile.x + tile.size + pad : pad;
   return {
     ...placedOn(el, {
-      x: pad,
+      x,
       y: ((bar ?? el.height) - height) / 2,
-      width: Math.max(1, el.width - pad * 3 - icon),
+      width: Math.max(1, el.width - x - pad * 2 - icon),
       height,
     }),
     fontSize,
@@ -119,7 +143,7 @@ function titleBox(el: Named) {
 /**
  * What a change to a name's text (see `nameText`) changes in its element.
  * Only what differs from how its style has a name is kept, so it goes on
- * following its outline's colour, and a style that has it in bold.
+ * reading on whatever its card is filled with, and a style that has it in bold.
  */
 export function nameChange(el: Named, change: Partial<TextElement>): Partial<Named> {
   if (!('text' in change || 'runs' in change || 'strokeColor' in change)) return {};

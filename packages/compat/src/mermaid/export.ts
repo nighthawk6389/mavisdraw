@@ -9,6 +9,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
+  BOX_CORNER,
   isCovered,
   isTable,
   nameSaid,
@@ -19,7 +20,7 @@ import {
   trackName,
   webLink,
 } from '@mavisdraw/math';
-import { iconById, isGeneralShape, patternColors } from '@mavisdraw/export/library';
+import { iconById, isGeneralShape, patternColors, TONE_OUTLINE } from '@mavisdraw/export/library';
 import { hexColour, labelHtml } from '../html';
 import { exportEr } from './erExport';
 import { ICON_CLASS } from './flow';
@@ -155,7 +156,7 @@ function node(el: MavisElement, label: Label): string {
         (PATTERN_SHAPES[rect.stencil] ?? (isGeneralShape(rect.stencil) ? ['[', ']'] : null));
       if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
       // (Every box has its corners taken off a little)
-      return rect.roundness > 8 ? `(${q})` : `[${q}]`;
+      return rect.roundness > BOX_CORNER ? `(${q})` : `[${q}]`;
     }
     case 'table':
       // (Its columns are told apart by the bars, whatever is beside them)
@@ -201,17 +202,19 @@ function shapeStyle(el: MavisElement, color: string): string {
   const fill = filled || 'none';
   const stroke = inkOf(el);
   const dashes = DASHES[el.strokeStyle];
+  // (The finer one is what patterns and nested systems come with)
+  const usualWidth = el.strokeWidth === 2 || el.strokeWidth === TONE_OUTLINE;
   const same =
     fill === (usual?.backgroundColor ?? 'none') &&
     stroke === (usual?.strokeColor ?? INK) &&
-    el.strokeWidth === 2 &&
+    usualWidth &&
     color === INK &&
     !dashes;
   if (same) return '';
   return [
     (filled || usual) && `fill:${fill}`,
     `stroke:${stroke}`,
-    el.strokeWidth !== 2 && `stroke-width:${el.strokeWidth}px`,
+    !usualWidth && `stroke-width:${el.strokeWidth}px`,
     dashes && `stroke-dasharray:${dashes}`,
     // (On a fill, one that can be read whatever Mermaid's theme)
     (filled || color !== INK) && `color:${color}`,

@@ -8,13 +8,14 @@ import {
   type StencilShape,
 } from '@mavisdraw/export/library';
 import type { ElementType, MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
-import { cellUnder, isTable } from '@mavisdraw/math';
+import { BOX_CORNER, cellUnder, isTable } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { newDatabaseTable } from './databaseTable';
+import { labelBoxFor, widthBesideIcon } from '../stores/elementBindings';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
 import { settle } from './settle';
@@ -83,10 +84,15 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
   colourNewShape(shape, spec);
   if (shape.type === 'rectangle') {
     const rect = shape as RectangleElement;
-    rect.roundness = 8;
+    rect.roundness = BOX_CORNER;
     if (spec.stencil) rect.stencil = spec.stencil;
   }
-  const label = spec.label ? makeLabel(diagramId, shape, spec.label, 20) : null;
+  let label = spec.label ? makeLabel(diagramId, shape, spec.label, 20) : null;
+  if (label) {
+    // Wide enough for its name beside its icon
+    shape.width = widthBesideIcon(shape, label);
+    label = { ...label, ...labelBoxFor(shape, label) };
+  }
   if (label) shape.boundElements = [{ id: label.id, type: 'text' }];
 
   store.pushHistory();

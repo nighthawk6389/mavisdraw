@@ -49,6 +49,21 @@ export function keptInDark(color: string, role: 'stroke' | 'fill'): string {
   return write(turnHue(wanted).map((v) => (INVERT - v) / (2 * INVERT - 1)) as Rgb);
 }
 
+/** On the dark board, what nobody has coloured is a card a little lighter than the board… */
+const DARK_CARD = {
+  strokeColor: keptInDark('#565b66', 'stroke'),
+  backgroundColor: keptInDark('#2b2e35', 'stroke'),
+};
+
+/**
+ * …and drawn so: inverted, a white card would be a hole, blacker than the
+ * board it's on. `el` as the board draws it, `stored` as it is in the map.
+ */
+export function liftedInDark<T extends MavisElement>(el: T, stored: T): T {
+  const plain = stored.backgroundColor === 'transparent' || stored.fillStyle === 'none';
+  return plain && el.backgroundColor === '#ffffff' ? { ...el, ...DARK_CARD } : el;
+}
+
 /** A sticky note, or the words on one, to be drawn so it stays as it is in the dark. */
 export function keepInDark<T extends MavisElement>(el: T): T {
   const kept: Partial<MavisElement> = {

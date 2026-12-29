@@ -1,10 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import type { TextElement } from '@mavisdraw/types';
+import type { MavisElement, TextElement } from '@mavisdraw/types';
+import { CANVAS_BACKGROUND, dressElement } from '@mavisdraw/export/canvas-style';
 import { BACKGROUND_COLORS } from '../editor/styleChanges';
-import { keepInDark, keptInDark, shownInDark } from '../editor/darkCanvas';
+import { keepInDark, keptInDark, liftedInDark, shownInDark } from '../editor/darkCanvas';
 
 const channels = (hex: string) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+const light = (hex: string) => {
+  const [r, g, b] = channels(hex);
+  return 0.213 * r + 0.715 * g + 0.072 * b;
+};
+
+describe('the board in the dark theme', () => {
+  const shape = (over: Partial<MavisElement>) =>
+    ({
+      type: 'rectangle',
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'none',
+      ...over,
+    }) as MavisElement;
+
+  it('what nobody has coloured is a card lighter than the board, its outline lighter yet', () => {
+    const stored = shape({});
+    const drawn = liftedInDark(dressElement(stored, 'board'), stored);
+    const board = light(shownInDark(CANVAS_BACKGROUND.board.background));
+    const card = light(shownInDark(drawn.backgroundColor));
+    expect(card).toBeGreaterThan(board + 10);
+    expect(light(shownInDark(drawn.strokeColor))).toBeGreaterThan(card + 30);
+  });
+
+  it('colours someone picked are drawn as they are, white included', () => {
+    for (const backgroundColor of ['#ffffff', '#a5d8ff']) {
+      const stored = shape({ backgroundColor, fillStyle: 'solid' });
+      const drawn = dressElement(stored, 'board');
+      expect(liftedInDark(drawn, stored)).toBe(drawn);
+    }
+  });
+});
 
 describe('a sticky note in the dark theme', () => {
   it('ink on it stays the ink it is', () => {
@@ -20,10 +54,6 @@ describe('a sticky note in the dark theme', () => {
   });
 
   it('has dark words on light paper, whatever its colour', () => {
-    const light = (hex: string) => {
-      const [r, g, b] = channels(hex);
-      return 0.213 * r + 0.715 * g + 0.072 * b;
-    };
     const ink = light(shownInDark(keptInDark('#1e1e1e', 'stroke')));
     for (const { value } of BACKGROUND_COLORS.filter((c) => c.value !== 'transparent')) {
       expect(light(shownInDark(keptInDark(value, 'fill'))) - ink).toBeGreaterThan(120);

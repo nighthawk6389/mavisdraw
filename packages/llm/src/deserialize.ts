@@ -12,6 +12,7 @@ import type {
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
 import {
+  BOX_CORNER,
   CELL_ROOM,
   cellBox,
   diagramLink,
@@ -638,7 +639,7 @@ class ParseContext {
         y,
         width: WIDTH,
         height: s.type === 'cylinder' ? TALLEST : 80,
-        ...(kept ? {} : { roundness: 8 }),
+        ...(kept ? {} : { roundness: BOX_CORNER }),
         ...(s.icon ? { icon: s.icon } : {}),
         ...(s.stencil ? { stencil: s.stencil } : {}),
         ...this.linkOf(s.link),

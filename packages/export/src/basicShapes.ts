@@ -3,15 +3,20 @@
  * else that isn't one of the patterns. They carry no meaning of their own:
  * a hexagon is a box drawn as one, in whatever colours are being used.
  */
-import { clamp, f, line, poly, roundRect } from './paths.js';
+import { clamp, f, line, poly, roundPoly, roundRect } from './paths.js';
 import type { Insets, StencilDefinition, StencilPaths } from './stencils.js';
 
 type Corner = [number, number];
 
 const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-const outline = (corners: Corner[], details: string[] = []): StencilPaths => ({
-  body: poly(corners, true),
-  details,
+
+/** How round a shape's corners are: softly, less on a small one. */
+export const softCorner = (w: number, h: number) => clamp(Math.min(w, h) * 0.1, 2, 10);
+
+/** A shape of straight sides, its corners softly rounded. */
+const outline = (w: number, h: number, corners: Corner[]): StencilPaths => ({
+  body: roundPoly(corners, softCorner(w, h)),
+  details: [],
 });
 
 /** A shape as it's defined here: the rest is the same for all of them. */
@@ -39,14 +44,36 @@ const STAR: Corner[] = PENTAGON.flatMap((point, i): Corner[] => {
   return [point, [0.5 + 0.5257 * INNER * Math.sin(turn), 0.5528 - 0.5528 * INNER * Math.cos(turn)]];
 });
 
-/** A cloud's outline: puffs (circles, stretched with the box) round a flat bottom. */
-const PUFFS: Array<{ to: Corner; r: Corner }> = [
-  { to: [0.068, 0.48], r: [0.192, 0.3] },
-  { to: [0.33, 0.192], r: [0.199, 0.309] },
-  { to: [0.694, 0.158], r: [0.204, 0.318] },
-  { to: [0.944, 0.524], r: [0.199, 0.31] },
-  { to: [0.853, 1], r: [0.179, 0.278] },
+/** A cloud's puffs, from its left end over the top to its right: circles in a box 180 by 112. */
+const CLOUD = { width: 180, height: 112 };
+const PUFFS = [
+  { x: 32, y: 80, r: 32 },
+  { x: 60, y: 48, r: 30 },
+  { x: 107, y: 42, r: 42 },
+  { x: 146, y: 78, r: 34 },
 ];
+
+/** Where one puff meets the next, on the outside: the higher of the circles' two crossings. */
+function crossing(a: (typeof PUFFS)[number], b: (typeof PUFFS)[number]): Corner {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const along = (d * d + a.r * a.r - b.r * b.r) / (2 * d);
+  const off = Math.sqrt(Math.max(0, a.r * a.r - along * along));
+  const [ux, uy] = [(b.x - a.x) / d, (b.y - a.y) / d];
+  // (Clockwise from the left: outside is to the left of the way along)
+  return [a.x + ux * along + uy * off, a.y + uy * along - ux * off];
+}
+
+function cloudPath(w: number, h: number): string {
+  const [kx, ky] = [w / CLOUD.width, h / CLOUD.height];
+  const at = ([x, y]: Corner) => `${f(x * kx)} ${f(y * ky)}`;
+  const last = PUFFS[PUFFS.length - 1];
+  const arcs = PUFFS.map((puff, i) => {
+    const next = PUFFS[i + 1];
+    const to: Corner = next ? crossing(puff, next) : [last.x, last.y + last.r];
+    return `A ${f(puff.r * kx)} ${f(puff.r * ky)} 0 0 1 ${at(to)}`;
+  });
+  return `M ${at([PUFFS[0].x, PUFFS[0].y + PUFFS[0].r])} ${arcs.join(' ')} Z`;
+}
 
 /** A page's wavy bottom edge from (x + w, y) back to (x, y), `a` high each way. */
 function wave(x: number, y: number, w: number, a: number): string {
@@ -54,6 +81,9 @@ function wave(x: number, y: number, w: number, a: number): string {
   const r = f((c * c) / (8 * a) + a / 2);
   return `L ${f(x + w)} ${f(y)} A ${r} ${r} 0 0 0 ${f(x + c)} ${f(y)} A ${r} ${r} 0 0 1 ${f(x)} ${f(y)}`;
 }
+/** A page's top edge from its left side round to its right, its corners rounded. */
+const pageTop = (x: number, y: number, right: number, r: number) =>
+  `M ${f(x)} ${f(y + r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)} L ${f(right - r)} ${f(y)} A ${f(r)} ${f(r)} 0 0 1 ${f(right)} ${f(y + r)}`;
 const waveHeight = (h: number) => clamp(h * 0.12, 2, 16);
 
 const slant = (w: number, h: number) => Math.min(w * 0.22, h * 0.45);
@@ -88,7 +118,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'parallelogram input output io data slanted',
     paths: (w, h) => {
       const k = slant(w, h);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w, 0],
         [w - k, h],
@@ -105,7 +135,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'trapezoid trapezium manual operation funnel',
     paths: (w, h) => {
       const k = slant(w, h);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, h],
@@ -122,7 +152,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'hexagon six sides preparation port adapter',
     paths: (w, h) => {
       const k = Math.min(w * 0.25, h * 0.29);
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, h / 2],
@@ -142,7 +172,7 @@ export const SHAPES: StencilDefinition[] = [
     description: 'A five-sided shape, its point at the top.',
     size: { width: 160, height: 150 },
     keywords: 'pentagon five sides',
-    paths: (w, h) => outline(scaled(PENTAGON, w, h)),
+    paths: (w, h) => outline(w, h, scaled(PENTAGON, w, h)),
     insets: (w, h) => ({ top: h * 0.24, right: w * 0.1, bottom: 0, left: w * 0.1 }),
   }),
   shape({
@@ -153,7 +183,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'octagon eight sides stop sign',
     paths: (w, h) => {
       const k = Math.min(w, h) * 0.293;
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w, k],
@@ -175,7 +205,7 @@ export const SHAPES: StencilDefinition[] = [
     description: 'A five-pointed star, to make something stand out.',
     size: { width: 170, height: 162 },
     keywords: 'star favourite favorite highlight important rating',
-    paths: (w, h) => outline(scaled(STAR, w, h)),
+    paths: (w, h) => outline(w, h, scaled(STAR, w, h)),
     insets: (w, h) => ({ top: h * 0.32, right: w * 0.22, bottom: h * 0.2, left: w * 0.22 }),
   }),
   shape({
@@ -186,7 +216,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'cross plus add medical health',
     paths: (w, h) => {
       const k = Math.min(w, h) * 0.3;
-      return outline([
+      return outline(w, h, [
         [k, 0],
         [w - k, 0],
         [w - k, k],
@@ -210,17 +240,9 @@ export const SHAPES: StencilDefinition[] = [
     id: 'cloud',
     name: 'Cloud',
     description: 'A cloud: a network, the internet, or anything out of sight.',
-    size: { width: 180, height: 112 },
+    size: CLOUD,
     keywords: 'cloud internet network web outside',
-    paths: (w, h) => ({
-      body:
-        `M ${f(w * 0.148)} ${f(h)} ` +
-        PUFFS.map(
-          ({ to, r }) => `A ${f(r[0] * w)} ${f(r[1] * h)} 0 0 1 ${f(to[0] * w)} ${f(to[1] * h)}`,
-        ).join(' ') +
-        ' Z',
-      details: [],
-    }),
+    paths: (w, h) => ({ body: cloudPath(w, h), details: [] }),
     insets: (w, h) => ({ top: h * 0.2, right: w * 0.1, bottom: h * 0.04, left: w * 0.1 }),
   }),
   shape({
@@ -230,16 +252,21 @@ export const SHAPES: StencilDefinition[] = [
     size: { width: 180, height: 104 },
     keywords: 'speech bubble callout comment say quote chat',
     paths: (w, h) => {
-      const b = h - tailHeight(h);
-      const r = Math.min(12, b / 2, w * 0.1);
+      const tail = tailHeight(h);
+      const b = h - tail;
+      const r = Math.min(14, b / 2, w * 0.1);
       const c = (x: number, y: number) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
+      // Its tail leans to the left, its tip rounded
+      const x = Math.max(r, w * 0.17);
+      const t = Math.min(3, tail * 0.15);
       return {
         body: [
           `M ${f(r)} 0 L ${f(w - r)} 0`,
           c(w, r),
           `L ${f(w)} ${f(b - r)}`,
           c(w - r, b),
-          `L ${f(w * 0.38)} ${f(b)} L ${f(w * 0.16)} ${f(h)} L ${f(w * 0.2)} ${f(b)} L ${f(r)} ${f(b)}`,
+          `L ${f(x + tail * 1.1)} ${f(b)} L ${f(x + t * 1.5)} ${f(h - t * 0.4)}`,
+          `A ${f(t)} ${f(t)} 0 0 1 ${f(x)} ${f(h - t * 1.2)} L ${f(x)} ${f(b)} L ${f(r)} ${f(b)}`,
           c(0, b - r),
           `L 0 ${f(r)}`,
           c(r, 0),
@@ -259,7 +286,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const k = sideBar(w);
       return {
-        body: roundRect(0, 0, w, h, 0),
+        body: roundRect(0, 0, w, h, softCorner(w, h)),
         details: [line(k, 0, k, h), line(w - k, 0, w - k, h)],
       };
     },
@@ -273,7 +300,10 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'document page paper report file doc',
     paths: (w, h) => {
       const a = waveHeight(h);
-      return { body: `M 0 0 L ${f(w)} 0 ${wave(0, h - a, w, a)} Z`, details: [] };
+      return {
+        body: `${pageTop(0, 0, w, softCorner(w, h))} ${wave(0, h - a, w, a)} Z`,
+        details: [],
+      };
     },
     insets: (_w, h) => ({ ...NO_INSETS, bottom: waveHeight(h) }),
   }),
@@ -288,24 +318,22 @@ export const SHAPES: StencilDefinition[] = [
       const a = waveHeight(h);
       const right = w - 2 * s;
       const low = h - a;
+      const r = softCorner(w, h) * 0.7;
+      const turn = (x: number, y: number) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
+      /** One of the pages behind's top edge and right side, and in to the one before it */
+      const behind = (n: number) =>
+        `L ${f(n * s)} ${f((2 - n) * s + r)} ${turn(n * s + r, (2 - n) * s)} ` +
+        `L ${f(right + n * s - r)} ${f((2 - n) * s)} ${turn(right + n * s, (2 - n) * s + r)} `;
       return {
         // The front page, and what shows of the two behind it
         body:
-          `M 0 ${f(2 * s)} L ${f(s)} ${f(2 * s)} L ${f(s)} ${f(s)} L ${f(2 * s)} ${f(s)} ` +
-          `L ${f(2 * s)} 0 L ${f(w)} 0 L ${f(w)} ${f(low - 2 * s)} ` +
-          `L ${f(w - s)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - s)} L ${f(right)} ${f(low - s)} ` +
-          `${wave(0, low, right, a)} Z`,
+          `M 0 ${f(2 * s + r)} ${turn(r, 2 * s)} L ${f(s)} ${f(2 * s)} L ${f(s)} ${f(s + r)} ` +
+          `${turn(s + r, s)} L ${f(2 * s)} ${f(s)} ${behind(2)}` +
+          `L ${f(w)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - 2 * s)} L ${f(w - s)} ${f(low - s)} ` +
+          `L ${f(right)} ${f(low - s)} ${wave(0, low, right, a)} Z`,
         details: [
-          poly([
-            [s, 2 * s],
-            [right, 2 * s],
-            [right, low - s],
-          ]),
-          poly([
-            [2 * s, s],
-            [w - s, s],
-            [w - s, low - 2 * s],
-          ]),
+          `M ${f(s)} ${f(2 * s)} L ${f(right - r)} ${f(2 * s)} ${turn(right, 2 * s + r)} L ${f(right)} ${f(low - s)}`,
+          `M ${f(2 * s)} ${f(s)} L ${f(w - s - r)} ${f(s)} ${turn(w - s, s + r)} L ${f(w - s)} ${f(low - 2 * s)}`,
         ],
       };
     },
@@ -323,7 +351,7 @@ export const SHAPES: StencilDefinition[] = [
     size: { width: 180, height: 90 },
     keywords: 'manual input keyboard form entry sloping',
     paths: (w, h) =>
-      outline([
+      outline(w, h, [
         [0, Math.min(h * 0.25, 30)],
         [w, 0],
         [w, h],
@@ -339,7 +367,7 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'step chevron stage phase process timeline',
     paths: (w, h) => {
       const k = Math.min(w * 0.22, h * 0.4);
-      return outline([
+      return outline(w, h, [
         [0, 0],
         [w - k, 0],
         [w, h / 2],
@@ -362,7 +390,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const d = arrowHead(w, h);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [0, s],
         [w - d, s],
         [w - d, 0],
@@ -388,7 +416,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const d = arrowHead(w, h);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [w, s],
         [d, s],
         [d, 0],
@@ -414,7 +442,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const d = arrowHead(h, w);
       const s = w * SHAFT;
-      return outline([
+      return outline(w, h, [
         [w / 2, 0],
         [w, d],
         [w - s, d],
@@ -440,7 +468,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const d = arrowHead(h, w);
       const s = w * SHAFT;
-      return outline([
+      return outline(w, h, [
         [s, 0],
         [w - s, 0],
         [w - s, h - d],
@@ -466,7 +494,7 @@ export const SHAPES: StencilDefinition[] = [
     paths: (w, h) => {
       const d = arrowHead(w, h, 2);
       const s = h * SHAFT;
-      return outline([
+      return outline(w, h, [
         [0, h / 2],
         [d, 0],
         [d, s],
@@ -498,7 +526,7 @@ export const SHAPES: StencilDefinition[] = [
         [w - k, h],
       ];
       return {
-        body: poly(
+        body: roundPoly(
           [
             [0, k],
             [k, 0],
@@ -507,7 +535,7 @@ export const SHAPES: StencilDefinition[] = [
             [w - k, h],
             [0, h],
           ],
-          true,
+          softCorner(w, h) * 0.6,
         ),
         shade: [
           poly(
@@ -520,7 +548,8 @@ export const SHAPES: StencilDefinition[] = [
             true,
           ),
         ],
-        details: [poly(front), line(w - k, k, w, 0)],
+        // (To where its rounded corner is)
+        details: [poly(front), line(w - k, k, w - 1, 1)],
       };
     },
     insets: (w, h) => ({ ...NO_INSETS, top: cubeDepth(w, h), right: cubeDepth(w, h) }),
@@ -533,18 +562,25 @@ export const SHAPES: StencilDefinition[] = [
     keywords: 'folder package directory tab namespace uml',
     paths: (w, h) => {
       const t = tabHeight(h);
-      const tab = w * 0.4;
-      return outline(
-        [
-          [0, 0],
-          [tab, 0],
-          [tab + t * 0.6, t],
-          [w, t],
-          [w, h],
-          [0, h],
+      const tab = w * 0.38;
+      const r = softCorner(w, h);
+      const corners: Corner[] = [
+        [0, 0],
+        [tab, 0],
+        [tab + t * 0.8, t],
+        [w, t],
+        [w, h],
+        [0, h],
+      ];
+      const back = Math.min(t * 0.5, r);
+      return {
+        body: roundPoly(corners, r),
+        // The tab, behind the front
+        shade: [
+          `M 0 ${f(t)} L 0 ${f(back)} A ${f(back)} ${f(back)} 0 0 1 ${f(back)} 0 L ${f(tab - 2)} 0 L ${f(tab + t * 0.8)} ${f(t)} Z`,
         ],
-        [line(0, t, tab + t * 0.6, t)],
-      );
+        details: [line(0, t, tab + t * 0.8, t)],
+      };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: tabHeight(h) }),
   }),

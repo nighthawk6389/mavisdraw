@@ -8,6 +8,7 @@ import type {
 } from '@mavisdraw/types';
 import { formatted, nameText, placedOn, textRuns } from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
+import { PORTAL_PAPER } from '@mavisdraw/export/library';
 
 /**
  * What stands in for a shape in the files of an app that has nothing like it:
@@ -42,7 +43,7 @@ export function systemAsBox(portal: PortalElement, contentsOf?: ContentsOf): Mav
     type: 'rectangle',
     roundness: 12,
     // (A card is never see-through)
-    ...(rest.backgroundColor === 'transparent' ? { backgroundColor: '#f8f9fb' } : {}),
+    ...(rest.backgroundColor === 'transparent' ? { backgroundColor: PORTAL_PAPER } : {}),
     fillStyle: 'solid',
   };
   const name = nameText(label.trim() ? portal : { ...portal, label: 'Nested diagram' });

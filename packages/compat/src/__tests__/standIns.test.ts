@@ -69,7 +69,7 @@ describe('a nested system', () => {
     const [box, words, arrow] = file.elements;
     expect(box).toMatchObject({ id: 'billing', type: 'rectangle', width: 200, height: 160 });
     // Not see-through, as a card isn't
-    expect(box).toMatchObject({ fillStyle: 'solid', backgroundColor: '#f8f9fb' });
+    expect(box).toMatchObject({ fillStyle: 'solid', backgroundColor: '#ffffff' });
     expect(box.boundElements).toEqual([
       { id: 'arrow', type: 'arrow' },
       { id: 'billing-text', type: 'text' },

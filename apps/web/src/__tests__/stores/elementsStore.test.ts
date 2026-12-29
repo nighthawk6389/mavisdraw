@@ -31,7 +31,7 @@ describe('elementsStore', () => {
       expect(el.id).toBeTruthy();
       if (el.type === 'rectangle') {
         // A little round: a card, not a hard frame
-        expect(el.roundness).toBe(8);
+        expect(el.roundness).toBe(12);
       }
     });
 

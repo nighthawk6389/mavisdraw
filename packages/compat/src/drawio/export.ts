@@ -27,6 +27,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
+import { PORTAL_PAPER } from '@mavisdraw/export/library';
 import { patternStyles } from './pattern';
 import { heldInCells, partAt, tableParts } from './tables';
 
@@ -424,7 +425,7 @@ function portalToMxCell(el: PortalElement, pages: Set<string>, parent: string): 
     ['html', '1'],
     ['verticalAlign', 'top'],
     ['spacingTop', '6'],
-    ['fillColor', el.backgroundColor !== 'transparent' ? el.backgroundColor : '#f8f9fb'],
+    ['fillColor', el.backgroundColor !== 'transparent' ? el.backgroundColor : PORTAL_PAPER],
     ['strokeColor', el.strokeColor],
     ['strokeWidth', String(el.strokeWidth)],
   ]);

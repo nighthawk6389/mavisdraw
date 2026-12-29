@@ -31,6 +31,7 @@ import type {
 import { nameIn } from '@mavisdraw/llm';
 import { nanoid } from 'nanoid';
 import { resourceLook, stencilById } from '@mavisdraw/export/library';
+import { BOX_CORNER } from '@mavisdraw/math';
 import {
   apiGetRepoSnapshot,
   apiSetProjectRepo,
@@ -804,7 +805,7 @@ function addResourceNode(near: MavisElement, r: RepoResource, componentId?: stri
   colourNewShape(shape, { type: look.type, stencil: look.stencil });
   if (shape.type === 'rectangle') {
     const rect = shape as RectangleElement;
-    rect.roundness = r.kind === 'external' ? 35 : 16;
+    rect.roundness = BOX_CORNER;
     if (look.stencil) rect.stencil = look.stencil;
   }
   if (componentId) shape.componentId = componentId;
@@ -858,7 +859,6 @@ function addComponentStandIn(near: MavisElement, label: string, componentId: str
     size.width,
     size.height,
   );
-  (shape as RectangleElement).roundness = 16;
   shape.componentId = componentId;
   const text = makeLabel(near.diagramId, shape, label, 20);
   shape.boundElements = [{ id: text.id, type: 'text' }];

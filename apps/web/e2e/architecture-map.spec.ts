@@ -165,7 +165,7 @@ test.describe('Living architecture map', () => {
     await expect(page.getByTestId('toast')).toContainText('1 nested diagram');
     await page.keyboard.press('Escape');
     const portal = (await h.els(page)).find((e) => e.type === 'portal')!;
-    // Dark (text) pixels in the card's body, below its title bar, on the shapes' canvas
+    // Text's pixels (grey) in the card's body, below its name, on the shapes' canvas
     const inkInBody = (el: El) =>
       page.evaluate((p) => {
         type Vp = { zoom: number; scrollX: number; scrollY: number };
@@ -182,7 +182,7 @@ test.describe('Living architecture map', () => {
         const data = canvas.getContext('2d')!.getImageData(px(x), px(y), px(w), px(h)).data;
         let ink = 0;
         for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] > 200 && data[i] + data[i + 1] + data[i + 2] < 300) ink++;
+          if (data[i + 3] > 200 && data[i] + data[i + 1] + data[i + 2] < 450) ink++;
         }
         return ink;
       }, el);

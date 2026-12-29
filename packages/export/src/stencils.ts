@@ -10,7 +10,7 @@
  */
 import type { StencilId } from '@mavisdraw/types';
 import { SHAPES } from './basicShapes.js';
-import { circle, clamp, ellipse, f, line, poly, roundRect } from './paths.js';
+import { circle, clamp, ellipse, f, line, placed, poly, roundPoly, roundRect } from './paths.js';
 
 export type { StencilId };
 export { SHAPES };
@@ -18,7 +18,7 @@ export type StencilCategory = 'Messaging' | 'Data' | 'Systems' | 'Shapes';
 
 /** What a pattern is, by colour: a glance tells a topic from a store from a client. */
 export type PatternTone =
-  'messaging' | 'data' | 'compute' | 'client' | 'external' | 'failure' | 'note';
+  'messaging' | 'data' | 'compute' | 'client' | 'external' | 'failure' | 'system' | 'note';
 
 export interface StencilPaths {
   /** The outline: filled and stroked (subpaths allowed). */
@@ -27,10 +27,21 @@ export interface StencilPaths {
   details: string[];
   /**
    * Faces filled a shade darker than the body, under its outline: a lid, an
-   * end cap, a title bar, the chip behind a glyph. They give the shape its
-   * volume.
+   * end cap, a fold, a cube's side. They give the shape its volume.
    */
   shade?: string[];
+  /**
+   * Faces filled with the outline's own colour: the one strong mark that says
+   * what the shape is from across the room (the tile behind a glyph, a
+   * browser's bar, a person's head).
+   */
+  solid?: string[];
+  /** Lines over the solid faces, in white (or ink, on a light colour). */
+  glyph?: string[];
+  /** …and how thick: they scale with the glyph, not with the outline. */
+  glyphWidth?: number;
+  /** Spots over the solid faces, filled in that same white. */
+  spots?: string[];
 }
 
 export interface Insets {
@@ -61,6 +72,10 @@ export interface StencilDefinition {
    * the others say what they are by their shape and glyph.
    */
   takesIcon?: boolean;
+  /** The icon it draws when none was picked for it. */
+  icon?: string;
+  /** Where its icon goes: a tile beside its label (else in its top right corner). */
+  iconTile?: (w: number, h: number) => Tile;
   /**
    * Its silhouette, where it isn't just its outline: what arrows meet and
    * clicks hit (a topic's arrows fanning out are part of it).
@@ -119,6 +134,17 @@ function pipe(w: number, h: number) {
   };
 }
 
+/** An envelope's flap: down to a rounded point and back up. */
+function flap(w: number, d: number, k: number): string {
+  const [dx, dy] = [w / 2 - k, d - k];
+  const len = Math.hypot(dx, dy) || 1;
+  const back = Math.min(8, len * 0.3);
+  const [bx, by] = [(dx / len) * back, (dy / len) * back];
+  // (The circle that leaves both sides `back` from the point)
+  const r = back * (dx / dy);
+  return `M ${f(k)} ${f(k)} L ${f(w / 2 - bx)} ${f(d - by)} A ${f(r)} ${f(r)} 0 0 0 ${f(w / 2 + bx)} ${f(d - by)} L ${f(w - k)} ${f(k)}`;
+}
+
 /** A cylinder standing up: its outline, and its lid (the face you see). */
 function drum(w: number, h: number, ry: number) {
   return {
@@ -130,41 +156,109 @@ function drum(w: number, h: number, ry: number) {
 /** A cylinder standing up (a store): its lid's depth. */
 const lidDepth = (w: number, h: number) => clamp(Math.min(h * 0.12, w * 0.25), 2, 18);
 
+/** Where a cache's bolt goes: on the drum's side, under its lid. */
+function cacheTile(w: number, h: number) {
+  const ry = lidDepth(w, h);
+  const room = h - 3 * ry;
+  const size = clamp(Math.min(room * 0.6, w * 0.22), 12, 40);
+  const x = clamp(w * 0.07, 6, 14);
+  // (As its label: between the lid and the rounded bottom)
+  return { x, y: ry * 2 + (room - size) / 2, size, inset: x + size + 2 };
+}
+
 /** How far a message bus's taps reach out from it. */
 const busTap = (h: number) => clamp(h * 0.2, 4, 16);
 
 /** The gap between a warehouse's stacked disks. */
 const warehouseBand = (h: number) => clamp(h * 0.1, 3, 14);
 
-/** Where a box's glyph goes: a square on the left, centred. */
-function glyphBox(w: number, h: number, cy = h / 2) {
-  const g = clamp(Math.min(h * 0.5, w * 0.28), 14, 40);
-  const pad = clamp(h * 0.16, 8, 16);
-  return { x: pad, y: cy - g / 2, g, cy, inset: pad + g + pad * 0.6 };
+/** A square behind a glyph or an icon. */
+export interface Tile {
+  x: number;
+  y: number;
+  size: number;
 }
 
-/** The tinted chip a glyph sits on. */
-function chip(b: { x: number; y: number; g: number }): string {
-  const p = b.g * 0.2;
-  return roundRect(b.x - p, b.y - p, b.g + p * 2, b.g + p * 2, b.g * 0.22);
+/** How round a box's corners are. */
+const boxCorner = (h: number) => Math.min(12, h * 0.2);
+
+/**
+ * The tile a glyph sits on, at a box's left, `cy` down it: a square with
+ * soft corners, and how much of the box's left it takes.
+ */
+export function tileBox(w: number, h: number, cy = h / 2): Tile & { inset: number } {
+  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
+  const x = clamp((h - size) / 2, 6, 14);
+  return { x, y: cy - size / 2, size, inset: x + size + 2 };
 }
 
-/** A box with a glyph on its left, on a chip (the processing patterns). */
-function glyphShape(
-  glyph: (x: number, y: number, g: number, cy: number) => string[],
-): Pick<StencilDefinition, 'paths' | 'insets'> {
+/** A tile's outline. */
+export const tilePath = (t: Tile) => roundRect(t.x, t.y, t.size, t.size, t.size * 0.28);
+
+/** The glyph on a tile, drawn on a 24 by 24 grid: how much of the tile it fills. */
+export const TILE_GLYPH = 0.62;
+
+/** A glyph on its tile. */
+function glyphOnTile(t: Tile, glyph: string[]) {
+  const size = t.size * TILE_GLYPH;
+  const pad = (t.size - size) / 2;
   return {
-    paths: (w, h) => {
-      const b = glyphBox(w, h);
-      return {
-        body: roundRect(0, 0, w, h, Math.min(10, h * 0.2)),
-        details: glyph(b.x, b.y, b.g, b.cy),
-        shade: [chip(b)],
-      };
-    },
-    insets: (w, h) => ({ ...NO_INSETS, left: glyphBox(w, h).inset }),
+    solid: [tilePath(t)],
+    glyph: glyph.map((d) => placed(d, t.x + pad, t.y + pad, size)),
+    glyphWidth: (size / 24) * 2.1,
   };
 }
+
+/** A box with a glyph on a tile at its left (the processing patterns). */
+function glyphShape(glyph: string[]): Pick<StencilDefinition, 'paths' | 'insets'> {
+  return {
+    paths: (w, h) => ({
+      body: roundRect(0, 0, w, h, boxCorner(h)),
+      details: [],
+      ...glyphOnTile(tileBox(w, h), glyph),
+    }),
+    insets: (w, h) => ({ ...NO_INSETS, left: tileBox(w, h).inset }),
+  };
+}
+
+/** The glyphs, on a 24 by 24 grid (M, L, A and Z only, as everything here). */
+const GLYPHS = {
+  // One way in, one of two ways out
+  router: [
+    'M 3 12 L 7 12 L 13 5.5 L 20 5.5',
+    'M 17 2.5 L 20 5.5 L 17 8.5',
+    'M 11 16.3 L 13 18.5 L 20 18.5',
+    'M 17 15.5 L 20 18.5 L 17 21.5',
+  ],
+  splitter: [
+    'M 3 12 L 21 12',
+    'M 21 4.5 L 12.5 4.5 A 3.5 3.5 0 0 0 9 8 L 9 16 A 3.5 3.5 0 0 0 12.5 19.5 L 21 19.5',
+  ],
+  aggregator: [
+    'M 3 4.5 L 9.5 4.5 A 3.5 3.5 0 0 1 13 8 L 13 16 A 3.5 3.5 0 0 1 9.5 19.5 L 3 19.5',
+    'M 3 12 L 21 12',
+    'M 17.5 8.5 L 21 12 L 17.5 15.5',
+  ],
+  // A square becomes a circle
+  translator: [
+    roundRect(2.5, 2.5, 8, 8, 1.8),
+    circle(17.5, 17.5, 4),
+    'M 14.5 6.5 L 15 6.5 A 2.5 2.5 0 0 1 17.5 9 L 17.5 10',
+    'M 6.5 14 L 6.5 15 A 2.5 2.5 0 0 0 9 17.5 L 9.8 17.5',
+  ],
+  filter: ['M 3 4 L 21 4 L 14.2 12 L 14.2 18 L 9.8 20.5 L 9.8 12 Z'],
+  // Through the one opening in a wall
+  gateway: [
+    'M 12 2.5 L 12 7',
+    'M 12 17 L 12 21.5',
+    'M 3 12 L 21 12',
+    'M 17.5 8.5 L 21 12 L 17.5 15.5',
+  ],
+  clock: [circle(12, 12, 9), 'M 12 6.8 L 12 12 L 15.4 13.9'],
+  search: [circle(10.5, 10.5, 6.8), 'M 15.6 15.6 L 20.8 20.8'],
+  bolt: ['M 13.2 2.5 L 4.5 13.6 L 11.2 13.6 L 10.4 21.5 L 19.5 10 L 12.6 10 Z'],
+  cross: ['M 6 6 L 18 18', 'M 18 6 L 6 18'],
+};
 
 // ── The shapes ─────────────────────────────────────────────────────────
 
@@ -183,18 +277,15 @@ export const STENCILS: StencilDefinition[] = [
       const fan = clamp(w * 0.16, 14, 34);
       const p = pipe(w - fan, h);
       const x0 = w - fan;
-      const tip = clamp(h * 0.12, 4, 8);
-      // No steeper than the fan is wide, so the heads stay in the box
+      const dot = clamp(h * 0.06, 2.5, 4.5);
       const spread = Math.min(h * 0.34, fan);
+      const ends = [-spread, 0, spread].map((dy) => [w - dot, h / 2 + dy] as const);
       return {
         body: p.body,
+        // A copy to every subscriber
         shade: [p.cap],
-        details: [
-          p.rim,
-          arrow(x0, h / 2, w - 1, h / 2 - spread, tip),
-          arrow(x0, h / 2, w - 1, h / 2, tip),
-          arrow(x0, h / 2, w - 1, h / 2 + spread, tip),
-        ],
+        solid: ends.map(([x, y]) => circle(x, y, dot)),
+        details: ends.map(([x, y]) => line(x0, h / 2, x, y)),
       };
     },
     outline: (w, h) => {
@@ -227,24 +318,20 @@ export const STENCILS: StencilDefinition[] = [
     keywords: 'event stream log kafka kinesis pulsar redpanda partition append',
     paths: (w, h) => {
       const band = clamp(h * 0.3, 12, 26);
-      const y = h - band;
+      const side = clamp(band * 0.4, 5, 10);
+      const high = band - side * 0.6;
+      const y = h - high - side;
       const n = clamp(Math.round(w / 26), 4, 12);
-      const cw = w / n;
-      const cells = Array.from({ length: n - 1 }, (_, i) => line(cw * (i + 1), y, cw * (i + 1), h));
-      // The next record goes on the end
-      const cx = w - cw / 2;
+      const gap = clamp(high * 0.2, 2, 4);
+      const wide = (w - side * 2 - gap * (n - 1)) / n;
+      const cells = Array.from({ length: n }, (_, i) =>
+        roundRect(side + i * (wide + gap), y, wide, high, Math.min(4, high * 0.25)),
+      );
       return {
-        body: roundRect(0, 0, w, h, 6),
-        shade: [bottomBand(w, h, y, 6)],
-        details: [
-          line(0, y, w, y),
-          ...cells,
-          poly([
-            [cx - band * 0.15, y + band * 0.3],
-            [cx + band * 0.15, y + band / 2],
-            [cx - band * 0.15, y + band * 0.7],
-          ]),
-        ],
+        body: roundRect(0, 0, w, h, boxCorner(h)),
+        // The records so far, and where the next one goes
+        solid: cells.slice(0, -1),
+        details: [cells[n - 1]],
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, bottom: clamp(h * 0.3, 12, 26) }),
@@ -262,17 +349,14 @@ export const STENCILS: StencilDefinition[] = [
       const p = pipe(w, h);
       const r = clamp(h * 0.16, 6, 11);
       const cx = p.rx + r + 6;
-      const cy = h / 2;
-      const d = r * 0.5;
+      const g = r * 1.25;
       return {
         body: p.body,
-        shade: [p.cap, circle(cx, cy, r)],
-        details: [
-          p.rim,
-          circle(cx, cy, r),
-          line(cx - d, cy - d, cx + d, cy + d),
-          line(cx + d, cy - d, cx - d, cy + d),
-        ],
+        shade: [p.cap],
+        solid: [circle(cx, h / 2, r)],
+        glyph: GLYPHS.cross.map((d) => placed(d, cx - g / 2, h / 2 - g / 2, g)),
+        glyphWidth: r * 0.2,
+        details: [],
       };
     },
     insets: (w, h) => {
@@ -290,26 +374,18 @@ export const STENCILS: StencilDefinition[] = [
     keywords: 'message event command envelope payload',
     paths: (w, h) => {
       const d = clamp(h * 0.36, 8, 28);
-      return {
-        body: roundRect(0, 0, w, h, 4),
-        shade: [
-          poly(
-            [
-              [2, 2],
-              [w / 2, d],
-              [w - 2, 2],
-            ],
-            true,
-          ),
+      const r = Math.min(10, h * 0.14);
+      // The flap, from corner to corner, its point rounded
+      const k = r * 0.3;
+      const point = roundPoly(
+        [
+          [k, k],
+          [w - k, k],
+          [w / 2, d + 4],
         ],
-        details: [
-          poly([
-            [2, 2],
-            [w / 2, d],
-            [w - 2, 2],
-          ]),
-        ],
-      };
+        8,
+      );
+      return { body: roundRect(0, 0, w, h, r), shade: [point], details: [flap(w, d + 4, k)] };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: clamp(h * 0.36, 8, 28) }),
   },
@@ -325,18 +401,19 @@ export const STENCILS: StencilDefinition[] = [
     paths: (w, h) => {
       const top = busTap(h);
       const bh = h - top * 2;
-      const tap = (x: number, y1: number, y2: number) => [
-        line(x, y1, x, y2),
-        line(x - 5, y1, x + 5, y1),
-      ];
+      const dot = Math.min(4, top * 0.3);
+      const above = [0.2, 0.5, 0.8].map((k) => w * k);
+      const below = [0.35, 0.65].map((k) => w * k);
       return {
-        body: roundRect(0, top, w, bh, Math.min(bh / 2, 12)),
+        body: roundRect(0, top, w, bh, Math.min(bh / 2, 14)),
+        // What's plugged into it
+        solid: [
+          ...above.map((x) => circle(x, dot, dot)),
+          ...below.map((x) => circle(x, h - dot, dot)),
+        ],
         details: [
-          ...tap(w * 0.2, 0, top),
-          ...tap(w * 0.5, 0, top),
-          ...tap(w * 0.8, 0, top),
-          ...tap(w * 0.35, h, top + bh),
-          ...tap(w * 0.65, h, top + bh),
+          ...above.map((x) => line(x, dot, x, top)),
+          ...below.map((x) => line(x, h - dot, x, top + bh)),
         ],
       };
     },
@@ -351,26 +428,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'router content-based routing switch dispatch',
-    ...glyphShape((x, _y, g, cy) => {
-      const jx = x + g * 0.38;
-      const k = g * 0.12;
-      const tip = g * 0.14;
-      return [
-        line(x, cy, jx - k, cy),
-        poly(
-          [
-            [jx - k, cy],
-            [jx, cy - k],
-            [jx + k, cy],
-            [jx, cy + k],
-          ],
-          true,
-        ),
-        arrow(jx + k, cy, x + g, cy - g * 0.4, tip),
-        arrow(jx + k, cy, x + g, cy, tip),
-        arrow(jx + k, cy, x + g, cy + g * 0.4, tip),
-      ];
-    }),
+    ...glyphShape(GLYPHS.router),
   },
   {
     id: 'splitter',
@@ -381,17 +439,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'splitter split fan-out batch items',
-    ...glyphShape((x, _y, g, cy) => {
-      const bx = x + g * 0.38;
-      const tip = g * 0.14;
-      return [
-        line(x, cy, bx, cy),
-        line(bx, cy - g * 0.4, bx, cy + g * 0.4),
-        arrow(bx, cy - g * 0.4, x + g, cy - g * 0.4, tip),
-        arrow(bx, cy, x + g, cy, tip),
-        arrow(bx, cy + g * 0.4, x + g, cy + g * 0.4, tip),
-      ];
-    }),
+    ...glyphShape(GLYPHS.splitter),
   },
   {
     id: 'aggregator',
@@ -401,17 +449,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'aggregator aggregate combine join collect batch',
-    ...glyphShape((x, _y, g, cy) => {
-      const bx = x + g * 0.62;
-      const tip = g * 0.14;
-      return [
-        line(x, cy - g * 0.4, bx, cy - g * 0.4),
-        line(x, cy, bx, cy),
-        line(x, cy + g * 0.4, bx, cy + g * 0.4),
-        line(bx, cy - g * 0.4, bx, cy + g * 0.4),
-        arrow(bx, cy, x + g, cy, tip),
-      ];
-    }),
+    ...glyphShape(GLYPHS.aggregator),
   },
   {
     id: 'translator',
@@ -421,14 +459,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'translator transformer transform convert mapper adapter schema',
-    ...glyphShape((x, _y, g, cy) => {
-      const s = g * 0.32;
-      return [
-        roundRect(x, cy - s / 2, s, s, 2),
-        arrow(x + s + 2, cy, x + g - s - 2, cy, g * 0.12),
-        circle(x + g - s / 2, cy, s / 2),
-      ];
-    }),
+    ...glyphShape(GLYPHS.translator),
   },
   {
     id: 'filter',
@@ -438,19 +469,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'messaging',
     size: { width: 190, height: 70 },
     keywords: 'filter predicate drop select',
-    ...glyphShape((x, _y, g, cy) => [
-      poly(
-        [
-          [x, cy - g * 0.4],
-          [x + g, cy - g * 0.4],
-          [x + g * 0.6, cy + g * 0.05],
-          [x + g * 0.6, cy + g * 0.42],
-          [x + g * 0.4, cy + g * 0.42],
-          [x + g * 0.4, cy + g * 0.05],
-        ],
-        true,
-      ),
-    ]),
+    ...glyphShape(GLYPHS.filter),
   },
   {
     id: 'gateway',
@@ -461,12 +480,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'compute',
     size: { width: 190, height: 70 },
     keywords: 'gateway api gateway ingress edge proxy entry',
-    ...glyphShape((x, _y, g, cy) => [
-      line(x + g * 0.3, cy - g * 0.45, x + g * 0.3, cy + g * 0.45),
-      line(x + g * 0.7, cy - g * 0.45, x + g * 0.7, cy + g * 0.45),
-      line(x + g * 0.22, cy - g * 0.45, x + g * 0.78, cy - g * 0.45),
-      arrow(x, cy, x + g, cy, g * 0.14),
-    ]),
+    ...glyphShape(GLYPHS.gateway),
   },
 
   // Data
@@ -480,25 +494,18 @@ export const STENCILS: StencilDefinition[] = [
     size: { width: 160, height: 96 },
     keywords: 'cache redis memcached valkey in-memory',
     paths: (w, h) => {
-      const ry = lidDepth(w, h);
-      const b = glyphBox(w, h, (2 * ry + h - ry) / 2);
-      const g = Math.min(b.g, (h - 3 * ry) * 0.8);
-      const at = (u: number, v: number): [number, number] => [b.x + u * g, b.cy - g / 2 + v * g];
-      const d = drum(w, h, ry);
-      // A lightning bolt
-      const bolt = poly(
-        [at(0.58, 0), at(0.18, 0.56), at(0.46, 0.56), at(0.36, 1), at(0.82, 0.4), at(0.54, 0.4)],
-        true,
-      );
+      const d = drum(w, h, lidDepth(w, h));
+      const tile = cacheTile(w, h);
       return {
         body: d.body,
-        shade: [d.lid, bolt],
-        details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`, bolt],
+        details: [],
+        ...glyphOnTile(tile, GLYPHS.bolt),
+        shade: [d.lid],
       };
     },
     insets: (w, h) => {
       const ry = lidDepth(w, h);
-      return { top: ry * 2, bottom: ry, left: glyphBox(w, h).inset, right: 0 };
+      return { top: ry * 2, bottom: ry, left: cacheTile(w, h).inset, right: 0 };
     },
   },
   {
@@ -516,7 +523,7 @@ export const STENCILS: StencilDefinition[] = [
         body: `M 0 ${f(ry)} L ${f(t)} ${f(h - ry)} A ${f(w / 2 - t)} ${f(ry)} 0 0 0 ${f(w - t)} ${f(h - ry)} L ${f(w)} ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 0 ${f(ry)} Z`,
         // Looking into the bucket
         shade: [ellipse(w / 2, ry, w / 2, ry)],
-        details: [`M 0 ${f(ry)} A ${f(w / 2)} ${f(ry)} 0 0 0 ${f(w)} ${f(ry)}`],
+        details: [],
       };
     },
     insets: (w, h) => {
@@ -534,21 +541,11 @@ export const STENCILS: StencilDefinition[] = [
     keywords: 'search index elasticsearch opensearch solr meilisearch typesense full-text',
     paths: (w, h) => {
       const fold = clamp(Math.min(w, h) * 0.22, 8, 18);
-      const b = glyphBox(w, h);
-      const r = b.g * 0.3;
-      const cx = b.x + r + 1;
-      const cy = b.cy - b.g * 0.1;
+      const r = boxCorner(h) * 0.8;
+      const c = (x: number, y: number) => `A ${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`;
       return {
-        body: poly(
-          [
-            [0, 0],
-            [w - fold, 0],
-            [w, fold],
-            [w, h],
-            [0, h],
-          ],
-          true,
-        ),
+        // A page with its corner turned down
+        body: `M ${f(r)} 0 L ${f(w - fold)} 0 L ${f(w)} ${f(fold)} L ${f(w)} ${f(h - r)} ${c(w - r, h)} L ${f(r)} ${f(h)} ${c(0, h - r)} L 0 ${f(r)} ${c(r, 0)} Z`,
         shade: [
           poly(
             [
@@ -558,7 +555,6 @@ export const STENCILS: StencilDefinition[] = [
             ],
             true,
           ),
-          circle(cx, cy, r),
         ],
         details: [
           poly([
@@ -566,12 +562,11 @@ export const STENCILS: StencilDefinition[] = [
             [w - fold, fold],
             [w, fold],
           ]),
-          circle(cx, cy, r),
-          line(cx + r * 0.7, cy + r * 0.7, b.x + b.g * 0.85, b.cy + b.g * 0.4),
         ],
+        ...glyphOnTile(tileBox(w, h), GLYPHS.search),
       };
     },
-    insets: (w, h) => ({ ...NO_INSETS, left: glyphBox(w, h).inset, right: 4 }),
+    insets: (w, h) => ({ ...NO_INSETS, left: tileBox(w, h).inset, right: 4 }),
   },
   {
     id: 'warehouse',
@@ -590,7 +585,7 @@ export const STENCILS: StencilDefinition[] = [
       return {
         body: d.body,
         shade: [d.lid],
-        details: [disk(ry), disk(ry + gap), disk(ry + gap * 2)],
+        details: [disk(ry + gap), disk(ry + gap * 2)],
       };
     },
     insets: (w, h) => {
@@ -607,13 +602,12 @@ export const STENCILS: StencilDefinition[] = [
     description:
       'A system outside yours that yours depends on: a SaaS API, a partner, another company.',
     takesIcon: true,
+    icon: 'globe',
+    iconTile: tileBox,
     tone: 'external',
     size: { width: 170, height: 80 },
     keywords: 'external system saas third-party partner api vendor',
-    paths: (w, h) => ({
-      body: roundRect(0, 0, w, h, 10),
-      details: [roundRect(4, 4, w - 8, h - 8, 7)],
-    }),
+    paths: (w, h) => ({ body: roundRect(0, 0, w, h, boxCorner(h)), details: [] }),
     insets: () => ({ top: 4, right: 4, bottom: 4, left: 4 }),
   },
   {
@@ -627,9 +621,14 @@ export const STENCILS: StencilDefinition[] = [
     paths: (w, h) => {
       const r = clamp(Math.min(w * 0.17, h * 0.17), 6, 24);
       const top = r * 2 + 4;
+      // Shoulders: round at the top, square at the foot
+      const s = Math.min(w * 0.3, (h - top) * 0.55);
+      const b = Math.min(12, (h - top) * 0.2);
+      const c = (k: number, x: number, y: number) => `A ${f(k)} ${f(k)} 0 0 1 ${f(x)} ${f(y)}`;
+      const head = circle(w / 2, r + 1, r);
       return {
-        body: `${circle(w / 2, r + 1, r)} ${roundRect(0, top, w, h - top, Math.min(w * 0.22, (h - top) * 0.45))}`,
-        shade: [circle(w / 2, r + 1, r)],
+        body: `${head} M ${f(s)} ${f(top)} L ${f(w - s)} ${f(top)} ${c(s, w, top + s)} L ${f(w)} ${f(h - b)} ${c(b, w - b, h)} L ${f(b)} ${f(h)} ${c(b, 0, h - b)} L 0 ${f(top + s)} ${c(s, s, top)} Z`,
+        solid: [head],
         details: [],
       };
     },
@@ -648,16 +647,20 @@ export const STENCILS: StencilDefinition[] = [
     keywords: 'web app browser frontend spa website react vue angular client',
     paths: (w, h) => {
       const bar = clamp(h * 0.18, 10, 18);
-      const dot = bar * 0.16;
+      const dot = bar * 0.14;
+      const r = Math.min(12, h * 0.12);
+      const at = [0.7, 1.2, 1.7].map((k) => bar * k);
       return {
-        body: roundRect(0, 0, w, h, 8),
-        shade: [topBand(w, bar, 8)],
-        details: [
-          line(0, bar, w, bar),
-          circle(bar * 0.6, bar / 2, dot),
-          circle(bar * 1.05, bar / 2, dot),
-          circle(bar * 1.5, bar / 2, dot),
+        body: roundRect(0, 0, w, h, r),
+        solid: [topBand(w, bar, r)],
+        // Its buttons and its address
+        spots: [
+          ...at.map((x) => circle(x, bar / 2, dot)),
+          ...(w > bar * 5
+            ? [roundRect(bar * 2.4, bar * 0.3, w - bar * 3, bar * 0.4, bar * 0.2)]
+            : []),
         ],
+        details: [],
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: clamp(h * 0.18, 10, 18) }),
@@ -670,13 +673,18 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'client',
     size: { width: 96, height: 160 },
     keywords: 'mobile app ios android phone tablet react-native flutter client',
-    paths: (w, h) => ({
-      body: roundRect(0, 0, w, h, Math.min(w * 0.18, 16)),
-      details: [
-        line(w * 0.4, h * 0.05, w * 0.6, h * 0.05),
-        line(w * 0.35, h * 0.94, w * 0.65, h * 0.94),
-      ],
-    }),
+    paths: (w, h) => {
+      const thick = clamp(h * 0.03, 2.5, 5);
+      return {
+        body: roundRect(0, 0, w, h, Math.min(w * 0.2, 20)),
+        // Its camera, and the bar to swipe home
+        solid: [
+          roundRect(w * 0.36, h * 0.035, w * 0.28, thick * 1.3, thick),
+          roundRect(w * 0.33, h * 0.965 - thick * 0.8, w * 0.34, thick * 0.8, thick),
+        ],
+        details: [],
+      };
+    },
     insets: (_w, h) => ({ top: h * 0.09, bottom: h * 0.09, left: 4, right: 4 }),
   },
   {
@@ -684,13 +692,20 @@ export const STENCILS: StencilDefinition[] = [
     name: 'Function',
     category: 'Systems',
     description: 'Code that runs on demand, per request or event (Lambda, Cloud Functions).',
+    icon: 'lambda',
+    // Clear of the slanted side
+    iconTile: (w, h) => {
+      const size = clamp(Math.min(h * 0.44, w * 0.2), 14, 36);
+      const k = Math.min(h * 0.3, w * 0.15);
+      return { x: k * (size / h) + clamp(h * 0.1, 4, 8), y: (h - size) / 2, size };
+    },
     tone: 'compute',
-    size: { width: 160, height: 70 },
+    size: { width: 180, height: 70 },
     keywords: 'function serverless lambda faas cloud functions handler',
     paths: (w, h) => {
       const k = Math.min(h * 0.3, w * 0.15);
       return {
-        body: poly(
+        body: roundPoly(
           [
             [k, 0],
             [w - k, 0],
@@ -699,7 +714,7 @@ export const STENCILS: StencilDefinition[] = [
             [k, h],
             [0, h / 2],
           ],
-          true,
+          Math.min(10, h * 0.14),
         ),
         details: [],
       };
@@ -717,11 +732,7 @@ export const STENCILS: StencilDefinition[] = [
     tone: 'compute',
     size: { width: 190, height: 70 },
     keywords: 'scheduled job cron batch nightly timer periodic',
-    ...glyphShape((x, _y, g, cy) => {
-      const cx = x + g / 2;
-      const r = g * 0.45;
-      return [circle(cx, cy, r), line(cx, cy, cx, cy - r * 0.6), line(cx, cy, cx + r * 0.45, cy)];
-    }),
+    ...glyphShape(GLYPHS.clock),
   },
 ];
 
@@ -737,6 +748,7 @@ export const PATTERN_TONES: Record<PatternTone, { strokeColor: string; backgroun
     client: { strokeColor: '#7048e8', backgroundColor: '#f3f0ff' },
     external: { strokeColor: '#868e96', backgroundColor: '#f8f9fa' },
     failure: { strokeColor: '#e03131', backgroundColor: '#fff5f5' },
+    system: { strokeColor: '#0c8599', backgroundColor: '#f3fbfc' },
     note: { strokeColor: '#1e1e1e', backgroundColor: '#ffec99' },
   };
 
@@ -749,9 +761,22 @@ const KIND_TONE: Partial<Record<string, PatternTone>> = {
   person: 'client',
 };
 
+/** …and the shapes that say what they are by themselves. */
+const TYPE_TONE: Partial<Record<string, PatternTone>> = {
+  cylinder: 'data',
+  queue: 'messaging',
+  portal: 'system',
+};
+
 /**
- * The colours a new shape gets: its pattern's tone, else a database's (data)
- * or a queue's (messaging), else its kind's (a catalog entry's: a service is
+ * How wide a new shape's outline is when it's coloured by what it is: finer
+ * than plain ink's (2), as its fill already sets it off from the page.
+ */
+export const TONE_OUTLINE = 1.5;
+
+/**
+ * The colours a new shape gets: its pattern's tone, else a database's (data),
+ * a queue's (messaging) or a nested system's, else its kind's (a catalog entry's: a service is
  * compute). Null for a plain shape.
  */
 export function patternColors(look: {
@@ -761,7 +786,7 @@ export function patternColors(look: {
 }): { strokeColor: string; backgroundColor: string } | null {
   const tone =
     stencilById(look.stencil)?.tone ??
-    (look.type === 'cylinder' ? 'data' : look.type === 'queue' ? 'messaging' : undefined) ??
+    TYPE_TONE[look.type ?? ''] ??
     (look.kind ? KIND_TONE[look.kind] : undefined);
   return tone ? PATTERN_TONES[tone] : null;
 }

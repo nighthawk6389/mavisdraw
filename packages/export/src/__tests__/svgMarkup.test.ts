@@ -148,15 +148,17 @@ describe('renderSvgMarkup', () => {
     const contentsOf = (id: string) =>
       id === 'child-1' ? ['Payments API', 'Ledger <db>', 'Fraud checks', 'Webhooks'] : [];
     const svg = renderSvgMarkup([portal], { contentsOf });
-    expect(svg).toContain('>· Payments API</text>');
     // As many as fit, then how many more there are
-    expect(svg).toContain('>+3 more</text>');
+    expect(svg).toContain('>Payments API<');
+    expect(svg).toContain('>+3 more<');
     expect(svg).not.toContain('Webhooks');
     const tall = el({ ...portal, height: 140 });
-    expect(renderSvgMarkup([tall], { contentsOf })).toContain('· Ledger &lt;db&gt;');
+    const listed = renderSvgMarkup([tall], { contentsOf });
+    expect(listed).toContain('>Payments API<');
+    expect(listed).toContain('>Ledger &lt;db&gt;<');
     // A name too long for the card is cut, not drawn over its edge
     const long = el({ ...portal, label: 'Payments, invoicing and reconciliation' });
-    expect(renderSvgMarkup([long])).toMatch(/>Payments, invoi[a-z]*…<\/tspan>/);
+    expect(renderSvgMarkup([long])).toMatch(/>Payments[a-z, ]*…<\/tspan>/);
   });
 
   it('draws a nested system’s name in the formats of its words, cut where they end', () => {
@@ -176,7 +178,7 @@ describe('renderSvgMarkup', () => {
     const badge = renderSvgMarkup([el({ ...named, portalStyle: 'badge' })]);
     expect(badge).toContain('<tspan font-style="italic" fill="#e03131">Pay</tspan>ments');
     // The words cut off are the last ones, the ellipsis in their look
-    const long = el({ ...named, width: 100, label: 'Payments and invoicing' });
+    const long = el({ ...named, width: 170, label: 'Payments and invoicing' });
     expect(renderSvgMarkup([long])).toMatch(/>Pay<\/tspan>[a-z ]+…<\/tspan>/);
     // On a dark page a marker's colour stays light, so its words stay dark
     const marked = el({ ...portal, runs: [{ text: 'Payments', highlight: '#fff3bf' }] });

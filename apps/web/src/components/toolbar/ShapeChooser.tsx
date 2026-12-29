@@ -6,7 +6,7 @@ import {
   STENCILS,
   type StencilDefinition,
 } from '@mavisdraw/export/library';
-import { StencilPreview } from '../library/StencilPreview';
+import { PlainPreview, StencilPreview } from '../library/StencilPreview';
 import {
   GENERAL_SHAPES,
   PLAIN_SHAPES,
@@ -26,33 +26,22 @@ export function ShapeGlyph({
   width,
   height,
   color,
-  strokeWidth = 1.5,
+  fillOpacity,
 }: {
   choice: { type: string; stencil: string | null } | null;
   width: number;
   height: number;
   /** Instead of its own (a pattern's tone, else the text's) */
   color?: string;
-  strokeWidth?: number;
+  /** How much of its colour its fill has. */
+  fillOpacity?: number;
 }) {
+  const looks = { width, height, fillOpacity };
   if (choice?.stencil && stencilById(choice.stencil)) {
-    return <StencilPreview id={choice.stencil} width={width} height={height} color={color} />;
+    return <StencilPreview {...looks} id={choice.stencil} color={color} />;
   }
   const plain = PLAIN_SHAPES.find((p) => p.choice.type === choice?.type) ?? PLAIN_SHAPES[0];
-  const ink = color ?? plain.color;
-  return (
-    <svg viewBox="0 0 64 40" width={width} height={height} aria-hidden="true" className="shrink-0">
-      <path
-        d={plain.outline}
-        fill={ink ?? 'none'}
-        fillOpacity={0.1}
-        stroke={ink ?? 'currentColor'}
-        strokeWidth={strokeWidth}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
+  return <PlainPreview {...looks} type={plain.choice.type} color={color ?? plain.color} />;
 }
 
 /** A choice: what it looks like, its name under it, and what it means on hover. */

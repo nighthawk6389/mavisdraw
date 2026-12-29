@@ -73,15 +73,28 @@ import { LINK_ICON, LIST_ICON } from './linkIcons.js';
 
 export { computeElementsBounds };
 import {
-  cylinderPaths,
+  DETAIL_HAND,
   detailWidth,
   iconById,
+  iconOf,
   iconPlacement,
-  queuePaths,
+  inkOn,
+  onTile,
+  PORTAL_ICON,
+  PORTAL_PAPER,
+  portalCard,
+  portalLines,
+  STEADY_HAND,
   shadeOf,
-  stencilById,
+  shapePaths,
+  tilePath,
+  wordsBox,
+  type Box,
+  type IconDefinition,
   type StencilPaths,
+  type Tile,
 } from './library.js';
+import { roundRect } from './paths.js';
 
 /**
  * A diagram as an SVG string, without a DOM: used by the server for README
@@ -180,7 +193,7 @@ function luminance(hex: string): number | null {
 
 function palette(theme: 'light' | 'dark', background: string): Palette {
   if (theme === 'light') {
-    return { background, portalFill: '#f8f9fb', ink: (c) => c };
+    return { background, portalFill: PORTAL_PAPER, ink: (c) => c };
   }
   return {
     background: '#0d1117',
@@ -336,6 +349,8 @@ function roughPaths(
     strokeWidth: num(el.strokeWidth),
     roughness: Math.max(0, Math.min(5, num(el.roughness))),
     seed: Math.abs(Math.trunc(num(el.seed))) || 1,
+    // Its lines wander between corners, and meet at them
+    preserveVertices: true,
   };
   if (fill) {
     options.fill = fill;
@@ -360,7 +375,8 @@ function roughPaths(
  * faces a shade darker, its outline over them, then its inner lines,
  * lighter, and whole even when the outline is dashed.
  */
-function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: StencilPaths): string {
+function pattern(el: MavisElement, ctx: Ctx, paths: StencilPaths): string {
+  const { body, details, shade = [], solid = [] } = paths;
   const detail = {
     ...el,
     strokeStyle: 'solid',
@@ -381,17 +397,22 @@ function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: Sten
         }),
       )
       .join('');
+    // (Its few strokes need more than a wash does)
+    const wash = el.fillStyle === 'solid' ? tone.opacity : 0.45;
     return (
       roughPaths(ctx, (g, o) => g.path(body, o), el) +
-      (faces && tone.opacity < 1 ? `<g opacity="0.45">${faces}</g>` : faces) +
+      (faces && tone.opacity < 1 ? `<g opacity="${wash}">${faces}</g>` : faces) +
+      solid.map((d) => roughSolid(d, el, ctx)).join('') +
       details
         .map((d) =>
           roughPaths(ctx, (g, o) => g.path(d, { ...o, fill: undefined }), {
             ...detail,
             fillStyle: 'none',
+            roughness: Math.min(DETAIL_HAND, num(el.roughness)),
           }),
         )
-        .join('')
+        .join('') +
+      onSolid(el, ctx, paths)
     );
   }
   const fill = cleanFill(el);
@@ -399,54 +420,67 @@ function pattern(el: MavisElement, ctx: Ctx, { body, details, shade = [] }: Sten
   return (
     (fillOf(el) ? `${fill.defs}<path d="${body}" ${fill.attr} stroke="none" />` : '') +
     shade.map((d) => `<path d="${d}" fill="${tone.color}"${opacity} stroke="none" />`).join('') +
-    `<path d="${body}" fill="none" ${strokeAttrs(el, ctx)} />` +
-    details.map((d) => `<path d="${d}" fill="none" ${strokeAttrs(detail, ctx)} />`).join('')
+    solid.map((d) => `<path d="${d}" fill="${strokeOf(el, ctx)}" stroke="none" />`).join('') +
+    `<path d="${body}" fill="none" ${strokeAttrs(el, ctx)} stroke-linejoin="round" />` +
+    details
+      .map((d) => `<path d="${d}" fill="none" ${strokeAttrs(detail, ctx)} ${ROUND_ENDS} />`)
+      .join('') +
+    onSolid(el, ctx, paths)
+  );
+}
+
+const ROUND_ENDS = 'stroke-linecap="round" stroke-linejoin="round"';
+
+/** Small solid faces (a tile, a dot) are drawn with care, or they'd be blots. */
+const steady = (el: MavisElement) => Math.min(STEADY_HAND, num(el.roughness));
+
+/** A solid face, sketched. */
+const roughSolid = (d: string, el: MavisElement, ctx: Ctx): string =>
+  roughPaths(ctx, (g, o) => g.path(d, { ...o, stroke: 'none' }), {
+    ...el,
+    backgroundColor: strokeOf(el, ctx),
+    fillStyle: 'solid',
+    roughness: steady(el),
+  } as MavisElement);
+
+/** What's drawn on a shape's solid faces: its glyph and spots, in what reads on them. */
+function onSolid(el: MavisElement, ctx: Ctx, paths: StencilPaths): string {
+  const { glyph = [], glyphWidth = 1.5, spots = [] } = paths;
+  if (glyph.length + spots.length === 0) return '';
+  const ink = inkOn(strokeOf(el, ctx));
+  return (
+    spots.map((d) => `<path d="${d}" fill="${ink}" stroke="none" />`).join('') +
+    glyph
+      .map(
+        (d) =>
+          `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${num(glyphWidth)}" ${ROUND_ENDS} />`,
+      )
+      .join('')
   );
 }
 
 function shape(el: MavisElement, ctx: Ctx): string {
   const w = num(el.width);
   const h = num(el.height);
+  // (A pattern, a database, a diamond…)
+  const paths = shapePaths({ ...(el as RectangleElement), width: w, height: h });
+  if (paths) return pattern(el, ctx, paths);
   const { defs, attr: fillAttr } = cleanFill(el);
   switch (el.type) {
     case 'rectangle': {
-      // A pattern shape
-      const stencil = stencilById((el as RectangleElement).stencil);
-      if (stencil) return pattern(el, ctx, stencil.paths(w, h));
-      if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.rectangle(0, 0, w, h, o), el);
       const r = num((el as RectangleElement).roundness);
+      if (ctx.sketchy) {
+        return roughPaths(
+          ctx,
+          (g, o) => (r > 0 ? g.path(roundRect(0, 0, w, h, r), o) : g.rectangle(0, 0, w, h, o)),
+          el,
+        );
+      }
       return `${defs}<rect width="${w}" height="${h}"${r > 0 ? ` rx="${r}"` : ''} ${fillAttr} ${strokeAttrs(el, ctx)} />`;
     }
     case 'ellipse':
       if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.ellipse(w / 2, h / 2, w, h, o), el);
       return `${defs}<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
-    case 'diamond': {
-      const pts: [number, number][] = [
-        [w / 2, 0],
-        [w, h / 2],
-        [w / 2, h],
-        [0, h / 2],
-      ];
-      if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.polygon(pts, o), el);
-      return `${defs}<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
-    }
-    case 'triangle': {
-      const pts: [number, number][] = [
-        [w / 2, 0],
-        [w, h],
-        [0, h],
-      ];
-      if (ctx.sketchy) return roughPaths(ctx, (g, o) => g.polygon(pts, o), el);
-      return `${defs}<polygon points="${pts.map((p) => p.join(',')).join(' ')}" ${fillAttr} ${strokeAttrs(el, ctx)} />`;
-    }
-    case 'cylinder': {
-      const { body, rim, lid } = cylinderPaths(w, h);
-      return pattern(el, ctx, { body, details: [rim], shade: [lid] });
-    }
-    case 'queue': {
-      const { body, rim, cap } = queuePaths(w, h);
-      return pattern(el, ctx, { body, details: [rim], shade: [cap] });
-    }
     case 'line':
     case 'arrow':
       return linear(el as LinearElement, ctx);
@@ -473,21 +507,64 @@ function shape(el: MavisElement, ctx: Ctx): string {
   }
 }
 
-/** The shape's icon, if it has one we know, in its stroke colour. */
+/** Where a shape's words are, in its own coordinates: its icon keeps clear of them. */
+function wordsIn(el: MavisElement, ctx: Ctx): Box | null {
+  for (const { id, type } of el.boundElements) {
+    const label = type === 'text' ? ctx.byId.get(id) : undefined;
+    if (label?.type !== 'text' || label.isDeleted || !label.text) continue;
+    const box = {
+      x: num(label.x),
+      y: num(label.y),
+      width: num(label.width),
+      height: num(label.height),
+    };
+    const size = num(label.fontSize) || 16;
+    const { lines } = laidOut(label, size, box.width, ctx.measure);
+    const drawn = {
+      width: linesWidth(lines),
+      height: lines.length * size * (num(label.lineHeight) || 1.25),
+    };
+    return wordsBox(el, { ...label, ...box }, drawn);
+  }
+  return null;
+}
+
+/** The shape's icon, if it has one we know, on its tile or in its stroke colour. */
 function icon(el: MavisElement, ctx: Ctx): string {
-  const def = iconById(el.icon);
+  const def = iconById(iconOf(el as RectangleElement));
   const at =
     def &&
-    iconPlacement({
-      type: el.type,
-      width: num(el.width),
-      height: num(el.height),
-      stencil: (el as RectangleElement).stencil,
-    });
-  if (!def || !at) return '';
-  const scale = num(at.size / 24);
+    iconPlacement(
+      {
+        type: el.type,
+        width: num(el.width),
+        height: num(el.height),
+        stencil: (el as RectangleElement).stencil,
+        icon: el.icon,
+      },
+      wordsIn(el, ctx),
+    );
+  if (!def || !at || el.type === 'portal') return '';
+  return at.tile ? tiled(at.tile, def, el, ctx) : iconAt(at, def, strokeOf(el, ctx));
+}
+
+/** An icon on its tile. */
+function tiled(tile: Tile, def: IconDefinition, el: MavisElement, ctx: Ctx): string {
+  const accent = strokeOf(el, ctx);
+  const d = tilePath(tile);
   return (
-    `<g transform="translate(${num(at.x)} ${num(at.y)}) scale(${scale})" fill="none" stroke="${strokeOf(el, ctx)}" ` +
+    (ctx.sketchy ? roughSolid(d, el, ctx) : `<path d="${d}" fill="${accent}" />`) +
+    iconAt(onTile(tile), def, inkOn(accent))
+  );
+}
+
+function iconAt(
+  at: { x: number; y: number; size: number },
+  def: IconDefinition,
+  ink: string,
+): string {
+  return (
+    `<g transform="translate(${num(at.x)} ${num(at.y)}) scale(${num(at.size / 24)})" fill="none" stroke="${ink}" ` +
     `stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
     def.paths.map((d) => `<path d="${escapeXml(d)}" />`).join('') +
     '</g>'
@@ -922,12 +999,6 @@ function text(el: TextElement, ctx: Ctx, behind?: string): string {
   return written(laid, place, ink, ctx);
 }
 
-/** A nested system's card, as the editor draws it (PortalRenderer). */
-const CARD_RADIUS = 12;
-const CARD_TITLE = 32;
-const CARD_PAD = 8;
-const CARD_LINE = 17;
-
 /** Text cut to about `width` (there's no canvas here to measure it with). */
 function fitted(text: string, width: number, fontSize: number): string {
   const fits = Math.max(1, Math.floor(width / (fontSize * 0.54)));
@@ -942,6 +1013,8 @@ function title(
   el: Named,
   at: { x: number; y: number; width: number; align?: string; weight?: number },
   ctx: Ctx,
+  /** What it's on, when that has a colour of its own. */
+  on?: string,
 ): string {
   const { fontSize: size, fontFamily: family, strokeColor, ...name } = nameText(el);
   const runs = fitRuns(textRuns(name), at.width, (s, format) =>
@@ -963,7 +1036,7 @@ function title(
       space: 0,
       stored,
     },
-    ctx.pal.ink(stored),
+    on ? inkOnCard(stored, on, ctx) : ctx.pal.ink(stored),
     ctx,
   );
 }
@@ -1056,40 +1129,49 @@ function table(given: TableElement, ctx: Ctx): string {
 }
 
 function portal(el: PortalElement, ctx: Ctx): string {
-  const w = num(el.width);
-  const h = num(el.height);
-  const fill = safeColor(el.backgroundColor, 'transparent');
-  const ink = strokeOf(el, ctx);
-  const box = `<rect width="${w}" height="${h}" rx="${CARD_RADIUS}" fill="${fill === 'transparent' ? ctx.pal.portalFill : fill}" ${strokeAttrs(el, ctx)} />`;
-  if (el.portalStyle === 'badge' || h < CARD_TITLE + 12) {
-    return box + title(el, { x: 12, y: h / 2, width: w - 24, align: 'center' }, ctx);
-  }
-  // As the editor's card: its name in a title bar, an arrow into it, and
-  // the names of what's inside
-  const r = CARD_RADIUS;
-  const ax = w - CARD_PAD - 14;
-  const ay = CARD_TITLE / 2;
-  const parts = [
-    box,
-    `<path d="M0 ${CARD_TITLE}V${r}A${r} ${r} 0 0 1 ${r} 0H${num(w - r)}A${r} ${r} 0 0 1 ${w} ${r}V${CARD_TITLE}Z" fill="${ink}" fill-opacity="0.08" />`,
-    `<path d="M0 ${CARD_TITLE}H${w}" stroke="${ink}" stroke-opacity="0.15" />`,
-    title(el, { x: CARD_PAD, y: ay, width: w - CARD_PAD * 3 - 14 }, ctx),
-    `<path d="M${num(ax)} ${ay + 7}L${num(ax + 14)} ${ay - 7}M${num(ax + 8.4)} ${ay - 7}H${num(ax + 14)}V${ay - 1.4}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />`,
-  ];
-  const names = el.targetDiagramId ? ctx.contentsOf(el.targetDiagramId) : [];
-  const fits = Math.max(1, Math.floor((h - CARD_TITLE - CARD_PAD * 2) / CARD_LINE));
-  const lines =
-    names.length > fits
-      ? [...names.slice(0, fits - 1), `+${names.length - (fits - 1)} more`]
-      : names;
-  lines.forEach((name, i) => {
-    const more = names.length > fits && i === lines.length - 1;
-    const y = num(CARD_TITLE + CARD_PAD + CARD_LINE * (i + 0.5));
-    parts.push(
-      `<text x="${CARD_PAD + 2}" y="${y}" dominant-baseline="central" font-family="${SANS}" font-size="12" fill="${ink}" fill-opacity="${more ? 0.55 : 0.8}">${escapeXml(more ? name : fitted(`· ${name}`, w - CARD_PAD * 2 - 4, 12))}</text>`,
-    );
+  const card = portalCard({ ...el, width: num(el.width), height: num(el.height) });
+  const given = safeColor(el.backgroundColor, 'transparent');
+  const fill = given === 'transparent' ? ctx.pal.portalFill : given;
+  const accent = strokeOf(el, ctx);
+  const words = inkOnCard(nameText(el).strokeColor, fill, ctx);
+  const edge = strokeAttrs(el, ctx);
+  const { color: shade } = shadeOf({
+    backgroundColor: fill,
+    fillStyle: 'solid',
+    strokeColor: accent,
   });
+  const sheet = (d: string, color: string) =>
+    ctx.sketchy
+      ? roughPaths(ctx, (g, o) => g.path(d, o), {
+          ...el,
+          backgroundColor: color,
+          fillStyle: 'solid',
+        } as MavisElement)
+      : `<path d="${d}" fill="${color}" ${edge} />`;
+  const parts = [card.under ? sheet(card.under, shade) : '', sheet(card.body, fill)];
+  const def = iconById(iconById(el.icon) ? el.icon : PORTAL_ICON);
+  if (card.tile && def) parts.push(tiled(card.tile, def, el, ctx));
+  parts.push(
+    title(el, card.name, ctx, fill),
+    `<path d="${card.chevron}" fill="none" stroke="${words}" stroke-opacity="0.55" stroke-width="1.75" ${ROUND_ENDS} />`,
+  );
+  const { list } = card;
+  const names = el.targetDiagramId ? ctx.contentsOf(el.targetDiagramId) : [];
+  if (list) {
+    portalLines(names, list.fits).forEach(({ text, more }, i) => {
+      const y = num(list.y + list.line * (i + 0.5));
+      parts.push(
+        `<text x="${num(list.x)}" y="${y}" dominant-baseline="central" font-family="${SANS}" font-size="${list.fontSize}" fill="${words}" fill-opacity="${more ? 0.5 : 0.72}">${escapeXml(more ? text : fitted(text, list.width, list.fontSize))}</text>`,
+      );
+    });
+  }
   return parts.join('');
+}
+
+/** Words on a card: dark ones stay dark on a light card, on a dark page too. */
+function inkOnCard(stored: string, fill: string, ctx: Ctx): string {
+  const color = safeColor(stored, '#1e1e1e');
+  return (luminance(fill) ?? 1) > 0.5 ? color : ctx.pal.ink(color);
 }
 
 /** Inline (data:) images only: external URLs would be fetched by whoever views the SVG. */

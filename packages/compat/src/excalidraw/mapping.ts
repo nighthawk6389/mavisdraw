@@ -1,3 +1,4 @@
+import { BOX_CORNER } from '@mavisdraw/math';
 import type { FontFamily, Arrowhead } from '@mavisdraw/types';
 
 /** Excalidraw fontFamily (number) → MavisDraw FontFamily (string) */
@@ -29,7 +30,7 @@ export function excalidrawRoundnessToMavis(
 ): number {
   if (!roundness) return 0;
   // Excalidraw type 3 = proportional rounding
-  if (roundness.type === 3) return roundness.value ?? 8;
+  if (roundness.type === 3) return roundness.value ?? BOX_CORNER;
   if (roundness.type === 2) return roundness.value ?? 4;
   return 0;
 }

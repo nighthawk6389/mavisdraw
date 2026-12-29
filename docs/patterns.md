@@ -89,14 +89,23 @@ A new pattern is coloured by what it is, so a map reads at a glance:
 | Clients   | person, web app, mobile app                                                                          | `#7048e8` | `#f3f0ff` |
 | External  | external system                                                                                      | `#868e96` | `#f8f9fa` |
 | Failure   | dead-letter queue                                                                                    | `#e03131` | `#fff5f5` |
+| Systems   | a nested system (Portal, O)                                                                          | `#0c8599` | `#f3fbfc` |
 
-A cloud service from the library keeps its provider's colour, on a light tint of it. _Drawn as_
+A shape drawn with its tool, or read from Mermaid, is coloured too, unless you've picked colours for
+what you draw. Toned shapes have a finer outline (1.5) than a plain one (2), as their fill already
+sets them apart. A cloud service from the library keeps its provider's colour, on a light tint of it. _Drawn as_
 recolours a shape only if it was plain or wore one of these tones: colours you picked stay. Dark
 mode shows each as a dark tint of the same hue.
 
 The faces you'd see are shaded a little darker than the fill (a database's lid, a queue's or
-topic's end, a browser's title bar, an event stream's records, the chip behind a router's glyph),
-and inner lines are lighter than the outline, so the shape reads first and its detail second.
+topic's end), and what says which pattern it is stands out in solid colour: a white symbol on a
+tile, a browser's title bar, an event stream's records, the tips of a topic's fan. Corners are
+softly rounded, diamonds' and triangles' too.
+
+An icon sits on a tile of the shape's colour **beside its name**. A new shape is made wide enough
+for that; in one too narrow for its longest word, the icon moves up into the corner and the name
+goes below it. A **nested system** is a card on top of another, with its icon, its name, an arrow
+that says it opens, and what's inside it (as many as fit, then "+3 more").
 
 ## Arrows and clicks
 

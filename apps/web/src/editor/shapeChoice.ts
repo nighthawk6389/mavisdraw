@@ -2,57 +2,50 @@ import type { MavisElement, RectangleElement, StencilId } from '@mavisdraw/types
 import { PATTERN_TONES, SHAPES, stencilById } from '@mavisdraw/export/library';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
 import { useElementsStore } from '../stores/elementsStore';
-import { colourNewShape } from './patternStyle';
+import { colourDrawnShape, colourNewShape } from './patternStyle';
 
 /** What a shape is drawn as: a plain shape, or a box drawn as a stencil (a hexagon, a topic…). */
 export type ShapeChoice =
   { type: PlainType; stencil: null } | { type: 'rectangle'; stencil: StencilId };
 type PlainType = 'rectangle' | 'ellipse' | 'diamond' | 'triangle' | 'cylinder' | 'queue';
 
-/** The plain shapes, drawn small (64 × 40). */
+/** The plain shapes. */
 export const PLAIN_SHAPES: Array<{
   key: string;
   label: string;
   choice: ShapeChoice;
-  outline: string;
   color?: string;
 }> = [
   {
     key: 'box',
     label: 'Box',
     choice: { type: 'rectangle', stencil: null },
-    outline: 'M 4 6 H 60 V 34 H 4 Z',
   },
   {
     key: 'ellipse',
     label: 'Ellipse',
     choice: { type: 'ellipse', stencil: null },
-    outline: 'M 4 20 A 28 14 0 1 0 60 20 A 28 14 0 1 0 4 20 Z',
   },
   {
     key: 'diamond',
     label: 'Diamond',
     choice: { type: 'diamond', stencil: null },
-    outline: 'M 32 4 L 60 20 L 32 36 L 4 20 Z',
   },
   {
     key: 'triangle',
     label: 'Triangle',
     choice: { type: 'triangle', stencil: null },
-    outline: 'M 32 4 L 56 36 L 8 36 Z',
   },
   {
     key: 'database',
     label: 'Database',
     choice: { type: 'cylinder', stencil: null },
-    outline: 'M 18 8 A 14 4 0 0 1 46 8 V 32 A 14 4 0 0 1 18 32 Z M 18 8 A 14 4 0 0 0 46 8',
     color: PATTERN_TONES.data.strokeColor,
   },
   {
     key: 'queue',
     label: 'Queue',
     choice: { type: 'queue', stencil: null },
-    outline: 'M 10 10 H 52 A 4 10 0 0 1 52 30 H 10 A 4 10 0 0 1 10 10 Z M 52 10 A 4 10 0 0 0 52 30',
     color: PATTERN_TONES.messaging.strokeColor,
   },
 ];
@@ -105,6 +98,6 @@ export function newShape(
   if (stencil) {
     (shape as RectangleElement).stencil = stencil;
     colourNewShape(shape, { stencil });
-  }
+  } else colourDrawnShape(shape);
   return shape;
 }

@@ -1,5 +1,15 @@
 import type { RectangleElement, StencilId } from '@mavisdraw/types';
-import { detailWidth, shadeOf, stencilById, stencilInsets } from '@mavisdraw/export/library';
+import {
+  detailWidth,
+  iconById,
+  iconOf,
+  iconPlacement,
+  inkOn,
+  shadeOf,
+  stencilById,
+  stencilInsets,
+  tilePath,
+} from '@mavisdraw/export/library';
 
 /**
  * Pattern shapes in draw.io files. draw.io has no shapes like them, but a
@@ -15,80 +25,154 @@ const attrs = (values: Record<string, string | number>) =>
 const node = (name: string, values: Record<string, string | number> = {}) =>
   `<${name}${attrs(values)}/>`;
 
-/** An SVG path (absolute commands, as the patterns are drawn with) as a stencil's. */
-export function stencilPath(d: string): string {
+/** Numbers as SVG writes them: "0-20" is two, and so is ".5.5". */
+const NUMBER = /[-+]?(?:\d*\.\d+|\d+)(?:e[-+]?\d+)?/gi;
+/** How many numbers each command takes. */
+const TAKES: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, S: 4, A: 7, Z: 0 };
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * An SVG path as a stencil's: absolute, and only the commands it has. `at`
+ * puts one drawn on a 24 by 24 grid (an icon) where it goes.
+ */
+export function stencilPath(d: string, at?: { x: number; y: number; size: number }): string {
+  const k = at ? at.size / 24 : 1;
+  const px = (x: number) => round((at?.x ?? 0) + x * k);
+  const py = (y: number) => round((at?.y ?? 0) + y * k);
   const parts: string[] = [];
-  for (const [, command, rest] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
-    const n = rest.trim()
-      ? rest
-          .trim()
-          .split(/[\s,]+/)
-          .map(Number)
-      : [];
-    const each = (size: number, write: (at: number[]) => string) => {
-      for (let i = 0; i + size <= n.length; i += size) parts.push(write(n.slice(i, i + size)));
-    };
-    switch (command) {
-      case 'M':
-        each(2, ([x, y]) => node('move', { x, y }));
-        break;
-      case 'L':
-        each(2, ([x, y]) => node('line', { x, y }));
-        break;
-      case 'Q':
-        each(4, ([x1, y1, x2, y2]) => node('quad', { x1, y1, x2, y2 }));
-        break;
-      case 'C':
-        each(6, ([x1, y1, x2, y2, x3, y3]) => node('curve', { x1, y1, x2, y2, x3, y3 }));
-        break;
-      case 'A':
-        each(7, ([rx, ry, turn, large, sweep, x, y]) =>
+  let [x, y] = [0, 0];
+  let start = [0, 0];
+  // Where the last curve pulled from, for one that goes smoothly on
+  let pull: [number, number] | null = null;
+  for (const [, letter, rest] of d.matchAll(/([A-DF-Za-df-z])([^A-DF-Za-df-z]*)/g)) {
+    const command = letter.toUpperCase();
+    const takes = TAKES[command];
+    if (takes === undefined) throw new Error(`No "${letter}" in a stencil's path`);
+    if (command === 'Z') {
+      parts.push(node('close'));
+      [x, y] = start;
+      pull = null;
+      continue;
+    }
+    const n = (rest.match(NUMBER) ?? []).map(Number);
+    for (let i = 0; i + takes <= n.length; i += takes) {
+      const v = n.slice(i, i + takes);
+      const [ox, oy] = letter === command ? [0, 0] : [x, y];
+      // Its points, whichever way they were written
+      const point = (j: number): [number, number] => [ox + v[j], oy + v[j + 1]];
+      let next: [number, number];
+      let pulled: [number, number] | null = null;
+      switch (command) {
+        case 'H':
+          next = [ox + v[0], y];
+          break;
+        case 'V':
+          next = [x, oy + v[0]];
+          break;
+        case 'A':
+          next = point(5);
+          break;
+        default:
+          next = point(takes - 2);
+      }
+      const end = { x: px(next[0]), y: py(next[1]) };
+      if (command === 'M' && i === 0) {
+        parts.push(node('move', end));
+        start = next;
+      } else if (command === 'Q') {
+        const [x1, y1] = point(0);
+        parts.push(node('quad', { x1: px(x1), y1: py(y1), x2: end.x, y2: end.y }));
+      } else if (command === 'C' || command === 'S') {
+        const [x1, y1]: [number, number] =
+          command === 'C' ? point(0) : pull ? [2 * x - pull[0], 2 * y - pull[1]] : [x, y];
+        pulled = point(takes - 4);
+        parts.push(
+          node('curve', {
+            x1: px(x1),
+            y1: py(y1),
+            x2: px(pulled[0]),
+            y2: py(pulled[1]),
+            x3: end.x,
+            y3: end.y,
+          }),
+        );
+      } else if (command === 'A') {
+        const [rx, ry, turn, large, sweep] = v;
+        parts.push(
           node('arc', {
-            rx,
-            ry,
+            rx: round(rx * k),
+            ry: round(ry * k),
             'x-axis-rotation': turn,
             'large-arc-flag': large,
             'sweep-flag': sweep,
-            x,
-            y,
+            ...end,
           }),
         );
-        break;
-      case 'Z':
-      case 'z':
-        parts.push(node('close'));
-        break;
-      default:
-        throw new Error(`No "${command}" in a stencil's path`);
+      } else parts.push(node('line', end));
+      [x, y] = next;
+      pull = pulled;
     }
   }
   return `<path>${parts.join('')}</path>`;
 }
 
-/** A shape drawn as its pattern: faces a shade darker, its outline over them, then inner lines. */
+/**
+ * A shape drawn as its pattern: faces a shade darker, its outline over them,
+ * then inner lines, solid faces and what's on them, and its icon.
+ */
 function stencilXml(el: RectangleElement, id: StencilId): string | null {
   const def = stencilById(id);
   const w = Math.abs(el.width);
   const h = Math.abs(el.height);
   if (!def || !(w > 0) || !(h > 0)) return null;
-  const { body, details, shade = [] } = def.paths(w, h);
+  const {
+    body,
+    details,
+    shade = [],
+    solid = [],
+    glyph = [],
+    glyphWidth = 1.5,
+    spots = [],
+  } = def.paths(w, h);
   const tone = shadeOf(el);
   const outline = stencilPath(body);
   // (It sets the shape's own opacity aside, so that's in it)
   const wash =
     tone.opacity < 1 ? node('fillalpha', { alpha: (tone.opacity * el.opacity) / 100 }) : '';
-  const faces = shade.map((d) => `${stencilPath(d)}<fill/>`).join('');
+  const filled = (paths: string[], color: string, extra = '') =>
+    paths.length
+      ? `<save/>${node('fillcolor', { color })}${extra}` +
+        `${paths.map((d) => `${stencilPath(d)}<fill/>`).join('')}<restore/>`
+      : '';
+  const drawn = (paths: string[], color: string, width: number, at?: Tiled) =>
+    paths.length
+      ? `<save/>${node('strokecolor', { color })}${node('strokewidth', { width, fixed: 1 })}` +
+        `${paths.map((d) => `${stencilPath(d, at)}<stroke/>`).join('')}<restore/>`
+      : '';
+  const ink = el.strokeColor;
+  const onInk = inkOn(ink);
+  const icon = iconById(iconOf(el));
+  const at = icon ? iconPlacement(el) : null;
   return (
     `<shape${attrs({ name: id, w, h, aspect: 'variable', strokewidth: 'inherit' })}>` +
     `<background>${outline}</background><foreground><fill/>` +
-    (faces ? `<save/>${node('fillcolor', { color: tone.color })}${wash}${faces}<restore/>` : '') +
+    filled(shade, tone.color, wash) +
     `${outline}<stroke/>` +
     node('dashed', { dashed: 0 }) +
+    node('linecap', { cap: 'round' }) +
+    node('linejoin', { join: 'round' }) +
     node('strokewidth', { width: detailWidth(el.strokeWidth), fixed: 1 }) +
     details.map((d) => `${stencilPath(d)}<stroke/>`).join('') +
+    filled([...solid, ...(at?.tile ? [tilePath(at.tile)] : [])], ink) +
+    filled(spots, onInk) +
+    drawn(glyph, onInk, glyphWidth) +
+    (icon && at ? drawn(icon.paths, at.tile ? onInk : ink, (2 * at.size) / 24, at) : '') +
     '</foreground></shape>'
   );
 }
+
+type Tiled = { x: number; y: number; size: number };
 
 /**
  * As draw.io keeps one: deflated, in base 64. Deflate's "stored" form, which

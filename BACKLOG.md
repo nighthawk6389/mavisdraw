@@ -137,7 +137,7 @@ Left as it was: a server-origin write landing during a room's final store could 
 - ~~**Model + views** (one component shown at several levels)~~ — done: an architecture model under the diagrams (components with details, tags and links; relationships across levels), renames everywhere, a component panel, Structurizr export. See `docs/model-layer.md` and its follow-ups above.
 - ~~**Cylinder/queue shapes**~~: done. `cylinder` (datastore) and `queue` element types; Mermaid `[(db)]` imports as a cylinder; draw.io, Excalidraw (as rounded boxes) and Miro (`can`) export them.
 - ~~**LLM-markdown paste**~~ — done: importing a `.md` file, pasting its text into Import (Ctrl/⌘+O) or onto the canvas all work, laid out with `layoutScene`. A `.mavisdraw` file's JSON pastes the same way.
-- **Portal cards crowd their text**: on a portal linked to GitHub, the "+N more" line overlaps the repository line under the title (seen importing `docs/architecture-map.md`).
+- ~~**Portal cards crowd their text**~~: fixed. A nested system's card gives each line its own place (`portalCard` in `packages/export/src/portalCard.ts`, for the canvas and pictures alike).
 
 ### Roadmap Phase 1 items not done yet
 
@@ -254,7 +254,8 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 
 ### Canvas looks (paper / board, 2026-12-02) — what's still open
 
-- **The minimap, the in-place text editor and portal cards** keep paper colours on the board (portal cards draw their own frame in `PortalRenderer.ts`).
+- **The minimap and the in-place text editor** keep paper colours on the board. ~~Portal cards~~ have the board's.
+- **Icons on plain boxes, databases and queues aren't in draw.io files** (`packages/compat/src/drawio/export.ts`): those are written as draw.io's own shapes, which have no place for one. A pattern shape's icon is part of its drawing and is there.
 - **Only two looks**, with fixed palettes. Theme definitions as data (a palette per look) would make more, or a company's own, easy to add.
 
 ### UX review against Miro, Excalidraw and draw.io (2026-12-26)

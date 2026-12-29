@@ -1,8 +1,22 @@
 import type { MavisElement, RectangleElement } from '@mavisdraw/types';
-import { hasPatternTone, isStickyNote, patternColors, tintOf } from '@mavisdraw/export/library';
+import {
+  hasPatternTone,
+  isStickyNote,
+  patternColors,
+  tintOf,
+  TONE_OUTLINE,
+} from '@mavisdraw/export/library';
 
 /** The outline and fill a shape has when nobody has styled it. */
 const PLAIN = { strokeColor: '#1e1e1e', backgroundColor: 'transparent' };
+/** …and its outline, finer on one that's coloured by what it is. */
+const PLAIN_OUTLINE = 2;
+
+const isPlain = (el: MavisElement) =>
+  el.strokeColor.toLowerCase() === PLAIN.strokeColor && el.backgroundColor === 'transparent';
+
+const finer = (el: MavisElement) =>
+  el.strokeWidth === PLAIN_OUTLINE ? { strokeWidth: TONE_OUTLINE } : {};
 
 /**
  * Colour a new shape by what it is: a pattern's tone (a topic orange, a cache
@@ -18,6 +32,7 @@ export function colourNewShape(
     shape.strokeColor = look.providerColor;
     shape.backgroundColor = tintOf(look.providerColor, 0.92) ?? 'transparent';
     shape.fillStyle = 'solid';
+    Object.assign(shape, finer(shape));
     return;
   }
   const colors = patternColors(look);
@@ -26,6 +41,16 @@ export function colourNewShape(
   shape.backgroundColor = colors.backgroundColor;
   shape.fillStyle = 'solid';
   if (look.stencil === 'sticky-note') shape.strokeWidth = 0;
+  else Object.assign(shape, finer(shape));
+}
+
+/**
+ * Colour a shape drawn with a tool, if it says what it is by itself (a
+ * database, a queue, a nested system) and nobody has picked colours for what
+ * they draw. Mutates it.
+ */
+export function colourDrawnShape(shape: MavisElement): void {
+  if (isPlain(shape)) colourNewShape(shape, { type: shape.type });
 }
 
 /**
@@ -41,13 +66,15 @@ export function recolourFor(
   if (isStickyNote(el as RectangleElement) && look.stencil !== 'sticky-note') {
     const colors = patternColors(look);
     return colors
-      ? { ...colors, fillStyle: 'solid', strokeWidth: 2 }
-      : { ...PLAIN, fillStyle: 'none', strokeWidth: 2 };
+      ? { ...colors, fillStyle: 'solid', strokeWidth: TONE_OUTLINE }
+      : { ...PLAIN, fillStyle: 'none', strokeWidth: PLAIN_OUTLINE };
   }
-  const plain =
-    el.strokeColor.toLowerCase() === PLAIN.strokeColor && el.backgroundColor === 'transparent';
+  const plain = isPlain(el);
   if (!plain && !hasPatternTone(el)) return {};
   const colors = patternColors(look);
-  if (!colors) return plain ? {} : { ...PLAIN };
-  return { ...colors, fillStyle: 'solid' };
+  if (!colors) {
+    if (plain) return {};
+    return { ...PLAIN, ...(el.strokeWidth === TONE_OUTLINE ? { strokeWidth: PLAIN_OUTLINE } : {}) };
+  }
+  return { ...colors, fillStyle: 'solid', ...finer(el) };
 }

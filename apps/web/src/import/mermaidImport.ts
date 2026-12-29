@@ -11,7 +11,13 @@ import type {
   TextElement,
   TextRun,
 } from '@mavisdraw/types';
-import { labelInsets, labelPadding, labelShare, stencilById } from '@mavisdraw/export/library';
+import {
+  iconRoom,
+  labelInsets,
+  labelPadding,
+  labelShare,
+  stencilById,
+} from '@mavisdraw/export/library';
 import type {
   MermaidEdge,
   MermaidGraph,
@@ -25,6 +31,7 @@ import {
   nameRead,
   trackNamed,
   type ConnectionSide,
+  BOX_CORNER,
 } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -33,13 +40,12 @@ import { registerNewDiagram } from '../services/diagramSync';
 import { flushPendingSaves } from '../services/saveTracker';
 import { labelSpots } from '../layout/labelSpots';
 import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
-import { BOX_CORNER } from '../editor/shapeDefaults';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { wrappedTextSize } from '../utils/textLayout';
 import { reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
-import { colourNewShape } from '../editor/patternStyle';
+import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
 import { databaseTable } from '../editor/databaseTable';
 
@@ -87,8 +93,6 @@ interface LevelEdge {
 
 const PORTAL_SIZE = { width: 220, height: 130 };
 const LABEL_FONT = 20;
-/** What a plain box's corner icon takes from each side of its name. */
-const ICON_ROOM = 16;
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
 
@@ -163,14 +167,15 @@ function nodeSize(
     const caps = labelInsets(type, width * 1.2, height * 1.5, stencil);
     width += caps.left + caps.right;
     height += caps.top + caps.bottom;
-    // Its corner icon beside the name, not on it (both sides: the name is centred)
-    if (icon && type === 'rectangle' && !stencil) width += ICON_ROOM * 2;
     // A pattern shape is never smaller than it's drawn in the library
     const own = type === 'rectangle' && stencilById(stencil)?.size;
     if (own) {
       width = Math.max(width, own.width);
       height = Math.max(height, own.height);
     }
+    // Its icon goes beside its name
+    const room = iconRoom({ type, x: 0, y: 0, width, height, icon, stencil });
+    if (room > 0) width = Math.max(width, text.width + 48 + caps.left + caps.right + room);
   }
   return { width: Math.round(width), height: Math.round(height) };
 }
@@ -414,6 +419,7 @@ async function buildLevel(
         label: entity.label,
         targetDiagramId: target.targetDiagramId,
       };
+      colourNewShape(card, { type: 'portal' });
       const { style: look, runs } = graph.subgraphs.get(sgId) ?? {};
       paint(card, look && { ...look, stroke: look.stroke ?? look.color });
       const named = { ...card, ...nameRead(card, { text: entity.label, runs }) } as PortalElement;
@@ -463,11 +469,12 @@ async function buildLevel(
     if (icon) shape.icon = icon;
     if (node?.link) shape.link = node.link;
     if (extras?.componentId) shape.componentId = extras.componentId;
-    // A map's datastores, topics and outside systems in their colours
+    // Databases, topics and outside systems in their colours
     if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
+    else colourDrawnShape(shape);
     if (type === 'rectangle') {
       const rounded = entity.shape === 'round' || entity.shape === 'stadium';
-      (shape as RectangleElement).roundness = rounded ? 16 : BOX_CORNER;
+      (shape as RectangleElement).roundness = rounded ? 20 : BOX_CORNER;
       if (extras?.stencil) (shape as RectangleElement).stencil = extras.stencil;
     }
     if (entity.shape === 'start' || entity.shape === 'bar') paint(shape, { fill: INK });

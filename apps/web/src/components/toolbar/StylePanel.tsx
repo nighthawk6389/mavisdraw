@@ -23,7 +23,7 @@ import { commonShape } from '../../editor/shapeChoice';
 import { cellTargets, pickedIn, pickedTexts } from '../../editor/cells';
 import { titlesOffered, toggleHeader } from '../../editor/tableEdits';
 import { useCellStore } from '../../stores/cellStore';
-import { hasName, isTable, titleCount } from '@mavisdraw/math';
+import { BOX_CORNER, hasName, isTable, titleCount } from '@mavisdraw/math';
 import { Choice } from './styleControls';
 import { isNote } from '../../editor/notes';
 import {
@@ -60,8 +60,6 @@ import { sizeToFitLabel } from '../../stores/elementBindings';
 import { CloseButton, SectionTitle } from '../ui/Panel';
 import { useNarrow } from '../../hooks/useNarrow';
 
-/** A rounded box's corner radius (Excalidraw's "round" edges). */
-const ROUND_CORNERS = 12;
 
 /** What each drawing tool makes: with one active and nothing selected, the panel sets its style. */
 const DRAWING_TYPES: Partial<Record<Tool, ElementType>> = {
@@ -582,7 +580,7 @@ export default function StylePanel({
             {(
               [
                 ['Square', 0],
-                ['Rounded', ROUND_CORNERS],
+                ['Rounded', BOX_CORNER],
               ] as const
             ).map(([name, radius]) => {
               const rounded = (el: MavisElement) => ((el as RectangleElement).roundness ?? 0) > 0;

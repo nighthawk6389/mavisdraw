@@ -1,6 +1,11 @@
 import type { LinearElement, MavisElement, TextElement, TextRun } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
-import { boundTextBox, getBindingEdgePoint, labelSizeIn } from '../stores/elementBindings';
+import {
+  boundTextBox,
+  getBindingEdgePoint,
+  labelBoxFor,
+  labelSizeIn,
+} from '../stores/elementBindings';
 import { measureText } from '../utils/fonts';
 
 /**
@@ -28,17 +33,20 @@ export function makeLabel(
   const base = store.createElement('text', diagramId, 0, 0, 10, 10) as TextElement;
   const isConnector = container.type === 'arrow' || container.type === 'line';
   const size = measureText(text, fontSize, 'hand-drawn', 1.25, runs);
-  const box = isConnector
-    ? boundTextBox(container, { width: size.width + 10, height: size.height })
-    : boundTextBox(container);
-  const label = {
+  const words = {
     ...base,
-    ...box,
     text,
     ...(runs ? { runs } : {}),
     fontSize,
     textAlign: 'center' as const,
     verticalAlign: 'middle' as const,
+  };
+  const box = isConnector
+    ? boundTextBox(container, { width: size.width + 10, height: size.height })
+    : labelBoxFor(container, words);
+  const label = {
+    ...words,
+    ...box,
     containerId: container.id,
     zIndex: container.zIndex,
   };

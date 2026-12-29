@@ -62,7 +62,7 @@ import {
   type TableChange,
 } from './applyTables';
 import { apiSaveRelationship, ApiError } from '../../services/api';
-import { iconById, stencilById } from '@mavisdraw/export/library';
+import { iconById, iconRoom, stencilById } from '@mavisdraw/export/library';
 
 /**
  * A relationship to a shape this proposal just added: the server only knows
@@ -390,8 +390,11 @@ async function applyTo(
       shape.width = Math.max(shape.width, stencil.size.width);
       shape.height = Math.max(shape.height, stencil.size.height);
     }
-    // Datastores, queues and patterns in their colours
-    if (type !== 'portal') colourNewShape(shape, { type, stencil: stencil?.id });
+    // Its icon goes beside its name
+    const room = type === 'portal' ? 0 : iconRoom(shape);
+    if (room > 0) shape.width = Math.max(shape.width, Math.min(300, text.width + 48) + room);
+    // Datastores, queues, patterns and nested systems in their colours
+    colourNewShape(shape, { type, stencil: stencil?.id });
 
     if (type === 'portal') {
       const portal = shape as PortalElement;

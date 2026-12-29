@@ -1,8 +1,18 @@
 import type { ModelComponentKind, StencilId } from '@mavisdraw/types';
 import { ICONS, type IconDefinition } from './iconData.js';
-import { isGeneralShape, stencilById, stencilInsets } from './stencils.js';
+import { roundPoly } from './paths.js';
+import {
+  isGeneralShape,
+  stencilById,
+  stencilInsets,
+  TILE_GLYPH,
+  tileBox,
+  type StencilPaths,
+  type Tile,
+} from './stencils.js';
 
 export * from './stencils.js';
+export * from './portalCard.js';
 
 /**
  * Architecture shapes and icons, shared by the editor's canvas, SVG exports,
@@ -11,6 +21,8 @@ export * from './stencils.js';
  */
 
 export { ICONS, type IconDefinition };
+export { roundRect } from './paths.js';
+export { BOX_CORNER } from '@mavisdraw/math';
 
 // ── Icons ────────────────────────────────────────────────────
 
@@ -20,18 +32,88 @@ export function iconById(id: unknown): IconDefinition | null {
   return ICONS[id];
 }
 
-/** Where an icon sits inside a shape, in the shape's own coordinates. */
-export function iconPlacement(el: {
+/** The icon a shape draws: the one picked for it, else the one its pattern comes with. */
+export function iconOf(el: {
   type: string;
+  icon?: string | null;
+  stencil?: string | null;
+}): string | null {
+  if (iconById(el.icon)) return el.icon!;
+  return (el.type === 'rectangle' && stencilById(el.stencil)?.icon) || null;
+}
+
+export interface Box {
+  x: number;
+  y: number;
   width: number;
   height: number;
-  stencil?: string | null;
-}): { x: number; y: number; size: number } | null {
+}
+
+/** The tile a box's icon goes on, beside its label; null for shapes that have it elsewhere. */
+function sideTile(el: { type: string; width: number; height: number; stencil?: string | null }) {
+  const w = Math.abs(el.width);
+  const h = Math.abs(el.height);
+  if (el.type !== 'rectangle' || w < 72 || h < 28) return null;
+  const stencil = stencilById(el.stencil);
+  return stencil ? (stencil.iconTile?.(w, h) ?? null) : tileBox(w, h);
+}
+
+/** Room kept between a tile and the words beside it. */
+const TILE_GAP = 4;
+
+export interface IconPlacement {
+  x: number;
+  y: number;
+  size: number;
+  /** The tile under it, filled with the outline's colour; the icon's then in white (`inkOn`). */
+  tile?: Tile;
+}
+
+/** Where an icon goes on a tile. */
+export function onTile(tile: Tile): { x: number; y: number; size: number } {
+  const size = tile.size * TILE_GLYPH;
+  const pad = (tile.size - size) / 2;
+  return { x: tile.x + pad, y: tile.y + pad, size };
+}
+
+const inTile = (tile: Tile): IconPlacement => ({ ...onTile(tile), tile });
+
+/**
+ * Where a shape's icon goes, in the shape's own coordinates. On a box, on a
+ * tile beside its label; `words` is where the label's words are, and when
+ * they need that room, the tile goes in the corner instead. Null when there's
+ * no room for one.
+ */
+export function iconPlacement(
+  el: {
+    type: string;
+    width: number;
+    height: number;
+    icon?: string | null;
+    stencil?: string | null;
+  },
+  words?: Box | null,
+): IconPlacement | null {
   const w = Math.abs(el.width);
   const h = Math.abs(el.height);
   if (w < 24 || h < 24) return null;
   const size = Math.round(Math.max(14, Math.min(28, Math.min(w, h) * 0.28)));
   const pad = Math.round(Math.max(6, size * 0.35));
+  const side = sideTile(el);
+  if (side) {
+    const tile = besideWords(side, h, words);
+    const clear =
+      !words ||
+      words.width <= 0 ||
+      words.x >= tile.x + tile.size + TILE_GAP ||
+      words.x + words.width <= tile.x - TILE_GAP ||
+      words.y >= tile.y + tile.size ||
+      words.y + words.height <= tile.y;
+    if (clear) return inTile(tile);
+    // The one its pattern comes with steps aside; one that was picked goes in the corner
+    if (!iconById(el.icon)) return null;
+    if (!stencilById(el.stencil)) return inTile({ x: pad, y: pad, size });
+  }
   // A pattern shape: top right, inside its drawing (its glyph, if any, is on the left)
   const stencil = el.type === 'rectangle' ? stencilById(el.stencil) : null;
   if (stencil) {
@@ -52,14 +134,30 @@ export function iconPlacement(el: {
     case 'cylinder': {
       // On the lid, clear of the label in the middle
       const { ry } = cylinderPaths(w, h);
-      const lid = Math.round(Math.max(12, Math.min(22, ry * 1.5)));
+      const lid = Math.round(Math.max(10, Math.min(20, ry * 1.35)));
       return { x: (w - lid) / 2, y: ry - lid / 2, size: lid };
     }
-    case 'queue':
-      return { x: queuePaths(w, h).rx + pad / 2, y: pad, size };
+    case 'queue': {
+      // On the end facing you
+      const { rx } = queuePaths(w, h);
+      const cap = Math.round(Math.max(10, Math.min(20, rx * 1.2)));
+      return { x: w - rx - cap / 2, y: (h - cap) / 2, size: cap };
+    }
     default:
       return { x: pad, y: pad, size };
   }
+}
+
+/** A tile level with the words beside it: in the middle, or up at a title at the top. */
+function besideWords(tile: Tile, h: number, words: Box | null | undefined): Tile {
+  if (!words || words.height <= 0) return tile;
+  const middle = words.y + words.height / 2;
+  if (Math.abs(middle - h / 2) < tile.size * 0.6) return tile;
+  const size = Math.min(tile.size, 28);
+  // Beside its first lines, if there are many
+  const level = words.height > size * 2 ? words.y : middle - size / 2;
+  const edge = Math.min(tile.x, 10);
+  return { x: edge, y: Math.max(edge, Math.min(h - size - edge, level)), size };
 }
 
 // ── Labels ───────────────────────────────────────────────────
@@ -128,40 +226,129 @@ export function labelRoom(shape: {
   };
 }
 
-// ── Shapes with curved ends ──────────────────────────────────
-
-/**
- * A cylinder (datastore) as SVG path data: the outline to fill and stroke,
- * and the front of the top rim, stroked over it.
- */
-export function cylinderPaths(
-  w: number,
-  h: number,
-): { body: string; rim: string; lid: string; ry: number } {
-  const ry = Math.max(2, Math.min(h * 0.12, w * 0.25, 18));
-  const rx = w / 2;
-  const body = `M 0 ${ry} L 0 ${h - ry} A ${rx} ${ry} 0 0 0 ${w} ${h - ry} L ${w} ${ry} A ${rx} ${ry} 0 0 0 0 ${ry} Z`;
-  const rim = `M 0 ${ry} A ${rx} ${ry} 0 0 0 ${w} ${ry}`;
-  // The lid, whole: shaded, it gives the drum its depth
-  const lid = `M 0 ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 0 ${ry} Z`;
-  return { body, rim, lid, ry };
+/** Where a label's words are, `drawn` that large, in its shape's own coordinates. */
+export function wordsBox(
+  shape: { x: number; y: number },
+  label: Box & { textAlign?: string; verticalAlign?: string },
+  drawn: { width: number; height: number },
+): Box {
+  const width = Math.min(label.width, drawn.width);
+  const height = Math.min(label.height, drawn.height);
+  const along = { left: 0, right: 1 }[label.textAlign ?? ''] ?? 0.5;
+  const down = { top: 0, bottom: 1 }[label.verticalAlign ?? ''] ?? 0.5;
+  return {
+    x: label.x - shape.x + (label.width - width) * along,
+    y: label.y - shape.y + (label.height - height) * down,
+    width,
+    height,
+  };
 }
 
 /**
- * A queue (a cylinder on its side) as SVG path data: the outline, and the
- * visible face of its right end.
+ * The part of a shape that holds its label beside its icon's tile. Null when
+ * its icon isn't beside its label, or there's too little room for words there.
  */
-export function queuePaths(
-  w: number,
-  h: number,
-): { body: string; rim: string; cap: string; rx: number } {
+export function roomBesideIcon(shape: {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  icon?: string | null;
+  stencil?: string | null;
+}): Box | null {
+  const tile = iconOf(shape) ? sideTile(shape) : null;
+  if (!tile) return null;
+  const room = labelRoom(shape);
+  const left = Math.max(room.x, shape.x + tile.x + tile.size + 2 + LABEL_PADDING);
+  const width = room.x + room.width - left;
+  return width >= 48 ? { ...room, x: left, width } : null;
+}
+
+/** How much of the room for its label a shape's icon takes, on its tile beside it. */
+export function iconRoom(shape: Parameters<typeof roomBesideIcon>[0]): number {
+  const beside = roomBesideIcon(shape);
+  return beside ? labelRoom(shape).width - beside.width : 0;
+}
+
+// ── Shapes with corners ──────────────────────────────────────
+
+const softly = (w: number, h: number, corners: Array<[number, number]>) =>
+  roundPoly(corners, Math.max(2, Math.min(10, Math.min(Math.abs(w), Math.abs(h)) * 0.1)));
+
+/** A diamond as SVG path data, its corners softly rounded. */
+export const diamondPath = (w: number, h: number): string =>
+  softly(w, h, [
+    [w / 2, 0],
+    [w, h / 2],
+    [w / 2, h],
+    [0, h / 2],
+  ]);
+
+/** A triangle, likewise. */
+export const trianglePath = (w: number, h: number): string =>
+  softly(w, h, [
+    [w / 2, 0],
+    [w, h],
+    [0, h],
+  ]);
+
+/**
+ * A shape drawn from paths: a pattern or a general shape, a database, a
+ * queue, a diamond, a triangle. Null for a box and an ellipse, which aren't.
+ */
+export function shapePaths(el: {
+  type: string;
+  width: number;
+  height: number;
+  stencil?: string | null;
+}): StencilPaths | null {
+  const { type, width: w, height: h } = el;
+  switch (type) {
+    case 'rectangle':
+      return stencilById(el.stencil)?.paths(w, h) ?? null;
+    case 'cylinder': {
+      const { body, lid } = cylinderPaths(w, h);
+      return { body, details: [], shade: [lid] };
+    }
+    case 'queue': {
+      const { body, cap } = queuePaths(w, h);
+      return { body, details: [], shade: [cap] };
+    }
+    case 'diamond':
+      return { body: diamondPath(w, h), details: [] };
+    case 'triangle':
+      return { body: trianglePath(w, h), details: [] };
+    default:
+      return null;
+  }
+}
+
+// ── Shapes with curved ends ──────────────────────────────────
+
+/**
+ * A cylinder (datastore) as SVG path data: its outline, and its lid.
+ */
+export function cylinderPaths(w: number, h: number): { body: string; lid: string; ry: number } {
+  const ry = Math.max(2, Math.min(h * 0.12, w * 0.25, 18));
+  const rx = w / 2;
+  const body = `M 0 ${ry} L 0 ${h - ry} A ${rx} ${ry} 0 0 0 ${w} ${h - ry} L ${w} ${ry} A ${rx} ${ry} 0 0 0 0 ${ry} Z`;
+  // The lid, whole: shaded, it gives the drum its depth
+  const lid = `M 0 ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 0 ${ry} Z`;
+  return { body, lid, ry };
+}
+
+/**
+ * A queue (a cylinder on its side) as SVG path data: its outline, and the
+ * end facing you.
+ */
+export function queuePaths(w: number, h: number): { body: string; cap: string; rx: number } {
   const rx = Math.max(2, Math.min(w * 0.12, h * 0.25, 18));
   const ry = h / 2;
   const body = `M ${rx} 0 L ${w - rx} 0 A ${rx} ${ry} 0 0 1 ${w - rx} ${h} L ${rx} ${h} A ${rx} ${ry} 0 0 1 ${rx} 0 Z`;
-  const rim = `M ${w - rx} 0 A ${rx} ${ry} 0 0 0 ${w - rx} ${h}`;
   // The end facing you, whole: shaded
   const cap = `M ${w - 2 * rx} ${ry} A ${rx} ${ry} 0 1 0 ${w} ${ry} A ${rx} ${ry} 0 1 0 ${w - 2 * rx} ${ry} Z`;
-  return { body, rim, cap, rx };
+  return { body, cap, rx };
 }
 
 /** The colour of a shape's shaded faces: its fill, darkened towards its outline. */
@@ -172,10 +359,24 @@ export function shadeOf(el: { backgroundColor: string; fillStyle: string; stroke
   const fill = el.fillStyle === 'none' ? null : hexRgb(el.backgroundColor);
   const ink = hexRgb(el.strokeColor) ?? [30, 30, 30];
   // Unfilled: a wash of the outline's colour
-  if (!fill) return { color: rgbHex(ink), opacity: 0.12 };
-  const t = 0.16;
+  if (!fill) return { color: rgbHex(ink), opacity: 0.14 };
+  // (Ink makes a colour muddy sooner than a colour does)
+  const t = Math.max(...ink) < 64 ? 0.14 : 0.3;
   return { color: rgbHex(fill.map((c, i) => c + (ink[i] - c) * t) as Rgb), opacity: 1 };
 }
+
+/** What reads on a face filled with a colour: white, or ink on a light one. */
+export function inkOn(color: string): string {
+  const rgb = hexRgb(color);
+  if (!rgb) return '#ffffff';
+  const [r, g, b] = rgb.map((c) => (c / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 ? '#1e1e1e' : '#ffffff';
+}
+
+/** How rough a hand-drawn shape's small solid faces are, at most: a tile, a dot. */
+export const STEADY_HAND = 0.35;
+/** …and its inner lines. */
+export const DETAIL_HAND = 0.6;
 
 /** Inner lines (a rim, a glyph) are lighter than the outline, so it reads first. */
 export const detailWidth = (strokeWidth: number) => Math.max(1, strokeWidth * 0.75);
@@ -511,11 +712,12 @@ export function searchCatalog(query: string): CatalogEntry[] {
   return scored.sort((a, b) => b.score - a.score).map((s) => s.entry);
 }
 
-/**
- * The entry for a technology or product name ("PostgreSQL", "redis",
- * "Stripe", "aws s3"), used to draw repo maps and proposals with the right
- * shape and icon. Generic entries win unless a provider is named.
- */
+/** What a shape is a picture of already. */
+const PICTURED: Partial<Record<LibraryShape, string>> = {
+  cylinder: 'database',
+  queue: 'list-ordered',
+};
+
 /**
  * How a catalog entry is drawn: its shape, its pattern, and its icon unless
  * the pattern already says it (a cache's bolt, a person's silhouette).
@@ -525,7 +727,11 @@ export function entryLook(entry: CatalogEntry): {
   stencil?: StencilId;
   icon?: string;
 } {
-  if (!entry.stencil) return { shape: entry.shape, icon: entry.icon };
+  // (A database drawn as one needs no picture of one on it, nor a queue)
+  if (!entry.stencil) {
+    const says = PICTURED[entry.shape] === entry.icon;
+    return { shape: entry.shape, ...(says ? {} : { icon: entry.icon }) };
+  }
   return {
     shape: 'rectangle',
     stencil: entry.stencil,
@@ -533,6 +739,11 @@ export function entryLook(entry: CatalogEntry): {
   };
 }
 
+/**
+ * The entry for a technology or product name ("PostgreSQL", "redis",
+ * "Stripe", "aws s3"), used to draw repo maps and proposals with the right
+ * shape and icon. Generic entries win unless a provider is named.
+ */
 export function catalogFor(name: string): CatalogEntry | null {
   const q = normalize(name);
   if (!q) return null;
@@ -586,12 +797,10 @@ export function resourceLook(r: ResourceLike): {
       ...(look.icon ? { icon: look.icon } : {}),
     };
   }
-  if (r.kind === 'datastore') return { type: 'cylinder', icon: 'database' };
+  if (r.kind === 'datastore') return { type: 'cylinder' };
   if (r.kind === 'cache') return { type: 'rectangle', stencil: 'cache' };
   if (r.kind === 'queue') {
-    return r.detail === 'topic'
-      ? { type: 'rectangle', stencil: 'topic' }
-      : { type: 'queue', icon: 'list-ordered' };
+    return r.detail === 'topic' ? { type: 'rectangle', stencil: 'topic' } : { type: 'queue' };
   }
   if (r.kind === 'external') return { type: 'rectangle', stencil: 'external-system' };
   return { type: 'rectangle' };

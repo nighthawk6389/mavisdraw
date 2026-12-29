@@ -172,10 +172,10 @@ describe('colours and widths', () => {
       strokeColor: '#1971c2',
       runs: [{ text: 'Billing', color: '#e03131' }],
     });
-    // Back to the outline's: nothing of its own
+    // Back to ink, as a card's name is: nothing of its own
     const [red] = textsOf([get(portal.id)]);
     expect(red.strokeColor).toBe('#e03131');
-    store().updateElementsSilent([{ id: red.id, changes: inkChange(red, '#1971c2') }]);
+    store().updateElementsSilent([{ id: red.id, changes: inkChange(red, '#1e1e1e') }]);
     expect((get(portal.id) as PortalElement).runs).toBeUndefined();
   });
 

@@ -18,16 +18,17 @@ import {
   sideMidpoint,
 } from '@mavisdraw/math';
 import {
-  iconById,
+  iconOf,
   iconPlacement,
   isStickyNote,
-  LABEL_PADDING,
   labelInsets,
   labelPadding,
   labelRoom,
   labelShare,
   outlineExit,
   pointInOutline,
+  roomBesideIcon,
+  wordsBox,
 } from '@mavisdraw/export/library';
 import { wrappedTextSize } from '../utils/textLayout';
 import { besideEachOther, followTracks, inMiddle } from './trackBindings';
@@ -108,29 +109,56 @@ type LabelLayout = Pick<TextElement, 'text' | 'runs' | 'fontSize' | 'fontFamily'
   Partial<Pick<TextElement, 'textAlign' | 'verticalAlign'>>;
 
 /**
- * How far down into a shape's label box its icon reaches, when a label
- * `labelWidth` wide (aligned as `align` says) would run into it from the
- * side; 0 when it's clear of it, or the shape draws no icon.
+ * How far down into a shape's label box its icon reaches, when a label of
+ * `size` there would run into it from the side; 0 when it's clear of it, or
+ * the shape draws no icon.
  */
 function iconReach(
   shape: MavisElement,
-  box: { x: number; y: number; width: number },
-  labelWidth: number,
-  align: TextElement['textAlign'] | undefined,
+  box: { x: number; y: number; width: number; height: number },
+  size: { width: number; height: number },
+  label: LabelLayout,
 ): number {
-  if (!shape.icon || !iconById(shape.icon)) return 0;
-  const at = iconPlacement({ ...shape, stencil: stencilOf(shape) });
+  const drawn = { ...shape, stencil: stencilOf(shape) };
+  if (!iconOf(drawn)) return 0;
+  const words = wordsBox(shape, { ...label, ...box }, size);
+  const at = iconPlacement(drawn, words);
   if (!at) return 0;
-  const left =
-    align === 'left'
-      ? box.x
-      : align === 'right'
-        ? box.x + box.width - labelWidth
-        : box.x + (box.width - labelWidth) / 2;
-  const iconLeft = shape.x + at.x - ICON_GAP;
-  const iconRight = shape.x + at.x + at.size + ICON_GAP;
-  if (left + labelWidth <= iconLeft || left >= iconRight) return 0;
-  return Math.max(0, shape.y + at.y + at.size + ICON_GAP - box.y);
+  const icon = at.tile ?? at;
+  const clear =
+    words.x + words.width <= icon.x - ICON_GAP || words.x >= icon.x + icon.size + ICON_GAP;
+  return clear ? 0 : Math.max(0, shape.y + icon.y + icon.size + ICON_GAP - box.y);
+}
+
+/** How wide a label's longest word is. */
+function widestWord(label: LabelLayout): number {
+  // Each word on a line of its own
+  const apart = (text: string) => text.replace(/\s/g, '\n');
+  return wrappedTextSize(
+    apart(label.text),
+    Infinity,
+    label.fontSize,
+    label.fontFamily,
+    label.lineHeight,
+    label.runs?.map((r) => ({ ...r, text: apart(r.text) })),
+  ).width;
+}
+
+/**
+ * The room for a label beside its shape's icon, when the icon is on a tile
+ * there and none of the label's words would have to be broken to fit.
+ */
+function besideIcon(shape: MavisElement, label: LabelLayout) {
+  const room = roomBesideIcon({ ...shape, stencil: stencilOf(shape) });
+  return room && widestWord(label) <= room.width ? room : null;
+}
+
+/** How wide a new shape has to be for its label to go beside its icon. */
+export function widthBesideIcon(shape: MavisElement, label: LabelLayout): number {
+  const room = roomBesideIcon({ ...shape, stencil: stencilOf(shape) });
+  const lacks = room ? widestWord(label) - room.width : 0;
+  // (On a wider shape, the icon's tile may be wider too)
+  return lacks > 0 ? shape.width + Math.ceil(lacks * 1.35) : shape.width;
 }
 
 /** The smallest a sticky note's words get before the note grows instead. */
@@ -179,7 +207,8 @@ export function labelSizeIn(shape: MavisElement, label: LabelLayout): { fontSize
 
 /** A label's lines once wrapped in its box, and how far its shape's icon reaches into them. */
 function labelFit(shape: MavisElement, label: LabelLayout) {
-  const box = boundTextBox(shape);
+  const beside = besideIcon(shape, label);
+  const box = beside ?? boundTextBox(shape);
   const size = wrappedTextSize(
     label.text,
     box.width,
@@ -188,20 +217,23 @@ function labelFit(shape: MavisElement, label: LabelLayout) {
     label.lineHeight,
     label.runs,
   );
-  return { box, size, reach: iconReach(shape, box, size.width, label.textAlign) };
+  return { box, size, reach: beside ? 0 : iconReach(shape, box, size, label) };
 }
 
 /**
  * Where a shape's label goes: its box in the shape, but clear of the
- * shape's icon. When the text, laid out as it would be, runs into the
- * icon, it starts below it (as far as there's room: the shape grows to
- * fit when the label is next edited, or the icon is picked).
+ * shape's icon. It's beside the icon's tile where there's room for its words;
+ * else, when the text runs into the icon, it starts below it (as far as
+ * there's room: the shape grows to fit when the label is next edited, or the
+ * icon is picked).
  */
 export function labelBoxFor(
   shape: MavisElement,
   label: LabelLayout,
 ): { x: number; y: number; width: number; height: number } {
-  if (!shape.icon || !label.text || isLinear(shape)) return boundTextBox(shape);
+  if (isLinear(shape) || !iconOf({ ...shape, stencil: stencilOf(shape) })) {
+    return boundTextBox(shape);
+  }
   const { box, size, reach } = labelFit(shape, label);
   if (reach <= 0) return box;
   const top =
@@ -238,6 +270,9 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
   return Math.max(container.height, Math.ceil(needed));
 }
 
+/** A word longer than this is broken over lines rather than making its shape wider. */
+const LONG_WORD = 240;
+
 /**
  * The size a shape grows to so its label fits inside: a box grows taller;
  * an ellipse or a diamond, whose middle holds less, grows both ways and
@@ -259,12 +294,17 @@ export function sizeToFitLabel(
       height: containerHeightForLabel(shape, needed(shape.width, shape.height)),
     };
   }
+  // Its words whole, too (but for one that goes on and on, an address say)
+  const word = Math.min(widestWord(label), LONG_WORD);
   let k = 1;
   for (let i = 0; i < 60; i++) {
     const width = shape.width * k;
     const height = shape.height * k;
     const probe = { ...shape, width, height } as MavisElement;
-    if (containerHeightForLabel(probe, needed(width, height)) <= height + 0.5) {
+    if (
+      boundTextBox(probe).width >= word &&
+      containerHeightForLabel(probe, needed(width, height)) <= height + 0.5
+    ) {
       return { width, height };
     }
     k *= 1.06;

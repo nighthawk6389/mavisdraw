@@ -419,13 +419,9 @@ services:
       }),
       source: prSource(pr),
     });
-    // As the map from code draws them
+    // As the map from code draws them (a queue needs no picture of one on it)
     expect(result.proposal!.built.changes).toEqual([
-      expect.objectContaining({
-        elementType: 'queue',
-        label: 'invoices (Amazon SQS queue)',
-        properties: { icon: 'list-ordered' },
-      }),
+      { action: 'add', elementType: 'queue', label: 'invoices (Amazon SQS queue)' },
       expect.objectContaining({
         elementType: 'rectangle',
         label: 'invoices-dlq (Amazon SQS queue)',

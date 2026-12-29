@@ -72,8 +72,9 @@ describe('pattern shapes', () => {
         [80, 200],
         [30, 30],
       ]) {
-        const { body, details, shade = [] } = s.paths(w, h);
-        for (const d of [body, ...details, ...shade]) {
+        const { body, details, ...faces } = s.paths(w, h);
+        const { shade = [], solid = [], glyph = [], spots = [] } = faces;
+        for (const d of [body, ...details, ...shade, ...solid, ...glyph, ...spots]) {
           for (const [x, y] of points(d)) {
             expect(Number.isFinite(x) && Number.isFinite(y), `${s.id} ${d}`).toBe(true);
             expect(x, `${s.id} at ${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
@@ -133,11 +134,11 @@ describe('pattern shapes', () => {
       const [xs, ys] = [0, 1].map((k) =>
         stencilOutline(s.id, 200, 100)!.flatMap((poly) => poly.map((p) => p[k])),
       );
-      // (Curves are flattened to a few points: a little short of the edge)
-      expect(Math.abs(Math.min(...xs)), s.id).toBeLessThan(2);
-      expect(Math.abs(Math.max(...xs) - 200), s.id).toBeLessThan(2);
-      expect(Math.abs(Math.min(...ys)), s.id).toBeLessThan(2);
-      expect(Math.abs(Math.max(...ys) - 100), s.id).toBeLessThan(2);
+      // (Curves are flattened to a few points, and corners rounded: a little short of the edge)
+      expect(Math.abs(Math.min(...xs)), s.id).toBeLessThan(3);
+      expect(Math.abs(Math.max(...xs) - 200), s.id).toBeLessThan(3);
+      expect(Math.abs(Math.min(...ys)), s.id).toBeLessThan(3);
+      expect(Math.abs(Math.max(...ys) - 100), s.id).toBeLessThan(3);
     }
     expect(searchShapes('callout').map((s) => s.id)).toEqual(['speech-bubble']);
     expect(searchStencils('hexagon')).toEqual([]);
@@ -147,8 +148,10 @@ describe('pattern shapes', () => {
     const at = iconPlacement({ type: 'rectangle', stencil: 'router', width: 170, height: 70 })!;
     expect(at.x).toBeGreaterThan(170 / 2);
     expect(at.x + at.size).toBeLessThanOrEqual(170);
-    // A box without one keeps its icon top left
-    expect(iconPlacement({ type: 'rectangle', width: 170, height: 70 })!.x).toBeLessThan(20);
+    // A box without one has it on a tile, at its left
+    const { x, tile } = iconPlacement({ type: 'rectangle', width: 170, height: 70 })!;
+    expect(tile!.x).toBeLessThan(20);
+    expect(x).toBeGreaterThan(tile!.x);
   });
 
   it('are what the catalog draws its services as', () => {
@@ -192,8 +195,13 @@ describe('pattern shapes', () => {
       diagramId: 'd',
     } as unknown as MavisElement;
     const clean = renderSvgMarkup([el], { renderMode: 'clean' });
-    // Its fill, its end cap shaded, its outline over them, the rim and three arrows fanning out
-    expect(clean.match(/<path /g)?.length).toBe(7);
+    // Its fill, its end cap shaded, its outline over them, and what's in `paths` besides
+    const { details, shade = [], solid = [], glyph = [], spots = [] } = stencilById('topic')!.paths(
+      190,
+      64,
+    );
+    const parts = [details, shade, solid, glyph, spots].flat().length;
+    expect(clean.match(/<path /g)?.length).toBe(parts + 2);
     const sketchy = renderSvgMarkup([el], { renderMode: 'sketchy' });
     expect(sketchy.match(/<path /g)!.length).toBeGreaterThan(5);
   });
@@ -203,8 +211,17 @@ describe('pattern shapes', () => {
       (s) => (s.paths(s.size.width, s.size.height).shade ?? []).length,
     );
     expect(withFaces.map((s) => s.id)).toEqual(
-      expect.arrayContaining(['topic', 'cache', 'warehouse', 'web-client', 'router', 'event-log']),
+      expect.arrayContaining([
+        ...['topic', 'dead-letter', 'message'],
+        ...['cache', 'object-store', 'warehouse'],
+      ]),
     );
+    // …and most say what they are with a solid mark, and a white one on it
+    const marked = STENCILS.filter((s) => {
+      const { solid = [] } = s.paths(s.size.width, s.size.height);
+      return solid.length > 0 || s.icon;
+    });
+    expect(marked.length).toBeGreaterThan(STENCILS.length / 2);
     // A database's lid and a queue's end, too
     expect(cylinderPaths(100, 80).lid).toMatch(/Z$/);
     expect(queuePaths(160, 60).cap).toMatch(/Z$/);
@@ -230,6 +247,7 @@ describe('pattern colours', () => {
     expect(patternColors({ stencil: 'cache' })).toEqual(PATTERN_TONES.data);
     expect(patternColors({ type: 'cylinder' })).toEqual(PATTERN_TONES.data);
     expect(patternColors({ type: 'queue' })).toEqual(PATTERN_TONES.messaging);
+    expect(patternColors({ type: 'portal' })).toEqual(PATTERN_TONES.system);
     expect(patternColors({ type: 'rectangle', kind: 'service' })).toEqual(PATTERN_TONES.compute);
     expect(patternColors({ type: 'rectangle' })).toBeNull();
     expect(patternColors({ stencil: 'nope', type: 'rectangle' })).toBeNull();
@@ -244,17 +262,17 @@ describe('pattern colours', () => {
   it('shades a face darker than the fill, towards the outline; a wash where there’s no fill', () => {
     expect(
       shadeOf({ backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: '#000000' }),
-    ).toEqual({ color: '#d6d6d6', opacity: 1 });
+    ).toEqual({ color: '#dbdbdb', opacity: 1 });
     expect(
       shadeOf({ backgroundColor: 'transparent', fillStyle: 'solid', strokeColor: '#1971c2' }),
-    ).toEqual({ color: '#1971c2', opacity: 0.12 });
+    ).toEqual({ color: '#1971c2', opacity: 0.14 });
     expect(
       shadeOf({ backgroundColor: '#e7f5ff', fillStyle: 'none', strokeColor: '#1971c2' }).opacity,
-    ).toBe(0.12);
+    ).toBe(0.14);
     // Not a colour we can mix: the default ink's wash
     expect(shadeOf({ backgroundColor: 'red', fillStyle: 'solid', strokeColor: 'blue' })).toEqual({
       color: '#1e1e1e',
-      opacity: 0.12,
+      opacity: 0.14,
     });
     expect(tintOf('#000000', 0.9)).toBe('#e6e6e6');
     expect(tintOf('#abc')).toBe('#f7f8fa');

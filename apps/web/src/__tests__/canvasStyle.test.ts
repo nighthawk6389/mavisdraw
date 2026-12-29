@@ -72,6 +72,8 @@ describe('the board look', () => {
     expect(topic.roundness).toBe(0);
     const db = dressElement(el('cylinder', { ...PATTERN_TONES.data }), 'board');
     expect(db.backgroundColor).toBe('#dbeafe');
+    const system = dressElement(el('portal', { ...PATTERN_TONES.system }), 'board');
+    expect(system).toMatchObject({ strokeColor: '#0d9488', backgroundColor: '#f0fdfa' });
   });
 
   it('leaves colours someone typed in, and pictures, as they are', () => {

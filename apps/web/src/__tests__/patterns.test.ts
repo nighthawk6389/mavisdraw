@@ -6,7 +6,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { resourceLook } from '../repo/repoMap';
 import { insertFromLibrary, insertPattern } from '../editor/insertFromLibrary';
-import { colourNewShape, recolourFor } from '../editor/patternStyle';
+import { colourDrawnShape, colourNewShape, recolourFor } from '../editor/patternStyle';
 import { anchoredPoint, getBindingEdgePoint } from '../stores/elementBindings';
 import { getAnchorPoints, hitTestElement } from '../components/canvas/HitTesting';
 
@@ -25,7 +25,7 @@ describe('what a repository’s resources are drawn as', () => {
     });
     expect(
       resourceLook({ name: 'invoices', kind: 'queue', technology: 'SQS', detail: 'queue' }),
-    ).toEqual({ type: 'queue', icon: 'list-ordered' });
+    ).toEqual({ type: 'queue' });
   });
 
   it('a queue named for what couldn’t be delivered as a dead-letter channel', () => {
@@ -56,7 +56,7 @@ describe('what a repository’s resources are drawn as', () => {
         technology: 'PostgreSQL',
         detail: 'database',
       }),
-    ).toEqual({ type: 'cylinder', icon: 'database' });
+    ).toEqual({ type: 'cylinder' });
     // What kind of outside system it is still shows
     expect(resourceLook({ name: 'Stripe', kind: 'external' })).toEqual({
       type: 'rectangle',
@@ -111,6 +111,11 @@ describe('putting a pattern on the canvas', () => {
     const cache = useElementsStore.getState().elements.get(cacheId)!;
     expect(cache).toMatchObject({ type: 'rectangle', stencil: 'cache' });
     expect(cache.icon).toBeUndefined();
+    // Its name is beside its symbol, not over it
+    const { left } = stencilById('cache')!.insets(cache.width, cache.height);
+    const name = els().find((e) => (e as TextElement).containerId === cacheId)!;
+    expect(left).toBeGreaterThan(30);
+    expect(name.x).toBeGreaterThanOrEqual(cache.x + left);
     const payments = useElementsStore.getState().elements.get(paymentsId)!;
     expect(payments).toMatchObject({ stencil: 'external-system', icon: 'credit-card' });
     // Two in a row don't land on top of each other
@@ -143,6 +148,28 @@ describe('what colour a shape is', () => {
     const plain = shape();
     colourNewShape(plain, { type: 'rectangle' });
     expect(plain).toMatchObject({ strokeColor: '#1e1e1e', backgroundColor: 'transparent' });
+  });
+
+  it('one drawn with a tool too, unless someone picked colours for what they draw', () => {
+    const drawn = (type: string, over: Partial<MavisElement> = {}) => {
+      const el = shape({ type, strokeWidth: 2, ...over } as Partial<MavisElement>);
+      colourDrawnShape(el);
+      return el;
+    };
+    expect(drawn('cylinder')).toMatchObject({
+      strokeColor: '#1971c2',
+      backgroundColor: '#e7f5ff',
+      fillStyle: 'solid',
+      strokeWidth: 1.5,
+    });
+    expect(drawn('queue').strokeColor).toBe('#f08c00');
+    expect(drawn('portal').strokeColor).toBe('#0c8599');
+    // A box or a circle says nothing by itself
+    for (const type of ['rectangle', 'ellipse', 'diamond', 'triangle']) {
+      expect(drawn(type)).toMatchObject({ strokeColor: '#1e1e1e', strokeWidth: 2 });
+    }
+    const red = drawn('cylinder', { strokeColor: '#e03131' });
+    expect(red).toMatchObject({ strokeColor: '#e03131', backgroundColor: 'transparent' });
   });
 
   it('turned into another: a plain or toned one takes its colours, a coloured one keeps its own', () => {

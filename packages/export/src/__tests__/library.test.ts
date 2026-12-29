@@ -6,9 +6,12 @@ import {
   cylinderPaths,
   iconById,
   iconPlacement,
-  queuePaths,
-  searchCatalog,
+  iconRoom,
   labelRoom,
+  queuePaths,
+  roomBesideIcon,
+  searchCatalog,
+  tilePath,
 } from '../library';
 import { renderSvgMarkup } from '../svgMarkup';
 
@@ -54,6 +57,18 @@ describe('icons', () => {
 });
 
 describe('the catalog', () => {
+  it('sit on a tile beside the label, which has the rest of the room', () => {
+    const box = { type: 'rectangle', x: 40, y: 20, width: 180, height: 80, icon: 'server' };
+    const room = roomBesideIcon(box)!;
+    const { tile } = iconPlacement(el(box))!;
+    expect(room.x).toBeGreaterThan(box.x + tile!.x + tile!.size);
+    expect(iconRoom(box)).toBe(labelRoom(box).width - room.width);
+    // Too narrow for words beside it; and nothing to be beside
+    expect(roomBesideIcon({ ...box, width: 90 })).toBeNull();
+    expect(roomBesideIcon({ ...box, icon: 'no-such-icon' })).toBeNull();
+    expect(iconRoom({ ...box, icon: undefined })).toBe(0);
+  });
+
   it('only uses icons that exist, with unique ids', () => {
     for (const entry of CATALOG) expect(iconById(entry.icon), entry.id).not.toBeNull();
     expect(new Set(CATALOG.map((e) => e.id)).size).toBe(CATALOG.length);
@@ -90,12 +105,12 @@ describe('the catalog', () => {
 });
 
 describe('drawing them as SVG', () => {
-  it('draws cylinders and queues with their rims, in both modes', () => {
+  it('draws cylinders and queues with their lids, in both modes', () => {
     const db = el({ id: 'db', type: 'cylinder', x: 0, y: 0, width: 160, height: 100 });
     const q = el({ id: 'q', type: 'queue', x: 200, y: 0, width: 180, height: 70 });
     const clean = renderSvgMarkup([db, q]);
-    expect(clean).toContain(cylinderPaths(160, 100).rim);
-    expect(clean).toContain(queuePaths(180, 70).rim);
+    expect(clean).toContain(cylinderPaths(160, 100).lid);
+    expect(clean).toContain(queuePaths(180, 70).cap);
     const sketchy = renderSvgMarkup([db, q], { renderMode: 'sketchy' });
     expect(sketchy.match(/<path/g)!.length).toBeGreaterThan(4);
   });
@@ -124,7 +139,10 @@ describe('drawing them as SVG', () => {
       }),
     ]);
     expect(svg).toContain(iconById('server')!.paths[0]);
-    expect(svg).toContain('stroke="#c2410c" stroke-width="2" stroke-linecap="round"');
+    // In white, on a tile of the outline's colour
+    const { tile } = iconPlacement({ type: 'rectangle', width: 160, height: 90, icon: 'server' })!;
+    expect(svg).toContain(`<path d="${tilePath(tile!)}" fill="#c2410c"`);
+    expect(svg).toContain('stroke="#ffffff" stroke-width="2" stroke-linecap="round"');
     expect(svg).not.toMatch(/<script/i);
     expect(svg.match(/stroke-linecap="round" stroke-linejoin="round">/g)).toHaveLength(1);
   });

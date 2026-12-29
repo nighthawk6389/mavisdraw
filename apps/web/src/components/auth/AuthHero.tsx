@@ -1,4 +1,11 @@
-import { PATTERN_TONES, stencilById, type StencilId } from '@mavisdraw/export/library';
+import {
+  labelRoom,
+  PATTERN_TONES,
+  roomBesideIcon,
+  stencilById,
+  type StencilId,
+} from '@mavisdraw/export/library';
+import { ShapeArt } from '../library/ShapeArt';
 
 /** One shape of the picture: a pattern, where it goes, what it says. */
 interface Node {
@@ -11,7 +18,7 @@ interface Node {
 }
 
 const NODES: Node[] = [
-  { id: 'person', x: 24, y: 112, w: 70, h: 78, label: 'Customer' },
+  { id: 'person', x: 14, y: 106, w: 86, h: 88, label: 'Customer' },
   { id: 'web-client', x: 134, y: 104, w: 120, h: 86, label: 'Storefront' },
   { id: 'gateway', x: 300, y: 122, w: 130, h: 52, label: 'API' },
   { id: 'topic', x: 300, y: 228, w: 150, h: 48, label: 'orders' },
@@ -84,8 +91,9 @@ export default function AuthHero() {
       {NODES.map((n, i) => {
         const def = stencilById(n.id)!;
         const tone = PATTERN_TONES[def.tone ?? 'compute'];
-        const { body, details, shade = [] } = def.paths(n.w, n.h);
-        const insets = def.insets(n.w, n.h);
+        const tile = def.icon && def.iconTile?.(n.w, n.h);
+        const shape = { type: 'rectangle', x: 0, y: 0, width: n.w, height: n.h, stencil: n.id };
+        const room = roomBesideIcon(shape) ?? labelRoom(shape);
         return (
           <g
             key={n.label}
@@ -93,25 +101,16 @@ export default function AuthHero() {
             className="animate-pop-in"
             style={{ animationDelay: `${120 + i * 70}ms`, animationFillMode: 'backwards' }}
           >
-            <path d={body} fill={tone.backgroundColor} stroke="none" />
-            {shade.map((d, k) => (
-              <path key={k} d={d} fill={tone.strokeColor} fillOpacity={0.16} />
-            ))}
-            <path d={body} fill="none" stroke={tone.strokeColor} strokeWidth="1.8" />
-            {details.map((d, k) => (
-              <path
-                key={k}
-                d={d}
-                fill="none"
-                stroke={tone.strokeColor}
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ))}
+            <ShapeArt
+              paths={def.paths(n.w, n.h)}
+              ink={tone.strokeColor}
+              fill={tone.backgroundColor}
+              fillOpacity={1}
+              icon={tile ? { id: def.icon!, tile } : null}
+            />
             <text
-              x={insets.left + (n.w - insets.left - insets.right) / 2}
-              y={insets.top + (n.h - insets.top - insets.bottom) / 2}
+              x={room.x + room.width / 2}
+              y={room.y + room.height / 2}
               textAnchor="middle"
               dominantBaseline="central"
               fontSize="12"

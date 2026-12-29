@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Diagram, MavisElement, RectangleElement, StencilId } from '@mavisdraw/types';
-import { SHAPES, STENCILS } from '@mavisdraw/export/library';
+import { ICONS, SHAPES, STENCILS } from '@mavisdraw/export/library';
 import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { stencilPath } from '../drawio/pattern';
@@ -59,13 +59,50 @@ describe('pattern shapes in draw.io files', () => {
     });
     const back = importFromDrawio(xml).elements;
     expect(back.map((el) => (el as RectangleElement).stencil)).toEqual(ALL.map((s) => s.id));
-    expect(back[0]).toMatchObject({ x: 10, y: 20, width: 210, height: 90, roundness: 8 });
+    expect(back[0]).toMatchObject({ x: 10, y: 20, width: 210, height: 90, roundness: 12 });
   });
 
   it('its name keeps clear of its drawing', () => {
     const [style] = stylesOf(drawio([box('t', 'topic')]));
     expect(style).toMatch(/spacingRight=[1-9]/);
     expect(style).toMatch(/spacingLeft=[1-9]/);
+  });
+
+  it('its solid mark, what’s on it and its icon come along', () => {
+    const [gateway, external, own] = stylesOf(
+      drawio([
+        box('g', 'gateway', { strokeColor: '#7048e8' }),
+        box('e', 'external-system', { strokeColor: '#868e96' }),
+        box('t', 'topic', { icon: 'bell', strokeColor: '#e8590c' }),
+      ]),
+    ).map(outline);
+    // A tile in the outline's colour, its glyph in white over it
+    expect(gateway).toMatch(/<fillcolor color="#7048e8"\/>.*<strokecolor color="#ffffff"\/>/);
+    // The icon it comes with, on a tile
+    expect(external).toMatch(/<fillcolor color="#868e96"\/>.*<strokecolor color="#ffffff"\/>/);
+    // One that was picked, in the outline's colour in the corner
+    expect(own).toContain('<strokecolor color="#e8590c"/>');
+  });
+
+  it('every icon can be drawn there, where it goes', () => {
+    for (const [id, icon] of Object.entries(ICONS)) {
+      for (const d of icon.paths) {
+        const xml = stencilPath(d, { x: 100, y: 50, size: 24 });
+        const numbers = [...xml.matchAll(/ (x|y)\d?="([^"]*)"/g)];
+        expect(numbers.length, id).toBeGreaterThan(0);
+        for (const [, axis, value] of numbers) {
+          const least = axis === 'x' ? 100 : 50;
+          expect(Number(value), `${id} ${d}`).toBeGreaterThanOrEqual(least - 1);
+          expect(Number(value), `${id} ${d}`).toBeLessThanOrEqual(least + 25);
+        }
+      }
+    }
+    // Relative steps, glued numbers and a curve that goes smoothly on
+    expect(stencilPath('m2 2h4v-1.5.5l1-1c0-1 2-1 2 0s2 1 2 0z')).toBe(
+      '<path><move x="2" y="2"/><line x="6" y="2"/><line x="6" y="0.5"/><line x="6" y="1"/>' +
+        '<line x="7" y="0"/><curve x1="7" y1="-1" x2="9" y2="-1" x3="9" y3="0"/>' +
+        '<curve x1="9" y1="1" x2="11" y2="1" x3="11" y3="0"/><close/></path>',
+    );
   });
 
   it('a see-through or unfilled one stays so', () => {
@@ -76,7 +113,7 @@ describe('pattern shapes in draw.io files', () => {
       ]),
     ).map(outline);
     expect(faded).not.toContain('fillalpha');
-    expect(empty).toContain('<fillalpha alpha="0.06"/>');
+    expect(empty).toContain('<fillalpha alpha="0.07"/>');
   });
 
   it('a shape with no fill says so, or draw.io would give it its own', () => {
@@ -164,7 +201,7 @@ describe('pattern shapes in draw.io files', () => {
     expect(stencilPath('M 1 2 L 3 4 A 5 6 0 1 0 7 8 Z')).toBe(
       '<path><move x="1" y="2"/><line x="3" y="4"/><arc rx="5" ry="6" x-axis-rotation="0" large-arc-flag="1" sweep-flag="0" x="7" y="8"/><close/></path>',
     );
-    expect(() => stencilPath('M 0 0 h 5')).toThrow();
+    expect(() => stencilPath('M 0 0 T 5 5')).toThrow();
   });
 });
 
