@@ -3,6 +3,7 @@ import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
+import { packRows } from './packRows';
 import { wrappedTextSize } from '../utils/textLayout';
 import { isNote } from '../editor/notes';
 
@@ -68,18 +69,53 @@ export async function computeLayout(
 
   dagre.layout(g);
 
-  let minX = Infinity;
-  let minY = Infinity;
   for (const n of nodes) {
     const laid = g.node(n.id) as { x: number; y: number };
-    const x = laid.x - n.width / 2;
-    const y = laid.y - n.height / 2;
-    result.set(n.id, { x, y });
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
+    result.set(n.id, { x: laid.x - n.width / 2, y: laid.y - n.height / 2 });
   }
+
+  // Groups not joined to one another come out side by side across the flow:
+  // many make a strip too long to see, so those go in rows
+  const labels = g.edges().map((e) => ({ v: e.v, ...(g.edge(e) as Partial<Placed>) }));
+  const groups = dagre.graphlib.alg.components(g).map((ids) => {
+    const within = new Set(ids);
+    const boxes = [
+      ...nodes.filter((n) => within.has(n.id)).map((n) => ({ ...n, ...result.get(n.id)! })),
+      // (A label can be wider than the shapes it's between)
+      ...labels.flatMap(({ v, x, y, width = 0, height = 0 }) =>
+        within.has(v) && x !== undefined && y !== undefined
+          ? [{ x: x - width / 2, y: y - height / 2, width, height }]
+          : [],
+      ),
+    ];
+    return { ids, ...boundsOf(boxes) };
+  });
+  const whole = boundsOf(groups);
+  const rows = packRows(groups, whole);
+  groups.forEach((group, i) => {
+    const to = rows ? rows[i] : { x: group.x - whole.x, y: group.y - whole.y };
+    for (const id of group.ids) {
+      const p = result.get(id)!;
+      result.set(id, { x: p.x - group.x + to.x, y: p.y - group.y + to.y });
+    }
+  });
+
+  // From (0, 0), as far as the shapes go
+  const minX = Math.min(...Array.from(result.values(), (p) => p.x));
+  const minY = Math.min(...Array.from(result.values(), (p) => p.y));
   for (const [id, p] of result) result.set(id, { x: p.x - minX, y: p.y - minY });
   return result;
+}
+
+function boundsOf(boxes: Omit<Placed, 'id'>[]): Omit<Placed, 'id'> {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
 }
 
 const NODE_TYPES = new Set([
