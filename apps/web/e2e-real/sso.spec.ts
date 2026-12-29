@@ -34,7 +34,7 @@ test.describe('Single sign-on', () => {
     await page.goto('/');
     await page.getByTestId('sso-button').click();
     // Through the provider and back, signed in
-    await expect(page.getByText('Recent projects')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent projects' })).toBeVisible();
     await page.getByRole('button', { name: 'Account' }).click();
     await expect(page.getByRole('menu', { name: 'Account' })).toContainText('Ana Acme');
     await page.keyboard.press('Escape');
@@ -56,7 +56,7 @@ test.describe('Single sign-on', () => {
     await nextSignIn(page.request, { sub: `okta-${uniq()}`, email, name: 'Rae Render' });
     await page.goto('/');
     await page.getByTestId('sso-button').click();
-    await expect(page.getByText('Recent projects')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent projects' })).toBeVisible();
     await page.getByRole('button', { name: 'Account' }).click();
     await expect(page.getByRole('menu', { name: 'Account' })).toContainText('Rae Render');
     await page.keyboard.press('Escape');
@@ -117,7 +117,7 @@ test.describe('Single sign-on', () => {
     await nextSignIn(page.request, { sub: `okta-${uniq()}`, email, name: 'Cy Real' });
     await page.goto('/');
     await page.getByTestId('sso-button').click();
-    await expect(page.getByText('Recent projects')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent projects' })).toBeVisible();
     await expect(page.getByTestId('confirm-email-banner')).toHaveCount(0);
 
     // Whoever registered it has no way back in: password, session, the access
@@ -182,7 +182,7 @@ test.describe('Single sign-on', () => {
     await nextSignIn(page.request, { sub: `g-${uniq()}`, email: unvouched, email_verified: null });
     await page.getByTestId('sso-button').click();
     await expect(page.getByTestId('sso-error')).toContainText('didn’t share a verified email');
-    await expect(page.getByText('Recent projects')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Recent projects' })).toHaveCount(0);
 
     await nextSignIn(page.request, { deny: true });
     await page.getByTestId('sso-button').click();
@@ -192,7 +192,7 @@ test.describe('Single sign-on', () => {
     // A callback that this browser didn't start (no state cookie)
     await page.goto(`${API_URL}/api/auth/oidc/callback?code=stolen&state=whatever`);
     await expect(page.getByTestId('sso-error')).toContainText('didn’t start here');
-    await expect(page.getByText('Recent projects')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Recent projects' })).toHaveCount(0);
   });
 
   test('the server says what it offers, and passwords still work alongside', async ({

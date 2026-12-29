@@ -52,7 +52,7 @@ test.describe('Password reset', () => {
     await b.getByRole('button', { name: 'Set password and sign in' }).click();
 
     // Signed in here, with the new password only
-    await expect(b.getByText('Recent projects')).toBeVisible();
+    await expect(b.getByRole('heading', { name: 'Recent projects' })).toBeVisible();
     await expect(b.getByTestId('toast').filter({ hasText: 'Password changed' })).toBeVisible();
     expect((await login(ctxB.request, user.email, PASSWORD)).status()).toBe(401);
     expect((await login(ctxB.request, user.email, NEW_PASSWORD)).status()).toBe(200);
