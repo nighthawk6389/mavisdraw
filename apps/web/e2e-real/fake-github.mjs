@@ -230,6 +230,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ── A person connecting their GitHub account (OAuth) ──────
+    if (path === '/login/oauth/authorize') {
+      // The person says yes: back to the app with a code
+      const back = new URL(url.searchParams.get('redirect_uri'));
+      back.searchParams.set('code', 'e2e-oauth-code');
+      back.searchParams.set('state', url.searchParams.get('state') ?? '');
+      res.writeHead(302, { location: back.href });
+      return res.end();
+    }
     if (path === '/login/oauth/access_token' && req.method === 'POST') {
       const token = `gho_${randomBytes(12).toString('hex')}`;
       userTokens.add(token);
@@ -238,6 +246,23 @@ const server = http.createServer(async (req, res) => {
     const bearer = req.headers.authorization?.replace(/^Bearer /, '');
     if (path === '/user' && userTokens.has(bearer)) {
       return send(res, 200, { id: 4242, login: 'octo-e2e', name: 'Octo E2E', avatar_url: '' });
+    }
+    if (path === '/user/repos' && userTokens.has(bearer)) {
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const per = Number(url.searchParams.get('per_page') ?? 30);
+      const all = [...repos.values()].map((k, i) => ({
+        id: i + 1,
+        full_name: k.name,
+        name: k.name.split('/')[1],
+        owner: { login: k.name.split('/')[0] },
+        description: k.description ?? null,
+        private: true,
+        default_branch: k.defaultBranch,
+        html_url: `http://localhost:${port}/${k.name}`,
+        language: null,
+        updated_at: new Date(0).toISOString(),
+      }));
+      return send(res, 200, all.slice((page - 1) * per, page * per));
     }
     let r = path.match(/^\/repos\/([^/]+)\/([^/]+)$/);
     if (r && userTokens.has(bearer)) {

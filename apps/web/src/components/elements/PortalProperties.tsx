@@ -1,10 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { registerNewDiagram } from '../../services/diagramSync';
 import { renameEverywhere } from '../../services/modelSync';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useGitHubStore } from '../../stores/githubStore';
+import ConnectGitHub from '../github/ConnectGitHub';
 import RepoBrowser from '../github/RepoBrowser';
 import { githubUrl } from '../../repo/githubUrl';
 import type { PortalElement, PortalStyle, GitHubLink } from '@mavisdraw/types';
@@ -106,6 +107,10 @@ export default function PortalProperties() {
 
   // GitHub link handlers
   const connections = useGitHubStore((s) => s.connections);
+  // (Asked once: the accounts connected in an earlier visit aren't known yet)
+  useEffect(() => {
+    if (!useGitHubStore.getState().hosts) void useGitHubStore.getState().initialize();
+  }, []);
   const [showRepoBrowser, setShowRepoBrowser] = useState(false);
 
   const handleLinkGitHub = useCallback(
@@ -222,13 +227,17 @@ export default function PortalProperties() {
                   <span className="text-ui-subtle"> ({selectedPortal.githubLink.ref})</span>
                 )}
             </div>
-            <button
-              type="button"
-              className={`${action} ui-btn-secondary`}
-              onClick={() => setShowRepoBrowser(true)}
-            >
-              Browse the code
-            </button>
+            {connections.length > 0 ? (
+              <button
+                type="button"
+                className={`${action} ui-btn-secondary`}
+                onClick={() => setShowRepoBrowser(true)}
+              >
+                Browse the code
+              </button>
+            ) : (
+              <ConnectGitHub />
+            )}
             {onGitHub && (
               <a
                 className={`${action} ui-btn-secondary`}
@@ -256,9 +265,7 @@ export default function PortalProperties() {
             Link a repository
           </button>
         ) : (
-          <p className="text-xs text-ui-subtle">
-            Connect a GitHub account first: GitHub, in the top bar.
-          </p>
+          <ConnectGitHub />
         )}
       </div>
 

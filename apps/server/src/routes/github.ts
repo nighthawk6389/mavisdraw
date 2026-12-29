@@ -13,6 +13,7 @@ import {
   getFileContent,
   saveConnection,
   getConnectionsForUser,
+  gitHubHosts,
   getDecryptedToken,
   deleteConnection,
   GitHubError,
@@ -98,7 +99,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/github/status', { preHandler: [requireAuth] }, async (request, reply) => {
     const userId = request.user!.userId;
     const connections = await getConnectionsForUser(userId);
-    return reply.send({ connections });
+    return reply.send({ connections, hosts: gitHubHosts() });
   });
 
   // ── List repos ──────────────────────────────────────────

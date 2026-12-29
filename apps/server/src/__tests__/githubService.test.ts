@@ -11,6 +11,7 @@ const {
   getAuthorizeUrl,
   exchangeCodeForToken,
   resolveGitHubHost,
+  gitHubHosts,
   createOAuthState,
   verifyOAuthState,
   GitHubError,
@@ -50,6 +51,26 @@ describe('githubService', () => {
       for (const host of ['https://evil.example.com', 'http://169.254.169.254', 'not a url']) {
         expect(() => getAuthorizeUrl(REDIRECT, 'user-1', host)).toThrow(GitHubError);
       }
+    });
+  });
+
+  describe('gitHubHosts', () => {
+    const github = { redirectUri: REDIRECT, cloud: { url: 'https://github.com', clientId: '' } };
+    const cloud = { url: 'https://github.com', clientId: 'id', clientSecret: 's' };
+    const enterprise = { url: 'https://github.acme.com', clientId: 'id', clientSecret: 's' };
+    const hosts = (parts: object) =>
+      gitHubHosts({ ...github, enterprise: null, ...parts } as Parameters<typeof gitHubHosts>[0]);
+
+    it('names the ones with an OAuth app, never their secrets', () => {
+      expect(gitHubHosts()).toEqual([
+        { name: 'GitHub', enterpriseUrl: null },
+        { name: 'github.acme.com', enterpriseUrl: 'https://github.acme.com' },
+      ]);
+      expect(hosts({ enterprise })).toEqual([
+        { name: 'github.acme.com', enterpriseUrl: 'https://github.acme.com' },
+      ]);
+      expect(hosts({ cloud })).toEqual([{ name: 'GitHub', enterpriseUrl: null }]);
+      expect(hosts({})).toEqual([]);
     });
   });
 

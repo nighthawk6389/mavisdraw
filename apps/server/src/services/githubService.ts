@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { config, originOf, type Config } from '../config.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNull } from 'drizzle-orm';
 import { manifestsInOrder } from '@mavisdraw/compat/repo';
 import { db } from '../db/client.js';
 import { githubConnections } from '../db/schema.js';
@@ -56,6 +56,24 @@ export function resolveGitHubHost(
     clientSecret: github.enterprise.clientSecret,
     enterpriseUrl: origin,
   };
+}
+
+export interface GitHubHost {
+  /** "GitHub", or the address of the company's own server. */
+  name: string;
+  /** What /authorize wants for it (null: github.com). */
+  enterpriseUrl: string | null;
+}
+
+/** The GitHubs an account can be connected on here: those with an OAuth app set up. */
+export function gitHubHosts(github: Config['github'] = config.github): GitHubHost[] {
+  const hosts: GitHubHost[] = [];
+  if (github.cloud.clientId) hosts.push({ name: 'GitHub', enterpriseUrl: null });
+  if (github.enterprise?.clientId) {
+    const { url } = github.enterprise;
+    hosts.push({ name: new URL(url).host, enterpriseUrl: url });
+  }
+  return hosts;
 }
 
 // ── OAuth state ─────────────────────────────────────────────
@@ -727,6 +745,11 @@ export async function saveConnection(
     where: and(
       eq(githubConnections.userId, userId),
       eq(githubConnections.githubUserId, String(githubUser.id)),
+      // (Two GitHubs number their people separately: the same number on
+      // another host is another account, whose token must not go to this one)
+      enterpriseUrl
+        ? eq(githubConnections.enterpriseUrl, enterpriseUrl)
+        : isNull(githubConnections.enterpriseUrl),
     ),
   });
 

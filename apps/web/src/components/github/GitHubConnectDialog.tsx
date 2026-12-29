@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useGitHubStore } from '../../stores/githubStore';
 import { useModalDialog } from '../ui/useModalDialog';
+import { CloseButton } from '../ui/Panel';
+import ConnectGitHub from './ConnectGitHub';
 
 export default function GitHubConnectDialog() {
   const showGitHubDialog = useUIStore((s) => s.showGitHubDialog);
@@ -10,11 +12,8 @@ export default function GitHubConnectDialog() {
   useModalDialog(dialogRef, toggleGitHubDialog, showGitHubDialog);
   const connections = useGitHubStore((s) => s.connections);
   const isLoading = useGitHubStore((s) => s.isLoading);
-  const error = useGitHubStore((s) => s.error);
-  const connect = useGitHubStore((s) => s.connect);
   const disconnect = useGitHubStore((s) => s.disconnect);
   const initialize = useGitHubStore((s) => s.initialize);
-  const clearError = useGitHubStore((s) => s.clearError);
 
   useEffect(() => {
     if (showGitHubDialog) {
@@ -54,34 +53,11 @@ export default function GitHubConnectDialog() {
               GitHub Connections
             </h2>
           </div>
-          <button
-            onClick={toggleGitHubDialog}
-            className="rounded-md p-1 text-ui-subtle hover:bg-ui-hover hover:text-ui-muted"
-          >
-            <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fillRule="evenodd"
-                d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                clipRule="evenodd"
-              />
-            </svg>
-          </button>
+          <CloseButton onClick={toggleGitHubDialog} />
         </div>
 
         {/* Body */}
         <div className="px-6 py-4">
-          {error && (
-            <div className="mb-4 rounded-md bg-ui-danger/[0.07] p-3 text-sm text-ui-danger">
-              {error}
-              <button
-                onClick={clearError}
-                className="ml-2 font-medium underline hover:no-underline"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
           {connections.length === 0 ? (
             <div className="py-8 text-center">
               <svg
@@ -95,7 +71,7 @@ export default function GitHubConnectDialog() {
                 No GitHub accounts connected yet.
               </p>
               <p className="mt-1 text-xs text-ui-subtle">
-                Connect your GitHub account to link repositories to portal elements.
+                Connect one to map its repositories, and to link nested systems to their code.
               </p>
             </div>
           ) : (
@@ -129,6 +105,7 @@ export default function GitHubConnectDialog() {
               ))}
             </div>
           )}
+          <ConnectGitHub className="mt-4" />
         </div>
 
         {/* Footer */}
@@ -138,13 +115,6 @@ export default function GitHubConnectDialog() {
             className="rounded-md px-4 py-2 text-sm text-ui-muted hover:bg-ui-hover"
           >
             Close
-          </button>
-          <button
-            onClick={() => connect()}
-            disabled={isLoading}
-            className="rounded-md bg-ui-fg px-4 py-2 text-sm text-ui-bg hover:opacity-90 disabled:opacity-50"
-          >
-            {isLoading ? 'Connecting...' : 'Connect GitHub Account'}
           </button>
         </div>
       </div>

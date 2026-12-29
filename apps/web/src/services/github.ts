@@ -9,6 +9,13 @@ export interface GitHubConnection {
   createdAt: string;
 }
 
+/** A GitHub this server can connect accounts on. */
+export interface GitHubHost {
+  /** "GitHub", or the address of the company's own server. */
+  name: string;
+  enterpriseUrl: string | null;
+}
+
 export interface GitHubRepo {
   id: number;
   full_name: string;
@@ -55,7 +62,10 @@ export async function apiGitHubCallback(
   });
 }
 
-export async function apiGetGitHubStatus(): Promise<{ connections: GitHubConnection[] }> {
+export async function apiGetGitHubStatus(): Promise<{
+  connections: GitHubConnection[];
+  hosts?: GitHubHost[];
+}> {
   return apiFetch('/api/github/status');
 }
 
@@ -65,6 +75,22 @@ export async function apiListGitHubRepos(
   perPage = 30,
 ): Promise<{ repos: GitHubRepo[] }> {
   return apiFetch(`/api/github/repos?connectionId=${connectionId}&page=${page}&perPage=${perPage}`);
+}
+
+/** A page is at most this many (GitHub's own limit). */
+const REPOS_A_PAGE = 100;
+/** Enough for nearly everyone; past it, a repository can be named by hand. */
+const REPO_PAGES = 5;
+
+/** Every repository an account sees, last changed first. */
+export async function apiListAllGitHubRepos(connectionId: string): Promise<GitHubRepo[]> {
+  const all: GitHubRepo[] = [];
+  for (let page = 1; page <= REPO_PAGES; page++) {
+    const { repos } = await apiListGitHubRepos(connectionId, page, REPOS_A_PAGE);
+    all.push(...repos);
+    if (repos.length < REPOS_A_PAGE) break;
+  }
+  return all;
 }
 
 export async function apiGetRepoBranches(

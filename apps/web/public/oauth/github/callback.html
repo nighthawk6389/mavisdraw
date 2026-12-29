@@ -54,6 +54,9 @@
             ? 'Authorization was denied.'
             : 'Something went wrong. No authorization code received.') +
           '</p><p>You can close this window.</p>';
+        if (window.opener) {
+          window.opener.postMessage({ type: 'github-oauth-callback' }, window.location.origin);
+        }
         return;
       }
 

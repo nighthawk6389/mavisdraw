@@ -151,14 +151,14 @@ test('a map of several repositories: where they meet at the top, each one inside
     '⧉ orders -publishes-> order-placed (Kafka topic)',
   ]);
 
-  // Each repository's box opens it on GitHub
+  // Each repository's box opens it on the GitHub it's from (here, the company's own)
   const boxes = top.filter((e) => e.type === 'portal');
   expect(boxes.map((e) => e.link).sort()).toEqual([
-    `https://github.com/${org}/billing`,
-    `https://github.com/${org}/ledger`,
-    `https://github.com/${org}/orders`,
+    `${GITHUB_URL}/${org}/billing`,
+    `${GITHUB_URL}/${org}/ledger`,
+    `${GITHUB_URL}/${org}/orders`,
   ]);
-  await expect(page.locator(`a[href="https://github.com/${org}/ledger"]`)).toBeVisible();
+  await expect(page.locator(`a[href="${GITHUB_URL}/${org}/ledger"]`)).toBeVisible();
 
   // Inside orders: its own map, with the topic and the ledger service it calls
   const ordersRepo = top.find((e) => e.type === 'portal' && e.label === 'orders')!;
@@ -182,7 +182,7 @@ test('a map of several repositories: where they meet at the top, each one inside
   await page.mouse.click(serviceAt.x, serviceAt.y);
   await expect(page.getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute(
     'href',
-    new RegExp(`^https://github\\.com/${org}/orders`),
+    new RegExp(`^${GITHUB_URL}/${org}/orders`),
   );
   expect(arrows(inside)).toEqual([
     '⧉ orders -calls-> ledger › ledger-api',

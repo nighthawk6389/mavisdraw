@@ -3,12 +3,13 @@ import {
   apiGetGitHubAuthUrl,
   apiGitHubCallback,
   apiGetGitHubStatus,
-  apiListGitHubRepos,
+  apiListAllGitHubRepos,
   apiGetRepoBranches,
   apiGetRepoTree,
   apiGetFileContent,
   apiDisconnectGitHub,
   type GitHubConnection,
+  type GitHubHost,
   type GitHubRepo,
   type GitHubBranch,
   type TreeEntry,
@@ -16,6 +17,10 @@ import {
 
 interface GitHubState {
   connections: GitHubConnection[];
+  /** The GitHubs this server can connect accounts on (null: not asked yet). */
+  hosts: GitHubHost[] | null;
+  /** GitHub's own window is open, asking for permission. */
+  waiting: boolean;
   repos: GitHubRepo[];
   branches: GitHubBranch[];
   treeEntries: TreeEntry[];
@@ -30,7 +35,7 @@ interface GitHubState {
   disconnect: (connectionId: string) => Promise<void>;
 
   // Repo browsing
-  fetchRepos: (connectionId: string, page?: number) => Promise<void>;
+  fetchRepos: (connectionId: string) => Promise<void>;
   fetchBranches: (connectionId: string, owner: string, repo: string) => Promise<void>;
   fetchTree: (
     connectionId: string,
@@ -51,8 +56,13 @@ interface GitHubState {
   clearFileContent: () => void;
 }
 
+/** Stops waiting for the window opened last (there's one at a time). */
+let stopWaiting: (() => void) | null = null;
+
 export const useGitHubStore = create<GitHubState>((set) => ({
   connections: [],
+  hosts: null,
+  waiting: false,
   repos: [],
   branches: [],
   treeEntries: [],
@@ -62,15 +72,35 @@ export const useGitHubStore = create<GitHubState>((set) => ({
 
   initialize: async () => {
     try {
-      const { connections } = await apiGetGitHubStatus();
-      set({ connections });
+      const { connections, hosts } = await apiGetGitHubStatus();
+      set({ connections, hosts: hosts ?? [] });
     } catch {
       // Silently fail — user may not be authenticated yet
     }
   },
 
   connect: async (enterpriseUrl?: string) => {
-    set({ isLoading: true, error: null });
+    stopWaiting?.();
+    set({ isLoading: true, waiting: false, error: null });
+
+    // Opened at once, still empty: a window opened only after the server has
+    // answered isn't the click's any more, and browsers block it
+    const width = 600;
+    const height = 700;
+    const left = window.screenX + (window.outerWidth - width) / 2;
+    const top = window.screenY + (window.outerHeight - height) / 2;
+    const popup = window.open(
+      '',
+      'github-oauth',
+      `width=${width},height=${height},left=${left},top=${top}`,
+    );
+    if (!popup) {
+      set({
+        isLoading: false,
+        error: 'Your browser blocked the GitHub window. Allow pop-ups for this site and try again.',
+      });
+      return;
+    }
     try {
       const { url } = await apiGetGitHubAuthUrl(enterpriseUrl);
 
@@ -78,26 +108,21 @@ export const useGitHubStore = create<GitHubState>((set) => ({
       const onMessage = (event: MessageEvent) => {
         if (event.origin !== window.location.origin) return;
         if (event.data?.type !== 'github-oauth-callback') return;
-        window.removeEventListener('message', onMessage);
-        const { code, state } = event.data as { code: string; state: string };
-        if (code && state) {
-          useGitHubStore.getState().handleOAuthCallback(code, state);
-        }
+        stopWaiting?.();
+        const { code, state } = event.data as { code?: string; state?: string };
+        if (code && state) void useGitHubStore.getState().handleOAuthCallback(code, state);
+        else set({ error: 'GitHub wasn’t connected: permission wasn’t given.' });
       };
       window.addEventListener('message', onMessage);
-
-      // Open OAuth in a popup
-      const width = 600;
-      const height = 700;
-      const left = window.screenX + (window.outerWidth - width) / 2;
-      const top = window.screenY + (window.outerHeight - height) / 2;
-      window.open(
-        url,
-        'github-oauth',
-        `width=${width},height=${height},left=${left},top=${top}`,
-      );
-      set({ isLoading: false });
+      stopWaiting = () => {
+        window.removeEventListener('message', onMessage);
+        stopWaiting = null;
+        set({ waiting: false });
+      };
+      popup.location.href = url;
+      set({ isLoading: false, waiting: true });
     } catch (err) {
+      popup.close();
       set({
         isLoading: false,
         error: err instanceof Error ? err.message : 'Failed to start GitHub connection',
@@ -110,7 +135,8 @@ export const useGitHubStore = create<GitHubState>((set) => ({
     try {
       const { connection } = await apiGitHubCallback(code, state);
       set((state) => ({
-        connections: [...state.connections, connection],
+        // (Connecting the same account again renews it)
+        connections: [...state.connections.filter((c) => c.id !== connection.id), connection],
         isLoading: false,
       }));
     } catch (err) {
@@ -137,10 +163,10 @@ export const useGitHubStore = create<GitHubState>((set) => ({
     }
   },
 
-  fetchRepos: async (connectionId: string, page = 1) => {
+  fetchRepos: async (connectionId: string) => {
     set({ isLoading: true, error: null });
     try {
-      const { repos } = await apiListGitHubRepos(connectionId, page);
+      const repos = await apiListAllGitHubRepos(connectionId);
       set({ repos, isLoading: false });
     } catch (err) {
       set({

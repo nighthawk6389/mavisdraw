@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   API_URL,
+  GITHUB_URL,
   apiCreateProject,
   apiGetDiagram,
   apiListDiagrams,
@@ -407,4 +408,66 @@ test('nothing is called gone when the file that shows it is too large to read', 
   ).toBeVisible();
   await expect(page.getByTestId('repo-unread')).toContainText('isn’t reported as gone');
   await expect(page.getByTestId('drift-item')).toHaveCount(0);
+});
+
+test('a new person maps a GitHub repository: connects where it’s asked for, finds it, maps it', async ({
+  page,
+  context,
+}) => {
+  const org = `acme-${Date.now().toString(36)}`;
+  const files = {
+    'package.json': JSON.stringify({ name: 'shop', workspaces: ['apps/*'] }),
+    'apps/web/package.json': JSON.stringify({ name: 'web', dependencies: { api: 'workspace:*' } }),
+    'apps/api/package.json': JSON.stringify({ name: 'api', dependencies: { pg: '^8' } }),
+  };
+  for (const name of ['shop', 'website']) {
+    const res = await context.request.post(`${GITHUB_URL}/__test/repo`, {
+      data: {
+        repo: `${org}/${name}`,
+        trees: { HEAD: Object.keys(files), main: Object.keys(files) },
+        contents: { HEAD: files, main: files },
+      },
+    });
+    expect(res.status()).toBe(200);
+  }
+  await registerUser(context, 'First Map');
+  await page.goto('/');
+  await page
+    .getByTestId('welcome')
+    .getByRole('button', { name: /Map a repository/ })
+    .click();
+  const dialog = page.getByTestId('repo-dialog');
+  await expect(dialog).toBeVisible();
+
+  // Connected right there (this server knows one GitHub, the company's own)
+  await dialog.getByRole('button', { name: `Connect ${new URL(GITHUB_URL).host}` }).click();
+  const picker = dialog.getByTestId('repo-picker');
+  await expect(picker).toBeVisible({ timeout: 15_000 });
+
+  // One that isn't there can be named; ours is found by a part of its name
+  const find = picker.getByRole('searchbox', { name: 'Find a repository' });
+  const map = dialog.getByRole('button', { name: 'Map it' });
+  await find.fill('https://github.com/someone/else/tree/main');
+  await expect(picker.getByRole('option')).toHaveText(/someone\/else/);
+  await find.fill(org.slice(2));
+  await expect(picker.getByRole('option')).toHaveCount(2);
+  await expect(map).toBeDisabled();
+  await picker
+    .getByRole('option', { name: `${org}/shop` })
+    .getByRole('button')
+    .click();
+  await map.click();
+  await expect(page.getByTestId('toast').filter({ hasText: `Mapped ${org}/shop` })).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(labels(await getActiveElements(page))).toEqual(expect.arrayContaining(['⧉ api', '⧉ web']));
+
+  // After a reload a nested system's panel still knows the account
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect.poll(async () => (await getActiveElements(page)).length).toBeGreaterThan(2);
+  const api = (await getActiveElements(page)).find((e) => e.label === 'api')!;
+  const at = await screenCenterOf(page, api);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByRole('button', { name: 'Browse the code' })).toBeVisible();
 });

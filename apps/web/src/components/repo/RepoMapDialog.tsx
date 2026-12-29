@@ -19,16 +19,13 @@ import {
   snapshotFromGitHub,
   useRepoStore,
 } from '../../repo/repoMap';
-import {
-  apiGetGitHubStatus,
-  apiListGitHubRepos,
-  type GitHubConnection,
-  type GitHubRepo,
-} from '../../services/github';
+import { useGitHubStore } from '../../stores/githubStore';
 import { toast } from '../../stores/toastStore';
 import PullRequestChecks from './PullRequestChecks';
 import InvestigationPanel from './InvestigationPanel';
+import RepoPicker from './RepoPicker';
 import RepoSetPicker from './RepoSetPicker';
+import ConnectGitHub from '../github/ConnectGitHub';
 import type { RepoRef } from '../../services/api';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
@@ -95,8 +92,9 @@ export default function RepoMapDialog() {
   const unreadNote = drift && latest ? describeUnread(latest) : null;
   const applied = useRepoStore((s) => s.applied);
   const [busy, setBusy] = useState(false);
-  const [connections, setConnections] = useState<GitHubConnection[]>([]);
-  const [repos, setRepos] = useState<GitHubRepo[]>([]);
+  const connections = useGitHubStore((s) => s.connections);
+  const [account, setAccount] = useState('');
+  const connection = connections.find((c) => c.id === account) ?? connections[0];
   const [repoChoice, setRepoChoice] = useState('');
   const [ref, setRef] = useState('');
   const [several, setSeveral] = useState(false);
@@ -105,22 +103,7 @@ export default function RepoMapDialog() {
 
   // GitHub, if connected: offer its repositories
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    apiGetGitHubStatus()
-      .then(({ connections }) => {
-        if (cancelled) return;
-        setConnections(connections);
-        if (connections[0]) {
-          return apiListGitHubRepos(connections[0].id).then((r) => {
-            if (!cancelled) setRepos(r.repos ?? []);
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+    if (open) void useGitHubStore.getState().initialize();
   }, [open]);
 
   if (!open) return null;
@@ -150,25 +133,23 @@ export default function RepoMapDialog() {
 
   const generateFromGitHub = () =>
     run(async () => {
-      const repo = repos.find((r) => r.full_name === repoChoice);
-      const conn = connections[0];
-      if (!repo || !conn) return;
-      const [owner, name] = repo.full_name.split('/');
+      if (!repoChoice || !connection) return;
+      const [owner, name] = repoChoice.split('/');
       const {
         snapshot,
         ref: resolved,
         truncated,
-      } = await snapshotFromGitHub(conn.id, owner, name, ref || undefined);
+      } = await snapshotFromGitHub(connection.id, owner, name, ref.trim() || undefined);
       const r = await generateMapFromRepo(snapshot, {
         kind: 'github',
-        label: `${repo.full_name}@${resolved}`,
+        label: `${repoChoice}@${resolved}`,
         owner,
         repo: name,
         ref: resolved,
-        connectionId: conn.id,
+        connectionId: connection.id,
       });
       toast(
-        `Mapped ${repo.full_name}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${truncated ? ' (large repo: partly analysed)' : ''}`,
+        `Mapped ${repoChoice}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${truncated ? ' (large repo: partly analysed)' : ''}`,
         'success',
       );
       warnAboutRules(snapshot);
@@ -177,10 +158,9 @@ export default function RepoMapDialog() {
 
   const generateFromRepos = (picked: RepoRef[], label: string) =>
     run(async () => {
-      const conn = connections[0];
-      if (!conn) return;
+      if (!connection) return;
       try {
-        const r = await generateMapFromRepos(conn.id, picked, label, reading);
+        const r = await generateMapFromRepos(connection.id, picked, label, reading);
         toast(
           `Mapped ${label}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${r.truncated ? ` (${r.truncated} large: partly analysed)` : ''}`,
           'success',
@@ -310,42 +290,62 @@ export default function RepoMapDialog() {
                   </span>
                 )}
               </div>
-              {connections.length === 0 ? (
-                <p className="text-xs text-ui-subtle">
-                  Connect GitHub (header → GitHub) to map a repository there.
-                </p>
+              {connections.length > 1 && (
+                <Select
+                  label="GitHub account"
+                  className="mb-2 w-full"
+                  value={connection.id}
+                  options={connections.map((c) => ({
+                    value: c.id,
+                    label: c.githubUsername,
+                    hint: c.enterpriseUrl ? new URL(c.enterpriseUrl).host : 'github.com',
+                  }))}
+                  onChange={(id) => {
+                    setAccount(id);
+                    setRepoChoice('');
+                  }}
+                />
+              )}
+              {!connection ? (
+                <>
+                  <p className="mb-2 text-xs text-ui-subtle">
+                    Pick from your repositories, or name any public one.
+                  </p>
+                  <ConnectGitHub without="A folder on this computer works without it." />
+                </>
               ) : several ? (
                 <RepoSetPicker
-                  connectionId={connections[0].id}
+                  key={connection.id}
+                  connectionId={connection.id}
                   busy={busy}
                   progress={progress}
                   onMap={(picked, label) => void generateFromRepos(picked, label)}
                 />
               ) : (
-                <div className="flex gap-2">
-                  <Select
-                    label="Repository"
-                    className="min-w-0 flex-1"
+                <div className="space-y-2">
+                  <RepoPicker
+                    key={connection.id}
+                    connectionId={connection.id}
                     value={repoChoice}
-                    placeholder="Choose a repository…"
-                    options={repos.map((r) => ({ value: r.full_name, label: r.full_name }))}
                     onChange={setRepoChoice}
                   />
-                  <input
-                    value={ref}
-                    onChange={(e) => setRef(e.target.value)}
-                    placeholder="branch (default)"
-                    aria-label="Branch"
-                    className="w-32 rounded-md border border-ui-border-strong px-2 py-1.5"
-                  />
-                  <button
-                    type="button"
-                    disabled={!repoChoice || busy}
-                    className="ui-btn ui-btn-primary"
-                    onClick={() => void generateFromGitHub()}
-                  >
-                    Map it
-                  </button>
+                  <div className="flex items-center justify-end gap-2">
+                    <input
+                      value={ref}
+                      onChange={(e) => setRef(e.target.value)}
+                      placeholder="Branch (its default)"
+                      aria-label="Branch"
+                      className="w-44 rounded-md border border-ui-border-strong bg-ui-surface px-2 py-1.5"
+                    />
+                    <button
+                      type="button"
+                      disabled={!repoChoice || busy}
+                      className="ui-btn ui-btn-primary"
+                      onClick={() => void generateFromGitHub()}
+                    >
+                      {busy ? 'Reading…' : 'Map it'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
