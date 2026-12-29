@@ -88,6 +88,8 @@ test.describe('On a phone', () => {
   test('the tools are along the bottom, a finger’s size, clear of all else', async ({ page }) => {
     await mockAuthAndOpenEditor(page);
     const screen = page.viewportSize()!;
+    // (Once it has popped in: it grows to its size)
+    await tools(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const bar = await box(tools(page));
     expect(bar.y + bar.height).toBeGreaterThan(screen.height - 20);
     expect(bar.y + bar.height).toBeLessThanOrEqual(screen.height);
