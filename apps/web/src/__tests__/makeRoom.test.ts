@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MavisElement, TableElement } from '@mavisdraw/types';
-import { withCellSize, tableLayout } from '@mavisdraw/math';
+import { cellKey, changeCells, resizeTracks, withCellSize, tableLayout } from '@mavisdraw/math';
 import { makingRoom } from '../editor/makeRoom';
 import { newNote } from '../editor/notes';
 import { tableOf } from '../editor/cellPaste';
+import { addTrack } from '../editor/tableEdits';
 import { withFittedTables } from '../stores/cellShapes';
 import { useElementsStore } from '../stores/elementsStore';
 
@@ -63,6 +64,82 @@ describe('a table that grows', () => {
     grow(0, 100);
     expect(get('inside').y).toBe(5);
     expect(get('below').y).toBe(height + 300);
+  });
+});
+
+describe('a table changed by hand', () => {
+  const words = (row: number, column: number, text: string) => {
+    const { rows, columns } = tableLayout(table());
+    const change = changeCells(table(), { [cellKey(rows[row].id, columns[column].id)]: { text } });
+    makingRoom('t', () => store().updateElement('t', change as Partial<MavisElement>));
+  };
+  const sizes = () => tableLayout(table()).columns.map((c) => c.size);
+  const row = () => addTrack(table(), 'row', tableLayout(table()).rows.length);
+
+  it('has columns as wide as the words written in them, but for an address', () => {
+    const before = sizes();
+    const { height } = table();
+    words(1, 0, 'in_reply_to_account_id');
+    expect(sizes()[0]).toBeGreaterThan(before[0] + 20);
+    expect(sizes()[1]).toBe(before[1]);
+    expect(table().height).toBe(height);
+    const after = sizes();
+    words(1, 1, 'https://github.com/mastodon/mastodon/blob/main/db/schema.rb');
+    expect(sizes()).toEqual(after);
+    // (One step each)
+    store().undo();
+    store().undo();
+    expect(sizes()).toEqual(before);
+  });
+
+  it('leaves a column someone made narrower alone while other cells are written', () => {
+    words(1, 0, 'in_reply_to_account_id');
+    const { columns } = tableLayout(table());
+    store().updateElement('t', resizeTracks(table(), 'column', [columns[0].id], 60) as object);
+    words(1, 1, 'x');
+    expect(sizes()[0]).toBe(60);
+  });
+
+  it('moves what’s below as rows are added, and back with one undo', () => {
+    const { height } = table();
+    put('below', 10, height + 20);
+    row();
+    const by = table().height - height;
+    expect(by).toBeGreaterThan(20);
+    expect(get('below').y).toBe(height + 20 + by);
+    store().undo();
+    expect([get('below').y, table().height]).toEqual([height + 20, height]);
+  });
+
+  it('makes the frame it’s in larger, and what’s round that moves', () => {
+    const { width, height } = table();
+    const frame = store().createElement(
+      'frame',
+      'root-diagram',
+      -20,
+      -20,
+      width + 40,
+      height + 120,
+    );
+    store().addElement({ ...frame, id: 'frame' } as MavisElement);
+    put('in', 10, height + 20);
+    put('under', 10, height + 130);
+    put('beside', width + 60, 10);
+    for (let i = 0; i < 4; i++) row();
+    const by = table().height - height;
+    expect(get('in').y).toBe(height + 20 + by);
+    const bottom = get('frame').y + get('frame').height;
+    expect(bottom).toBe(get('in').y + get('in').height + 20);
+    expect(get('under').y).toBeGreaterThanOrEqual(bottom + 20);
+    expect(get('beside')).toMatchObject({ x: width + 60, y: 10 });
+    expect(get('frame').width).toBe(width + 40);
+  });
+
+  it('leaves what’s locked where it is', () => {
+    const { height } = table();
+    put('below', 10, height + 20, { isLocked: true });
+    row();
+    expect(get('below').y).toBe(height + 20);
   });
 });
 

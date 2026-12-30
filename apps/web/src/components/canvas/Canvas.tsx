@@ -81,7 +81,7 @@ import {
 } from '../../services/diagramSync';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { useViewportStore } from '../../stores/viewportStore';
-import { sortByStacking, withoutHistory } from '../../stores/elementsStore';
+import { sortByStacking, withoutHistory, type HistoryEntry } from '../../stores/elementsStore';
 import { WheelInterpreter } from './wheel';
 import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
@@ -126,6 +126,7 @@ import { useCellStore, type CellSelection } from '../../stores/cellStore';
 import { isUnnamed } from '../../editor/frameName';
 import { giveLevel } from '../../editor/levels';
 import { flowUnder, insertStep } from '../../editor/flowStep';
+import { keepWordsWhole, makeRoomSince } from '../../editor/makeRoom';
 import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -139,6 +140,10 @@ interface TextEditState {
   nameBefore?: Partial<Named>;
   /** …unless that's just what it was drawn with: a first name is kept, as any words are. */
   unnamed?: boolean;
+  /** On a note Tab brought: with nothing written on it, Escape takes it back to here. */
+  nextNote?: { mark: HistoryEntry | null };
+  /** A cell's table, and the drawing as it was: it widens for words, and makes room as it grows. */
+  inTable?: { id: string; before: ReadonlyMap<string, MavisElement> };
 }
 
 interface CanvasProps {
@@ -383,6 +388,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   /** The text being edited: hidden on the canvas while its editor shows it. */
   const editingIdRef = useRef<string | null>(null);
   editingIdRef.current = textEditState?.elementId ?? null;
+  const editingInTableRef = useRef(textEditState?.inTable);
+  editingInTableRef.current = textEditState?.inTable;
   const interactListRef = useRef<{ key: unknown[]; result: MavisElement[] }>({ key: [], result: [] });
 
   const computeElementList = useCallback((excludeLockedLayers: boolean): MavisElement[] => {
@@ -581,6 +588,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         elementId: element.id,
         isNew,
         isShapeBinding: false,
+        ...(inTable && {
+          inTable: { id: inTable.tableId, before: useElementsStore.getState().elements },
+        }),
       });
     },
     [createBoundText],
@@ -608,7 +618,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       // (A name is never nothing: it's as it was until there's another)
       if (isNameText(el) && !value.text.trim()) return;
       const same = el.text === value.text && JSON.stringify(el.runs) === JSON.stringify(value.runs);
-      if (!same) store.updateElementSilent(id, writtenChange(el, value) as Partial<MavisElement>);
+      if (same) return;
+      store.updateElementSilent(id, writtenChange(el, value) as Partial<MavisElement>);
+      const table = editingInTableRef.current;
+      if (table) keepWordsWhole(table.id, table.before);
     }, 150);
   }, []);
 
@@ -674,6 +687,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         (edited?.type === 'text' ? (edited as TextElement).containerId : null) ??
         textEditState.shapeId;
       if (shapeId && !inTable) renameEverywhere(shapeId);
+    }
+
+    const written = textEditState.inTable;
+    if (written) {
+      commit(() => {
+        keepWordsWhole(written.id, written.before);
+        makeRoomSince(written.id, written.before);
+      });
     }
 
     setTextEditState(null);

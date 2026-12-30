@@ -40,6 +40,7 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { downloadBlob } from '../utils/download';
 import { widthNeeded } from '../utils/tableFit';
 import { pickCell, pickedIn, pickTracks, type PickedCells } from './cells';
+import { makingRoom } from './makeRoom';
 
 /**
  * What people change in a table: rows and columns added, taken away, moved
@@ -48,7 +49,9 @@ import { pickCell, pickedIn, pickTracks, type PickedCells } from './cells';
 
 function change(table: TableElement, by: Partial<TableElement> | null): void {
   if (!by) return;
-  useElementsStore.getState().updateElement(table.id, by as Partial<MavisElement>);
+  makingRoom(table.id, () =>
+    useElementsStore.getState().updateElement(table.id, by as Partial<MavisElement>),
+  );
 }
 
 /** The next cell to write in; after the last one, in a new row. */

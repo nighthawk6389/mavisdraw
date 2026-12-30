@@ -24,6 +24,7 @@ import {
   reglueArrowEndpoints,
 } from '../../stores/elementBindings';
 import { isDotAnchor, outlineSpot } from '../../stores/shapeOutline';
+import { useStylePrefs } from '../../stores/stylePrefsStore';
 import {
   besideEachOther,
   followedBinding,
@@ -236,6 +237,23 @@ const straightOnly = ({ routingMode, points }: LinearElement) =>
   routingMode === 'straight' && points.length === 2;
 
 /**
+ * From a row of one table to another table, by someone who never picked how
+ * connectors run: it goes out of the row and into the other squarely, as in
+ * any database diagram. (Straight, it would cut across rows or run along an
+ * edge.)
+ */
+function joinsTables(
+  from: ConnectorBinding,
+  to: ConnectorBinding,
+  elements: ReadonlyMap<string, MavisElement>,
+): boolean {
+  if (!from.track && !to.track) return false;
+  if (useStylePrefs.getState().prefs.routingMode) return false;
+  const [a, b] = [elements.get(from.elementId), elements.get(to.elementId)];
+  return a !== b && isTable(a) && isTable(b);
+}
+
+/**
  * A connector as it will be once let go: attached to `start` and `end`, its
  * ends on their outlines. What's drawn while dragging is what's kept, so
  * nothing jumps on release. Its own points are where the pointer has them;
@@ -298,6 +316,9 @@ export function settledConnector(
     if (straightOnly(linear) && acrossOwnTables(next, from, to, spots)) {
       next.set(linear.id, { ...loose, routingMode: 'elbow' });
     }
+  }
+  if (from && to && straightOnly(linear) && joinsTables(from, to, next)) {
+    next.set(linear.id, { ...loose, routingMode: 'elbow' });
   }
   if (to) attachEnd(next, linear.id, 'end', to);
   if (from) attachEnd(next, linear.id, 'start', from);

@@ -24,6 +24,7 @@ import {
 } from '../components/canvas/HitTesting';
 import { tableOf } from '../editor/cellPaste';
 import { useElementsStore } from '../stores/elementsStore';
+import { useStylePrefs } from '../stores/stylePrefsStore';
 import { diffDiagrams } from '../versions/diff';
 
 /** Connectors at a table's rows and columns, which they follow. */
@@ -203,12 +204,16 @@ describe('a connector between rows of two tables', () => {
     return { x: el.x + el.width * across, y: el.y + rows[i].start + rows[i].size / 2 };
   };
   /** Drawn from a spot of one to a spot of the other, `across` 0–1 (0 and 1: on its side). */
-  const join = (from: [string, number, number], to: [string, number, number]) => {
+  const join = (
+    from: [string, number, number],
+    to: [string, number, number],
+    routingMode: LinearElement['routingMode'] = 'elbow',
+  ) => {
     const [p, q] = [at(...from), at(...to)];
     const made = store().createElement('arrow', 'root-diagram', p.x, p.y, 1, 1) as LinearElement;
     const draft = {
       ...made,
-      routingMode: 'elbow',
+      routingMode,
       points: [[0, 0], [q.x - p.x, q.y - p.y]], // prettier-ignore
     } as LinearElement;
     const [start, end] = [p, q].map((spot) => endTargetAt(spot, live(), new Set(), 1));
@@ -238,6 +243,14 @@ describe('a connector between rows of two tables', () => {
     expect(sidesOf(id)).toEqual(['right', 'left']);
     store().updateElement('u', { x: 20, y: 500 });
     expect(new Set(sidesOf(id)).size).toBe(1);
+  });
+
+  it('goes round corners, unless someone picked how connectors run', () => {
+    other(20, 500);
+    expect(connector(join(['t', 2, 0], ['u', 1, 0], 'straight')).routingMode).toBe('elbow');
+    useStylePrefs.getState().remember({ routingMode: 'straight' });
+    expect(connector(join(['t', 2, 0], ['u', 1, 0], 'straight')).routingMode).toBe('straight');
+    useStylePrefs.getState().reset();
   });
 
   it('stays on the sides it’s put on', () => {

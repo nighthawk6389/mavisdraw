@@ -30,7 +30,7 @@ import {
   roomBesideIcon,
   wordsBox,
 } from '@mavisdraw/export/library';
-import { wrappedTextSize } from '../utils/textLayout';
+import { widestWord, wordRoom, wrappedTextSize } from '../utils/textLayout';
 import { besideEachOther, followTracks, inMiddle } from './trackBindings';
 import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from './shapeOutline';
 
@@ -128,20 +128,6 @@ function iconReach(
   const clear =
     words.x + words.width <= icon.x - ICON_GAP || words.x >= icon.x + icon.size + ICON_GAP;
   return clear ? 0 : Math.max(0, shape.y + icon.y + icon.size + ICON_GAP - box.y);
-}
-
-/** How wide a label's longest word is. */
-function widestWord(label: LabelLayout): number {
-  // Each word on a line of its own
-  const apart = (text: string) => text.replace(/\s/g, '\n');
-  return wrappedTextSize(
-    apart(label.text),
-    Infinity,
-    label.fontSize,
-    label.fontFamily,
-    label.lineHeight,
-    label.runs?.map((r) => ({ ...r, text: apart(r.text) })),
-  ).width;
 }
 
 /**
@@ -270,9 +256,6 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
   return Math.max(container.height, Math.ceil(needed));
 }
 
-/** A word longer than this is broken over lines rather than making its shape wider. */
-const LONG_WORD = 240;
-
 /**
  * The size a shape grows to so its label fits inside: a box grows taller, and
  * wider only for a word that would be broken ("AdmissionRevie/w");
@@ -289,10 +272,8 @@ export function sizeToFitLabel(
     const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
     return size.height + reach;
   };
-  // Its words whole, too (but for one that goes on and on, an address say:
-  // that's broken anyway)
-  const widest = widestWord(label);
-  const word = widest > LONG_WORD ? 0 : widest;
+  // Its words whole, too
+  const word = wordRoom(label);
   if (labelShare(shape.type) === 1) {
     // (On a sticky note they get smaller instead)
     const lacks = isNote(shape) ? 0 : word - boundTextBox(shape).width;

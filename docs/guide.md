@@ -150,6 +150,9 @@ or after them to add more; right-click has the rest, titles along the top or dow
 A cell has its own colour, alignment and text formatting; a table can be striped, compact (for the
 columns of a database, say), and have only some of its lines. Right-click a column to sort by it (numbers by size, dates by time; titles stay on top), or
 press `Mod+D` to copy the picked rows, or fill the picked cells from the first.
+As you write, columns widen to keep each word whole, and a table that grows moves what it would cover; a
+frame it's in grows with it. Connectors between the rows of two tables run square, as in a database diagram.
+
 Copy cells from Excel or Google Sheets, colours and all, and paste them into a table, or onto the canvas
 for a new one; or drop a CSV file there, and save a table as one from its menu. Two people can fill in
 one table at once, each seeing which cells the other is in; a comment on a cell stays with it.
@@ -216,7 +219,7 @@ and a README image that stays current, with a dark-theme variant. See [embeds.md
 | `Mod+A` / `Escape` | Select all / deselect |
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
 | `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
-| `Tab` while writing on a sticky note | Another note beside it |
+| `Tab` while writing on a sticky note | Another note beside it, in rows inside a frame |
 | `Tab` / `Enter` in a table's cell | The next cell / the one below; past the last one, a new row (`Shift+Enter`: a new line in the cell) |
 | `Mod+D` with a table's rows, columns or cells picked | Copy the rows or columns beside themselves; fill the cells from the first |
 | `Mod+B` `Mod+I` `Mod+U` | Bold, italic, underline: while writing, or the selection's text (colours and marker pens are in the bar above it) |

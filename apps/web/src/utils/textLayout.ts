@@ -71,6 +71,35 @@ export function wrappedTextSize(
   return { width: linesWidth(lines), height: lines.length * fontSize * lineHeight };
 }
 
+/** What of a text decides how wide its words are. */
+type Words = Pick<TextElement, 'text' | 'runs' | 'fontSize' | 'fontFamily' | 'lineHeight'>;
+
+/** How wide a text's longest word is. */
+export function widestWord(label: Words): number {
+  // Each word on a line of its own
+  const apart = (text: string) => text.replace(/\s/g, '\n');
+  return wrappedTextSize(
+    apart(label.text),
+    Infinity,
+    label.fontSize,
+    label.fontFamily,
+    label.lineHeight,
+    label.runs?.map((r) => ({ ...r, text: apart(r.text) })),
+  ).width;
+}
+
+/** A word longer than this is broken over lines rather than making what it's in wider. */
+const LONG_WORD = 240;
+
+/**
+ * How wide a text's box has to be to keep its words whole, but for one that
+ * goes on and on (an address, say): that's broken anyway.
+ */
+export function wordRoom(label: Words): number {
+  const widest = widestWord(label);
+  return widest > LONG_WORD ? 0 : widest;
+}
+
 /** Linked words as drawn on one line, in canvas units from the top left of the text's box. */
 export interface LinkedWords {
   link: string;

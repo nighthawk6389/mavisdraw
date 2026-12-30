@@ -22,6 +22,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { fitTable, widthNeeded } from '../utils/tableFit';
 import type { PastedCell } from './cellClipboard';
 import { pickCell, type PickedCells } from './cells';
+import { makingRoom } from './makeRoom';
 import { canAddTrack, isTitle } from './tableEdits';
 
 /** Cells from elsewhere (cellClipboard.ts reads them): into a table, or as a new one. */
@@ -102,7 +103,9 @@ function boldTitles(table: TableElement): TableElement {
 }
 
 function change(table: TableElement, by: Partial<TableElement>): void {
-  useElementsStore.getState().updateElement(table.id, by as Partial<MavisElement>);
+  makingRoom(table.id, () =>
+    useElementsStore.getState().updateElement(table.id, by as Partial<MavisElement>),
+  );
 }
 
 /**

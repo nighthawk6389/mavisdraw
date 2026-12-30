@@ -94,6 +94,54 @@ test.describe('Tables', () => {
     await mockAuthAndOpenEditor(page);
   });
 
+  test('it makes room as it’s written in: whole words, and nothing covered', async ({ page }) => {
+    await filled(page);
+    const before = await table(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    // A box close below it, and one on its right
+    for (const [key, x, y] of [
+      ['r', before.x + 20, before.y + before.height + 30],
+      ['e', before.x + before.width + 30, before.y + 10],
+    ] as const) {
+      await page.keyboard.press(key);
+      await drag(page, await at(page, x, y), await at(page, x + 80, y + 50));
+      await page.keyboard.press('Escape');
+    }
+    const box = async (type: string) => {
+      const all = await page.evaluate(() =>
+        (
+          window as unknown as { __MAVISDRAW__: { getActiveElements: () => Table[] } }
+        ).__MAVISDRAW__.getActiveElements(),
+      );
+      return all.find((el) => el.type === type)!;
+    };
+    const [below, beside] = [await box('rectangle'), await box('ellipse')];
+
+    // The last cell: a long name, then on from it with Tab, twice
+    await page.mouse.dblclick(...(await middle(page, 2, 2)));
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('in_reply_to_account_id');
+    for (const text of ['Sam', 'Billing', 'Wed', 'Kim']) {
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(text);
+    }
+    await page.keyboard.press('Escape');
+
+    const after = await table(page);
+    expect(inOrder(after.rows)).toHaveLength(5);
+    // Its rows are one line high: no name was broken in two
+    const [first, , third] = inOrder(after.rows);
+    expect(third.size).toBe(first.size);
+    const wider = after.width - before.width;
+    expect(wider).toBeGreaterThan(20);
+    expect((await box('ellipse')).x).toBeCloseTo(beside.x + wider, 0);
+    const moved = await box('rectangle');
+    expect(moved.x).toBe(below.x);
+    expect(moved.y).toBeGreaterThanOrEqual(after.y + after.height + 10);
+  });
+
   test('drawn with a click, filled in from the first cell with Tab', async ({ page }) => {
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     await page.mouse.click(...(await at(page, 520, 320)));

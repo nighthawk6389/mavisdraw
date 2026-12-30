@@ -1,9 +1,10 @@
-import type { MavisElement, TableCell, TableElement } from '@mavisdraw/types';
+import type { MavisElement, TableCell, TableElement, TextRun } from '@mavisdraw/types';
 import {
   cellKey,
   cellSpace,
   cellText,
   heldAt,
+  isCovered,
   isTable,
   mergedCells,
   scaleTable,
@@ -12,7 +13,7 @@ import {
   tableLayout,
   type CellRef,
 } from '@mavisdraw/math';
-import { wrappedTextHeight, wrappedTextSize } from './textLayout';
+import { wordRoom, wrappedTextHeight, wrappedTextSize } from './textLayout';
 
 /** Tables on this screen: rows as high as their words. */
 
@@ -69,6 +70,33 @@ function widened(table: TableElement, room: CellRoom): TableElement {
     }
   }
   return columns === table.columns ? table : { ...table, columns };
+}
+
+const sameRuns = (a?: readonly TextRun[], b?: readonly TextRun[]): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The table with columns wide enough for each word written since it was as in
+ * `was`: "in_reply_to_id" is not broken in two. (Made narrower by hand after
+ * that, they stay as they are.)
+ */
+export function wordsWhole(was: TableElement, table: TableElement): TableElement {
+  const { fontSize, fontFamily, compact } = table;
+  const all = fontSize !== was.fontSize || fontFamily !== was.fontFamily || compact !== was.compact;
+  if (!all && table.cells === was.cells) return table;
+  const room = new Map<string, { width: number; height: number }>();
+  for (const [key, now] of Object.entries(table.cells)) {
+    const before = was.cells?.[key];
+    const same = before?.text === now.text && sameRuns(before?.runs, now.runs);
+    if (!now.text || (same && !all)) continue;
+    const [row, column] = key.split(':');
+    const text = isCovered(table, row, column) ? null : cellText(table, { row, column });
+    if (!text) continue;
+    // (A little more than measured, so rounding never breaks one)
+    const width = Math.ceil(wordRoom(text)) + 1 + 2 * cellSpace(table).padX;
+    room.set(key, { width, height: 0 });
+  }
+  return widened(table, room);
 }
 
 /** The table with every row as high as what's in it needs, and no higher than it was set to. */

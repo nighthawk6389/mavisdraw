@@ -27,6 +27,7 @@ import { wrappedTextHeight, wrappedTextSize } from '../utils/textLayout';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 import { isLockedIn } from './styleChanges';
 import { pickedIn, tableTexts } from './cells';
+import { makingRoom } from './makeRoom';
 
 /** A change to one element, for `updateElementsSilent`. */
 interface Update {
@@ -175,7 +176,13 @@ function reformat(texts: TextElement[], change: (t: TextElement) => FormattedTex
 function refit(changes: { el: TextElement; change: Partial<TextElement> }[], undoKey?: string) {
   const store = useElementsStore.getState();
   store.pushHistory(undoKey);
-  store.updateElementsSilent(changes.flatMap(({ el, change }) => fittedText(el, change)));
+  // (Several tables' cells: each table settles once they're all written)
+  const tables = new Set(changes.map(({ el }) => parseCellTextId(el.id)?.tableId));
+  const write = [...tables].reduce(
+    (inner, id) => (id ? () => makingRoom(id, inner) : inner),
+    () => store.updateElementsSilent(changes.flatMap(({ el, change }) => fittedText(el, change))),
+  );
+  write();
 }
 
 /** Bold, italic… on, or off when all of it already is. */
