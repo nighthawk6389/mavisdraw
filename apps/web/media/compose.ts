@@ -25,7 +25,7 @@ const ORIGIN = 'http://media.test';
 const HANDS = 3;
 
 const SCENES = [
-  { dir: 'dive', caption: 'Open a box to see inside.' },
+  { dir: 'dive', caption: 'Open any box to see what’s inside.' },
   { dir: 'repo', caption: 'Start from the code you have.' },
   { dir: 'pr', caption: 'Each pull request suggests its own map update.' },
   { dir: 'together', caption: 'Work on it together.' },
@@ -162,7 +162,7 @@ function brushes() {
     ctx.roundRect(0, 0, canvas.width, canvas.height, 32);
     ctx.fillStyle = FIELD;
     ctx.fill();
-    words(ctx, 'Open the box.', at.x - 6, 176, 136);
+    words(ctx, 'Dive in.', at.x - 6, 176, 136);
     words(ctx, 'MavisDraw', at.x + at.w, 172, 44, 'right');
     mark(ctx, at.x + at.w - ctx.measureText('MavisDraw').width - 66, 134, 40);
     layer(ctx, at, 2, 17, SHEETS[1]);
@@ -190,7 +190,7 @@ function brushes() {
     if (n < TITLE) {
       const up = ease((n - (TITLE - RISE)) / RISE);
       ctx.globalAlpha = ease(n / 14) * (1 - ease((n - (TITLE - RISE)) / (RISE * 0.6)));
-      words(ctx, 'Open the box.', canvas.width / 2, 590 - 40 * up, 190, 'center');
+      words(ctx, 'Dive in.', canvas.width / 2, 590 - 40 * up, 190, 'center');
       ctx.globalAlpha = 1;
       caption(scenes[0].caption, (n - (TITLE - 12)) / 12);
       if (up > 0) {

@@ -2,7 +2,7 @@
   <a href="docs/film.md">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/hero-still.webp">
-      <img src="docs/media/hero.webp" width="100%" alt="Open the box. MavisDraw showing a ferry company’s ticket system: the pointer opens the Bookings box, then the Booking API inside it, and goes back up to the whole.">
+      <img src="docs/media/hero.webp" width="100%" alt="Dive in. MavisDraw showing a ferry company’s ticket system: the pointer opens the Bookings box, then the Booking API inside it, and goes back up to the whole.">
     </picture>
   </a>
 </p>
