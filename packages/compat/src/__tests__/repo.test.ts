@@ -186,6 +186,28 @@ describe('drift', () => {
     ]);
     expect(diffModels(before, before)).toEqual([]);
   });
+
+  it('says what a new component works with, not only that it’s there', () => {
+    const files: Record<string, string> = {
+      'package.json': JSON.stringify({ name: 'shop', workspaces: ['apps/*'] }),
+      'apps/api/package.json': JSON.stringify({ name: 'api', scripts: { start: 'node .' } }),
+    };
+    const model = (all: Record<string, string>) =>
+      analyzeRepo({ name: 'shop', files: Object.keys(all), read: (p) => all[p] });
+    const after = model({
+      ...files,
+      'apps/refunds/package.json': JSON.stringify({
+        name: 'refunds',
+        scripts: { start: 'node .' },
+        dependencies: { api: 'workspace:*', pg: '^8' },
+      }),
+    });
+    expect(diffModels(model(files), after).map(describeDrift)).toEqual([
+      'New app in the code: refunds (apps/refunds)',
+      'refunds now depends on api',
+      'refunds now reads and writes PostgreSQL',
+    ]);
+  });
 });
 
 describe('docker-compose parsing', () => {

@@ -375,6 +375,75 @@ services:
     );
   });
 
+  it('a new service is proposed with what it works with', () => {
+    const service = (name: string, env: string) => `
+  ${name}:
+    build: ./services/${name}
+    environment:
+      KAFKA_BROKERS: kafka:9092
+${env}`;
+    const compose = (...services: string[]) => `services:${services.join('')}
+  kafka:
+    image: bitnami/kafka:3.7
+`;
+    const start = { scripts: { start: 'node .' } };
+    const orders = service('orders', '      ORDERS_PRODUCER_TOPIC: order-placed');
+    const before = new Map([
+      ['docker-compose.yml', compose(orders)],
+      ['services/orders/package.json', pkg({ name: 'orders', ...start })],
+    ]);
+    const refunds = service(
+      'refunds',
+      `      ORDERS_CONSUMER_TOPIC: order-placed
+      REFUNDS_PRODUCER_TOPIC: refund-paid
+      ORDERS_URL: http://orders:8080`,
+    );
+    const prChanges: PrFileChange[] = [
+      { filename: 'docker-compose.yml', status: 'modified' },
+      { filename: 'services/refunds/package.json', status: 'added' },
+    ];
+    const result = impactOnProject({
+      project: { id: 'p1', name: 'Shop Map' },
+      scene: {
+        rootDiagramId: 'root',
+        diagrams: [diagram('root', 'Shop'), diagram('orders-d', 'orders', 'root')],
+        elements: [
+          portal('orders', 'orders', 'orders-d', 'services/orders'),
+          ...box('topic', 'order-placed (Kafka topic)'),
+          arrow('t1', 'orders', 'topic'),
+        ] as MavisElement[],
+      },
+      changes: prChanges,
+      drift: architectureDrift({
+        repoName: 'shop',
+        baseFiles: Array.from(before.keys()),
+        changes: prChanges,
+        base: before,
+        head: new Map([
+          ['docker-compose.yml', compose(orders, refunds)],
+          ['services/refunds/package.json', pkg({ name: 'refunds', ...start })],
+        ]),
+      }),
+      source: prSource(pr),
+    });
+    expect(result.changes.map((c) => [c.text, c.onMap])).toEqual([
+      ['New app in the code: refunds (services/refunds)', false],
+      ['refunds now calls orders', false],
+      ['refunds now consumes order-placed (Kafka topic)', false],
+      ['refunds now publishes to refund-paid (Kafka topic)', false],
+    ]);
+    const built = result.proposal!.built;
+    expect(built.changes.map((c) => c.action === 'add' && c.label)).toEqual([
+      'refunds',
+      'refund-paid (Kafka topic)',
+    ]);
+    expect(built.connections.map((c) => [c.fromLabel, c.toLabel, c.label])).toEqual([
+      ['refunds', 'orders', 'calls'],
+      ['order-placed (Kafka topic)', 'refunds', 'consumed by'],
+      ['refunds', 'refund-paid (Kafka topic)', 'publishes'],
+    ]);
+  });
+
   it('a queue added for what couldn’t be handled is proposed as a dead-letter queue', () => {
     const compose = (env: string) => `
 services:

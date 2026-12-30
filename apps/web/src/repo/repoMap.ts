@@ -7,6 +7,7 @@ import {
   repoToGraph,
   resourceLabel,
   linkDrawing,
+  dependencyLabel,
   stitchRepos,
   repoSetToGraph,
   repoShortName,
@@ -476,9 +477,7 @@ function connectAcrossRepos(
   toComponent: RepoComponent,
   to: PortalElement,
 ): string | null {
-  const label = fromComponent.links?.some((l) => l.to === toComponent.id && l.how === 'calls')
-    ? 'calls'
-    : 'uses';
+  const label = dependencyLabel(fromComponent, toComponent);
   const name =
     toComponent.name.toLowerCase() === repoShortName(toComponent.repo!).toLowerCase()
       ? toComponent.name
@@ -688,6 +687,7 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
       const from = portalOf(change.from);
       const to = portalOf(change.to);
       if (!from || !to) return `Add ${!from ? change.from.name : change.to.name} to the map first`;
+      const how = dependencyLabel(change.from, change.to);
       if (change.from.repo && change.to.repo && change.from.repo !== change.to.repo) {
         return connectAcrossRepos(from, change.from, change.to, to);
       }
@@ -700,24 +700,24 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
         if (!holder || holder.diagramId !== from.diagramId) {
           return `${change.from.name} and ${change.to.name} are on different levels`;
         }
-        if (!arrowBetween(from.id, holder.id)) connect(from, holder, 'uses');
+        if (!arrowBetween(from.id, holder.id)) connect(from, holder, how);
         return null;
       }
-      if (!arrowBetween(from.id, to.id)) connect(from, to, 'uses');
+      if (!arrowBetween(from.id, to.id)) connect(from, to, how);
       // On each one's own level too: what it uses, and who uses it
       const fromSelf = selfOnLevel(from);
       if (fromSelf) {
         const other =
           standInOn(fromSelf.diagramId, componentOf(to)) ??
           addComponentStandIn(fromSelf, nameOf(to), componentOf(to));
-        if (!arrowBetween(fromSelf.id, other.id)) connect(fromSelf, other, 'uses');
+        if (!arrowBetween(fromSelf.id, other.id)) connect(fromSelf, other, how);
       }
       const toSelf = selfOnLevel(to);
       if (toSelf) {
         const user =
           standInOn(toSelf.diagramId, componentOf(from)) ??
           addComponentStandIn(toSelf, nameOf(from), componentOf(from));
-        if (!arrowBetween(user.id, toSelf.id)) connect(user, toSelf, 'uses');
+        if (!arrowBetween(user.id, toSelf.id)) connect(user, toSelf, how);
       }
       return null;
     }

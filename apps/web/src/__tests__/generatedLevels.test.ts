@@ -204,6 +204,32 @@ describe('a drift fix keeps a component’s own level in step', () => {
     expect(connected(api, top)).toBe(true);
   });
 
+  it('a new app: drawn with what it works with, a change at a time', async () => {
+    const { api } = await setUp();
+    const drift = diffModels(
+      model(SHOP),
+      model({
+        ...SHOP,
+        'apps/refunds/package.json': JSON.stringify({
+          name: '@shop/refunds',
+          scripts: { start: 'node .' },
+          dependencies: { '@shop/api': 'workspace:*', ioredis: '^5' },
+        }),
+      }),
+    );
+    expect(drift.map((d) => d.kind)).toEqual([
+      'component-added',
+      'dependency-added',
+      'resource-added',
+    ]);
+    for (const change of drift) expect(await applyDrift(change)).toBeNull();
+    const refunds = live().find(
+      (e): e is PortalElement => e.type === 'portal' && (e as PortalElement).label === 'refunds',
+    )!;
+    expect(connected(refunds, api)).toBe(true);
+    expect(connected(refunds, shapeNamed(ROOT, 'Redis')!)).toBe(true);
+  });
+
   it('a dependency dropped: gone from both components’ levels, stand-ins too', async () => {
     const { level } = await setUp();
     const core = live().find(

@@ -44,6 +44,7 @@ export {
   resourceKey,
   resourceLabel,
   linkDrawing,
+  dependencyLabel,
   repoSetToGraph,
   repoKey,
   SHARED_GROUP,

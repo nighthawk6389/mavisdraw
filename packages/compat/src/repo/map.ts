@@ -63,6 +63,11 @@ export function linkDrawing(
   return { label: LABEL[how], fromResource: how === 'consumes', dotted: r.kind === 'external' };
 }
 
+/** What an arrow from one component to another it depends on says: "calls" over the network. */
+export function dependencyLabel(from: RepoComponent, to: RepoComponent): string {
+  return from.links?.some((l) => l.how === 'calls' && l.to === to.id) ? 'calls' : 'uses';
+}
+
 /** A component's links; for models made before links existed, from what it uses. */
 function linksOf(c: RepoComponent, resources: Map<string, RepoResource>): RepoLink[] {
   if (c.links) return c.links;
@@ -442,11 +447,6 @@ export type DriftChange =
   | { kind: 'resource-added'; from: RepoComponent; resource: RepoResource }
   | { kind: 'resource-removed'; from: RepoComponent; resource: RepoResource };
 
-/**
- * What changed in the code since the map was generated from it: components
- * that appeared or disappeared, and dependencies (between components, or on
- * datastores/services) that were added or dropped.
- */
 /** Is `on` the technology `id` is? (In a map of several repositories, it's the repository's own.) */
 const isOn = (on: string | undefined, id: string) => !!on && (on === id || id.endsWith(`:${on}`));
 
@@ -456,6 +456,12 @@ function onlyInCode(c: RepoComponent, resource: string): boolean {
   return evidence.length > 0 && evidence.every((e) => isServiceSource(e.split(': ')[0]));
 }
 
+/**
+ * What changed in the code since the map was generated from it: components
+ * that appeared (first, with what they use after them) or disappeared, and
+ * dependencies (between components, or on datastores/services) that were
+ * added or dropped.
+ */
 export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
   const changes: DriftChange[] = [];
   const oldC = new Map(before.components.map((c) => [c.id, c]));
@@ -475,8 +481,8 @@ export function diffModels(before: RepoModel, after: RepoModel): DriftChange[] {
       changes.push({ kind: 'component-removed', component: c });
 
   for (const c of after.components) {
-    const prev = oldC.get(c.id);
-    if (!prev) continue;
+    // All a new component uses is new with it
+    const prev = oldC.get(c.id) ?? { ...c, dependsOn: [], uses: [], links: [] };
     for (const d of c.dependsOn) {
       if (!prev.dependsOn.includes(d) && newC.has(d))
         changes.push({ kind: 'dependency-added', from: c, to: newC.get(d)! });

@@ -13,6 +13,7 @@ import {
   sourcesToRead,
   rulesProblems,
   linkDrawing,
+  dependencyLabel,
   resourceLabel,
   type DriftChange,
   type RepoResource,
@@ -364,6 +365,12 @@ export function impactOnProject(input: {
       components.find((c) => c.diagramId === level && key(c.label) === label) ?? byLabel.get(label)
     );
   };
+  /** What it's called on the level: as it's drawn there, or as this proposal adds it. */
+  const nameOnLevel = (c: Parameters<typeof find>[0]) => {
+    const drawn = find(c);
+    if (drawn) return onLevel(drawn) ? drawn.label : null;
+    return adding.has(key(c.name)) ? c.name : null;
+  };
   const linked = (a: ComponentInfo, b: ComponentInfo) => connected(a, b) || connected(b, a);
 
   const changes = input.drift.map((d) => {
@@ -390,18 +397,20 @@ export function impactOnProject(input: {
         const from = find(d.from);
         const to = find(d.to);
         const onMap = !!from && !!to && connected(from, to);
-        if (!onMap && onLevel(from) && (onLevel(to) || adding.has(key(d.to.name)))) {
-          connect(from!.label, to?.label ?? d.to.name);
-        } else if (!onMap && onLevel(from) && recordable(to)) {
-          connect(from!.label, componentOf.get(to!.elementId)!);
-        }
+        const source = nameOnLevel(d.from);
+        const target =
+          nameOnLevel(d.to) ?? (recordable(to) ? componentOf.get(to!.elementId)! : null);
+        // "calls" is worth saying; that one uses the other, the arrow says itself
+        const how = dependencyLabel(d.from, d.to);
+        if (!onMap && source && target) connect(source, target, how === 'uses' ? undefined : how);
         return { text, removal, onMap };
       }
       case 'resource-added': {
         const from = find(d.from);
         const resource = resourceOnMap(d.resource);
         const onMap = !!from && !!resource && linked(from, resource);
-        if (!onMap && onLevel(from)) {
+        const source = nameOnLevel(d.from);
+        if (!onMap && source) {
           const name = resourceLabel(d.resource);
           if (!resource) {
             add(
@@ -422,8 +431,8 @@ export function impactOnProject(input: {
               : recordable(resource)
                 ? componentOf.get(resource.elementId)!
                 : null;
-          if (target && how.fromResource) connect(target, from!.label, how.label);
-          else if (target) connect(from!.label, target, how.label);
+          if (target && how.fromResource) connect(target, source, how.label);
+          else if (target) connect(source, target, how.label);
         }
         return { text, removal, onMap };
       }

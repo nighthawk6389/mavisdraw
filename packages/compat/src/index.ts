@@ -34,6 +34,7 @@ export {
   resourceKey,
   resourceLabel,
   linkDrawing,
+  dependencyLabel,
   addTechnologiesToYaml,
   ruleId,
   RULES_FILE,
