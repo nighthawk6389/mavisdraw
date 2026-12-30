@@ -234,6 +234,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   // Details come once a shape has its name, and leave the canvas clear while
   // the next one is drawn
   const naming = useSelectionStore((s) => s.naming);
+  const isNew = useSelectionStore((s) => s.made !== null);
   const drawing = useToolStore((s) => s.activeTool !== 'select' && s.activeTool !== 'hand');
   const compact = useCompact();
   const showPortalProperties = useElementsStore((s) =>
@@ -327,11 +328,15 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
               )}
               {/* The component the selected shape shows: under its style,
                   or on its own when there's no style panel (viewers) */}
-              {settledSingleId && !naming && !drawing && !(canEditProject && showStylePanel) && (
-                <Suspense fallback={null}>
-                  <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
-                </Suspense>
-              )}
+              {settledSingleId &&
+                !naming &&
+                !isNew &&
+                !drawing &&
+                !(canEditProject && showStylePanel) && (
+                  <Suspense fallback={null}>
+                    <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
+                  </Suspense>
+                )}
               {canEditProject && (
                 <StylePanel
                   details={

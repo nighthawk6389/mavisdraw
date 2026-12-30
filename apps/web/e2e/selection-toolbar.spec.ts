@@ -260,16 +260,18 @@ test.describe('The toolbar by the selection', () => {
       .toBe(true);
   });
 
-  test('a new shape’s details wait for its name, and make way for the next one', async ({
+  test('a new shape’s details wait until it’s clicked, and make way for the next one', async ({
     page,
   }) => {
     const panel = page.getByTestId('component-panel');
     await draw(page, 'r', [400, 160], [560, 230]);
     await page.keyboard.type('Payments');
+    await page.keyboard.press('Escape');
     // (Long enough for the words to reach the drawing, and the panel to come)
     await page.waitForTimeout(700);
     await expect(panel).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    const b = (await canvas(page).boundingBox())!;
+    await page.mouse.click(b.x + 420, b.y + 170);
     await expect(panel).toBeVisible();
     // A drawing tool in hand: the canvas is clear, up to its right edge
     await page.keyboard.press('n');

@@ -168,6 +168,10 @@ export interface InteractionCallbacks {
 
   // Selection
   select: (id: string) => void;
+  /** Select what was only just made: its details wait until it's clicked. */
+  selectMade?: (id: string) => void;
+  /** A click on what was already all that's selected. */
+  clickedSelected?: () => void;
   selectMultiple: (ids: string[]) => void;
   addToSelection: (id: string) => void;
   clearSelection: () => void;
@@ -1701,6 +1705,8 @@ export class InteractionManager {
           } else if (this.pressedCell) {
             const table = this.openTable();
             if (table) this.callbacks.pickCells?.(table, this.pressedCell, this.pressedCell);
+          } else {
+            this.callbacks.clickedSelected?.();
           }
         }
         this.pressedCell = null;
@@ -2620,7 +2626,7 @@ export class InteractionManager {
   }
 
   private finishCreation(element: MavisElement, keepTool = false): void {
-    this.callbacks.select(element.id);
+    (this.callbacks.selectMade ?? this.callbacks.select)(element.id);
     if (element.type === 'portal' && this.callbacks.onPortalCreated) {
       this.callbacks.onPortalCreated(element);
     }

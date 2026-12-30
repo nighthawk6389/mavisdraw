@@ -14,7 +14,7 @@ import { InteractionManager } from './InteractionManager';
 import { useElementsStore } from '../../stores/elementsStore';
 import { renameEverywhere } from '../../services/modelSync';
 import { useToolStore } from '../../stores/toolStore';
-import { useSelectionStore } from '../../stores/selectionStore';
+import { pressCanvas, useSelectionStore } from '../../stores/selectionStore';
 import { contentBounds, getVisualBounds, unionVisualBounds } from './HitTesting';
 import { shiftToKeepInView, wasAllInView } from './keepInView';
 import {
@@ -1230,8 +1230,18 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       lastPointerScreenRef.current = null;
     };
     container.addEventListener('pointerleave', pointerLeft);
+    const pressed = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.tagName === 'CANVAS') pressCanvas(true);
+    };
+    const released = () => pressCanvas(false);
+    const releases = ['pointerup', 'pointercancel', 'blur'] as const;
+    container.addEventListener('pointerdown', pressed);
+    for (const type of releases) window.addEventListener(type, released);
 
     return () => {
+      container.removeEventListener('pointerdown', pressed);
+      for (const type of releases) window.removeEventListener(type, released);
+      released();
       container.removeEventListener('pointerleave', pointerLeft);
       for (const type of inputEvents) container.removeEventListener(type, wake);
       window.removeEventListener('keydown', wake);
@@ -1283,6 +1293,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         getSelectedIds: () => useSelectionStore.getState().selectedIds,
         getViewport: () => renderer.getViewport(),
         select,
+        selectMade: (id) => useSelectionStore.getState().selectMade(id),
+        clickedSelected: () => useSelectionStore.getState().clickedMade(),
         selectMultiple,
         addToSelection,
         clearSelection,
@@ -1512,7 +1524,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   useEffect(
     () =>
       useSelectionStore.subscribe((s, prev) => {
-        if (s.settledSelectedIds === prev.settledSelectedIds) return;
+        // (It may come after the selection: once a shape is named, or clicked)
+        const comes =
+          s.settledSelectedIds !== prev.settledSelectedIds ||
+          (s.settledSelectedIds === s.selectedIds &&
+            ((prev.made !== null && s.made === null) || (prev.naming && !s.naming)));
+        if (!comes) return;
         const renderer = rendererRef.current;
         const container = containerRef.current;
         if (!renderer || !container || interactionRef.current?.isGestureActive()) return;
@@ -2574,6 +2591,7 @@ function inspectorInset(): number {
   const el = useElementsStore.getState().elements.get(id);
   if (!el || el.type === 'arrow' || el.type === 'line' || el.type === 'text') return 0;
   if (isNote(el)) return 0;
+  if (useSelectionStore.getState().made === id && el.type !== 'portal') return 0;
   const named = el.type === 'portal' || el.boundElements.some((b) => b.type === 'text');
   return named ? INSPECTOR_INSET : 0;
 }

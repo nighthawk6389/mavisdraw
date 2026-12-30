@@ -33,6 +33,8 @@ them.
 
 ## Drawing
 
+Draw a shape and type: what you type is its label. Its details open once you click it.
+
 Hover a shape and arrows appear beside it: click one for the next step, already connected, or drag it to
 another shape. Lines find their own way around what's between their ends, and stay attached when shapes
 move. Sticky notes (`N`), frames (`F`), text (`T`), a pen (`P`) and tables sit on the same canvas. The

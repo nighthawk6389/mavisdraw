@@ -370,7 +370,7 @@ export function addConnectedShape(
   } finally {
     store.endHistoryBatch();
   }
-  useSelectionStore.getState().select(shape.id);
+  useSelectionStore.getState().selectMade(shape.id);
   const controller = getCanvasController();
   controller?.reveal?.({ x: at.x, y: at.y, width, height });
   controller?.invalidate();
@@ -428,7 +428,7 @@ export function shapeAtConnectorEnd(connectorId: string, choice: ShapeChoice): b
   } finally {
     store.endHistoryBatch();
   }
-  useSelectionStore.getState().select(shape.id);
+  useSelectionStore.getState().selectMade(shape.id);
   const controller = getCanvasController();
   controller?.reveal?.({ x: shape.x, y: shape.y, width: shape.width, height: shape.height });
   controller?.invalidate();
