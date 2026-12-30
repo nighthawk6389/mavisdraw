@@ -255,7 +255,7 @@ test.describe('Top bar', () => {
       .locator('header')
       .first()
       .evaluate((header) =>
-        Array.from(header.querySelectorAll('button, nav'))
+        Array.from(header.querySelectorAll('button:not(nav button), nav'))
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.width > 0)
           .map((r) => [r.left, r.right])

@@ -1,12 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { projects } from '../db/schema.js';
 import {
   createDiagram,
   getDiagram,
-  getDiagramIds,
   getDiagramSummaries,
   updateDiagram,
   deleteDiagram,
@@ -16,7 +15,8 @@ import {
   checkProjectAccess,
 } from '../services/diagramService.js';
 import { requireAuth } from '../middleware/auth.js';
-import { loadedRoom, signalDocument } from '../ws/hocuspocus.js';
+import { loadedRoom } from '../ws/hocuspocus.js';
+import { signalProject } from '../ws/signalProject.js';
 import {
   mergeElements,
   readLiveElements,
@@ -158,6 +158,8 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       title: parsed.data.title,
       userId,
     });
+    // Teammates list it among the project's levels
+    signalProject(app, parsed.data.projectId, ['diagrams']);
 
     return reply.code(201).send({
       diagram: publicDiagram(diagram!),
@@ -265,6 +267,15 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       if (!diagram) {
         return reply.code(404).send({ error: 'Diagram not found' });
       }
+      const { title } = metadata;
+      if (title !== undefined && title !== existing.title) {
+        // The project goes by its top level's name, on the dashboard too
+        await db
+          .update(projects)
+          .set({ name: title, updatedAt: new Date() })
+          .where(and(eq(projects.rootDiagramId, id), eq(projects.name, existing.title)));
+        signalProject(app, existing.projectId, ['diagrams']);
+      }
 
       return reply.code(200).send({
         diagram: currentDiagram(app.hocuspocus.documents, diagram),
@@ -300,6 +311,7 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
 
     // With the levels nested in it: they'd be orphans otherwise
     const deleted = await deleteDiagram(id);
+    signalProject(app, existing.projectId, ['diagrams']);
     return reply.code(200).send({ message: 'Diagram deleted', deleted });
   });
 
@@ -447,11 +459,7 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       const restored = await restoreVersion(app.hocuspocus, snapshot, userId, body.data);
       if (!restored) return reply.code(404).send({ error: 'Diagram not found' });
       // Teammates elsewhere on the map: levels may have been retitled
-      if (restored.length > 1) {
-        for (const room of await getDiagramIds(existing.projectId)) {
-          signalDocument(app.hocuspocus, room.id, 'diagrams');
-        }
-      }
+      if (restored.length > 1) signalProject(app, existing.projectId, ['diagrams']);
       const diagram = await getDiagram(id);
 
       return reply.code(200).send({

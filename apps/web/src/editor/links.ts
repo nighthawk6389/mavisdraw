@@ -140,8 +140,18 @@ export async function copyShapeLink(): Promise<void> {
     toast('Select one shape to copy a link to it');
     return;
   }
+  await copyAddress(shapePath(diagram, el.id));
+}
+
+/** Copy the address that opens this map on one of its diagrams. */
+export async function copyDiagramLink(diagramId: string): Promise<void> {
+  const diagram = useDiagramStore.getState().diagrams.get(diagramId);
+  if (diagram) await copyAddress(projectPath(diagram.projectId, diagram.id));
+}
+
+async function copyAddress(path: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(`${window.location.origin}${shapePath(diagram, el.id)}`);
+    await navigator.clipboard.writeText(`${window.location.origin}${path}`);
     toast('Link copied', 'success');
   } catch {
     toast('Your browser didn’t allow copying the link', 'error');

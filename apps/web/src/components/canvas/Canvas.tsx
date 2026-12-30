@@ -76,7 +76,6 @@ import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { importFile } from '../../import/importText';
 import { insertImageFile } from '../../utils/imageInsert';
 import {
-  registerNewDiagram,
   ensureDiagramKnown,
   loadDiagramElements,
 } from '../../services/diagramSync';
@@ -125,6 +124,7 @@ import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
 import { forgetMeasuredCells } from '../../utils/tableFit';
 import { useCellStore, type CellSelection } from '../../stores/cellStore';
 import { isUnnamed } from '../../editor/frameName';
+import { giveLevel } from '../../editor/levels';
 import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -305,7 +305,6 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   };
   const saveViewport = useDiagramStore((s) => s.saveViewport);
   const getViewport = useDiagramStore((s) => s.getViewport);
-  const createDiagram = useDiagramStore((s) => s.createDiagram);
 
   // ─── Refs for render loop (avoid stale closures) ──────────
 
@@ -830,26 +829,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
   // ─── Portal creation handler ──────────────────────────────
 
-  const handlePortalCreated = useCallback(
-    (portalElement: MavisElement) => {
-      if (portalElement.type !== 'portal') return;
-      const portal = portalElement as PortalElement;
-
-      const currentDiagramId = activeDiagramIdRef.current;
-      const diagram = createDiagram(
-        currentDiagramId,
-        portal.id,
-        portal.label || 'New Diagram',
-      );
-      registerNewDiagram(diagram);
-
-      // Link portal to the new diagram
-      useElementsStore.getState().updateElement(portal.id, {
-        targetDiagramId: diagram.id,
-      } as Partial<PortalElement>);
-    },
-    [createDiagram],
-  );
+  const handlePortalCreated = useCallback((created: MavisElement) => {
+    if (created.type === 'portal') giveLevel(created as PortalElement);
+  }, []);
 
   // ─── Leaving a diagram (any navigation path) ────────────────
   // Drill-down animates itself before navigating; for every other route
@@ -1131,6 +1113,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       getPasteAnchor: () => {
         const pointer = lastPointerScreenRef.current;
         if (pointer) return renderer.getViewport().screenToCanvas(pointer.x, pointer.y);
+        const { width: w, height: h } = containerSize();
+        return renderer.getViewport().screenToCanvas(w / 2, h / 2);
+      },
+      getViewCenter: () => {
         const { width: w, height: h } = containerSize();
         return renderer.getViewport().screenToCanvas(w / 2, h / 2);
       },

@@ -14,7 +14,8 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { useModelStore } from '../stores/modelStore';
 import { toast } from '../stores/toastStore';
 import { connectElements, makeLabel } from '../editor/elementFactory';
-import { apiListDiagrams, apiUpdateComponent } from './api';
+import { apiUpdateComponent } from './api';
+import { applyTitles } from './diagramSync';
 
 /**
  * The editor's side of the architecture model (docs/model-layer.md): which
@@ -149,8 +150,12 @@ export function renameEverywhere(elementId: string) {
   const { projectId, model } = useModelStore.getState();
   const elements = useElementsStore.getState().elements;
   const el = elements.get(elementId);
-  if (!projectId || !model || !el) return;
+  if (!el) return;
   const name = getGivenLabel(el, elements);
+  // A nested system's own diagram goes by its name, at once: the model may
+  // not know it yet (just drawn), or at all (offline)
+  if (name && el.type === 'portal') retitle((el as PortalElement).targetDiagramId, name);
+  if (!projectId || !model) return;
   const key = componentKeyFor(el, name);
   if (!name || !key) return;
   // Not comparing with the model's name: it's what most labels say, so it
@@ -161,7 +166,8 @@ export function renameEverywhere(elementId: string) {
     component.appearances.some((a) => a.elementId !== elementId) || !!component.detailDiagramId;
   if (!elsewhere) return scheduleModelRefresh();
   // This tab already shows the new name here; keep its copy of the detail
-  // diagram's title in step too (the server renames the rest)
+  // diagram's title in step too, when another shape opens it (the server
+  // renames the rest)
   if (component.detailDiagramId) applyTitles([{ id: component.detailDiagramId, title: name }]);
   apiUpdateComponent(projectId, key, { name })
     .then(() => useModelStore.getState().refresh())
@@ -171,34 +177,11 @@ export function renameEverywhere(elementId: string) {
     });
 }
 
-/**
- * Titles the server changed (a rename): applied as already saved, so this tab
- * doesn't send them back as its own edit.
- */
-export function applyTitles(titles: Array<{ id: string; title: string }>) {
-  useDiagramStore.setState((prev) => {
-    let next: Map<string, typeof prev.diagrams extends Map<string, infer D> ? D : never> | null =
-      null;
-    for (const { id, title } of titles) {
-      const current = prev.diagrams.get(id);
-      if (!current || current.title === title) continue;
-      next ??= new Map(prev.diagrams);
-      next.set(id, { ...current, title });
-    }
-    return next ? { diagrams: next } : prev;
-  });
-}
-
-/** A room said diagrams changed (e.g. a rename retitled one): fetch the titles. */
-export async function refreshDiagramTitles() {
-  const projectId = useModelStore.getState().projectId;
-  if (!projectId) return;
-  try {
-    const { diagrams } = await apiListDiagrams(projectId);
-    applyTitles(diagrams.map((d) => ({ id: d.id, title: d.title })));
-  } catch (err) {
-    console.warn('[model] diagram titles refresh failed:', err);
-  }
+/** Title a nested diagram after the system it's inside of (saved like any edit). */
+function retitle(diagramId: string, title: string) {
+  const { diagrams, updateDiagram } = useDiagramStore.getState();
+  const diagram = diagrams.get(diagramId);
+  if (diagram && diagram.title !== title) updateDiagram(diagramId, { title });
 }
 
 /**

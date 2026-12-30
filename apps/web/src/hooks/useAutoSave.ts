@@ -4,6 +4,7 @@ import {
   findDirtyDiagrams,
   isMetaDirty,
   recordSaved,
+  recordSavedMeta,
   registerSaveFlusher,
   savedVersions,
   unsavedDiagram,
@@ -40,19 +41,34 @@ function mayPassLater(err: unknown): boolean {
 
 /** Save one diagram (exported for tests). */
 export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): Promise<void> {
-  // A live collaboration room persists the elements itself (and merges
-  // everyone's edits); writing them over REST too would just race it.
-  if (isLiveSynced(diagram.id)) {
-    if (isMetaDirty(diagram)) {
-      await apiUpdateDiagram(diagram.id, {
+  const base = savedVersions(diagram.id);
+  // (a level just drawn is still being created: what's in it goes after it)
+  const creating = whenCreated(diagram.id);
+  if (creating) await creating;
+
+  // Its own fields go only when they changed here: a name a teammate has
+  // given it meanwhile isn't undone by the next shape drawn on it
+  const meta = isMetaDirty(diagram)
+    ? {
         title: diagram.title,
         viewBackgroundColor: diagram.viewBackgroundColor,
         gridEnabled: diagram.gridEnabled,
         gridSize: diagram.gridSize,
         renderMode: diagram.renderMode,
         layers: diagram.layers,
-      });
-    }
+      }
+    : null;
+  // Renamed from the list of levels, never opened: there's nothing else to send
+  if (!base && elements.length === 0) {
+    if (meta) await apiUpdateDiagram(diagram.id, meta);
+    recordSavedMeta(diagram);
+    return;
+  }
+
+  // A live collaboration room persists the elements itself (and merges
+  // everyone's edits); writing them over REST too would just race it.
+  if (isLiveSynced(diagram.id)) {
+    if (meta) await apiUpdateDiagram(diagram.id, meta);
     recordSaved(diagram.id, elements, diagram.updatedAt);
     return;
   }
@@ -60,23 +76,14 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
   // Every element write is checked against the version this tab last got
   // from the server, so an old copy can never overwrite a teammate's newer
   // edit (and deletes are sent explicitly rather than implied by absence)
-  const base = savedVersions(diagram.id);
   const liveIds = new Set(elements.map((el) => el.id));
   const body = {
     elements,
     baseVersions: base ? Object.fromEntries(base) : {},
     deletedIds: base ? Array.from(base.keys()).filter((id) => !liveIds.has(id)) : [],
-    title: diagram.title,
-    viewBackgroundColor: diagram.viewBackgroundColor,
-    gridEnabled: diagram.gridEnabled,
-    gridSize: diagram.gridSize,
-    renderMode: diagram.renderMode,
-    layers: diagram.layers,
+    ...meta,
   };
   let response;
-  // (a level just drawn is still being created: its contents go after it)
-  const creating = whenCreated(diagram.id);
-  if (creating) await creating;
   try {
     response = await apiUpdateDiagram(diagram.id, body);
   } catch (err) {

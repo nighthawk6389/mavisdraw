@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
-import { elementCountsKey } from '../components/navigation/DiagramTreeSidebar';
+import { elementCountsKey } from '../components/navigation/levelTree';
 
 /** The diagram tree's counts, worked out on every store change (each move of a drag). */
 const el = (id: string, diagramId: string, extra: Partial<MavisElement> = {}) =>

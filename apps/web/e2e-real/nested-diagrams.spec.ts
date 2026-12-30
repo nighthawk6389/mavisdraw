@@ -11,6 +11,7 @@ import {
   interactiveCanvas,
   waitForSaved,
   screenCenterOf,
+  twoPeople,
 } from './helpers';
 
 async function activeDiagramId(page: Page): Promise<string> {
@@ -171,5 +172,73 @@ test.describe('Nested diagrams persist', () => {
       .poll(() => contents(platform.id), { timeout: 10_000 })
       .toEqual(['Gateway', 'Orders', 'Storage']);
     expect(await contents(storage.id)).toEqual([]);
+  });
+});
+
+test.describe('Levels are named, listed and deleted together, for everyone', () => {
+  const tree = (page: Page) => page.getByTestId('diagram-tree-sidebar');
+  const row = (page: Page, name: string) => tree(page).getByRole('treeitem', { name, exact: true });
+  async function drawSystem(page: Page, name: string, at: { x: number; y: number }) {
+    await page.keyboard.press('o');
+    await dragOnCanvas(page, at, { x: at.x + 220, y: at.y + 140 });
+    // Straight on, as people type: its level may not be on the server yet
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+  }
+
+  test('a name typed right after drawing is on the server, and there after a reload', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Namer');
+    const project = await apiCreateProject(context.request, user, 'Names Kept');
+    await openProject(page, 'Names Kept');
+    await drawSystem(page, 'Payments', { x: 200, y: 160 });
+    const titles = async () =>
+      (await apiListDiagrams(context.request, user, project.id)).map((d) => d.title).sort();
+    await expect.poll(titles).toEqual(['Names Kept', 'Payments']);
+    await waitForSaved(page);
+    await page.reload();
+    await openProject(page, 'Names Kept');
+    if (!(await tree(page).isVisible())) await page.keyboard.press('Alt+1');
+    await expect(row(page, 'Payments')).toBeVisible();
+
+    // The top level's name is the project's, on the dashboard too
+    await page.getByTestId('breadcrumb').getByRole('button', { name: 'Names Kept' }).click();
+    await page.keyboard.type('Names Changed');
+    await page.keyboard.press('Enter');
+    await expect.poll(titles).toEqual(['Names Changed', 'Payments']);
+    await page.goto('/');
+    await expect(page.getByText('Names Changed', { exact: true })).toBeVisible();
+    await expect(page.getByText('Names Kept', { exact: true })).toHaveCount(0);
+  });
+
+  test('a teammate’s list follows what’s added, renamed and deleted', async ({ browser }) => {
+    const { a: maya, b: dev } = await twoPeople(browser, 'editor');
+    await drawSystem(maya, 'Payments', { x: 200, y: 160 });
+    if (!(await tree(dev).isVisible())) await dev.keyboard.press('Alt+1');
+    await expect(row(dev, 'Payments')).toBeVisible();
+
+    // Renamed by one from the list, on the other's canvas and list
+    await row(dev, 'Payments').press('F2');
+    await dev.keyboard.type('Billing');
+    await dev.keyboard.press('Enter');
+    if (!(await tree(maya).isVisible())) await maya.keyboard.press('Alt+1');
+    await expect(row(maya, 'Billing')).toBeVisible();
+    await expect
+      .poll(async () => (await getActiveElements(maya)).map((e) => (e as { label?: string }).label))
+      .toEqual(['Billing']);
+
+    // A shape drawn by the first doesn't put the old name back
+    await maya.keyboard.press('Escape');
+    await maya.keyboard.press('r');
+    await dragOnCanvas(maya, { x: 560, y: 180 }, { x: 700, y: 260 });
+    await waitForSaved(maya);
+    await dev.waitForTimeout(800);
+    await expect(row(dev, 'Billing')).toBeVisible();
+
+    // Deleted by one, gone from the other's list
+    await row(maya, 'Billing').press('Delete');
+    await expect(row(dev, 'Billing')).toHaveCount(0);
   });
 });

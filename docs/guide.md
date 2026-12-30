@@ -31,6 +31,12 @@ it, so the level above stays readable. The path at the top of the window says wh
 back, and so does `Mod+↑`. Every level has its own address to share, and `Mod+K` finds a shape on any of
 them.
 
+**Diagrams** (`Alt+1`) lists the levels, nested as they are in the map. Click one to open it; right-click it,
+or press its **⋯**, to rename it, copy its link, add a level inside it or delete it with what's in it. In the
+list, `F2` renames and `Delete` deletes. A box and its level go by one name: change it on the box, in the list
+or in the path (click where you are), and it changes in all of them, for everyone. The top level's name is
+the project's.
+
 ## Drawing
 
 Draw a shape and type: what you type is its label. Its details open once you click it.

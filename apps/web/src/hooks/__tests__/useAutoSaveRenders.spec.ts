@@ -16,7 +16,7 @@ import { useAutoSave } from '../useAutoSave';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useAuthStore } from '../../stores/authStore';
-import { elementCountsKey } from '../../components/navigation/DiagramTreeSidebar';
+import { elementCountsKey } from '../../components/navigation/levelTree';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

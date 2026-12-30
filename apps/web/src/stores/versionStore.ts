@@ -12,8 +12,11 @@ import { useElementsStore } from './elementsStore';
 import { useDiagramStore } from './diagramStore';
 import { isLiveSynced } from './collaborationStore';
 import { flushPendingSaves } from '../services/saveTracker';
-import { isDiagramLoaded, replaceDiagramElements } from '../services/diagramSync';
-import { refreshDiagramTitles } from '../services/modelSync';
+import {
+  isDiagramLoaded,
+  refreshDiagramList,
+  replaceDiagramElements,
+} from '../services/diagramSync';
 import { toast } from './toastStore';
 
 /**
@@ -139,7 +142,7 @@ export const useVersionStore = create<VersionState>((set, get) => ({
             replaceDiagramElements(id, (level.diagram.elements ?? []) as MavisElement[]);
           }),
         );
-        await refreshDiagramTitles();
+        await refreshDiagramList();
       }
       toast(
         nested.length > 0

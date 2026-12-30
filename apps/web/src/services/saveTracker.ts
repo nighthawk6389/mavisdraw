@@ -25,6 +25,17 @@ export function recordSaved(
   if (metaUpdatedAt !== undefined) savedMeta.set(diagramId, metaUpdatedAt);
 }
 
+/** Record a diagram's own fields as the server has them (its contents may not be loaded). */
+export function recordSavedMeta(diagram: Diagram): void {
+  savedMeta.set(diagram.id, diagram.updatedAt);
+}
+
+/** Whether a diagram's own fields were changed here and not saved yet. */
+export function hasUnsavedMeta(diagram: Diagram): boolean {
+  const meta = savedMeta.get(diagram.id);
+  return meta !== undefined && meta !== diagram.updatedAt;
+}
+
 /** Element versions the server had at the last save/load (the base for the next save). */
 export function savedVersions(diagramId: string): ReadonlyMap<string, number> | undefined {
   return savedElements.get(diagramId);
@@ -63,11 +74,11 @@ function liveElementsByDiagram(elements: Map<string, MavisElement>): Map<string,
 
 /** Whether a diagram, with these elements on it, differs from what the server has. */
 function isDirty(diagram: Diagram, live: MavisElement[]): boolean {
+  // (also a level that isn't loaded: renamed from the list of levels)
+  if (hasUnsavedMeta(diagram)) return true;
   const saved = savedElements.get(diagram.id);
   // Never seen by the server or by a load, and nothing in it: nothing to save
   if (!saved && live.length === 0) return false;
-  const meta = savedMeta.get(diagram.id);
-  if (meta !== undefined && meta !== diagram.updatedAt) return true;
   if (!saved || saved.size !== live.length) return true;
   return live.some((el) => saved.get(el.id) !== el.version);
 }
@@ -91,7 +102,7 @@ export function findDirtyDiagrams(
   diagrams: Map<string, Diagram>,
 ): { diagram: Diagram; elements: MavisElement[] }[] {
   const byDiagram = liveElementsByDiagram(elements);
-  const ids = new Set<string>([...byDiagram.keys(), ...savedElements.keys()]);
+  const ids = new Set<string>([...byDiagram.keys(), ...savedElements.keys(), ...savedMeta.keys()]);
   const dirty: { diagram: Diagram; elements: MavisElement[] }[] = [];
 
   for (const id of ids) {

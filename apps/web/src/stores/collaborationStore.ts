@@ -8,10 +8,9 @@ import { docVersion, readElement, writeElement } from '../collab/ydocElements';
 import { useCommentsStore } from './commentsStore';
 import { useProposalsStore } from './proposalsStore';
 import { useModelStore } from './modelStore';
-import { refreshDiagramTitles } from '../services/modelSync';
 import { usePresentStore } from './presentStore';
 import { useDiagramStore } from './diagramStore';
-import { refreshDiagramList } from '../services/diagramSync';
+import { refreshDiagramList, scheduleListRefresh } from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
 import { useNotificationStore } from './notificationStore';
 import type { CellSelection } from './cellStore';
@@ -701,7 +700,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       if (event.keysChanged.has('permissions')) void refreshProjectRole();
       // The architecture model changed (details, a rename that retitled a level)
       if (event.keysChanged.has('model')) void useModelStore.getState().refresh();
-      if (event.keysChanged.has('diagrams')) void refreshDiagramTitles();
+      if (event.keysChanged.has('diagrams')) scheduleListRefresh();
     });
 
     // Store → Y.js: write only the elements (and properties) that changed.

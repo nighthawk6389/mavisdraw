@@ -5,7 +5,7 @@ import { MODEL_COMPONENT_KINDS, componentById, toStructurizrDsl } from '@mavisdr
 import { requireAuth } from '../middleware/auth.js';
 import { db } from '../db/client.js';
 import { projects } from '../db/schema.js';
-import { checkProjectAccess, getDiagramIds } from '../services/diagramService.js';
+import { checkProjectAccess } from '../services/diagramService.js';
 import {
   createModelComponent,
   deleteComponentDetails,
@@ -16,7 +16,7 @@ import {
   saveComponentDetails,
   saveRelationship,
 } from '../services/modelService.js';
-import { signalDocument } from '../ws/hocuspocus.js';
+import { signalProject } from '../ws/signalProject.js';
 
 /** Component ids are element ids or `c_…`: short, without odd characters. */
 const validComponentId = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);
@@ -61,13 +61,7 @@ const relationshipInput = z.object({
  * (details, renames, recorded relationships) by people who can edit the map.
  */
 export async function modelRoutes(app: FastifyInstance): Promise<void> {
-  const signal = (projectId: string, keys: string[]) => {
-    void getDiagramIds(projectId)
-      .then((list) => {
-        for (const d of list) for (const key of keys) signalDocument(app.hocuspocus, d.id, key);
-      })
-      .catch((err) => app.log.error(err, 'Failed to signal model change'));
-  };
+  const signal = (projectId: string, keys: string[]) => signalProject(app, projectId, keys);
 
   /** The project, if this person may read (or, with `write`, change) its model. */
   const projectFor = async (

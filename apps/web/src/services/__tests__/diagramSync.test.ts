@@ -22,7 +22,7 @@ const api = await import('../api');
 const sync = await import('../diagramSync');
 const { useElementsStore } = await import('../../stores/elementsStore');
 const { useDiagramStore } = await import('../../stores/diagramStore');
-const { resetSaveTracking, savedVersions } = await import('../saveTracker');
+const { recordSavedMeta, resetSaveTracking, savedVersions } = await import('../saveTracker');
 
 const createDiagram = vi.mocked(api.apiCreateDiagram);
 const getDiagram = vi.mocked(api.apiGetDiagram);
@@ -221,8 +221,11 @@ describe('loading contents', () => {
 describe('diagrams teammates added', () => {
   it('appear, without replacing diagrams already open; concurrent refreshes share a request', async () => {
     // Renamed locally, not saved yet
+    recordSavedMeta(diagram('root'));
     useDiagramStore.setState({
-      diagrams: new Map([['root', diagram('root', null, 'My local title')]]),
+      diagrams: new Map([
+        ['root', { ...diagram('root', null, 'My local title'), updatedAt: Date.now() }],
+      ]),
     });
     const pending = deferred<{ diagrams: never[] }>();
     listDiagrams.mockReturnValueOnce(pending.promise as never);
@@ -244,6 +247,35 @@ describe('diagrams teammates added', () => {
     // It exists on the server: saving into it never tries to create it
     await sync.ensureDiagramOnServer(diagrams.get('theirs')!);
     expect(createDiagram).not.toHaveBeenCalled();
+  });
+
+  it('take the names teammates gave them, and go when they delete them', async () => {
+    const mine = [diagram('root'), diagram('a', 'root', 'Old name'), diagram('b', 'root', 'Gone')];
+    // Drawn here a moment ago: the server hasn't heard of it, which isn't deleted
+    mine.push(diagram('new', 'root', 'Just drawn'));
+    useDiagramStore.setState({ diagrams: new Map(mine.map((d) => [d.id, d])) });
+    sync.resetDiagramSync(['root', 'a', 'b']);
+    for (const d of mine) recordSavedMeta(d);
+    listDiagrams.mockResolvedValueOnce({
+      diagrams: [serverDiagram(diagram('root')), serverDiagram(diagram('a', 'root', 'New name'))],
+    } as never);
+    await sync.refreshDiagramList('p1');
+    const { diagrams } = useDiagramStore.getState();
+    expect([...diagrams.keys()]).toEqual(['root', 'a', 'new']);
+    expect(diagrams.get('a')?.title).toBe('New name');
+  });
+
+  it('a level someone is in stays under them when a teammate deletes it', async () => {
+    const mine = [diagram('root'), diagram('a', 'root', 'Payments')];
+    useDiagramStore.setState({
+      diagrams: new Map(mine.map((d) => [d.id, d])),
+      activeDiagramId: 'a',
+      diagramPath: ['root', 'a'],
+    });
+    sync.resetDiagramSync(['root', 'a']);
+    listDiagrams.mockResolvedValueOnce({ diagrams: [serverDiagram(diagram('root'))] } as never);
+    await sync.refreshDiagramList('p1');
+    expect(useDiagramStore.getState().diagrams.has('a')).toBe(true);
   });
 
   it('a failed refresh leaves things as they were', async () => {

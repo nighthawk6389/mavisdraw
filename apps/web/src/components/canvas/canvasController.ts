@@ -14,6 +14,8 @@ export interface CanvasController {
   zoomToSelection: () => void;
   /** Pointer position in canvas coordinates, or the viewport center if unknown. */
   getPasteAnchor: () => Point;
+  /** The middle of the view, in canvas coordinates. */
+  getViewCenter?: () => Point;
   /** Request a repaint of the canvas. */
   invalidate: () => void;
   /** A small picture of a diagram (null: it's empty, or not loaded). */

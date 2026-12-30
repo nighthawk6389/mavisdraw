@@ -12,6 +12,7 @@ import { getDecryptedToken, GitHubError, repoAccess } from '../services/githubSe
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { reapplyProjectAccess } from '../ws/hocuspocus.js';
+import { signalProject } from '../ws/signalProject.js';
 
 const createProjectSchema = z.object({
   name: z.string().min(1).max(255),
@@ -255,6 +256,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
             inArray(diagrams.title, [project.name, 'Root Diagram']),
           ),
         );
+      signalProject(app, id, ['diagrams']);
     }
     // Workspace members or public viewers may have just lost (or gained) access
     if (updated.workspaceId !== project.workspaceId || updated.isPublic !== project.isPublic) {

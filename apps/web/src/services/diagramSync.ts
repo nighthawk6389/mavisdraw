@@ -8,7 +8,7 @@ import {
 } from './api';
 import { useElementsStore, withoutHistory } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import { recordSaved } from './saveTracker';
+import { hasUnsavedMeta, recordSaved, recordSavedMeta } from './saveTracker';
 import { applyDeferred, diagramConfirmed, journalNewDiagram } from './offlineJournal';
 
 /**
@@ -135,11 +135,10 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
       const serverElements = (diagram.elements ?? []) as MavisElement[];
       mergeServerElements(serverElements);
       // What the server has is, by definition, saved
-      recordSaved(
-        diagramId,
-        serverElements,
-        useDiagramStore.getState().diagrams.get(diagramId)?.updatedAt,
-      );
+      // (not a name given to the level here in the meantime)
+      const mine = useDiagramStore.getState().diagrams.get(diagramId);
+      const own = mine && !hasUnsavedMeta(mine) ? mine.updatedAt : undefined;
+      recordSaved(diagramId, serverElements, own);
       loaded.add(diagramId);
       // Unsaved edits kept from a session in which this level didn't load
       applyDeferred(diagramId);
@@ -185,30 +184,86 @@ function currentProjectId(): string | null {
 }
 
 /**
- * Pull in nested diagrams that collaborators created after this project was
- * opened (their portals arrive live; the diagrams behind them don't).
- * Existing diagrams are left untouched. Concurrent calls share one request.
+ * Take the project's list of levels from the server: ones collaborators made
+ * since it was opened (their portals arrive live; the diagrams behind them
+ * don't), new names, and ones that were deleted. A level changed here and not
+ * saved yet keeps what this tab says. Concurrent calls share one request.
  */
 export function refreshDiagramList(projectId: string | null = currentProjectId()): Promise<void> {
   if (!projectId) return Promise.resolve();
   if (listing) return listing;
+  const project = opened;
   listing = (async () => {
     const { diagrams } = await apiListDiagrams(projectId);
-    const have = useDiagramStore.getState().diagrams;
-    const missing = diagrams.filter((d) => !have.has(d.id));
-    if (missing.length === 0) return;
-    for (const d of missing) known.add(d.id);
-    useDiagramStore.setState((s) => {
-      const next = new Map(s.diagrams);
-      for (const d of missing) if (!next.has(d.id)) next.set(d.id, toDiagram(d));
-      return { diagrams: next };
-    });
+    if (project === opened) takeListing(diagrams);
   })()
     .catch((err) => console.error('Failed to refresh diagram list:', err))
     .finally(() => {
       listing = null;
     });
   return listing;
+}
+
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+/** Someone's levels changed: take the list soon (a burst of changes makes one request). */
+export function scheduleListRefresh(delayMs = 400): void {
+  refreshTimer ??= setTimeout(() => {
+    refreshTimer = null;
+    // (One on its way may have been answered before the change)
+    void Promise.resolve(listing).then(() => refreshDiagramList());
+  }, delayMs);
+}
+
+function takeListing(listed: DiagramResponse[]): void {
+  const there = new Set(listed.map((d) => d.id));
+  const { diagrams, activeDiagramId, diagramPath } = useDiagramStore.getState();
+  // Deleted by someone: gone here too, but never from under who's looking at it
+  const gone = Array.from(diagrams.values()).filter(
+    (d) =>
+      known.has(d.id) &&
+      !there.has(d.id) &&
+      !creating.has(d.id) &&
+      !diagramPath.includes(d.id) &&
+      d.id !== activeDiagramId,
+  );
+  const missing = listed.filter((d) => !diagrams.has(d.id));
+  const added = missing.map(toDiagram);
+  for (const d of added) {
+    known.add(d.id);
+    recordSavedMeta(d);
+  }
+  if (added.length > 0 || gone.length > 0) {
+    for (const d of gone) known.delete(d.id);
+    useDiagramStore.setState((s) => {
+      const next = new Map(s.diagrams);
+      for (const d of added) if (!next.has(d.id)) next.set(d.id, d);
+      for (const d of gone) next.delete(d.id);
+      return { diagrams: next };
+    });
+  }
+  applyTitles(
+    listed.filter((d) => {
+      const mine = diagrams.get(d.id);
+      return !!mine && !hasUnsavedMeta(mine) && !creating.has(d.id);
+    }),
+  );
+}
+
+/**
+ * Titles the server changed (a rename): applied as already saved, so this tab
+ * doesn't send them back as its own edit.
+ */
+export function applyTitles(titles: Array<{ id: string; title: string }>): void {
+  useDiagramStore.setState((prev) => {
+    let next: Map<string, Diagram> | null = null;
+    for (const { id, title } of titles) {
+      const current = prev.diagrams.get(id);
+      if (!current || current.title === title) continue;
+      next ??= new Map(prev.diagrams);
+      next.set(id, { ...current, title });
+    }
+    return next ? { diagrams: next } : prev;
+  });
 }
 
 /** True once the diagram is in the store, fetching the project's list if needed. */

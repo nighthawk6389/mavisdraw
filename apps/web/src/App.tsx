@@ -104,7 +104,7 @@ import {
   resetDiagramSync,
   toDiagram,
 } from './services/diagramSync';
-import { recordSaved, resetSaveTracking } from './services/saveTracker';
+import { recordSaved, recordSavedMeta, resetSaveTracking } from './services/saveTracker';
 import { goToShape } from './editor/findShape';
 import { keepOneSidePanel } from './stores/sidePanels';
 import type { MavisElement, Diagram } from '@mavisdraw/types';
@@ -465,6 +465,7 @@ async function loadProject(
   if (!wanted()) return;
   resetDiagramSync(newDiagrams.keys());
   resetSaveTracking();
+  for (const d of newDiagrams.values()) recordSavedMeta(d);
   const elements = rootResponse.diagram.elements as MavisElement[];
   useElementsStore.getState().setElements(elements);
   markDiagramLoaded(rootId);
