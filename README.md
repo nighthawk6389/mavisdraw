@@ -9,8 +9,8 @@
 
 # MavisDraw
 
-Architecture diagrams that open. Any box can hold another diagram, so one map goes from the whole
-system down to a single service, and every level still fits on a screen.
+Architecture diagrams you can dive into. Any box can hold another diagram, so one map goes from the
+whole system down to a single service, and every level still fits on a screen.
 
 **[Watch the film](docs/film.md)** (53 seconds), **[run it yourself](#run-it-yourself)**, or
 **[read the guide](docs/guide.md)**.
