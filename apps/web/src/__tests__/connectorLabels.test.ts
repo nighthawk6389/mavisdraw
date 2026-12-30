@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { LinearElement, MavisElement } from '@mavisdraw/types';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 import { labelSpots } from '../layout/labelSpots';
+import { wrappedTextSize } from '../utils/textLayout';
 
 const shape = (id: string, x: number, y: number, connectors: string[] = []) =>
   ({
@@ -60,33 +61,77 @@ describe('a connector’s label', () => {
 });
 
 describe('where laid-out connectors’ labels go', () => {
-  const label = (id: string, width: number) =>
+  const label = (id: string, text: string) =>
     ({
       id,
       type: 'text',
-      text: id,
+      text,
+      fontSize: 16,
+      fontFamily: 'sans-serif',
+      lineHeight: 1.25,
       diagramId: 'd',
-      width,
+      // (Whatever it was before it was wrapped)
+      width: 700,
       height: 20,
       containerId: id.slice(1),
     }) as unknown as MavisElement;
+  /** As large as its words are drawn. */
+  const sizeOf = (text: string) => wrappedTextSize(text, 200, 16, 'sans-serif', 1.25);
 
   it('off another connector’s line, wherever along its own there’s room', () => {
     const [a, b] = [shape('a', 0, 0, ['ab']), shape('b', 700, 400, ['ab'])];
     const [c, d] = [shape('c', 0, 200, ['cd']), shape('d', 700, 200, ['cd'])];
     const ab = { ...elbow('ab', a, b), boundElements: [{ id: 'lab', type: 'text' as const }] };
     const cd = elbow('cd', c, d);
-    const all = [a, b, c, d, ab, cd, label('lab', 90)] as MavisElement[];
+    const all = [a, b, c, d, ab, cd, label('lab', 'reads all of it')] as MavisElement[];
     const map = new Map(all.map((e) => [e.id, e]));
     // Halfway along it's where the other goes across it
     const plain = connectorLabelPoint(ab, map);
     expect(plain.y).toBeCloseTo(230);
     const at = labelSpots([ab, cd], map).get('ab');
     expect(at).toBeDefined();
-    const moved = connectorLabelPoint({ ...ab, labelPosition: at }, map);
+    const moved = connectorLabelPoint({ ...ab, ...at }, map);
     expect(Math.abs(moved.y - 230)).toBeGreaterThan(10);
     // …and is on the line, clear of the shapes at its ends
-    expect(moved.x - 45).toBeGreaterThan(100);
-    expect(moved.x + 45).toBeLessThan(700);
+    const { width } = sizeOf('reads all of it');
+    expect(moved.x - width / 2).toBeGreaterThan(100);
+    expect(moved.x + width / 2).toBeLessThan(700);
+  });
+
+  it('beside its line, when it has no room on it that isn’t on another’s too', () => {
+    // There and back, down the page: each line is behind the other's words
+    const words = ['its owner was reported gone', 'its owner was reported alive'];
+    const [a, b] = [shape('a', 0, 0, ['go', 'back']), shape('b', 0, 220, ['go', 'back'])];
+    const line = (id: string, x: number, from: MavisElement, to: MavisElement) =>
+      ({
+        ...elbow(id, from, to),
+        x: 100 * x,
+        y: from === a ? 60 : 220,
+        points: [
+          [0, 0],
+          [0, from === a ? 160 : -160],
+        ],
+        startBinding: { elementId: from.id, gap: 0, anchor: [x, from === a ? 1 : 0] },
+        endBinding: { elementId: to.id, gap: 0, anchor: [x, from === a ? 0 : 1] },
+        boundElements: [{ id: `l${id}`, type: 'text' as const }],
+      }) as unknown as LinearElement;
+    const [go, back] = [line('go', 0.35, a, b), line('back', 0.65, b, a)];
+    const all = [a, b, go, back, label('lgo', words[0]), label('lback', words[1])];
+    const map = new Map(all.map((e) => [e.id, e]));
+    const spots = labelSpots([go, back], map);
+    const boxes = [go, back].map((connector, i) => {
+      const at = connectorLabelPoint({ ...connector, ...spots.get(connector.id) }, map);
+      const { width, height } = sizeOf(words[i]);
+      return { left: at.x - width / 2, right: at.x + width / 2, top: at.y - height / 2, height };
+    });
+    // One to the left of both lines and the other to the right, near them
+    expect(boxes[0].right).toBeLessThan(35);
+    expect(boxes[0].right).toBeGreaterThan(25);
+    expect(boxes[1].left).toBeGreaterThan(65);
+    expect(boxes[1].left).toBeLessThan(75);
+    for (const { top, height } of boxes) {
+      expect(top).toBeGreaterThan(60);
+      expect(top + height).toBeLessThan(220);
+    }
   });
 });

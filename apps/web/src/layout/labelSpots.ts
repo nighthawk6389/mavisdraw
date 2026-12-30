@@ -1,10 +1,17 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
-import { headReach, segmentCrossesRect } from '@mavisdraw/math';
+import {
+  LABEL_BESIDE,
+  connectorLabelRoom,
+  headReach,
+  pointAlongPolyline,
+  segmentCrossesRect,
+} from '@mavisdraw/math';
 import {
   computeElbowPoints,
   connectorLabelBackdrop,
   connectorLabelPoint,
 } from '../components/canvas/HitTesting';
+import { wrappedTextSize } from '../utils/textLayout';
 
 interface Box {
   x: number;
@@ -38,6 +45,41 @@ function spotsOn(route: Point[], label: { width: number; height: number }): numb
   });
   return [...SPOTS, ...spots.sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))];
 }
+
+/** How large a label's words are drawn, with the room its connector gives it. */
+function sizeOf(label: TextElement, connector: Parameters<typeof connectorLabelRoom>[0]) {
+  const { text, fontSize, fontFamily, lineHeight, runs } = label;
+  const room = connectorLabelRoom(connector);
+  return wrappedTextSize(text, room, fontSize, fontFamily, lineHeight, runs);
+}
+
+/** What being off its line is worth: rather on it, unless that's on something else's too. */
+const OFF_LINE = 6;
+
+/** Where a connector's label goes: along it (the usual place when unset), and how far off it. */
+export type LabelSpot = Pick<LinearElement, 'labelPosition' | 'labelOffset'>;
+
+/** Right beside a line there, on either side: by which way it goes at that point. */
+function besideAt(route: Point[], t: number, label: TextElement, wraps: boolean): LabelSpot[] {
+  const points = route.map(({ x, y }): [number, number] => [x, y]);
+  const on = pointAlongPolyline(points, t);
+  const leg = route.slice(1).findIndex((q, k) => {
+    const p = route[k];
+    const within = (a: number, b: number, v: number) =>
+      v >= Math.min(a, b) - 0.5 && v <= Math.max(a, b) + 0.5;
+    return within(p.x, q.x, on[0]) && within(p.y, q.y, on[1]);
+  });
+  if (leg < 0) return [];
+  const [p, q] = [route[leg], route[leg + 1]];
+  const down = Math.abs(q.y - p.y) > Math.abs(q.x - p.x);
+  // (Above or below it, it may get more room and fewer lines: not the size it is)
+  if (!down && wraps) return [];
+  const by = (down ? label.width : label.height) / 2 + LABEL_BESIDE;
+  return [-by, by].map((off) => ({ labelPosition: t, labelOffset: down ? [off, 0] : [0, off] }));
+}
+
+/** How many times over labels make room for each other, at most. */
+const PASSES = 4;
 
 const meet = (a: Box, b: Box, gap: number) =>
   a.x < b.x + b.width + gap &&
@@ -83,13 +125,13 @@ function headsOf(connector: LinearElement, route: Point[]): Array<[Point, Point]
  * Where laid-out connectors' labels go so each can be read as its own: off
  * the shapes, off each other, off its own arrowheads and other connectors'
  * lines, and not on a step of its own line too small for it, where there's a
- * spot that is. Returns the `labelPosition` for those that need one (the
- * rest are best where they'd be drawn anyway).
+ * spot that is; beside its line, where there's none on it. Returns where, for
+ * those that need it said (the rest are best where they'd be drawn anyway).
  */
 export function labelSpots(
   connectors: LinearElement[],
   elements: Map<string, MavisElement>,
-): Map<string, number> {
+): Map<string, LabelSpot> {
   const ids = new Set(connectors.map((c) => c.diagramId));
   const shapes: MavisElement[] = [];
   for (const el of elements.values()) {
@@ -104,38 +146,38 @@ export function labelSpots(
       y: c.y + y,
     })),
   );
-  const labels = connectors.map((c) =>
-    c.boundElements
+  /** Each as large as its words are drawn (whatever size it was last known to be). */
+  const labels = connectors.map((c) => {
+    const label = c.boundElements
       .map((b) => elements.get(b.id))
-      .find((l): l is TextElement => l?.type === 'text' && !l.isDeleted),
-  );
+      .find((l): l is TextElement => l?.type === 'text' && !l.isDeleted);
+    return label && { ...label, ...sizeOf(label, { points: c.points }) };
+  });
 
-  const result = new Map<string, number>();
-  const placed: Box[] = [];
-  connectors.forEach((connector, i) => {
-    const label = labels[i];
-    if (!label) return;
+  const placed = new Map<number, { at: LabelSpot; box: Box; cost: number }>();
+  /** Puts one where it's clearest, amid those placed so far: whether that's somewhere else. */
+  const place = (i: number): boolean => {
+    const [connector, label] = [connectors[i], labels[i]!];
     const heads = headsOf(connector, routes[i]);
-    const boxAt = (labelPosition: number | undefined): Box => {
-      const at = connectorLabelPoint(
-        { ...connector, labelPosition, labelOffset: undefined },
-        elements,
-      );
+    const boxAt = ({ labelPosition, labelOffset }: LabelSpot): Box => {
+      const at = connectorLabelPoint({ ...connector, labelPosition, labelOffset }, elements);
       const { width, height } = label;
       return { x: at.x - width / 2, y: at.y - height / 2, width, height };
     };
-    const cost = (box: Box) => {
+    const cost = (box: Box, { labelOffset }: LabelSpot) => {
       let total = 0;
       for (const s of shapes) if (meet(box, s, 4)) total += 100;
-      for (const other of placed) if (meet(box, other, 4)) total += 50;
+      for (const [j, other] of placed) if (j !== i && meet(box, other.box, 4)) total += 50;
       for (const [tip, back] of heads) if (segmentCrossesRect(tip, back, box)) total += 20;
       routes.forEach((route, j) => {
-        if (j === i) return;
+        // (its own line, too, when it's not on it)
+        if (j === i && !labelOffset) return;
         let hidden = 0;
         for (let k = 1; k < route.length; k++) hidden += lengthIn(route[k - 1], route[k], box);
         // (one just crossed is easier to follow behind it than one along it)
         if (hidden > 0) total += 10 + Math.min(10, hidden / 12);
       });
+      if (labelOffset) return total + OFF_LINE;
       // Its own line running along its edge: hidden there, so better elsewhere
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const back = connectorLabelBackdrop(connector, box, at, elements);
@@ -143,15 +185,42 @@ export function labelSpots(
       return total;
     };
     // Where it's drawn if nobody says: kept unless somewhere else is clearer
-    let best: { at: number | undefined; box: Box; cost: number } | null = null;
-    for (const at of [undefined, ...spotsOn(routes[i], label)]) {
-      const box = boxAt(at);
-      const c = cost(box);
-      if (!best || c < best.cost) best = { at, box, cost: c };
-      if (best.cost === 0) break;
+    const was = placed.get(i);
+    let best = was && { ...was, cost: cost(was.box, was.at) };
+    /** Whether one of these is good enough to look no further. */
+    const tryAll = (spots: LabelSpot[], enough: number): boolean =>
+      spots.some((at) => {
+        const box = boxAt(at);
+        const c = cost(box, at);
+        if (!best || c < best.cost) best = { at, box, cost: c };
+        return best.cost <= enough;
+      });
+    if (best && best.cost <= (best.at.labelOffset ? OFF_LINE : 0)) return false;
+    const along = spotsOn(routes[i], label);
+    if (!tryAll([{}, ...along.map((labelPosition) => ({ labelPosition }))], 0)) {
+      const above = sizeOf(label, { points: connector.points, labelOffset: [0, -1] });
+      const wraps = Math.abs(above.height - label.height) > 1;
+      if (best!.cost > OFF_LINE) {
+        tryAll(
+          along.flatMap((t) => besideAt(routes[i], t, label, wraps)),
+          OFF_LINE,
+        );
+      }
     }
-    placed.push(best!.box);
-    if (best!.at !== undefined) result.set(connector.id, best!.at);
-  });
+    placed.set(i, best!);
+    return best!.at !== was?.at;
+  };
+  const said = connectors.map((_, i) => i).filter((i) => labels[i]);
+  for (const i of said) place(i);
+  // The first ones went where they liked: those in the way of others that came
+  // after make room, where they can
+  for (let pass = 0; pass < PASSES; pass++) {
+    if (said.filter(place).length === 0) break;
+  }
+
+  const result = new Map<string, LabelSpot>();
+  for (const [i, { at }] of placed) {
+    if (at.labelPosition !== undefined) result.set(connectors[i].id, at);
+  }
   return result;
 }

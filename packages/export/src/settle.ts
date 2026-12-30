@@ -36,6 +36,13 @@ const COLUMN = 80;
 const ROUND_LABEL = 70;
 /** What each connector turning in a gap needs of it. */
 const LANE = 20;
+/** Between the ends of several on one side of a shape, and how much of the side they're on. */
+const PORT = 30;
+const SIDE = 0.76;
+/** How far out a connector from a shape to itself goes, without a label. */
+const LOOP_OUT = 24;
+/** Labels one after another along a gap: room for this many, at most. */
+const MOST_LABELS = 5;
 
 /** A shape in a column, or a connector on its way past one. */
 interface Item {
@@ -54,13 +61,34 @@ interface Laid {
   wide: number;
 }
 
+/** A connector across a gap, between a shape on its left and one on its right. */
+interface Turning {
+  a: Item;
+  b: Item;
+  /** Its label, along the flow and across it (0 without one), and which of the two it's by. */
+  label: { long: number; wide: number };
+  by: Item;
+}
+
 /** Where each shape goes (its top left corner), from (0, 0). */
 export function settle(
-  nodes: SettleNode[],
+  shapes: SettleNode[],
   edges: SettleEdge[],
   direction: 'TB' | 'BT' | 'LR' | 'RL',
 ): Map<string, Point> {
   const across = direction === 'LR' || direction === 'RL';
+  // Across the flow, those with a connector to themselves have room for it
+  // on both sides, so they stay in line
+  const beside = new Map<string, number>();
+  for (const { from, to, label } of edges) {
+    if (from !== to) continue;
+    const out = across ? LOOP_OUT + (label?.height ?? 0) / 2 : (label?.width ?? LOOP_OUT);
+    beside.set(from, Math.max(beside.get(from) ?? 0, out));
+  }
+  const nodes = shapes.map((n) => {
+    const out = 2 * (beside.get(n.id) ?? 0);
+    return across ? { ...n, height: n.height + out } : { ...n, width: n.width + out };
+  });
   const groups = groupsOf(nodes, edges).map((group) => {
     const at = settleGroup(
       group.nodes.map((n) => ({
@@ -74,7 +102,10 @@ export function settle(
         from: e.from,
         to: e.to,
         points: (e.points ?? []).map((p): [number, number] => (across ? [p.x, p.y] : [p.y, p.x])),
-        label: e.label ? (across ? e.label.width : e.label.height) : 0,
+        label: {
+          long: (across ? e.label?.width : e.label?.height) ?? 0,
+          wide: (across ? e.label?.height : e.label?.width) ?? 0,
+        },
       })),
     );
     const boxes = group.nodes.map((n) => {
@@ -110,7 +141,11 @@ export function settle(
   const rows = packRows(ordered, asIs, loose) ?? strip;
   const result = new Map<string, Point>();
   ordered.forEach((g, i) => {
-    for (const b of g.boxes) result.set(b.id, { x: b.x + rows[i].x, y: b.y + rows[i].y });
+    for (const b of g.boxes) {
+      const out = beside.get(b.id) ?? 0;
+      const [x, y] = [b.x + rows[i].x, b.y + rows[i].y];
+      result.set(b.id, across ? { x, y: y + out } : { x: x + out, y });
+    }
   });
   return result;
 }
@@ -139,7 +174,12 @@ function groupsOf(nodes: SettleNode[], edges: SettleEdge[]) {
 
 function settleGroup(
   nodes: Laid[],
-  edges: Array<{ from: string; to: string; points: Array<[number, number]>; label: number }>,
+  edges: Array<{
+    from: string;
+    to: string;
+    points: Array<[number, number]>;
+    label: Turning['label'];
+  }>,
 ): Map<string, { main: number; cross: number }> {
   // The columns, by where their middles are
   const columns: Array<{ main: number; long: number; items: Item[] }> = [];
@@ -170,12 +210,12 @@ function settleGroup(
       return { ...e, left, right };
     });
   /** Where each turns: the gap after this column. */
-  const turnsIn: Array<Array<{ a: Item; b: Item; label: number }>> = columns.map(() => []);
+  const turnsIn: Turning[][] = columns.map(() => []);
   for (const { left, right, points, label } of spans) {
     const [from, to] = [columnOf.get(left)!, columnOf.get(right)!];
     const [a, b] = [itemOf.get(left)!, itemOf.get(right)!];
     const byLeft = busy.get(sideKey(left, true))! > busy.get(sideKey(right, false))!;
-    turnsIn[byLeft ? from : to - 1].push({ a, b, label });
+    turnsIn[byLeft ? from : to - 1].push({ a, b, label, by: byLeft ? b : a });
     const weight = 1 / Math.max(1, Math.min(3, to - from));
     a.joined.push({ item: b, weight });
     b.joined.push({ item: a, weight });
@@ -215,15 +255,47 @@ function settleGroup(
     main += column.long / 2;
     for (const item of column.items) if (item.id) at.set(item.id, { main, cross: item.at });
     const turning = turnsIn[i];
-    const label = Math.max(0, ...turning.map((t) => t.label));
+    const label = roomForLabels(turning);
     const plain = Math.max(COLUMN, label ? label + ROUND_LABEL : 0);
     main += column.long / 2 + plain + extraFor(turning);
   });
   return at;
 }
 
+/**
+ * How long a gap has to be for the labels in it: as the longest, or as those
+ * together that would be on each other side by side, one after another. (Of
+ * several by the same shape, the first and the last can be to either side of
+ * their lines.)
+ */
+function roomForLabels(turning: Turning[]): number {
+  const said = turning.filter((t) => t.label.long > 0);
+  const longest = Math.max(0, ...said.map((t) => t.label.long));
+  const byShape = new Map<Item, Turning[]>();
+  for (const t of said) byShape.set(t.by, [...(byShape.get(t.by) ?? []), t]);
+  const ends: Array<[number, number]> = [];
+  for (const [shape, theirs] of byShape) {
+    const other = (t: Turning) => (t.a === shape ? t.b : t.a).at;
+    theirs.sort((p, q) => other(p) - other(q));
+    const apart = Math.min(PORT, (shape.size * SIDE) / Math.max(1, theirs.length - 1));
+    theirs.forEach(({ label }, k) => {
+      const half = Math.max(1, label.wide / 2 - 3);
+      const last = theirs.length - 1;
+      const onEdge = last > 0 && half * 2 > apart;
+      const aside = !onEdge ? 0 : k === 0 ? -half : k === last ? half : 0;
+      const at = shape.at + (k - last / 2) * apart + aside;
+      ends.push([at - half, label.long], [at + half, -label.long]);
+    });
+  }
+  ends.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  let together = 0;
+  let most = 0;
+  for (const [, change] of ends) most = Math.max(most, (together += change));
+  return Math.min(Math.max(longest, most), longest * MOST_LABELS);
+}
+
 /** What more than a few lanes side by side take. */
-function extraFor(turning: Array<{ a: Item; b: Item }>): number {
+function extraFor(turning: Turning[]): number {
   const ends = turning
     .filter(({ a, b }) => Math.abs(a.at - b.at) > 4)
     .flatMap(({ a, b }): Array<[number, number]> => [

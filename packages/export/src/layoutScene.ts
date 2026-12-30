@@ -30,7 +30,7 @@ import {
   type CellRef,
   type CellShape,
 } from '@mavisdraw/math';
-import { settle } from './settle.js';
+import { settle, type SettleEdge } from './settle.js';
 import { rightAngleEnds } from './rightAngle.js';
 import {
   LABEL_PADDING,
@@ -310,11 +310,15 @@ function layoutLevel(
   g.setDefaultEdgeLabel(() => ({}));
   const free = nodes.filter((n) => !inCells.has(n.id));
   for (const n of free) g.setNode(n.id, { width: n.width, height: n.height });
+  const loops: SettleEdge[] = [];
   arrows.forEach((a, i) => {
     const text = labelled[i];
     const from = placedAs(a.startBinding!.elementId);
     const to = placedAs(a.endBinding!.elementId);
-    if (from === to) return;
+    if (from === to) {
+      if (isLoop(a)) loops.push({ from, to, ...(text && { label: roomForLabel(text) }) });
+      return;
+    }
     g.setEdge(from, to, text ? { ...roomForLabel(text), labelpos: 'c' } : {}, `e${i}`);
   });
   dagre.layout(g);
@@ -326,18 +330,21 @@ function layoutLevel(
       height: n.height,
       ...(g.node(n.id) as Point),
     })),
-    g.edges().map((e) => {
-      const { points, width, height } = g.edge(e) as { points?: Point[] } & {
-        width?: number;
-        height?: number;
-      };
-      return {
-        from: e.v,
-        to: e.w,
-        points,
-        ...(width && height ? { label: { width, height } } : {}),
-      };
-    }),
+    [
+      ...g.edges().map((e) => {
+        const { points, width, height } = g.edge(e) as { points?: Point[] } & {
+          width?: number;
+          height?: number;
+        };
+        return {
+          from: e.v,
+          to: e.w,
+          points,
+          ...(width && height ? { label: { width, height } } : {}),
+        };
+      }),
+      ...loops,
+    ],
     direction,
   );
   for (const n of free) {
@@ -374,7 +381,7 @@ function layoutLevel(
   const paths: Point[][] = arrows.map((a, i) => {
     const from = byId.get(a.startBinding!.elementId)!;
     const to = byId.get(a.endBinding!.elementId)!;
-    const { fromSide, toSide, startAnchor, endAnchor, turns } = ends[i];
+    const { fromSide, toSide, startAnchor, endAnchor, turns, loop } = ends[i];
     const start = startAnchor
       ? anchorPoint(from, startAnchor, END_GAP)
       : sideMidpoint(from, fromSide, END_GAP);
@@ -383,6 +390,7 @@ function layoutLevel(
     // picked for where the shapes were goes (but not a table's row)
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding!.track);
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding!.track);
+    if (loop) for (const end of [a.startBinding, a.endBinding]) end.fixed = true;
     // (A table that one of them is in a cell of is no obstacle)
     const around = new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
     const others = nodes.filter((n) => !around.has(n.id));
@@ -413,6 +421,10 @@ function layoutLevel(
     }
   });
 }
+
+/** Whether a connector is from a shape to itself, as a whole. */
+const isLoop = ({ startBinding: a, endBinding: b }: LinearElement) =>
+  !!a && a.elementId === b?.elementId && !(a.track && b.track);
 
 /** Whether a connector joins two different rows (or columns). */
 const betweenRows = ({ startBinding: a, endBinding: b }: LinearElement) =>

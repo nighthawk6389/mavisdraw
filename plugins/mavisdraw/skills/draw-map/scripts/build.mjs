@@ -6490,8 +6490,22 @@ var PASSING2 = 14;
 var COLUMN = 80;
 var ROUND_LABEL = 70;
 var LANE = 20;
-function settle(nodes, edges, direction) {
+var PORT = 30;
+var SIDE = 0.76;
+var LOOP_OUT = 24;
+var MOST_LABELS = 5;
+function settle(shapes, edges, direction) {
   const across = direction === "LR" || direction === "RL";
+  const beside = /* @__PURE__ */ new Map();
+  for (const { from, to, label } of edges) {
+    if (from !== to) continue;
+    const out = across ? LOOP_OUT + (label?.height ?? 0) / 2 : label?.width ?? LOOP_OUT;
+    beside.set(from, Math.max(beside.get(from) ?? 0, out));
+  }
+  const nodes = shapes.map((n) => {
+    const out = 2 * (beside.get(n.id) ?? 0);
+    return across ? { ...n, height: n.height + out } : { ...n, width: n.width + out };
+  });
   const groups = groupsOf(nodes, edges).map((group) => {
     const at = settleGroup(
       group.nodes.map((n) => ({
@@ -6505,7 +6519,10 @@ function settle(nodes, edges, direction) {
         from: e.from,
         to: e.to,
         points: (e.points ?? []).map((p) => across ? [p.x, p.y] : [p.y, p.x]),
-        label: e.label ? across ? e.label.width : e.label.height : 0
+        label: {
+          long: (across ? e.label?.width : e.label?.height) ?? 0,
+          wide: (across ? e.label?.height : e.label?.width) ?? 0
+        }
       }))
     );
     const boxes = group.nodes.map((n) => {
@@ -6537,7 +6554,11 @@ function settle(nodes, edges, direction) {
   const rows = packRows(ordered, asIs, loose) ?? strip;
   const result = /* @__PURE__ */ new Map();
   ordered.forEach((g, i) => {
-    for (const b of g.boxes) result.set(b.id, { x: b.x + rows[i].x, y: b.y + rows[i].y });
+    for (const b of g.boxes) {
+      const out = beside.get(b.id) ?? 0;
+      const [x, y] = [b.x + rows[i].x, b.y + rows[i].y];
+      result.set(b.id, across ? { x, y: y + out } : { x: x + out, y });
+    }
   });
   return result;
 }
@@ -6590,7 +6611,7 @@ function settleGroup(nodes, edges) {
     const [from, to] = [columnOf.get(left), columnOf.get(right)];
     const [a, b] = [itemOf.get(left), itemOf.get(right)];
     const byLeft = busy.get(sideKey(left, true)) > busy.get(sideKey(right, false));
-    turnsIn[byLeft ? from : to - 1].push({ a, b, label });
+    turnsIn[byLeft ? from : to - 1].push({ a, b, label, by: byLeft ? b : a });
     const weight = 1 / Math.max(1, Math.min(3, to - from));
     a.joined.push({ item: b, weight });
     b.joined.push({ item: a, weight });
@@ -6626,11 +6647,36 @@ function settleGroup(nodes, edges) {
     main2 += column.long / 2;
     for (const item of column.items) if (item.id) at.set(item.id, { main: main2, cross: item.at });
     const turning = turnsIn[i];
-    const label = Math.max(0, ...turning.map((t) => t.label));
+    const label = roomForLabels(turning);
     const plain = Math.max(COLUMN, label ? label + ROUND_LABEL : 0);
     main2 += column.long / 2 + plain + extraFor(turning);
   });
   return at;
+}
+function roomForLabels(turning) {
+  const said = turning.filter((t) => t.label.long > 0);
+  const longest = Math.max(0, ...said.map((t) => t.label.long));
+  const byShape = /* @__PURE__ */ new Map();
+  for (const t of said) byShape.set(t.by, [...byShape.get(t.by) ?? [], t]);
+  const ends = [];
+  for (const [shape2, theirs] of byShape) {
+    const other = (t) => (t.a === shape2 ? t.b : t.a).at;
+    theirs.sort((p, q) => other(p) - other(q));
+    const apart2 = Math.min(PORT, shape2.size * SIDE / Math.max(1, theirs.length - 1));
+    theirs.forEach(({ label }, k) => {
+      const half = Math.max(1, label.wide / 2 - 3);
+      const last = theirs.length - 1;
+      const onEdge = last > 0 && half * 2 > apart2;
+      const aside = !onEdge ? 0 : k === 0 ? -half : k === last ? half : 0;
+      const at = shape2.at + (k - last / 2) * apart2 + aside;
+      ends.push([at - half, label.long], [at + half, -label.long]);
+    });
+  }
+  ends.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  let together = 0;
+  let most = 0;
+  for (const [, change] of ends) most = Math.max(most, together += change);
+  return Math.min(Math.max(longest, most), longest * MOST_LABELS);
 }
 function extraFor(turning) {
   const ends = turning.filter(({ a, b }) => Math.abs(a.at - b.at) > 4).flatMap(({ a, b }) => [
@@ -6928,7 +6974,10 @@ var OPPOSITE2 = {
 };
 var ROOM = 40;
 var EDGE = 10;
+var LOOP_SIDES = ["bottom", "top", "right", "left"];
+var LOOP = 70;
 var SPREAD = 30;
+var SMALL = 40;
 var CORNER = 0.12;
 var BESIDE2 = 18;
 function rightAngleEnds(boxes, connectors, flow) {
@@ -7037,10 +7086,16 @@ function rightAngleEnds(boxes, connectors, flow) {
     runOf(index, sides[index]),
     horizontal(sides[index].fromSide) ? others : others.map(turnedOver)
   ) !== null;
+  const isLoop2 = ({ from, to, fromTrack, toTrack }) => from === to && !(fromTrack && toTrack);
   const onSide = /* @__PURE__ */ new Map();
+  const taken = /* @__PURE__ */ new Map();
+  const take = (id, side) => taken.set(id, [...taken.get(id) ?? [], side]);
   connectors.forEach((c, index) => {
+    if (isLoop2(c)) return;
     const from = byId.get(c.from);
     const to = byId.get(c.to);
+    take(from.id, sides[index].fromSide);
+    take(to.id, sides[index].toSide);
     const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     let starts = centre(to);
     let ends = centre(from);
@@ -7081,15 +7136,34 @@ function rightAngleEnds(boxes, connectors, flow) {
       onSide.set(key, [...onSide.get(key) ?? [], { index, end, toward }]);
     }
   });
-  const result = sides.map((s) => ({ ...s }));
   const anchorAt = (side, f2) => side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
+  const result = sides.map((s, index) => {
+    const { from, label } = connectors[index];
+    if (!isLoop2(connectors[index])) return { ...s };
+    const others = (side2) => (taken.get(from) ?? []).filter((t) => t === side2);
+    const side = LOOP_SIDES.reduce(
+      (best, x) => others(x).length < others(best).length ? x : best
+    );
+    take(from, side);
+    const { width: width2, height } = byId.get(from);
+    const [size, words] = horizontal(side) ? [height, 0] : [width2, label?.width ?? 0];
+    const half = Math.min(0.4, Math.max(LOOP, words) / 2 / Math.max(1, size));
+    return {
+      fromSide: side,
+      toSide: side,
+      startAnchor: anchorAt(side, 0.5 - half),
+      endAnchor: anchorAt(side, 0.5 + half),
+      loop: true
+    };
+  });
   const placed2 = /* @__PURE__ */ new Map();
   for (const [key, list] of onSide) {
     const side = key.slice(key.indexOf("\0") + 1);
     list.sort((p, q) => horizontal(side) ? p.toward.y - q.toward.y : p.toward.x - q.toward.x);
     const box = byId.get(key.slice(0, key.indexOf("\0")));
     const size = Math.max(1, horizontal(side) ? box.height : box.width);
-    const apart2 = Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
+    const meet2 = size < SMALL && list.every((e) => e.end === list[0].end);
+    const apart2 = meet2 ? 0 : Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
     const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart2);
     placed2.set(key, { list, at });
     if (list.length < 2) continue;
@@ -7151,6 +7225,7 @@ function rightAngleEnds(boxes, connectors, flow) {
   });
   connectors.forEach((c, index) => {
     const r = result[index];
+    if (r.loop) return;
     const [leaving, arriving] = openSides(byId.get(c.from), byId.get(c.to), boxes);
     if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
@@ -9654,11 +9729,15 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
   g.setDefaultEdgeLabel(() => ({}));
   const free = nodes.filter((n) => !inCells.has(n.id));
   for (const n of free) g.setNode(n.id, { width: n.width, height: n.height });
+  const loops = [];
   arrows.forEach((a, i) => {
     const text = labelled[i];
     const from = placedAs(a.startBinding.elementId);
     const to = placedAs(a.endBinding.elementId);
-    if (from === to) return;
+    if (from === to) {
+      if (isLoop(a)) loops.push({ from, to, ...text && { label: roomForLabel(text) } });
+      return;
+    }
     g.setEdge(from, to, text ? { ...roomForLabel(text), labelpos: "c" } : {}, `e${i}`);
   });
   dagre.layout(g);
@@ -9669,15 +9748,18 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
       height: n.height,
       ...g.node(n.id)
     })),
-    g.edges().map((e) => {
-      const { points, width: width2, height } = g.edge(e);
-      return {
-        from: e.v,
-        to: e.w,
-        points,
-        ...width2 && height ? { label: { width: width2, height } } : {}
-      };
-    }),
+    [
+      ...g.edges().map((e) => {
+        const { points, width: width2, height } = g.edge(e);
+        return {
+          from: e.v,
+          to: e.w,
+          points,
+          ...width2 && height ? { label: { width: width2, height } } : {}
+        };
+      }),
+      ...loops
+    ],
     direction
   );
   for (const n of free) {
@@ -9708,11 +9790,12 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
   const paths = arrows.map((a, i) => {
     const from = byId.get(a.startBinding.elementId);
     const to = byId.get(a.endBinding.elementId);
-    const { fromSide, toSide, startAnchor, endAnchor, turns } = ends[i];
+    const { fromSide, toSide, startAnchor, endAnchor, turns, loop } = ends[i];
     const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
     const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding.track);
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding.track);
+    if (loop) for (const end2 of [a.startBinding, a.endBinding]) end2.fixed = true;
     const around = /* @__PURE__ */ new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
     const others = nodes.filter((n) => !around.has(n.id));
     const label = labelOf(a.id)?.width;
@@ -9740,6 +9823,7 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     }
   });
 }
+var isLoop = ({ startBinding: a, endBinding: b }) => !!a && a.elementId === b?.elementId && !(a.track && b.track);
 var betweenRows = ({ startBinding: a, endBinding: b }) => !!a?.track && !!b?.track && a.track.axis === b.track.axis && a.track.id !== b.track.id;
 var boxOf2 = ({ id, x, y, width: width2, height }) => ({ id, x, y, width: width2, height });
 function cellsOf(nodes) {

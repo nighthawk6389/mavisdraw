@@ -76,6 +76,8 @@ export interface RightAngle {
   endAnchor?: [number, number];
   /** Where along it it turns, in its lanes beside the others (see the connector's `elbowTurns`). */
   turns?: number[];
+  /** From a shape to itself: its ends stay right there, whatever's near (the binding's `fixed`). */
+  loop?: true;
 }
 
 const OPPOSITE: Record<ConnectionSide, ConnectionSide> = {
@@ -88,8 +90,14 @@ const OPPOSITE: Record<ConnectionSide, ConnectionSide> = {
 const ROOM = 40;
 /** What a lane keeps from the end of its gap (as `lanesFor` has it). */
 const EDGE = 10;
+/** The sides a connector from a shape to itself may be on: its label has most room below. */
+const LOOP_SIDES: ConnectionSide[] = ['bottom', 'top', 'right', 'left'];
+/** Between where one leaves and comes back, as far as the shape's side allows. */
+const LOOP = 70;
 /** Between the ends of several on one side, where it's long enough. */
 const SPREAD = 30;
+/** On a side shorter than this (a start or end sign's) they'd be a tangle: they meet instead. */
+const SMALL = 40;
 /** An end that's moved so its connector goes straight stays this far from a corner… */
 const CORNER = 0.12;
 /** …and from the next connector on its side. */
@@ -107,7 +115,8 @@ const BESIDE = 18;
  * lines up with its other end is moved to go straight. One alone in the
  * middle of the side it would be glued to anyway has no fixed point. One at a
  * table's row or column is there. Those that turn in one gap each get a lane
- * (`turn`). Used by the import layout and by the editor's Tidy up.
+ * (`turn`). One from a shape to itself leaves and comes back on the side
+ * with fewest others. Used by the import layout and by the editor's Tidy up.
  */
 export function rightAngleEnds(
   boxes: LaidBox[],
@@ -241,11 +250,22 @@ export function rightAngleEnds(
       horizontal(sides[index].fromSide) ? others : others.map(turnedOver),
     ) !== null;
 
+  /** From a shape to itself, as a whole (not from one row of a table to another). */
+  const isLoop = ({ from, to, fromTrack, toTrack }: LaidConnector) =>
+    from === to && !(fromTrack && toTrack);
+
   type SideEnd = { index: number; end: 'start' | 'end'; toward: Point };
   const onSide = new Map<string, SideEnd[]>();
+  /** The sides of each shape that connectors to others are on. */
+  const taken = new Map<string, ConnectionSide[]>();
+  const take = (id: string, side: ConnectionSide) =>
+    taken.set(id, [...(taken.get(id) ?? []), side]);
   connectors.forEach((c, index) => {
+    if (isLoop(c)) return;
     const from = byId.get(c.from)!;
     const to = byId.get(c.to)!;
+    take(from.id, sides[index].fromSide);
+    take(to.id, sides[index].toSide);
     const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     let starts = centre(to);
     let ends = centre(from);
@@ -294,9 +314,27 @@ export function rightAngleEnds(
       onSide.set(key, [...(onSide.get(key) ?? []), { index, end, toward }]);
     }
   });
-  const result = sides.map((s) => ({ ...s }));
   const anchorAt = (side: ConnectionSide, f: number): [number, number] =>
     side === 'top' ? [f, 0] : side === 'bottom' ? [f, 1] : side === 'left' ? [0, f] : [1, f];
+  const result = sides.map((s, index): RightAngle => {
+    const { from, label } = connectors[index];
+    if (!isLoop(connectors[index])) return { ...s };
+    const others = (side: ConnectionSide) => (taken.get(from) ?? []).filter((t) => t === side);
+    const side = LOOP_SIDES.reduce((best, x) =>
+      others(x).length < others(best).length ? x : best,
+    );
+    take(from, side);
+    const { width, height } = byId.get(from)!;
+    const [size, words] = horizontal(side) ? [height, 0] : [width, label?.width ?? 0];
+    const half = Math.min(0.4, Math.max(LOOP, words) / 2 / Math.max(1, size));
+    return {
+      fromSide: side,
+      toSide: side,
+      startAnchor: anchorAt(side, 0.5 - half),
+      endAnchor: anchorAt(side, 0.5 + half),
+      loop: true,
+    };
+  });
   /** Every end that shares a side with others, or that could: where it is along it. */
   const placed = new Map<string, { list: SideEnd[]; at: number[] }>();
   for (const [key, list] of onSide) {
@@ -306,7 +344,10 @@ export function rightAngleEnds(
     // apart to tell them (and their labels) from each other where there's room
     const box = byId.get(key.slice(0, key.indexOf('\u0000')))!;
     const size = Math.max(1, horizontal(side) ? box.height : box.width);
-    const apart = Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
+    const meet = size < SMALL && list.every((e) => e.end === list[0].end);
+    const apart = meet
+      ? 0
+      : Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
     const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart);
     placed.set(key, { list, at });
     if (list.length < 2) continue;
@@ -378,6 +419,7 @@ export function rightAngleEnds(
   // One alone in the middle keeps a fixed point where the editor would glue it elsewhere
   connectors.forEach((c, index) => {
     const r = result[index];
+    if (r.loop) return;
     const [leaving, arriving] = openSides(byId.get(c.from)!, byId.get(c.to)!, boxes);
     if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);

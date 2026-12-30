@@ -71,10 +71,14 @@ export async function computeLayout(
 
   return settle(
     nodes.map((n) => ({ ...n, ...(g.node(n.id) as Point) })),
-    g.edges().map((e) => {
-      const { points } = g.edge(e) as { points?: Point[] };
-      return { from: e.v, to: e.w, points, label: edges[Number(e.name!.slice(1))].label };
-    }),
+    [
+      ...g.edges().map((e) => {
+        const { points } = g.edge(e) as { points?: Point[] };
+        return { from: e.v, to: e.w, points, label: edges[Number(e.name!.slice(1))].label };
+      }),
+      // (Those from a shape to itself take room beside it)
+      ...edges.filter((e) => e.from === e.to && ids.has(e.from)),
+    ],
     direction,
   );
 }
@@ -104,6 +108,7 @@ function inferDirection(
   for (const a of arrows) {
     const from = nodes.get(a.startBinding!.elementId)!;
     const to = nodes.get(a.endBinding!.elementId)!;
+    if (from === to) continue;
     const dx = to.x + to.width / 2 - (from.x + from.width / 2);
     const dy = to.y + to.height / 2 - (from.y + from.height / 2);
     // A diagonal one counts as across
@@ -114,6 +119,10 @@ function inferDirection(
   if (Math.abs(vertical) > 2 * Math.abs(horizontal)) return vertical >= 0 ? 'TB' : 'BT';
   return horizontal >= 0 ? 'LR' : 'RL';
 }
+
+/** Whether a connector is from a shape to itself, as a whole (not from row to row of a table). */
+const isLoop = ({ startBinding: a, endBinding: b }: LinearElement) =>
+  !!a && a.elementId === b?.elementId && !(a.track && b.track);
 
 /** Space between a connector's label and the shapes at its ends. */
 const LABEL_MARGIN = 24;
@@ -253,7 +262,9 @@ async function layoutInFrames(
     const edges = arrows.flatMap((a): LayoutEdge[] => {
       const from = itemIn(a.startBinding!.elementId, parent);
       const to = itemIn(a.endBinding!.elementId, parent);
-      return from && to && from !== to ? [{ from, to, label: labelSize(a, all) }] : [];
+      // (One from a shape to itself: with that shape, not the frames round it)
+      const own = isLoop(a) && from === a.startBinding!.elementId;
+      return from && to && (from !== to || own) ? [{ from, to, label: labelSize(a, all) }] : [];
     });
     for (const [id, at] of await computeLayout(items, edges, direction)) {
       const [across, down] = nodes.has(id) ? overhang(nodes.get(id)!, all) : [0, 0];
@@ -381,7 +392,8 @@ export async function tidyUpDiagram(
     if (nodes.has(from.elementId) && nodes.has(to.elementId)) arrows.push(el);
     // One to a shape in a cell joins its table, as far as what goes where
     const [start, end] = [from, to].map((b) => riding.get(b.elementId) ?? b.elementId);
-    if (start === end || !nodes.has(start) || !nodes.has(end)) continue;
+    if (!nodes.has(start) || !nodes.has(end)) continue;
+    if (start === end && !(isLoop(el) && start === from.elementId)) continue;
     joins.push({
       ...el,
       startBinding: { ...from, elementId: start },
@@ -439,11 +451,11 @@ export async function tidyUpDiagram(
     dir,
   );
   arrows.forEach((a, i) => {
-    const { startAnchor, endAnchor, turns } = ends[i];
+    const { startAnchor, endAnchor, turns, loop } = ends[i];
     const binding = (b: NonNullable<LinearElement['startBinding']>, anchor?: [number, number]) => {
       const { anchor: _old, fixed: _stay, ...rest } = b;
       void _old;
-      return anchor ? { ...rest, anchor } : rest;
+      return anchor ? { ...rest, anchor, ...(loop && { fixed: true }) } : rest;
     };
     updates.push({
       id: a.id,
@@ -474,10 +486,12 @@ export async function tidyUpDiagram(
   });
   const spots = labelSpots(placed, now);
   const moves = arrows.flatMap((a) => {
-    const at = spots.get(a.id) ?? (a.labelPosition === undefined ? undefined : 0.5);
-    const back = a.labelOffset ? { labelOffset: undefined } : {};
-    if (at === undefined) return a.labelOffset ? [{ id: a.id, changes: back }] : [];
-    return [{ id: a.id, changes: { labelPosition: at, ...back } }];
+    const spot = spots.get(a.id) ?? (a.labelPosition === undefined ? {} : { labelPosition: 0.5 });
+    const changes = {
+      ...spot,
+      ...(a.labelOffset && !spot.labelOffset ? { labelOffset: undefined } : {}),
+    };
+    return Object.keys(changes).length > 0 ? [{ id: a.id, changes }] : [];
   });
   if (moves.length > 0) useElementsStore.getState().updateElementsSilent(moves);
   return true;

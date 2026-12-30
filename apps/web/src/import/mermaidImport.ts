@@ -1,5 +1,4 @@
 import type {
-  ConnectorBinding,
   Diagram,
   LinearElement,
   MavisElement,
@@ -26,11 +25,11 @@ import type {
   MermaidStyle,
 } from '@mavisdraw/compat';
 import {
+  connectorLabelRoom,
   isTable,
   nameChange,
   nameRead,
   trackNamed,
-  type ConnectionSide,
   BOX_CORNER,
   diagramLink,
   PORTAL_TITLE,
@@ -588,16 +587,6 @@ async function buildLevel(
     direction,
   );
   const arrows: string[] = [];
-  /** The sides of each shape that connectors to others are on, for those to itself. */
-  const taken = new Map<string, ConnectionSide[]>();
-  drawn.forEach((edge, i) => {
-    const sides = [
-      [edge.from, ends[i].fromSide],
-      [edge.to, ends[i].toSide],
-    ] as const;
-    if (edge.from === edge.to) return;
-    for (const [key, side] of sides) taken.set(key, [...(taken.get(key) ?? []), side]);
-  });
   drawn.forEach((edge, i) => {
     const arrow = connectElements(
       diagramId,
@@ -608,21 +597,22 @@ async function buildLevel(
     arrow.routingMode = 'elbow';
     // Its own choice of straight or around would undo the right angles
     arrow.autoRoute = false;
-    const { startAnchor, endAnchor, turns } = ends[i];
+    const { startAnchor, endAnchor, turns, loop } = ends[i];
     if (turns) arrow.elbowTurns = turns;
     const [fromTrack, toTrack] = tracks[i];
     // (How many there are is said right at the table)
     const gap = edge.heads ? { gap: 0 } : {};
-    let start: Pin = startAnchor && {
+    const stay = loop ? { fixed: true } : {};
+    const start = startAnchor && {
       anchor: startAnchor,
       ...(fromTrack && { track: fromTrack }),
+      ...stay,
     };
-    let end: Pin = endAnchor && { anchor: endAnchor, ...(toTrack && { track: toTrack }) };
-    if (edge.from === edge.to && !(fromTrack && toTrack)) {
-      const sides = taken.get(edge.from) ?? [];
-      taken.set(edge.from, sides);
-      [start, end] = loopEnds(elementFor.get(edge.from)!, edge.labels.join(', '), sides);
-    }
+    const end = endAnchor && {
+      anchor: endAnchor,
+      ...(toTrack && { track: toTrack }),
+      ...stay,
+    };
     arrow.startBinding = { ...arrow.startBinding!, ...gap, ...start };
     arrow.endBinding = { ...arrow.endBinding!, ...gap, ...end };
     const heads = edge.heads ?? edge.tips;
@@ -646,8 +636,8 @@ async function buildLevel(
     arrows.map((id) => byId.get(id) as LinearElement),
     byId,
   );
-  for (const [id, labelPosition] of spots) {
-    const slid = { ...(byId.get(id) as LinearElement), labelPosition };
+  for (const [id, spot] of spots) {
+    const slid = { ...(byId.get(id) as LinearElement), ...spot };
     byId.set(id, slid);
     // (and where its words are kept, so nothing's left to put right later)
     for (const { id: words } of slid.boundElements) {
@@ -666,36 +656,9 @@ async function buildLevel(
  * `heads`: and its ends say how many there are, which it's not to cover.
  */
 function labelRoom(text: string, heads: boolean): { width: number; height: number } {
-  const size = measureText(text, 16, preferredFont(), 1.25);
+  const size = wrappedTextSize(text, connectorLabelRoom({ points: [] }), 16, preferredFont(), 1.25);
   const beside = heads ? Math.min(100, size.width + 20) : 0;
   return { width: size.width + 26 + beside, height: size.height + 10 };
-}
-
-/** Where an end is held to its shape, when it's not just wherever faces the other. */
-type Pin = Pick<ConnectorBinding, 'anchor' | 'track' | 'fixed'> | undefined;
-
-/** The sides a connector from a shape to itself may be on: its label has most room below. */
-const LOOP_SIDES = ['bottom', 'top', 'right', 'left'] as const;
-/** Between where one leaves and comes back, as far as the shape's side allows. */
-const LOOP = 70;
-
-/**
- * Where a connector from a shape to itself leaves it and comes back: both on
- * the side with the fewest others (`taken`: the sides those are on).
- */
-function loopEnds(shape: MavisElement, label: string, taken: ConnectionSide[]): [Pin, Pin] {
-  const others = (side: ConnectionSide) => taken.filter((t) => t === side).length;
-  const side = LOOP_SIDES.reduce((best, s) => (others(s) < others(best) ? s : best));
-  taken.push(side);
-  const across = side === 'top' || side === 'bottom';
-  const words = across && label ? labelRoom(label, false).width : 0;
-  const half = Math.min(0.4, Math.max(LOOP, words) / 2 / (across ? shape.width : shape.height));
-  const far = side === 'bottom' || side === 'right' ? 1 : 0;
-  const at = (along: number): Pin => ({
-    anchor: across ? [along, far] : [far, along],
-    fixed: true,
-  });
-  return [at(0.5 - half), at(0.5 + half)];
 }
 
 /**

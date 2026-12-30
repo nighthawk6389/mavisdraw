@@ -18,15 +18,15 @@ const LINE_ENDS = 24;
 
 /**
  * The room a connector's label has: on the line it's narrow, for the line to
- * be seen; put beside it, it's as wide as the line goes across.
+ * be seen, and so it is straight to one side of it; put above or below it,
+ * it's as wide as the line goes across.
  */
 export function connectorLabelRoom(connector: {
   points: readonly (readonly [number, number])[];
   labelOffset?: readonly [number, number];
 }): { width: number; word: number } {
   const { points, labelOffset } = connector;
-  const beside =
-    points.length > 0 && Array.isArray(labelOffset) && labelOffset.some((by) => by !== 0);
+  const beside = points.length > 0 && Array.isArray(labelOffset) && !!labelOffset[1];
   const along = beside ? Math.abs(points[points.length - 1][0] - points[0][0]) - LINE_ENDS : 0;
   return { width: Math.max(CONNECTOR_LABEL_WIDTH, along), word: CONNECTOR_LABEL_WORD };
 }

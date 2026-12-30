@@ -1,4 +1,5 @@
 import type { LinearElement, MavisElement, TextElement, TextRun } from '@mavisdraw/types';
+import { connectorLabelRoom } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import {
   boundTextBox,
@@ -6,7 +7,7 @@ import {
   labelBoxFor,
   labelSizeIn,
 } from '../stores/elementBindings';
-import { measureText } from '../utils/fonts';
+import { wrappedTextSize } from '../utils/textLayout';
 
 /**
  * Builders for programmatically created content (diagram-as-code import, AI
@@ -32,7 +33,6 @@ export function makeLabel(
   const store = useElementsStore.getState();
   const base = store.createElement('text', diagramId, 0, 0, 10, 10) as TextElement;
   const isConnector = container.type === 'arrow' || container.type === 'line';
-  const size = measureText(text, fontSize, base.fontFamily, 1.25, runs);
   const words = {
     ...base,
     text,
@@ -41,9 +41,13 @@ export function makeLabel(
     textAlign: 'center' as const,
     verticalAlign: 'middle' as const,
   };
-  const box = isConnector
-    ? boundTextBox(container, { width: size.width + 10, height: size.height })
-    : labelBoxFor(container, words);
+  let box = isConnector ? null : labelBoxFor(container, words);
+  if (!box) {
+    // (As it's drawn: wrapped, not to hide its line)
+    const room = connectorLabelRoom(container as LinearElement);
+    const size = wrappedTextSize(text, room, fontSize, base.fontFamily, 1.25, runs);
+    box = boundTextBox(container, { width: size.width + 10, height: size.height });
+  }
   const label = {
     ...words,
     ...box,

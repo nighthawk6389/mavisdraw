@@ -73,6 +73,43 @@ describe('settling a layered layout', () => {
     expect(gap(16, label) - gap(2, label)).toBeGreaterThanOrEqual(80);
   });
 
+  it('labels that would be on each other go one after another: the gap is that long', () => {
+    // Down the page, where a label's width is across its line
+    const nodes = [box('a', 200, 0), box('b', 200, 300)];
+    const label = { width: 180, height: 40 };
+    const gap = (links: number) => {
+      const edges = Array.from({ length: links }, (): SettleEdge => ({
+        from: 'a',
+        to: 'b',
+        label,
+      }));
+      return settle(nodes, edges, 'TB').get('b')!.y - 80;
+    };
+    // Two have a side each; more than that, and those between are in a row
+    expect(gap(2)).toBe(gap(1));
+    expect(gap(4)).toBeGreaterThanOrEqual(gap(2) + 40);
+    // …which goes only so far
+    expect(gap(40)).toBeLessThan(400);
+  });
+
+  it('one with a connector to itself has room for that beside it, and stays in line', () => {
+    const nodes = [box('top', 200, 0), box('a', 100, 200), box('b', 400, 200)];
+    const edges: SettleEdge[] = [
+      { from: 'top', to: 'a' },
+      { from: 'top', to: 'b' },
+    ];
+    const label = { width: 150, height: 30 };
+    const plain = boxesOf(nodes, settle(nodes, edges, 'TB'));
+    const own = [...edges, { from: 'a', to: 'a', label }, { from: 'top', to: 'top' }];
+    const looped = boxesOf(nodes, settle(nodes, own, 'TB'));
+    const between = ([, a, b]: SettleNode[]) => b.x - (a.x + a.width);
+    expect(between(looped)).toBeGreaterThanOrEqual(between(plain) + 150);
+    const centre = (b: SettleNode) => b.x + b.width / 2;
+    const [top, a, b] = looped.map(centre);
+    expect(top).toBeCloseTo((a + b) / 2, 0);
+    expect(overlapping(looped)).toBe(false);
+  });
+
   it('leaves a way through for a connector that passes a column', () => {
     const nodes = [
       box('a', 0, 100),

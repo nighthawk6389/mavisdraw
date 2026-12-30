@@ -174,8 +174,9 @@ describe('the room for a connector’s label', () => {
     expect(across(600, [0, 0]).width).toBe(200);
     expect(across(600, [0, -20]).width).toBe(576);
     expect(across(-600, [0, -20]).width).toBe(576);
-    // (Beside a short one, or one that goes down, as on it)
+    // (Beside a short one, or straight to one side of one that goes down, as on it)
     expect(across(80, [0, -20]).width).toBe(200);
+    expect(across(600, [-90, 0]).width).toBe(200);
   });
 
   it('keeps a long name in one piece, a little wider than the rest', () => {

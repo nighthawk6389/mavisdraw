@@ -193,6 +193,37 @@ describe('where connectors attach along a layout’s flow', () => {
     });
   });
 
+  it('from a shape to itself, it’s on a side of its own: the others stay in the middle', () => {
+    const boxes = [at('a', 0, 0), at('b', 300, 0), at('c', 600, 0)];
+    const links = [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'b', to: 'b' },
+    ];
+    const ends = rightAngleEnds(boxes, links, 'LR');
+    expect(ends[1]).toMatchObject({ fromSide: 'bottom', toSide: 'bottom', loop: true });
+    expect(ends[3]).toMatchObject({ fromSide: 'top', toSide: 'top', loop: true });
+    // It leaves at one spot and comes back at another
+    expect(ends[1].endAnchor![0]).toBeGreaterThan(ends[1].startAnchor![0]);
+    expect(ends[0].endAnchor).toBeUndefined();
+    expect(ends[2].startAnchor).toBeUndefined();
+    // Down the page, it's beside the shape
+    const down = boxes.map((b) => ({ ...b, x: b.y, y: b.x }));
+    expect(rightAngleEnds(down, links, 'TB')[1]).toMatchObject({ fromSide: 'right', loop: true });
+  });
+
+  it('on a sign too small to tell them apart, they meet', () => {
+    const sign = { id: 'end', x: 400, y: 100, width: 28, height: 28 };
+    const from = [at('a', 0, 0), at('b', 0, 100), at('c', 0, 200)];
+    const links = from.map((b) => ({ from: b.id, to: 'end' }));
+    const ends = rightAngleEnds([...from, sign], links, 'LR');
+    expect(new Set(ends.map((e) => String(e.endAnchor)))).toEqual(new Set(['0,0.5']));
+    // …but on a larger one each has its place
+    const wide = rightAngleEnds([...from, { ...sign, height: 80 }], links, 'LR');
+    expect(new Set(wide.map((e) => String(e.endAnchor))).size).toBe(3);
+  });
+
   it('nearly level, it’s straight', () => {
     const [route] = routes([at('a', 0, 0), at('b', 400, 25)], [['a', 'b']]);
     expect(route).toHaveLength(2);
