@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { LinearElement, MavisElement } from '@mavisdraw/types';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
+import { labelSpots } from '../layout/labelSpots';
 
 const shape = (id: string, x: number, y: number, connectors: string[] = []) =>
   ({
@@ -55,5 +56,37 @@ describe('a connector’s label', () => {
   it('once slid along, sits where it was put', () => {
     const slid = { ...connectors[0], labelPosition: 0.1 } as LinearElement;
     expect(connectorLabelPoint(slid, map)).not.toEqual(connectorLabelPoint(connectors[0], map));
+  });
+});
+
+describe('where laid-out connectors’ labels go', () => {
+  const label = (id: string, width: number) =>
+    ({
+      id,
+      type: 'text',
+      text: id,
+      diagramId: 'd',
+      width,
+      height: 20,
+      containerId: id.slice(1),
+    }) as unknown as MavisElement;
+
+  it('off another connector’s line, wherever along its own there’s room', () => {
+    const [a, b] = [shape('a', 0, 0, ['ab']), shape('b', 700, 400, ['ab'])];
+    const [c, d] = [shape('c', 0, 200, ['cd']), shape('d', 700, 200, ['cd'])];
+    const ab = { ...elbow('ab', a, b), boundElements: [{ id: 'lab', type: 'text' as const }] };
+    const cd = elbow('cd', c, d);
+    const all = [a, b, c, d, ab, cd, label('lab', 90)] as MavisElement[];
+    const map = new Map(all.map((e) => [e.id, e]));
+    // Halfway along it's where the other goes across it
+    const plain = connectorLabelPoint(ab, map);
+    expect(plain.y).toBeCloseTo(230);
+    const at = labelSpots([ab, cd], map).get('ab');
+    expect(at).toBeDefined();
+    const moved = connectorLabelPoint({ ...ab, labelPosition: at }, map);
+    expect(Math.abs(moved.y - 230)).toBeGreaterThan(10);
+    // …and is on the line, clear of the shapes at its ends
+    expect(moved.x - 45).toBeGreaterThan(100);
+    expect(moved.x + 45).toBeLessThan(700);
   });
 });

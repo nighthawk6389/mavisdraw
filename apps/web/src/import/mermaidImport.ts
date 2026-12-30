@@ -32,6 +32,8 @@ import {
   trackNamed,
   type ConnectionSide,
   BOX_CORNER,
+  diagramLink,
+  PORTAL_TITLE,
 } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -43,7 +45,7 @@ import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { wrappedTextSize } from '../utils/textLayout';
-import { reglueArrowEndpoints } from '../stores/elementBindings';
+import { boundTextBox, reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
@@ -92,7 +94,26 @@ interface LevelEdge {
 }
 
 const PORTAL_SIZE = { width: 220, height: 130 };
+/** A card is as wide as its name needs, up to this. */
+const WIDEST_CARD = 380;
+/** Wide enough for its name on one line, between its icon and the way in. */
+function cardSize(name: string): { width: number; height: number } {
+  const { card, pad, icon, tile } = PORTAL_TITLE;
+  const words = measureText(name, card.fontSize, 'sans-serif', 1.25, [{ text: name, bold: true }]);
+  const wanted = Math.ceil(words.width) + 4 + pad * 4 + tile + icon;
+  const { width, height } = PORTAL_SIZE;
+  return { width: Math.min(WIDEST_CARD, Math.max(width, wanted)), height };
+}
 const LABEL_FONT = 20;
+/** A box is widened for a long name (`GetOrCreatePersonsByDistinctIds`) up to this, not to break it. */
+const WIDEST_WORD = 400;
+/** How wide the longest word of a label is, when it's long enough to matter. */
+function longestWord(label: string): number {
+  const long = label.split(/\s+/).filter((word) => word.length > 18);
+  if (long.length === 0) return 0;
+  const widths = long.map((word) => measureText(word, LABEL_FONT, 'hand-drawn', 1.25).width);
+  return Math.min(WIDEST_WORD, Math.ceil(Math.max(...widths)) + 1);
+}
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
 
@@ -153,7 +174,7 @@ function nodeSize(
   if (!node.label && labelShare(type) < 1) return { width: 48, height: 48 };
   // As wide as its words, or wrapped (sooner in a shape that holds fewer: it's larger for them)
   const share = labelShare(type);
-  const room = share === 1 ? 252 : 170;
+  const room = share === 1 ? Math.max(252, longestWord(node.label)) : 170;
   const text = wrappedTextSize(node.label, room, LABEL_FONT, 'hand-drawn', 1.25, node.runs);
   let width = Math.max(140, text.width + 48);
   let height = Math.max(70, text.height + 36);
@@ -226,7 +247,11 @@ export interface MermaidImportOptions {
   nodeExtras?: (nodeId: string) => NodeExtras | undefined;
 }
 
-interface NodeExtras {
+export interface NodeExtras {
+  /** What the level is about (it stands out), what it offers, and what it works with there. */
+  part?: 'self' | 'offer' | 'neighbour';
+  /** The subgraph whose level its link opens. */
+  opens?: string;
   type?: 'rectangle' | 'cylinder' | 'queue' | 'text';
   stencil?: StencilId;
   icon?: string;
@@ -277,7 +302,7 @@ function collectLevels(
     entitiesByLevel.set(level, list);
   };
   for (const sg of graph.subgraphs.values()) {
-    add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...PORTAL_SIZE });
+    add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...cardSize(sg.title) });
   }
   for (const node of graph.nodes.values()) {
     const extras = extrasOf(node, options);
@@ -358,6 +383,34 @@ function collectLevels(
   return { entitiesByLevel, edgesByLevel };
 }
 
+/** Between two connectors on a box's side, so each can be followed. */
+const LINK_PITCH = 22;
+const TALLEST = 420;
+
+/** Boxes that many connectors arrive at (or leave) are longer on that side, to tell them apart. */
+function roomForLinks(
+  entities: Entity[],
+  edges: LevelEdge[],
+  direction: LayoutDirection,
+  typeOf: (key: string) => string,
+): void {
+  const across = direction === 'LR' || direction === 'RL';
+  const [leaving, arriving] = [new Map<string, number>(), new Map<string, number>()];
+  for (const { from, to, layoutOnly } of edges) {
+    if (layoutOnly || from === to) continue;
+    leaving.set(from, (leaving.get(from) ?? 0) + 1);
+    arriving.set(to, (arriving.get(to) ?? 0) + 1);
+  }
+  for (const entity of entities) {
+    if (entity.table || (entity.kind === 'node' && typeOf(entity.key) !== 'rectangle')) continue;
+    const most = Math.max(leaving.get(entity.key) ?? 0, arriving.get(entity.key) ?? 0);
+    if (most < 3) continue;
+    const wanted = Math.min(TALLEST, (most + 1) * LINK_PITCH);
+    if (across) entity.height = Math.max(entity.height, wanted);
+    else entity.width = Math.max(entity.width, wanted);
+  }
+}
+
 /**
  * One level's shapes, labels and connectors, laid out (nothing is added to
  * the store). `portalFor` gives a subgraph's portal its id and the diagram
@@ -376,6 +429,10 @@ async function buildLevel(
   const store = useElementsStore.getState();
   const direction: LayoutDirection =
     (level ? graph.subgraphs.get(level)?.direction : null) ?? graph.direction;
+  roomForLinks(entities, levelEdges, direction, (key) => {
+    const node = graph.nodes.get(key);
+    return elementTypeOf(node ?? {}, extrasOf(node, options));
+  });
   const positions = await computeLayout(
     entities.map((e) => ({ id: e.key, width: e.width, height: e.height })),
     levelEdges.map((e) => ({
@@ -468,9 +525,17 @@ async function buildLevel(
     const icon = extras?.icon ?? node?.icon;
     if (icon) shape.icon = icon;
     if (node?.link) shape.link = node.link;
+    if (extras?.opens) shape.link = diagramLink(portalFor(extras.opens).targetDiagramId);
     if (extras?.componentId) shape.componentId = extras.componentId;
     // Databases, topics and outside systems in their colours
-    if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
+    if (extras?.part && type === 'rectangle' && !extras.stencil) {
+      // The level's own, as its card is; the rest of the map, in grey
+      colourNewShape(
+        shape,
+        extras.part === 'neighbour' ? { kind: 'external' } : { type: 'portal' },
+      );
+      if (extras.part === 'self') shape.strokeWidth = 2.5;
+    } else if (extras) colourNewShape(shape, { type, stencil: extras.stencil });
     else colourDrawnShape(shape);
     if (type === 'rectangle') {
       const rounded = entity.shape === 'round' || entity.shape === 'stadium';
@@ -484,7 +549,8 @@ async function buildLevel(
     elementFor.set(entity.key, shape);
     created.push(shape);
     if (!entity.label) continue;
-    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT, node?.runs);
+    const runs = extras?.part === 'self' ? [{ text: entity.label, bold: true }] : node?.runs;
+    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT, runs);
     if (node?.style?.color) label.strokeColor = node.style.color;
     shape.boundElements = [{ id: label.id, type: 'text' }];
     created.push(label);
@@ -517,7 +583,9 @@ async function buildLevel(
       to: elementFor.get(e.to)!.id,
       fromTrack: tracks[i][0],
       toTrack: tracks[i][1],
+      label: e.labels.length > 0 ? labelRoom(e.labels.join(', '), !!e.heads) : undefined,
     })),
+    direction,
   );
   const arrows: string[] = [];
   /** The sides of each shape that connectors to others are on, for those to itself. */
@@ -540,7 +608,8 @@ async function buildLevel(
     arrow.routingMode = 'elbow';
     // Its own choice of straight or around would undo the right angles
     arrow.autoRoute = false;
-    const { startAnchor, endAnchor } = ends[i];
+    const { startAnchor, endAnchor, turns } = ends[i];
+    if (turns) arrow.elbowTurns = turns;
     const [fromTrack, toTrack] = tracks[i];
     // (How many there are is said right at the table)
     const gap = edge.heads ? { gap: 0 } : {};
@@ -578,7 +647,13 @@ async function buildLevel(
     byId,
   );
   for (const [id, labelPosition] of spots) {
-    byId.set(id, { ...(byId.get(id) as LinearElement), labelPosition });
+    const slid = { ...(byId.get(id) as LinearElement), labelPosition };
+    byId.set(id, slid);
+    // (and where its words are kept, so nothing's left to put right later)
+    for (const { id: words } of slid.boundElements) {
+      const label = byId.get(words);
+      if (label?.type === 'text') byId.set(words, { ...label, ...boundTextBox(slid, label) });
+    }
   }
   return {
     created: created.map((el) => byId.get(el.id)!),

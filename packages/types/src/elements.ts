@@ -246,6 +246,15 @@ export interface LinearElement extends BaseElement {
   /** When true, elbow routing uses stored points rather than computing on-the-fly. */
   elbowManualRoute?: boolean;
   /**
+   * Where a layout had an elbow connector turn, in lanes of its own beside
+   * others: how far along between its ends (0–1). Going past what's in
+   * between it turns more than once, and between each two turns is how far to
+   * the side of the middle of its ends it goes: [off, aside, back], or
+   * [off, aside, over, aside, back]… Kept while that way is clear; absent (or
+   * empty), it goes the way it finds best.
+   */
+  elbowTurns?: number[];
+  /**
    * Bent around shapes by a layout (an import's, a generated map's), not by
    * hand: when an end moves, its bends are worked out again (straight when
    * nothing's in the way). Reshaping it by hand turns this off.

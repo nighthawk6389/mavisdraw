@@ -1,9 +1,9 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
+import { settle } from '@mavisdraw/export/settle';
 import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
-import { packRows } from './packRows';
 import { wrappedTextSize } from '../utils/textLayout';
 import { isNote } from '../editor/notes';
 
@@ -34,8 +34,7 @@ export async function computeLayout(
   edges: LayoutEdge[],
   direction: LayoutDirection = 'TB',
 ): Promise<Map<string, Point>> {
-  const result = new Map<string, Point>();
-  if (nodes.length === 0) return result;
+  if (nodes.length === 0) return new Map();
 
   const dagreModule = await import('@dagrejs/dagre');
   const dagre = (dagreModule as unknown as { default?: typeof dagreModule }).default ?? dagreModule;
@@ -69,53 +68,14 @@ export async function computeLayout(
 
   dagre.layout(g);
 
-  for (const n of nodes) {
-    const laid = g.node(n.id) as { x: number; y: number };
-    result.set(n.id, { x: laid.x - n.width / 2, y: laid.y - n.height / 2 });
-  }
-
-  // Groups not joined to one another come out side by side across the flow:
-  // many make a strip too long to see, so those go in rows
-  const labels = g.edges().map((e) => ({ v: e.v, ...(g.edge(e) as Partial<Placed>) }));
-  const groups = dagre.graphlib.alg.components(g).map((ids) => {
-    const within = new Set(ids);
-    const boxes = [
-      ...nodes.filter((n) => within.has(n.id)).map((n) => ({ ...n, ...result.get(n.id)! })),
-      // (A label can be wider than the shapes it's between)
-      ...labels.flatMap(({ v, x, y, width = 0, height = 0 }) =>
-        within.has(v) && x !== undefined && y !== undefined
-          ? [{ x: x - width / 2, y: y - height / 2, width, height }]
-          : [],
-      ),
-    ];
-    return { ids, ...boundsOf(boxes) };
-  });
-  const whole = boundsOf(groups);
-  const rows = packRows(groups, whole);
-  groups.forEach((group, i) => {
-    const to = rows ? rows[i] : { x: group.x - whole.x, y: group.y - whole.y };
-    for (const id of group.ids) {
-      const p = result.get(id)!;
-      result.set(id, { x: p.x - group.x + to.x, y: p.y - group.y + to.y });
-    }
-  });
-
-  // From (0, 0), as far as the shapes go
-  const minX = Math.min(...Array.from(result.values(), (p) => p.x));
-  const minY = Math.min(...Array.from(result.values(), (p) => p.y));
-  for (const [id, p] of result) result.set(id, { x: p.x - minX, y: p.y - minY });
-  return result;
-}
-
-function boundsOf(boxes: Omit<Placed, 'id'>[]): Omit<Placed, 'id'> {
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  return {
-    x,
-    y,
-    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
-    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
-  };
+  return settle(
+    nodes.map((n) => ({ ...n, ...(g.node(n.id) as Point) })),
+    g.edges().map((e) => {
+      const { points } = g.edge(e) as { points?: Point[] };
+      return { from: e.v, to: e.w, points, label: edges[Number(e.name!.slice(1))].label };
+    }),
+    direction,
+  );
 }
 
 const NODE_TYPES = new Set([
@@ -454,10 +414,12 @@ export async function tidyUpDiagram(
       to: a.endBinding!.elementId,
       fromTrack: a.startBinding!.track,
       toTrack: a.endBinding!.track,
+      label: labelSize(a, all),
     })),
+    dir,
   );
   arrows.forEach((a, i) => {
-    const { startAnchor, endAnchor } = ends[i];
+    const { startAnchor, endAnchor, turns } = ends[i];
     const binding = (b: NonNullable<LinearElement['startBinding']>, anchor?: [number, number]) => {
       const { anchor: _old, fixed: _stay, ...rest } = b;
       void _old;
@@ -469,6 +431,8 @@ export async function tidyUpDiagram(
         routingMode: 'elbow',
         points: [a.points[0], a.points[a.points.length - 1]],
         elbowManualRoute: false,
+        // (Its lane, over any it had where the shapes were)
+        ...(turns || a.elbowTurns?.length ? { elbowTurns: turns ?? [] } : {}),
         // Its own choice of straight or around would undo the right angles
         autoRoute: false,
         startBinding: binding(a.startBinding!, startAnchor),

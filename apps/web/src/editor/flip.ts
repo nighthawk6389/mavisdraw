@@ -1,9 +1,22 @@
 import type { Bounds, LinearElement, MavisElement } from '@mavisdraw/types';
+import { canTurn } from '@mavisdraw/math';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 
 export type FlipAxis = 'horizontal' | 'vertical';
 
 const TURN = Math.PI * 2;
+
+/** Where a laid-out connector goes past something, on the other side of it now. */
+function turnsFlipped(el: LinearElement, horizontal: boolean): Partial<LinearElement> {
+  const turns = el.elbowTurns;
+  if (!canTurn(turns) || turns.length < 3) return {};
+  const anchor = el.startBinding?.anchor ?? el.endBinding?.anchor;
+  const [x, y] = el.points[el.points.length - 1];
+  const across = anchor ? anchor[0] === 0 || anchor[0] === 1 : Math.abs(x) >= Math.abs(y);
+  // (Mirrored end to end, it's as far along and to the same side)
+  if (across === horizontal) return {};
+  return { elbowTurns: turns.map((t, i) => (i % 2 === 0 ? t : -t)) };
+}
 
 /**
  * Mirror a selection about the middle of what it covers: horizontally swaps
@@ -35,9 +48,12 @@ export function flipChanges(
       const points = (el as LinearElement).points.map(
         ([px, py]) => (horizontal ? [-px, py] : [px, -py]) as [number, number],
       );
-      const changes = horizontal
-        ? { x: twice - el.x, points, angle }
-        : { y: twice - el.y, points, angle };
+      const changes = {
+        ...(horizontal ? { x: twice - el.x } : { y: twice - el.y }),
+        points,
+        angle,
+        ...turnsFlipped(el as LinearElement, horizontal),
+      };
       return { id: el.id, changes: changes as Partial<MavisElement> };
     }
     if (el.type === 'triangle' && !horizontal) {

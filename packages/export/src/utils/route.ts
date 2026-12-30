@@ -29,7 +29,7 @@ export function drawnRoute(el: LinearElement, byId: Map<string, MavisElement>): 
   const to: [number, number] = [el.x + last[0], el.y + last[1]];
   // In its lane, beside others joining the same two shapes
   const lane = elbowLane(el, from, to, start, end);
-  const route = routeElbow(from, to, start, end, others, lane, labelWidth(el, byId));
+  const route = routeElbow(from, to, start, end, others, lane, labelWidth(el, byId), el.elbowTurns);
   return route.map(([x, y]) => [x - el.x, y - el.y] as [number, number]);
 }
 

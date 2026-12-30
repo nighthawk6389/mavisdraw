@@ -16,11 +16,52 @@ interface Box {
 /** Where along a connector its label may go, nearest the middle first. */
 const SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
 
+/** Those, and along each of its stretches that's long enough to hold it: nearest the middle first. */
+function spotsOn(route: Point[], label: { width: number; height: number }): number[] {
+  const lengths = route.slice(1).map((p, k) => Math.hypot(p.x - route[k].x, p.y - route[k].y));
+  const total = lengths.reduce((sum, l) => sum + l, 0);
+  if (total === 0) return SPOTS;
+  const spots: number[] = [];
+  let before = 0;
+  lengths.forEach((length, k) => {
+    const [p, q] = [route[k], route[k + 1]];
+    const along = Math.abs(q.x - p.x) >= Math.abs(q.y - p.y) ? label.width : label.height;
+    const spare = length - along;
+    if (spare > 4) {
+      // (not far apart: what's in its way may leave room for it and no more)
+      const steps = Math.min(8, Math.max(2, Math.round(spare / 30)));
+      for (let s = 1; s < steps; s++) {
+        spots.push((before + along / 2 + (spare * s) / steps) / total);
+      }
+    }
+    before += length;
+  });
+  return [...SPOTS, ...spots.sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))];
+}
+
 const meet = (a: Box, b: Box, gap: number) =>
   a.x < b.x + b.width + gap &&
   a.x + a.width + gap > b.x &&
   a.y < b.y + b.height + gap &&
   a.y + a.height + gap > b.y;
+
+/** How much of a line is within a box. */
+function lengthIn(a: Point, b: Point, box: Box): number {
+  let [from, to] = [0, 1];
+  for (const [p, q, low, high] of [
+    [a.x, b.x, box.x, box.x + box.width],
+    [a.y, b.y, box.y, box.y + box.height],
+  ]) {
+    if (p === q) {
+      if (p <= low || p >= high) return 0;
+      continue;
+    }
+    const [s, t] = [(low - p) / (q - p), (high - p) / (q - p)];
+    from = Math.max(from, Math.min(s, t));
+    to = Math.min(to, Math.max(s, t));
+  }
+  return to > from ? Math.hypot(b.x - a.x, b.y - a.y) * (to - from) : 0;
+}
 
 /** The part of a route its arrowheads are drawn on: from each end to so far along its first leg. */
 function headsOf(connector: LinearElement, route: Point[]): Array<[Point, Point]> {
@@ -87,12 +128,10 @@ export function labelSpots(
       for (const [tip, back] of heads) if (segmentCrossesRect(tip, back, box)) total += 20;
       routes.forEach((route, j) => {
         if (j === i) return;
-        for (let k = 1; k < route.length; k++) {
-          if (segmentCrossesRect(route[k - 1], route[k], box)) {
-            total += 10;
-            break;
-          }
-        }
+        let hidden = 0;
+        for (let k = 1; k < route.length; k++) hidden += lengthIn(route[k - 1], route[k], box);
+        // (one just crossed is easier to follow behind it than one along it)
+        if (hidden > 0) total += 10 + Math.min(10, hidden / 12);
       });
       // Its own line running along its edge: hidden there, so better elsewhere
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -102,7 +141,7 @@ export function labelSpots(
     };
     // Where it's drawn if nobody says: kept unless somewhere else is clearer
     let best: { at: number | undefined; box: Box; cost: number } | null = null;
-    for (const at of [undefined, ...SPOTS]) {
+    for (const at of [undefined, ...spotsOn(routes[i], label)]) {
       const box = boxAt(at);
       const c = cost(box);
       if (!best || c < best.cost) best = { at, box, cost: c };

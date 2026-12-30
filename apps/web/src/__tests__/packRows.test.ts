@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeLayout, type LayoutEdge, type LayoutNode } from '../layout/autoLayout';
-import { packRows } from '../layout/packRows';
+import { packRows } from '@mavisdraw/export/pack-rows';
 
 const BOX = { width: 160, height: 80 };
 

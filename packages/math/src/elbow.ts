@@ -197,6 +197,8 @@ export function sideMidpoint(box: ElbowBox, side: ConnectionSide, gap = 0): [num
 
 /** Margin (in local coords) to depart/approach from a shape side. */
 const MARGIN = 20;
+/** …or this, where the shapes are too close together for that. */
+const CLOSE = 9;
 const ALIGN_THRESHOLD = 5;
 
 /**
@@ -337,6 +339,8 @@ const MAX_OBSTACLES = 24;
  * other, around other shapes too. `label`: how wide its label is; a route
  * that comes back to the side it left (between two rows of a table, or
  * tables above each other) goes out far enough for it to be beside them.
+ * `turns`: where a layout had it turn (see the connector's `elbowTurns`):
+ * kept while the way is clear, so connectors sharing a gap keep apart.
  */
 export function routeElbow(
   start: [number, number],
@@ -346,7 +350,15 @@ export function routeElbow(
   obstacles: readonly ElbowBox[] = [],
   lane = 0,
   label = 0,
+  turns?: readonly number[],
 ): [number, number][] {
+  if (canTurn(turns) && !lane && startBox && endBox) {
+    const laid = turnedAt(start, end, startBox, endBox, obstacles, turns);
+    if (laid && turns.length === 1) return laid;
+    // Out of the way of something: only while there's something in the way
+    const own = laid && routeElbow(start, end, startBox, endBox, obstacles, lane, label);
+    if (own) return own.length > 4 ? laid : own;
+  }
   const aside = startBox && endBox && label / 2 + LABEL_GAP - MARGIN;
   if (aside && aside > 0) {
     const side = sideOf(start, startBox);
@@ -373,18 +385,106 @@ export function routeElbow(
   const startDir = startBox ? sideOf(start, startBox) : null;
   const endDir = endBox ? sideOf(end, endBox) : null;
   const joined = [startBox, endBox].filter((b): b is ElbowBox => !!b);
-  const from = startDir ? departPoint(start, startDir) : start;
-  const to = endDir ? departPoint(end, endDir) : end;
-  const others = obstaclesInTheWay(from, to, joined, obstacles);
-  if (others.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, others);
-    if (around) return around;
+  const around = (margin: number, most: number) => {
+    const from = startDir ? stepOut(start, startDir, startBox!, margin) : start;
+    const to = endDir ? stepOut(end, endDir, endBox!, margin) : end;
+    const others = obstaclesInTheWay(from, to, joined, obstacles, margin - 1, most);
+    const route = (past: ElbowBox[]) =>
+      routeAroundBoxes(start, from, startDir, end, to, endDir, [...joined, ...past], margin);
+    return (others.length > 0 ? route(others) : null) ?? (margin === MARGIN ? route([]) : null);
+  };
+  const route =
+    around(MARGIN, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
+  if (!runsThrough(route, joined, obstacles)) return route;
+  // The shapes leave no way that wide: closer to them, rather than through one
+  const close = around(CLOSE, MAX_OBSTACLES * 2);
+  return close && !runsThrough(close, joined, obstacles) ? close : route;
+}
+
+/** Past another shape as a layout leaves room for: nearer than a route finds for itself. */
+const PASSING = 6;
+
+/** Whether a route goes through a shape it doesn't join (nor is in or around one of those). */
+function runsThrough(
+  route: readonly [number, number][],
+  joined: readonly ElbowBox[],
+  obstacles: readonly ElbowBox[],
+): boolean {
+  return obstacles.some((b) => {
+    if (b.width <= 0 || b.height <= 0 || joined.some((j) => j === b || overlaps(j, b))) return false;
+    return route.slice(1).some(([qx, qy], i) => {
+      const [px, py] = route[i];
+      return (
+        Math.max(px, qx) > b.x &&
+        Math.min(px, qx) < b.x + b.width &&
+        Math.max(py, qy) > b.y &&
+        Math.min(py, qy) < b.y + b.height
+      );
+    });
+  });
+}
+
+/** More than any layout has a connector do. */
+const MOST_TURNS = 99;
+
+/** Whether it says where to turn: numbers, a few (a file or a teammate's client may say anything). */
+export const canTurn = (turns: unknown): turns is readonly number[] =>
+  Array.isArray(turns) &&
+  turns.length > 0 &&
+  turns.length <= MOST_TURNS &&
+  turns.every((t) => Number.isFinite(t));
+
+/**
+ * Straight out of one shape and into the other, turning where it's told to:
+ * across once, so far along; or off to the side, past what's in between, and
+ * back (see `elbowTurns`). Null when they don't face each other with room for
+ * that, or when something's in the way.
+ */
+function turnedAt(
+  start: [number, number],
+  end: [number, number],
+  startBox: ElbowBox,
+  endBox: ElbowBox,
+  obstacles: readonly ElbowBox[],
+  turns: readonly number[],
+): [number, number][] | null {
+  const side = sideOf(start, startBox);
+  const other = sideOf(end, endBox);
+  const [nx, ny] = OUTWARD[side];
+  const [mx, my] = OUTWARD[other];
+  if (nx + mx !== 0 || ny + my !== 0) return null;
+  const over = (end[0] - start[0]) * nx + (end[1] - start[1]) * ny;
+  if (over < 2 * PASSING) return null;
+  if (turns.length % 2 === 0) return null;
+  const down = isVertical(side);
+  /** So far along (0–1), and where across the way there. */
+  const at = (along: number, across: number): [number, number] => {
+    const by = Math.min(over - PASSING, Math.max(PASSING, over * along));
+    return down ? [across, start[1] + by * ny] : [start[0] + by * nx, across];
+  };
+  const [from, to] = down ? [start[0], end[0]] : [start[1], end[1]];
+  const route: [number, number][] = [start];
+  let across = from;
+  for (let k = 0; k < turns.length; k += 2) {
+    // (always onward: a way back over itself is no way through)
+    if (k > 0 && turns[k] <= turns[k - 2]) return null;
+    route.push(at(turns[k], across));
+    across = k + 1 < turns.length ? (from + to) / 2 + turns[k + 1] : to;
+    route.push(at(turns[k], across));
   }
-  if (joined.length > 0) {
-    const around = routeAroundBoxes(start, startDir, end, endDir, joined, []);
-    if (around) return around;
-  }
-  return calculateElbowRoute(start, end, startDir, endDir);
+  route.push(end);
+  const blocked = obstacles.some((b) => {
+    if (b.width <= 0 || b.height <= 0 || overlaps(b, startBox) || overlaps(b, endBox)) return false;
+    const [x0, y0] = [b.x - PASSING, b.y - PASSING];
+    const [x1, y1] = [b.x + b.width + PASSING, b.y + b.height + PASSING];
+    return route.slice(1).some(([qx, qy], i) => {
+      const [px, py] = route[i];
+      return (
+        Math.max(px, qx) > x0 && Math.min(px, qx) < x1 && Math.max(py, qy) > y0 && Math.min(py, qy) < y1
+      );
+    });
+  });
+  return blocked ? null : simplifyRoute(route);
 }
 
 /**
@@ -496,22 +596,23 @@ export function elbowLane(
 /**
  * The shapes worth routing around: near the ends' bounding box, not holding
  * either end or the shapes it's on, and not so close to an end that it
- * couldn't leave. Nearest first, at most MAX_OBSTACLES.
+ * (within `pad`) couldn't leave. Nearest first, at most `most`.
  */
 function obstaclesInTheWay(
   from: [number, number],
   to: [number, number],
   joined: ElbowBox[],
   obstacles: readonly ElbowBox[],
+  pad: number,
+  most: number,
 ): ElbowBox[] {
   if (obstacles.length === 0) return [];
   const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
   const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
   const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
-  const pad = MARGIN - 1;
-  const holds = (b: ElbowBox, x: number, y: number, by = pad) =>
-    x > b.x - by && x < b.x + b.width + by && y > b.y - by && y < b.y + b.height + by;
+  const holds = (b: ElbowBox, x: number, y: number) =>
+    x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near: Array<{ box: ElbowBox; d: number }> = [];
@@ -526,7 +627,7 @@ function obstaclesInTheWay(
     near.push({ box: b, d });
   }
   near.sort((p, q) => p.d - q.d);
-  return near.slice(0, MAX_OBSTACLES).map((n) => n.box);
+  return near.slice(0, most).map((n) => n.box);
 }
 
 /** A* frontier ordered by f (a binary heap). */
@@ -570,25 +671,26 @@ class Frontier<T extends { f: number }> {
 
 function routeAroundBoxes(
   start: [number, number],
+  /** Where it's clear of the shape it leaves, straight out from `start`; `to`, likewise. */
+  from: [number, number],
   startDir: ConnectionSide | null,
   end: [number, number],
+  to: [number, number],
   endDir: ConnectionSide | null,
-  joined: ElbowBox[],
-  others: ElbowBox[],
+  boxes: ElbowBox[],
+  /** How far it stays from the shapes. */
+  margin: number,
 ): [number, number][] | null {
-  const boxes = [...joined, ...others];
   if (boxes.length === 0) return null;
-  // The ends step out MARGIN from their sides; the shapes, padded by a
-  // little less, are what the route can't cross
-  const pad = MARGIN - 1;
+  // The shapes, padded by a little less than the ends step out, are what the
+  // route can't cross
+  const pad = margin - 1;
   const walls = boxes.map((b) => ({
     x0: b.x - pad,
     y0: b.y - pad,
     x1: b.x + b.width + pad,
     y1: b.y + b.height + pad,
   }));
-  const from = startDir ? departPoint(start, startDir) : start;
-  const to = endDir ? departPoint(end, endDir) : end;
   const inside = (x: number, y: number) =>
     walls.some((w) => x > w.x0 && x < w.x1 && y > w.y0 && y < w.y1);
   if (inside(from[0], from[1]) || inside(to[0], to[1])) return null;
@@ -604,10 +706,10 @@ function routeAroundBoxes(
   const xs = new Set<number>([from[0], to[0], (from[0] + to[0]) / 2]);
   const ys = new Set<number>([from[1], to[1], (from[1] + to[1]) / 2]);
   for (const b of boxes) {
-    xs.add(b.x - MARGIN);
-    xs.add(b.x + b.width + MARGIN);
-    ys.add(b.y - MARGIN);
-    ys.add(b.y + b.height + MARGIN);
+    xs.add(b.x - margin);
+    xs.add(b.x + b.width + margin);
+    ys.add(b.y - margin);
+    ys.add(b.y + b.height + margin);
   }
   for (const a of boxes) {
     // The gap to the nearest shape on its right, and below it
@@ -717,6 +819,28 @@ function departPoint(pt: [number, number], dir: ConnectionSide): [number, number
       return [pt[0] - MARGIN, pt[1]];
     case 'right':
       return [pt[0] + MARGIN, pt[1]];
+  }
+}
+
+/**
+ * `by` out from a shape's side, straight from where an end is on it: on a
+ * slanted or rounded side that's a little way in from the shape's box.
+ */
+function stepOut(
+  [x, y]: [number, number],
+  dir: ConnectionSide,
+  box: ElbowBox,
+  by: number,
+): [number, number] {
+  switch (dir) {
+    case 'top':
+      return [x, Math.min(y, box.y) - by];
+    case 'bottom':
+      return [x, Math.max(y, box.y + box.height) + by];
+    case 'left':
+      return [Math.min(x, box.x) - by, y];
+    case 'right':
+      return [Math.max(x, box.x + box.width) + by, y];
   }
 }
 

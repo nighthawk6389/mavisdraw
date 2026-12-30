@@ -227,6 +227,8 @@ describe('reversing a connector', () => {
     store().addElement({ ...arrow, labelPosition: 0.2 } as MavisElement);
     store().bindArrow(arrow.id, 'start', a.id, 0);
     store().bindArrow(arrow.id, 'end', b.id, 0);
+    // …and where a layout had it turn: told from the other end now
+    store().updateElement(arrow.id, { elbowTurns: [0.25, 60, 0.5] } as Partial<MavisElement>);
     useSelectionStore.getState().select(arrow.id);
     expect(actions.reverseConnectors()).toBe(true);
     const r = get(arrow.id) as LinearElement;
@@ -234,9 +236,40 @@ describe('reversing a connector', () => {
     expect(r.endBinding?.elementId).toBe(a.id);
     expect([r.startArrowhead, r.endArrowhead]).toEqual(['arrow', 'none']);
     expect(r.labelPosition).toBeCloseTo(0.8);
+    expect(r.elbowTurns).toEqual([0.5, 60, 0.75]);
     expect(r.x + r.points[0][0]).toBeCloseTo(300);
     store().undo();
     expect((get(arrow.id) as LinearElement).startBinding?.elementId).toBe(a.id);
+  });
+});
+
+describe('where a layout had a connector go', () => {
+  const laid = () => {
+    const [a, b] = [addRect(0, 0), addRect(600, 0)];
+    const arrow = store().createElement('arrow', D, 100, 30, 500, 0) as LinearElement;
+    store().addElement({ ...arrow, routingMode: 'elbow' } as MavisElement);
+    store().bindArrow(arrow.id, 'start', a.id, 0);
+    store().bindArrow(arrow.id, 'end', b.id, 0);
+    store().updateElement(arrow.id, { elbowTurns: [0.2, 80, 0.8] } as Partial<MavisElement>);
+    return { a, b, id: arrow.id };
+  };
+  const turnsOf = (id: string) => (get(id) as LinearElement).elbowTurns;
+
+  it('is mirrored with it', () => {
+    const { a, b, id } = laid();
+    useSelectionStore.getState().selectMultiple([a.id, b.id, id]);
+    actions.flip('vertical');
+    expect(turnsOf(id)).toEqual([0.2, -80, 0.8]);
+    actions.flip('horizontal');
+    expect(turnsOf(id)).toEqual([0.2, -80, 0.8]);
+  });
+
+  it('is forgotten when it’s joined to something else, not when it’s where it was', () => {
+    const { b, id } = laid();
+    store().bindArrow(id, 'end', b.id, 0, [0, 0.25]);
+    expect(turnsOf(id)).toEqual([0.2, 80, 0.8]);
+    store().bindArrow(id, 'end', addRect(600, 300).id, 0);
+    expect(turnsOf(id)).toEqual([]);
   });
 });
 

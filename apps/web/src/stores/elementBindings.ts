@@ -1134,12 +1134,15 @@ export function attachEnd(
 ): void {
   const arrow = next.get(arrowId);
   if (!arrow || (arrow.type !== 'arrow' && arrow.type !== 'line')) return;
+  const { startBinding, endBinding, elbowTurns } = arrow as LinearElement;
+  const was = endpoint === 'start' ? startBinding : endBinding;
   next.set(
     arrowId,
-    bump(
-      arrow as LinearElement,
-      endpoint === 'start' ? { startBinding: binding } : { endBinding: binding },
-    ),
+    bump(arrow as LinearElement, {
+      ...(endpoint === 'start' ? { startBinding: binding } : { endBinding: binding }),
+      // (Where a layout had it turn was on its way to something else)
+      ...(elbowTurns?.length && was?.elementId !== binding.elementId ? { elbowTurns: [] } : {}),
+    }),
   );
   const target = next.get(binding.elementId);
   if (target && !target.boundElements.some((b) => b.id === arrowId)) {

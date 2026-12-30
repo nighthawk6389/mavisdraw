@@ -128,6 +128,29 @@ describe('what a Mermaid flowchart is drawn as', () => {
     }
   });
 
+  it('wide enough for a long name on one line, up to a point', async () => {
+    const { named } = await draw(
+      `a[GetOrCreatePersonsByDistinctIds] --> b[Short] --> c[${'x'.repeat(90)}]`,
+    );
+    const wide = named('GetOrCreatePersonsByDistinctIds');
+    expect(wide.width).toBeGreaterThan(named('Short').width);
+    expect(named('x'.repeat(90)).width).toBeLessThan(600);
+  });
+
+  it('a box many connectors meet is taller, so each arrives apart from the others', async () => {
+    const { named } = await draw(
+      `${Array.from({ length: 9 }, (_, i) => `s${i}[Service ${i}] --> bus[Bus]`).join('\n')}
+      s1 --> one[One]`,
+    );
+    expect(named('Bus').height).toBeGreaterThan(2 * named('One').height);
+    // (not without end)
+    useElementsStore.setState({ elements: new Map() });
+    const many = await draw(
+      Array.from({ length: 60 }, (_, i) => `s${i}[Service ${i}] --> bus[Bus]`).join('\n'),
+    );
+    expect(many.named('Bus').height).toBeLessThan(500);
+  });
+
   it('is known when it’s pasted, whatever it starts with, and prose about graphs isn’t', () => {
     for (const text of [
       'graph TD\nA --> B',

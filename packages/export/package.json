@@ -51,6 +51,22 @@
       "types": "./src/rightAngle.ts",
       "default": "./src/rightAngle.ts"
     },
+    "./settle": {
+      "node": {
+        "types": "./dist/settle.d.ts",
+        "default": "./dist/settle.js"
+      },
+      "types": "./src/settle.ts",
+      "default": "./src/settle.ts"
+    },
+    "./pack-rows": {
+      "node": {
+        "types": "./dist/packRows.d.ts",
+        "default": "./dist/packRows.js"
+      },
+      "types": "./src/packRows.ts",
+      "default": "./src/packRows.ts"
+    },
     "./portal-contents": {
       "node": {
         "types": "./dist/portalContents.d.ts",

@@ -15,6 +15,7 @@ import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { pick, styleFor, type StylePrefs } from '../stores/stylePrefsStore';
 import { addNoteBeside, isNote } from './notes';
 import {
+  canTurn,
   contentsOf,
   formatRange,
   formatted,
@@ -252,6 +253,10 @@ export function duplicateBeside(direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): vo
   getCanvasController()?.invalidate();
 }
 
+/** Where a connector turns (see `elbowTurns`), told from its other end. */
+const turnsBack = (turns: readonly number[]) =>
+  turns.map((t, i) => (i % 2 === 0 ? 1 - t : t)).reverse();
+
 /**
  * Reverse the selected connectors: they run the other way, between the same
  * shapes, with their arrowheads and label staying where they point. One
@@ -274,6 +279,7 @@ export function reverseConnectors(): boolean {
         startArrowhead: c.endArrowhead,
         endArrowhead: c.startArrowhead,
         ...(c.labelPosition !== undefined ? { labelPosition: 1 - c.labelPosition } : {}),
+        ...(canTurn(c.elbowTurns) ? { elbowTurns: turnsBack(c.elbowTurns) } : {}),
       } as Partial<MavisElement>,
     })),
   );

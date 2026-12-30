@@ -30,6 +30,7 @@ import {
   type CellRef,
   type CellShape,
 } from '@mavisdraw/math';
+import { settle } from './settle.js';
 import { rightAngleEnds } from './rightAngle.js';
 import {
   LABEL_PADDING,
@@ -261,6 +262,12 @@ function midpointOf(path: Point[]): Point {
   return path[0];
 }
 
+/** What a connector's label takes of it, with a little line each side. */
+const roomForLabel = (text: string) => ({
+  width: estimateTextWidth(text, 14) + 26,
+  height: 14 * 1.25 + 10,
+});
+
 type Ranker = 'network-simplex' | 'tight-tree' | 'longest-path';
 const RANKERS: Ranker[] = ['network-simplex', 'tight-tree', 'longest-path'];
 
@@ -308,30 +315,35 @@ function layoutLevel(
     const from = placedAs(a.startBinding!.elementId);
     const to = placedAs(a.endBinding!.elementId);
     if (from === to) return;
-    g.setEdge(
-      from,
-      to,
-      text
-        ? { width: estimateTextWidth(text, 14) + 26, height: 14 * 1.25 + 10, labelpos: 'c' }
-        : {},
-      `e${i}`,
-    );
+    g.setEdge(from, to, text ? { ...roomForLabel(text), labelpos: 'c' } : {}, `e${i}`);
   });
   dagre.layout(g);
 
-  let minX = Infinity;
-  let minY = Infinity;
+  const settled = settle(
+    free.map((n) => ({
+      id: n.id,
+      width: n.width,
+      height: n.height,
+      ...(g.node(n.id) as Point),
+    })),
+    g.edges().map((e) => {
+      const { points, width, height } = g.edge(e) as { points?: Point[] } & {
+        width?: number;
+        height?: number;
+      };
+      return {
+        from: e.v,
+        to: e.w,
+        points,
+        ...(width && height ? { label: { width, height } } : {}),
+      };
+    }),
+    direction,
+  );
   for (const n of free) {
-    const laid = g.node(n.id) as { x: number; y: number };
-    minX = Math.min(minX, laid.x - n.width / 2);
-    minY = Math.min(minY, laid.y - n.height / 2);
-  }
-  const shift = (p: Point) => ({ x: p.x - minX + origin.x, y: p.y - minY + origin.y });
-  for (const n of free) {
-    const laid = g.node(n.id) as { x: number; y: number };
-    const at = shift({ x: laid.x - n.width / 2, y: laid.y - n.height / 2 });
-    n.x = Math.round(at.x);
-    n.y = Math.round(at.y);
+    const at = settled.get(n.id)!;
+    n.x = Math.round(at.x + origin.x);
+    n.y = Math.round(at.y + origin.y);
   }
   // Then what's in their cells, a table in one before what's in its own
   for (const [id, { table, x, y }] of inCells) {
@@ -350,17 +362,19 @@ function layoutLevel(
   // one (the route is a single leg).
   const ends = rightAngleEnds(
     nodes.map((n) => (isTable(n) ? { ...boxOf(n), table: n } : n)),
-    arrows.map((a) => ({
+    arrows.map((a, i) => ({
       from: a.startBinding!.elementId,
       to: a.endBinding!.elementId,
       fromTrack: a.startBinding!.track,
       toTrack: a.endBinding!.track,
+      ...(labelled[i] && { label: roomForLabel(labelled[i]) }),
     })),
+    direction,
   );
   const paths: Point[][] = arrows.map((a, i) => {
     const from = byId.get(a.startBinding!.elementId)!;
     const to = byId.get(a.endBinding!.elementId)!;
-    const { fromSide, toSide, startAnchor, endAnchor } = ends[i];
+    const { fromSide, toSide, startAnchor, endAnchor, turns } = ends[i];
     const start = startAnchor
       ? anchorPoint(from, startAnchor, END_GAP)
       : sideMidpoint(from, fromSide, END_GAP);
@@ -373,7 +387,9 @@ function layoutLevel(
     const around = new Set([from.id, to.id, ...holding(from.id), ...holding(to.id)]);
     const others = nodes.filter((n) => !around.has(n.id));
     const label = labelOf(a.id)?.width;
-    return routeElbow(start, end, from, to, others, 0, label).map(([x, y]) => ({ x, y }));
+    if (turns) a.elbowTurns = turns;
+    else delete a.elbowTurns;
+    return routeElbow(start, end, from, to, others, 0, label, turns).map(([x, y]) => ({ x, y }));
   });
 
   arrows.forEach((a, i) => {

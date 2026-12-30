@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import { routeElbow } from '@mavisdraw/math';
+import { lanesFor, passAlong, passFor, type Run } from '../channels';
+import { rightAngleEnds, type Flow, type LaidBox } from '../rightAngle';
+
+const run = (y0: number, y1: number): Run => ({ left: { x: 0, y: y0 }, right: { x: 200, y: y1 } });
+
+describe('lanes in the gap between two columns', () => {
+  it('each that turns has its own, near the middle, and what’s level has none', () => {
+    const turns = lanesFor([run(0, 100), run(20, 200), run(300, 300)], () => []);
+    expect(turns[2]).toBeNull();
+    expect(Math.abs(turns[0]! - turns[1]!)).toBeGreaterThanOrEqual(8);
+    expect((turns[0]! + turns[1]!) / 2).toBeCloseTo(100);
+  });
+
+  it('far enough apart up and down, they can share one', () => {
+    const [a, b] = lanesFor([run(0, 100), run(400, 500)], () => []);
+    expect(a).toBe(b);
+  });
+
+  it('in the order that crosses least', () => {
+    // Out of one shape, up to three others: the highest turns first
+    const [a, b, c] = lanesFor([run(300, 0), run(310, 100), run(320, 200)], () => []);
+    expect(a!).toBeLessThan(b!);
+    expect(b!).toBeLessThan(c!);
+    // …and down to three: the lowest does
+    const [d, e, f] = lanesFor([run(0, 100), run(10, 200), run(20, 300)], () => []);
+    expect(d!).toBeGreaterThan(e!);
+    expect(e!).toBeGreaterThan(f!);
+  });
+
+  it('turns clear of shapes, or not at all', () => {
+    const inTheWay = { x: 60, y: -50, width: 80, height: 400 };
+    // Its first stretch would go through it: turned before it would be through it too
+    expect(lanesFor([run(0, 100)], () => [inTheWay])[0]).toBeNull();
+    const above = { x: 60, y: -50, width: 80, height: 80 };
+    const [turn] = lanesFor([run(0, 100)], () => [above]);
+    expect(turn!).toBeLessThan(50);
+  });
+});
+
+describe('the order of lanes', () => {
+  const crossed = (runs: Run[], turns: Array<number | null>) => {
+    let count = 0;
+    runs.forEach((a, i) =>
+      runs.forEach((b, j) => {
+        if (i === j) return;
+        const [low, high] = [Math.min(b.left.y, b.right.y), Math.max(b.left.y, b.right.y)];
+        // a's stretches past where b goes across
+        if (turns[i]! > turns[j]! && a.left.y > low && a.left.y < high) count++;
+        if (turns[i]! < turns[j]! && a.right.y > low && a.right.y < high) count++;
+      }),
+    );
+    return count;
+  };
+
+  it('a hub with many each side of it: none cross, however they’re told', () => {
+    // Out of 13 places on one shape, up and down to 13 others
+    const runs = Array.from({ length: 13 }, (_, i) => run(570 + i * 18, i * 120));
+    expect(
+      crossed(
+        runs,
+        lanesFor(runs, () => []),
+      ),
+    ).toBe(0);
+    const mixed = runs.map((_, i) => runs[(i * 5) % 13]);
+    expect(
+      crossed(
+        mixed,
+        lanesFor(mixed, () => []),
+      ),
+    ).toBe(0);
+  });
+
+  it('turns where the labels beside it have room', () => {
+    const labelled = run(0, 100);
+    const [plain] = lanesFor([labelled], () => []);
+    const [right] = lanesFor([{ ...labelled, label: { on: 'right', needs: 120 } }], () => []);
+    const [left] = lanesFor([{ ...labelled, label: { on: 'left', needs: 120 } }], () => []);
+    expect(plain!).toBeCloseTo(100);
+    expect(200 - right!).toBeGreaterThanOrEqual(120);
+    expect(left!).toBeGreaterThanOrEqual(120);
+    // More than there is: as much as can be, clear of the shape
+    const [squeezed] = lanesFor([{ ...labelled, label: { on: 'right', needs: 900 } }], () => []);
+    expect(squeezed!).toBeGreaterThan(0);
+  });
+});
+
+describe('ways past a column', () => {
+  const column = (x: number, ys: number[]) => ys.map((y) => ({ x, y, width: 100, height: 80 }));
+  const between: Run = { left: { x: 0, y: 40 }, right: { x: 500, y: 60 } };
+
+  it('through the nearest gap, beside what’s in it', () => {
+    const boxes = column(200, [-120, 0, 130]);
+    const pass = passFor(between, boxes, [])!;
+    expect(pass.heights).toHaveLength(1);
+    const [y] = pass.heights;
+    expect(y).toBeGreaterThan(80);
+    expect(y).toBeLessThan(130);
+    // …and back in the gaps each side of the column
+    expect(pass.rooms[0][1]).toBeLessThanOrEqual(200);
+    expect(pass.rooms[1][0]).toBeGreaterThanOrEqual(300);
+    const [beside] = passFor(between, boxes, [{ y, from: 0, to: 500 }])!.heights;
+    expect(Math.abs(beside - y)).toBeGreaterThanOrEqual(7);
+    expect(beside).toBeGreaterThan(80);
+    expect(beside).toBeLessThan(130);
+  });
+
+  it('none when no one gap leads all the way', () => {
+    // A gap from 90 to 130 in one column, from -50 to -10 in the next
+    const wall = (x: number, from: number, to: number) => [
+      { x, y: from - 500, width: 100, height: 500 },
+      { x, y: to, width: 100, height: 500 },
+    ];
+    expect(passFor(between, [...wall(150, 90, 130), ...wall(300, -50, -10)], [])).toBeNull();
+    expect(passFor(between, [...wall(150, 90, 130), ...wall(300, 90, 130)], [])).not.toBeNull();
+  });
+
+  it('a way found with several turns is kept, clear of the others', () => {
+    const route: Array<[number, number]> = [
+      [0, 40],
+      [100, 40],
+      [100, 90],
+      [280, 90],
+      [280, -30],
+      [420, -30],
+      [420, 60],
+      [500, 60],
+    ];
+    const boxes = [...column(150, [0]), ...column(300, [0])];
+    const pass = passAlong(route, boxes, [])!;
+    expect(pass.heights).toEqual([90, -30]);
+    expect(pass.rooms).toHaveLength(3);
+    const [first] = passAlong(route, boxes, [{ y: 90, from: 0, to: 500 }])!.heights;
+    expect(first).toBeGreaterThanOrEqual(97);
+    // One that comes back over itself is no way through
+    const back = route.map(([x, y], i): [number, number] => [i === 5 || i === 6 ? 200 : x, y]);
+    expect(passAlong(back, boxes, [])).toBeNull();
+  });
+});
+
+describe('where connectors attach along a layout’s flow', () => {
+  const at = (id: string, x: number, y: number, height = 100): LaidBox => ({
+    id,
+    x,
+    y,
+    width: 200,
+    height,
+  });
+  const routes = (
+    boxes: LaidBox[],
+    links: Array<[string, string]>,
+    flow: Flow = 'LR',
+  ): Array<Array<[number, number]>> => {
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const ends = rightAngleEnds(
+      boxes,
+      links.map(([from, to]) => ({ from, to })),
+      flow,
+    );
+    return links.map(([from, to], i) => {
+      const [a, b] = [byId.get(from)!, byId.get(to)!];
+      const { fromSide, toSide, startAnchor, endAnchor, turns } = ends[i];
+      const point = (box: LaidBox, side: string, anchor?: [number, number]): [number, number] => {
+        const [fx, fy] =
+          anchor ?? { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] }[side]!;
+        return [box.x + box.width * fx, box.y + box.height * fy];
+      };
+      return routeElbow(
+        point(a, fromSide, startAnchor),
+        point(b, toSide, endAnchor),
+        a,
+        b,
+        boxes.filter((o) => o !== a && o !== b),
+        0,
+        0,
+        turns,
+      );
+    });
+  };
+
+  it('out of the right and into the left, however much higher the other is', () => {
+    const boxes = [at('a', 0, 0), at('b', 260, 2000)];
+    const [ends] = rightAngleEnds(boxes, [{ from: 'a', to: 'b' }], 'LR');
+    expect(ends).toMatchObject({ fromSide: 'right', toSide: 'left' });
+    // …and back again the other way round
+    const [back] = rightAngleEnds(boxes, [{ from: 'b', to: 'a' }], 'LR');
+    expect(back).toMatchObject({ fromSide: 'left', toSide: 'right' });
+    const down = [at('a', 0, 0), at('b', 900, 160)];
+    expect(rightAngleEnds(down, [{ from: 'a', to: 'b' }], 'TB')[0]).toMatchObject({
+      fromSide: 'bottom',
+      toSide: 'top',
+    });
+  });
+
+  it('nearly level, it’s straight', () => {
+    const [route] = routes([at('a', 0, 0), at('b', 400, 25)], [['a', 'b']]);
+    expect(route).toHaveLength(2);
+    expect(route[0][1]).toBeCloseTo(route[1][1]);
+  });
+
+  it('a fan: no two run along each other, and none cross', () => {
+    const targets = [0, 1, 2, 3, 4].map((i) => at(`t${i}`, 500, i * 150));
+    const boxes = [at('hub', 0, 300, 160), ...targets];
+    const drawn = routes(
+      boxes,
+      targets.map((t) => ['hub', t.id]),
+    );
+    const segments = drawn.map((r) => r.slice(1).map((q, i) => [r[i], q] as const));
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) {
+        for (const [p, q] of segments[i]) {
+          for (const [r, s] of segments[j]) {
+            const touch =
+              Math.max(Math.min(p[0], q[0]), Math.min(r[0], s[0])) <=
+                Math.min(Math.max(p[0], q[0]), Math.max(r[0], s[0])) &&
+              Math.max(Math.min(p[1], q[1]), Math.min(r[1], s[1])) <=
+                Math.min(Math.max(p[1], q[1]), Math.max(r[1], s[1]));
+            expect(touch).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('never through a shape in between', () => {
+    const boxes = [at('a', 0, 0), at('mid', 400, 0), at('b', 800, 0)];
+    const [route] = routes(boxes, [['a', 'b']]);
+    expect(route.length).toBeGreaterThan(2);
+    for (let i = 1; i < route.length; i++) {
+      const [[px, py], [qx, qy]] = [route[i - 1], route[i]];
+      const inside =
+        Math.max(px, qx) > 400 &&
+        Math.min(px, qx) < 600 &&
+        Math.max(py, qy) > 0 &&
+        Math.min(py, qy) < 100;
+      expect(inside).toBe(false);
+    }
+  });
+
+  it('several past the same column have a track each, there and back', () => {
+    const boxes = [
+      ...[0, 1, 2].map((i) => at(`a${i}`, 0, i * 160)),
+      ...[0, 1, 2, 3].map((i) => at(`m${i}`, 400, i * 160 - 80)),
+      ...[0, 1, 2].map((i) => at(`b${i}`, 800, i * 160)),
+    ];
+    for (const flow of ['LR', 'TB'] as const) {
+      const turned = flow === 'LR' ? boxes : boxes.map((b) => ({ ...b, x: b.y * 2, y: b.x }));
+      const drawn = routes(
+        turned,
+        [
+          ['a0', 'b0'],
+          ['a1', 'b1'],
+          ['b1', 'a2'],
+          ['a2', 'b2'],
+        ],
+        flow,
+      );
+      const [along, across] = flow === 'LR' ? [0, 1] : [1, 0];
+      const levels = drawn.flatMap((r, i) =>
+        r.slice(1).flatMap((q, k) => {
+          const p = r[k];
+          const long = Math.abs(q[along] - p[along]);
+          return long > 150 ? [{ i, y: p[across] }] : [];
+        }),
+      );
+      for (const p of levels) {
+        for (const q of levels) if (p.i !== q.i) expect(Math.abs(p.y - q.y)).toBeGreaterThan(5);
+      }
+    }
+  });
+});

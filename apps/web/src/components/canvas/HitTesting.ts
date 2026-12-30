@@ -318,6 +318,7 @@ export function computeElbowPoints(
     near.map(boxOf),
     elbowLane(element, start, end, startShape, endShape),
     label,
+    element.elbowTurns,
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
   elbowRoutes.set(element, {
     map: elementsMap,
