@@ -32,7 +32,7 @@ export function makeLabel(
   const store = useElementsStore.getState();
   const base = store.createElement('text', diagramId, 0, 0, 10, 10) as TextElement;
   const isConnector = container.type === 'arrow' || container.type === 'line';
-  const size = measureText(text, fontSize, 'hand-drawn', 1.25, runs);
+  const size = measureText(text, fontSize, base.fontFamily, 1.25, runs);
   const words = {
     ...base,
     text,

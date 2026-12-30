@@ -35,7 +35,7 @@ import {
   diagramLink,
   PORTAL_TITLE,
 } from '@mavisdraw/math';
-import { useElementsStore } from '../stores/elementsStore';
+import { preferredFont, useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { registerNewDiagram } from '../services/diagramSync';
@@ -111,7 +111,7 @@ const WIDEST_WORD = 400;
 function longestWord(label: string): number {
   const long = label.split(/\s+/).filter((word) => word.length > 18);
   if (long.length === 0) return 0;
-  const widths = long.map((word) => measureText(word, LABEL_FONT, 'hand-drawn', 1.25).width);
+  const widths = long.map((word) => measureText(word, LABEL_FONT, preferredFont(), 1.25).width);
   return Math.min(WIDEST_WORD, Math.ceil(Math.max(...widths)) + 1);
 }
 /** Notes (free text beside what they're about) are smaller than labels. */
@@ -168,14 +168,14 @@ function nodeSize(
   // (A bar lies across the way things go)
   if (sign) return across ? { width: sign.height, height: sign.width } : sign;
   if (type === 'text') {
-    const note = measureText(node.label, NOTE_FONT, 'hand-drawn', 1.25, node.runs);
+    const note = measureText(node.label, NOTE_FONT, preferredFont(), 1.25, node.runs);
     return { width: Math.ceil(note.width) + 8, height: Math.ceil(note.height) + 8 };
   }
   if (!node.label && labelShare(type) < 1) return { width: 48, height: 48 };
   // As wide as its words, or wrapped (sooner in a shape that holds fewer: it's larger for them)
   const share = labelShare(type);
   const room = share === 1 ? Math.max(252, longestWord(node.label)) : 170;
-  const text = wrappedTextSize(node.label, room, LABEL_FONT, 'hand-drawn', 1.25, node.runs);
+  const text = wrappedTextSize(node.label, room, LABEL_FONT, preferredFont(), 1.25, node.runs);
   let width = Math.max(140, text.width + 48);
   let height = Math.max(70, text.height + 36);
   if (share < 1) {
@@ -666,7 +666,7 @@ async function buildLevel(
  * `heads`: and its ends say how many there are, which it's not to cover.
  */
 function labelRoom(text: string, heads: boolean): { width: number; height: number } {
-  const size = measureText(text, 16, 'hand-drawn', 1.25);
+  const size = measureText(text, 16, preferredFont(), 1.25);
   const beside = heads ? Math.min(100, size.width + 20) : 0;
   return { width: size.width + 26 + beside, height: size.height + 10 };
 }

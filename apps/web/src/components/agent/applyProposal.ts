@@ -35,7 +35,7 @@ import {
   type FormattedText,
 } from '@mavisdraw/math';
 import { shownLink } from '../../editor/links';
-import { useElementsStore } from '../../stores/elementsStore';
+import { preferredFont, useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
 import { flushPendingSaves } from '../../services/saveTracker';
@@ -373,7 +373,7 @@ async function applyTo(
       continue;
     }
     const says = relabelled({ text: '' }, editOf(change));
-    const text = measureText(says.text, labelSize, 'hand-drawn', 1.25, says.runs);
+    const text = measureText(says.text, labelSize, preferredFont(), 1.25, says.runs);
     const width =
       type === 'portal' ? PORTAL_SIZE.width : Math.min(300, Math.max(140, text.width + 48));
     const height = type === 'portal' ? PORTAL_SIZE.height : Math.max(70, text.height + 36);
@@ -584,7 +584,7 @@ async function applyTo(
         // Its connectors' labels have to fit between
         const labels = connections
           .filter((c) => c.conn.label && ids.has(c.from.id) !== ids.has(c.to.id))
-          .map((c) => measureText(c.conn.label!, 16, 'hand-drawn', 1.25).width + 72);
+          .map((c) => measureText(c.conn.label!, 16, preferredFont(), 1.25).width + 72);
         const gap = Math.min(260, Math.max(120, ...labels));
         const joining = partners.map((p) => {
           const s = shapes.find((shape) => shape.id === p.joins)!;
