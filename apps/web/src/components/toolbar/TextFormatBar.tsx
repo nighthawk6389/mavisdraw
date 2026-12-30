@@ -198,7 +198,7 @@ export default function TextFormatBar({
       aria-label="Text"
       data-testid="text-format-bar"
       data-keeps-text-editor
-      className="ui-island absolute left-0 top-0 z-[101] flex items-center gap-0.5 p-1 will-change-transform"
+      className="ui-island ui-chrome absolute left-0 top-0 z-[101] flex items-center gap-0.5 p-1 will-change-transform"
       style={{ visibility: 'hidden' }}
       onMouseDown={(e) => {
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();

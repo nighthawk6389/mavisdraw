@@ -24,7 +24,7 @@ export default function UndoRedoControls() {
 
   return (
     <div
-      className="ui-island pointer-events-auto flex items-center gap-0.5 p-1"
+      className="ui-island ui-chrome pointer-events-auto flex items-center gap-0.5 p-1"
       data-testid="undo-redo"
     >
       <button

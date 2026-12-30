@@ -103,7 +103,7 @@ export default function PhoneToolbar() {
         data-testid="toolbar"
         role="toolbar"
         aria-label="Tools"
-        className="ui-island flex animate-pop-in items-center justify-between p-1"
+        className="ui-island ui-chrome flex animate-pop-in items-center justify-between p-1"
       >
         {(canEdit ? pick(MOVING) : VIEWER_TOOLS).map(button)}
         {canEdit && (

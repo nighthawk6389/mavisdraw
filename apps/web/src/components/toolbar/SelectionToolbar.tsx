@@ -446,7 +446,7 @@ export default function SelectionToolbar({
       aria-label="Selection"
       data-testid="selection-toolbar"
       // (On a phone it wraps when it needs to)
-      className="ui-island absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-1rem)] max-sm:flex-wrap max-sm:gap-x-0"
+      className="ui-island ui-chrome absolute left-0 top-0 z-20 flex items-center gap-0.5 p-1 will-change-transform max-sm:max-w-[calc(100vw-1rem)] max-sm:flex-wrap max-sm:gap-x-0"
       style={{ visibility: 'hidden' }}
       onMouseDown={keepFocus}
     >

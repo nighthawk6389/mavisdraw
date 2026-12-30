@@ -69,7 +69,7 @@ function SideToolbar() {
       onKeyDown={moveFocusWithArrows}
       onScroll={() => setTip(null)}
       // A floating island; scrolls on short screens rather than cutting off its last buttons
-      className="ui-island pointer-events-auto flex max-h-full w-11 shrink-0 coarse:w-[52px] animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
+      className="ui-island ui-chrome pointer-events-auto flex max-h-full w-11 shrink-0 coarse:w-[52px] animate-pop-in flex-col items-center gap-[clamp(2px,0.4vh,4px)] overflow-y-auto overflow-x-hidden p-1 [scrollbar-width:none]"
     >
       {tools.map((config) => (
         <Fragment key={config.tool}>

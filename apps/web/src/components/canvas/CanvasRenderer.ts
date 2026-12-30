@@ -1003,8 +1003,8 @@ export class CanvasRenderer {
       this.renderQuickAdd(ctx, state.quickAddSpots ?? [], state.hoveredQuickAdd ?? null);
     }
 
-    // Endpoint handles for selected linear elements (Phase 4)
-    if (state.selectedIds.size > 0) {
+    // Handles of a connector selected on its own (Phase 4)
+    if (state.selectedIds.size === 1) {
       for (const el of elements) {
         if (state.selectedIds.has(el.id) && (el.type === 'arrow' || el.type === 'line') && !el.isDeleted) {
           const linear = el as LinearElement;

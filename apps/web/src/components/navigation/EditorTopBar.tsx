@@ -251,7 +251,7 @@ export default function EditorTopBar({
 
   return (
     <header
-      className={`relative z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-ui-border bg-ui-surface px-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] ${
+      className={`ui-chrome relative z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-ui-border bg-ui-surface px-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] ${
         hidden ? 'hidden' : ''
       }`}
     >

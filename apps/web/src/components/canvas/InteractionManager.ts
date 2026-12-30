@@ -937,8 +937,9 @@ export class InteractionManager {
     }
 
     if (tool === 'select' || tool === 'arrow') {
-      // Phase 4 & 5: Check endpoint/waypoint/midpoint handles on selected linear elements
-      if (tool === 'select' && selectedIds.size > 0) {
+      // Phase 4 & 5: Check endpoint/waypoint/midpoint handles on the selected
+      // connector (among others it has none: pressing it drags them all)
+      if (tool === 'select' && selectedIds.size === 1) {
         for (const el of elements) {
           if (!selectedIds.has(el.id) || el.isDeleted) continue;
           if (el.type !== 'arrow' && el.type !== 'line') continue;
@@ -993,7 +994,6 @@ export class InteractionManager {
 
           // Its label: slides along it (a double-click edits it)
           if (
-            selectedIds.size === 1 &&
             this.startLabelSlide(linear, canvasPoint, elements, { x: screenX, y: screenY })
           ) {
             return;

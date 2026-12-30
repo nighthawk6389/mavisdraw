@@ -18,7 +18,7 @@ export default function ZoomControls() {
 
   return (
     <div
-      className="ui-island pointer-events-auto flex items-center gap-0.5 p-1 text-sm"
+      className="ui-island ui-chrome pointer-events-auto flex items-center gap-0.5 p-1 text-sm"
       data-testid="zoom-controls"
     >
       {!compact && (

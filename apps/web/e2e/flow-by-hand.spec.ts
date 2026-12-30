@@ -210,3 +210,30 @@ test.describe('A step put into a flow', () => {
     expect(await flow(page)).toEqual(['Created → Filtered', 'Filtered → Scored', 'Scored → Bound']);
   });
 });
+
+test('a flow selected whole moves when one of its connectors is dragged', async ({ page }) => {
+  await firstBox(page, 'Start');
+  await addNext(page, 'Start', 'right');
+  await page.keyboard.type('Finish');
+  await page.keyboard.press('Escape');
+  await viewIsStill(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+a');
+  const before = [await named(page, 'Start'), await named(page, 'Finish')];
+
+  // By the middle of the connector, where a bend is added when it's selected alone
+  const [from, to] = before;
+  const middle = { x: (from.x + from.width + to.x) / 2, y: from.y + from.height / 2 };
+  await page.mouse.move(...(await onPage(page, middle.x, middle.y)));
+  await page.mouse.down();
+  await page.mouse.move(...(await onPage(page, middle.x + 40, middle.y + 100)), { steps: 5 });
+  await page.mouse.up();
+
+  const after = [await named(page, 'Start'), await named(page, 'Finish')];
+  for (const [i, el] of after.entries()) {
+    expect(el.y - before[i].y).toBeGreaterThan(80);
+    expect(el.x - before[i].x).toBeGreaterThan(20);
+  }
+  const arrow = (await elements(page)).find((el) => el.type === 'arrow')!;
+  expect(arrow.points).toHaveLength(2);
+});

@@ -169,6 +169,14 @@ canvas:focus-visible {
        its position: fixed tooltips and menus, and clip them */
     @apply rounded-island border border-ui-border bg-ui-surface/95 shadow-float;
   }
+  /* Bars of tools: a drag that starts on one doesn't sweep up their letters
+     (what's typed in is still text) */
+  .ui-chrome {
+    @apply select-none;
+  }
+  .ui-chrome :is(input, textarea, [contenteditable='true']) {
+    @apply select-text;
+  }
   /* What pops up from one (menus, pickers) */
   .ui-popover {
     @apply animate-pop-in rounded-xl border border-ui-border bg-ui-surface shadow-pop;
