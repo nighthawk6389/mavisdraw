@@ -420,6 +420,8 @@ function applyElementUpdate(
     }
 
     next.set(id, merged);
+    // (A new picture of what's inside a card moves nothing joined to it)
+    if (Object.keys(updates).every((key) => key === 'thumbnailDataUrl')) return { elements: next };
     const along = cells.move(next, new Set([id]));
     for (const changed of [id, ...along]) syncBoundElements(next, changed);
     if (containerToSync) syncBoundElements(next, containerToSync);

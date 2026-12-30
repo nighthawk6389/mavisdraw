@@ -92,6 +92,7 @@ import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
 import { portalContents } from '@mavisdraw/export/portal-contents';
+import { refreshCardPictures } from '../../editor/cardPicture';
 import { preloadNestedLevels } from '../../editor/preloadLevels';
 import { installUndoReveal } from '../../editor/revealUndo';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
@@ -681,7 +682,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const generateThumbnailForDiagram = useCallback(
     (diagramId: string) => {
       const renderer = rendererRef.current;
-      if (!renderer) return;
+      if (!renderer) return null;
 
       const visibleElements: MavisElement[] = [];
       for (const el of useElementsStore.getState().elements.values()) {
@@ -736,26 +737,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       // Save current viewport
       saveViewport(currentDiagramId, restingView ?? viewport.getViewport());
 
-      // Generate thumbnail for current diagram before leaving
-      const thumbnailDataUrl = generateThumbnailForDiagram(currentDiagramId);
-
-      // Update the portal element in parent diagram with new thumbnail if found
-      // Find portals in parent that link to current diagram
-      for (const el of useElementsStore.getState().elements.values()) {
-        if (
-          el.type === 'portal' &&
-          (el as PortalElement).targetDiagramId === currentDiagramId &&
-          !el.isDeleted
-        ) {
-          if (thumbnailDataUrl) {
-            withoutHistory(() =>
-              useElementsStore.getState().updateElementSilent(el.id, {
-                thumbnailDataUrl,
-              } as Partial<PortalElement>),
-            );
-          }
-        }
-      }
+      refreshCardPictures(currentDiagramId, () => generateThumbnailForDiagram(currentDiagramId));
 
       // Clear selection before navigation
       clearSelection();
@@ -887,18 +869,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     }
 
     saveViewport(previous, stopSettling() ?? viewport.getViewport());
-    const thumbnail = generateThumbnailForDiagram(previous);
-    if (thumbnail) {
-      for (const el of useElementsStore.getState().elements.values()) {
-        if (el.type === 'portal' && (el as PortalElement).targetDiagramId === previous && !el.isDeleted) {
-          withoutHistory(() =>
-            useElementsStore.getState().updateElementSilent(el.id, {
-              thumbnailDataUrl: thumbnail,
-            } as Partial<PortalElement>),
-          );
-        }
-      }
-    }
+    refreshCardPictures(previous, () => generateThumbnailForDiagram(previous));
     // Keep a selection made for the destination (e.g. ⌘K jump); drop the rest
     const selection = useSelectionStore.getState().selectedIds;
     const kept = Array.from(selection).filter(
@@ -1159,6 +1130,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         return renderer.getViewport().screenToCanvas(w / 2, h / 2);
       },
       invalidate: () => renderer.invalidateStatic(),
+      pictureOf: (diagramId) => generateThumbnailForDiagram(diagramId),
       getViewport: () => renderer.getViewport().getViewport(),
       flyTo: (target, durationMs = 450) =>
         motion.glideTo(target ?? viewOf(computeElementList(false)), durationMs),

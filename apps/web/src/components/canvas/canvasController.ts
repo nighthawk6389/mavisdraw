@@ -16,6 +16,8 @@ export interface CanvasController {
   getPasteAnchor: () => Point;
   /** Request a repaint of the canvas. */
   invalidate: () => void;
+  /** A small picture of a diagram (null: it's empty, or not loaded). */
+  pictureOf?: (diagramId: string) => string | null;
   /** Drill into the nested diagram behind a portal element. */
   openPortal?: (portalId: string) => void;
   /** Edit a shape's (or connector's) label; with `typed`, it's replaced by what's typed. */

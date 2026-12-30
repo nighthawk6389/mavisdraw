@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { registerNewDiagram } from '../../services/diagramSync';
+import { getCanvasController } from '../canvas/canvasController';
 import { renameEverywhere } from '../../services/modelSync';
 import { useElementsStore } from '../../stores/elementsStore';
 import { useSelectionStore } from '../../stores/selectionStore';
@@ -60,8 +61,14 @@ export default function PortalProperties() {
   const handleStyleChange = useCallback(
     (portalStyle: PortalStyle) => {
       if (!selectedPortal) return;
+      // (Expanded shows what's inside as a picture: one of it as it is now)
+      const picture =
+        portalStyle === 'expanded' && selectedPortal.targetDiagramId
+          ? getCanvasController()?.pictureOf?.(selectedPortal.targetDiagramId)
+          : undefined;
       updateElement(selectedPortal.id, {
         portalStyle,
+        ...(picture && { thumbnailDataUrl: picture }),
       } as Partial<PortalElement>);
     },
     [selectedPortal, updateElement],
