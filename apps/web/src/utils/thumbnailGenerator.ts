@@ -1,35 +1,10 @@
-import type { MavisElement, RenderMode, Bounds } from '@mavisdraw/types';
+import type { MavisElement, RenderMode } from '@mavisdraw/types';
+import { contentBounds } from '../components/canvas/HitTesting';
 
 /** Default thumbnail canvas dimensions. */
 const THUMBNAIL_WIDTH = 200;
 const THUMBNAIL_HEIGHT = 150;
 const THUMBNAIL_PADDING = 10;
-
-/**
- * Compute the axis-aligned bounding box enclosing all elements.
- */
-function computeElementsBounds(elements: MavisElement[]): Bounds | null {
-  if (elements.length === 0) return null;
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const el of elements) {
-    if (el.x < minX) minX = el.x;
-    if (el.y < minY) minY = el.y;
-    if (el.x + el.width > maxX) maxX = el.x + el.width;
-    if (el.y + el.height > maxY) maxY = el.y + el.height;
-  }
-
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX,
-    height: maxY - minY,
-  };
-}
 
 export interface ThumbnailRenderCallback {
   (
@@ -54,8 +29,8 @@ export function generateThumbnail(
 ): string | null {
   if (elements.length === 0) return null;
 
-  const bounds = computeElementsBounds(elements);
-  if (!bounds || bounds.width === 0 || bounds.height === 0) return null;
+  const bounds = contentBounds(elements, new Map(elements.map((el) => [el.id, el])));
+  if (bounds.width === 0 || bounds.height === 0) return null;
 
   const canvas = document.createElement('canvas');
   canvas.width = THUMBNAIL_WIDTH;

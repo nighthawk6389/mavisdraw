@@ -12,6 +12,7 @@ import { turnAbout } from '../../stores/shapeOutline';
 import { frameTitleBox } from './frameTitle';
 import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
 import {
+  FRAME_TITLE,
   ELBOW_OBSTACLE_REACH,
   elbowLane,
   labelWidth,
@@ -827,6 +828,36 @@ function polylineTouchesRect(
     prev = p;
   }
   return false;
+}
+
+/**
+ * The part of the canvas a diagram's elements take, to frame them in the
+ * view: connectors along the way they're drawn (the corners kept in a file
+ * may be from before its shapes moved), a frame with its name above it.
+ */
+export function contentBounds(
+  elements: MavisElement[],
+  elementsMap: Map<string, MavisElement>,
+): Bounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const el of elements) {
+    const drawn =
+      isPointBased(el) &&
+      (el as LinearElement).routingMode === 'elbow' &&
+      (el as LinearElement).points.length > 1
+        ? { ...el, points: computeElbowPoints(el as LinearElement, elementsMap) }
+        : el;
+    const b = getVisualBounds(drawn as MavisElement);
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, el.type === 'frame' ? b.y - FRAME_TITLE.height - FRAME_TITLE.gap : b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return { x: 0, y: 0, width: 0, height: 0 };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
 /** Union of the visual bounds of `elements` (null when empty). */

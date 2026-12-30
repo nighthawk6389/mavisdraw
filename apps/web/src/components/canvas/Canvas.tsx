@@ -15,7 +15,7 @@ import { useElementsStore } from '../../stores/elementsStore';
 import { renameEverywhere } from '../../services/modelSync';
 import { useToolStore } from '../../stores/toolStore';
 import { useSelectionStore } from '../../stores/selectionStore';
-import { getVisualBounds, unionVisualBounds } from './HitTesting';
+import { contentBounds, getVisualBounds, unionVisualBounds } from './HitTesting';
 import { shiftToKeepInView, wasAllInView } from './keepInView';
 import {
   createCameraMotion,
@@ -88,7 +88,6 @@ import { edgeProximity, edgeScrollStep } from './gestures/edgeScroll';
 import { getCanvasController, registerCanvasController } from './canvasController';
 import { nameFont } from './drawWords';
 import { FRAME_NAME_WEIGHT } from './frameTitle';
-import { elementWorldBounds } from './CanvasRenderer';
 import { ViewportManager, type FitFrame } from './ViewportManager';
 import ChangeFlash from './ChangeFlash';
 import { setPortalContents } from '../elements/PortalRenderer';
@@ -812,7 +811,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
               }
             }
             if (childElements.length > 0) {
-              const bounds = getContentBounds(childElements);
+              const bounds = contentBounds(
+                childElements,
+                useElementsStore.getState().elements,
+              );
               viewport.zoomToFit(
                 bounds,
                 containerW,
@@ -913,7 +915,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         (el) => el.diagramId === activeDiagramId && !el.isDeleted,
       );
       if (els.length > 0) {
-        probe.zoomToFit(getContentBounds(els), w, h, fitMargin(w), fitFrame(container, w));
+        const bounds = contentBounds(els, useElementsStore.getState().elements);
+        probe.zoomToFit(bounds, w, h, fitMargin(w), fitFrame(container, w));
       }
       return probe.getViewport();
     })();
@@ -1112,16 +1115,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (els.length === 0) {
         probe.reset();
       } else {
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const el of els) {
-          const b = elementWorldBounds(el);
-          minX = Math.min(minX, b.minX);
-          minY = Math.min(minY, b.minY);
-          maxX = Math.max(maxX, b.maxX);
-          maxY = Math.max(maxY, b.maxY);
-        }
         probe.zoomToFit(
-          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+          contentBounds(els, useElementsStore.getState().elements),
           w,
           h,
           fitMargin(w),
@@ -2607,30 +2602,4 @@ function fadedForEraser(el: MavisElement): MavisElement {
     fadedCopies.set(el, faded);
   }
   return faded;
-}
-
-function getContentBounds(elements: MavisElement[]): {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-} {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const el of elements) {
-    if (el.x < minX) minX = el.x;
-    if (el.y < minY) minY = el.y;
-    if (el.x + el.width > maxX) maxX = el.x + el.width;
-    if (el.y + el.height > maxY) maxY = el.y + el.height;
-  }
-
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX,
-    height: maxY - minY,
-  };
 }

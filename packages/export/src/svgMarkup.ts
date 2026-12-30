@@ -24,11 +24,8 @@ import {
   compareFrames,
   elbowLabelPoint,
   labelBackdrop,
-  elbowLane,
-  labelWidth,
   formatOf,
   frameLinkRoom,
-  isElbowObstacle,
   isFrame,
   layoutLines,
   lineOffsets,
@@ -49,7 +46,6 @@ import {
   parseLink,
   webLink,
   pointAlongPolyline,
-  routeElbow,
   type ElementLink,
   type Named,
   type TextFormat,
@@ -58,7 +54,6 @@ import {
   type CurveSegment,
   arrowheadParts,
   routeEnds,
-  type ElbowBox,
 } from '@mavisdraw/math';
 import {
   CANVAS_BACKGROUND,
@@ -69,6 +64,7 @@ import {
   type CanvasStyle,
 } from './canvasStyle.js';
 import { computeElementsBounds } from './utils/bounds.js';
+import { drawnRoute } from './utils/route.js';
 import { sansWidth } from './letterWidths.js';
 import { LINK_ICON, LIST_ICON } from './linkIcons.js';
 
@@ -246,52 +242,7 @@ interface Ctx {
   byId: Map<string, MavisElement>;
 }
 
-/**
- * The points a connector is drawn through (element-local): an auto-routed
- * elbow connector's route around the shapes it joins, as the editor draws
- * it; otherwise its own points.
- */
-function routeOf(el: LinearElement, ctx: Ctx): [number, number][] {
-  const pts = el.points;
-  if (el.routingMode !== 'elbow' || pts.length < 2 || (el.elbowManualRoute && pts.length > 2)) {
-    return pts;
-  }
-  const shapeFor = (binding: LinearElement['startBinding']) => {
-    const shape = binding ? ctx.byId.get(binding.elementId) : undefined;
-    return shape && !shape.isDeleted ? shape : null;
-  };
-  const first = pts[0];
-  const last = pts[pts.length - 1];
-  const start = shapeFor(el.startBinding);
-  const end = shapeFor(el.endBinding);
-  // …and around the other shapes on its diagram, as the editor does
-  const others: ElbowBox[] = [];
-  for (const shape of ctx.byId.values()) {
-    if (shape === start || shape === end || shape.diagramId !== el.diagramId) continue;
-    if (isElbowObstacle(shape)) others.push(turnedBox(shape));
-  }
-  const from: [number, number] = [el.x + first[0], el.y + first[1]];
-  const to: [number, number] = [el.x + last[0], el.y + last[1]];
-  // In its lane, beside others joining the same two shapes
-  const lane = elbowLane(el, from, to, start, end);
-  const route = routeElbow(from, to, start, end, others, lane, labelWidth(el, ctx.byId));
-  return route.map(([x, y]) => [x - el.x, y - el.y] as [number, number]);
-}
-
-/** A shape's box, grown to hold it when it's turned. */
-function turnedBox(el: MavisElement): ElbowBox {
-  if (!el.angle) return el;
-  const cos = Math.abs(Math.cos(el.angle));
-  const sin = Math.abs(Math.sin(el.angle));
-  const width = el.width * cos + el.height * sin;
-  const height = el.width * sin + el.height * cos;
-  return {
-    x: el.x + el.width / 2 - width / 2,
-    y: el.y + el.height / 2 - height / 2,
-    width,
-    height,
-  };
-}
+const routeOf = (el: LinearElement, ctx: Ctx) => drawnRoute(el, ctx.byId);
 
 function strokeOf(el: MavisElement, ctx: Ctx) {
   return ctx.pal.ink(safeColor(el.strokeColor, '#1e1e1e'));

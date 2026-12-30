@@ -926,7 +926,11 @@ function glueEndpoints(
     }
   }
   if (glued && (always || moved)) {
-    const updated = bump(arrow, { points });
+    // (The corners an auto-routed one had went around where its shapes were:
+    // nothing draws them, and they'd still count in its size)
+    const updated = bump(arrow, {
+      points: autoElbow && points.length > 2 ? [points[0], points[last]] : points,
+    });
     next.set(arrow.id, updated);
     syncConnectorLabels(next, updated);
   }

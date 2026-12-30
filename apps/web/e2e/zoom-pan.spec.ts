@@ -366,6 +366,81 @@ test.describe('Zoom to fit', () => {
     await mockAuthAndOpenEditor(page);
   });
 
+  test('frames a map where its shapes are now, not where its lines used to run', async ({
+    page,
+  }) => {
+    const box = (await getCanvasBox(page))!;
+    await page.locator('#import-file-input').setInputFiles({
+      name: 'map.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(
+        [
+          '# Architecture: Moved',
+          '### Elements',
+          '- [rectangle] "One"',
+          '- [rectangle] "Two"',
+          '- [rectangle] "Three"',
+          '### Connections',
+          '- "One" -->[reads and writes] "Two"',
+          '- "One" -->[reads and writes] "Three"',
+        ].join('\n\n'),
+      ),
+    });
+    await expect(page.getByTestId('toast').filter({ hasText: 'Imported' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    /** The shapes' own edges on screen. */
+    const edges = () =>
+      page.evaluate(() => {
+        const { getActiveElements, getViewport } = (
+          window as unknown as {
+            __MAVISDRAW__: {
+              getActiveElements: () => { type: string; x: number; width: number }[];
+              getViewport: () => { zoom: number; scrollX: number };
+            };
+          }
+        ).__MAVISDRAW__;
+        const { zoom, scrollX } = getViewport();
+        const shapes = getActiveElements().filter((e) => e.type === 'rectangle');
+        return {
+          left: Math.min(...shapes.map((e) => e.x)) * zoom + scrollX,
+          right: Math.max(...shapes.map((e) => e.x + e.width)) * zoom + scrollX,
+        };
+      });
+    await page.keyboard.press('Shift+1');
+    await page.waitForTimeout(500);
+
+    // “One” goes from the left of the others to their right
+    const from = box.x + (await edges()).left + 60;
+    const row = box.y + box.height / 2;
+    await page.mouse.move(from, row);
+    await page.mouse.down();
+    await page.mouse.move(box.x + (await edges()).right + 300, row, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+1');
+    await page.waitForTimeout(500);
+    // What's drawn (ink, not the grid's dots) has as much room on the right as beside the tools
+    const drawn = await page.evaluate(() => {
+      const canvas = document.querySelector('canvas')!;
+      const { data, width, height } = canvas
+        .getContext('2d')!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      const columns = Array.from({ length: width }, (_, x) => x).filter((x) => {
+        for (let y = 0; y < height; y++) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] > 200 && data[i] < 90) return true;
+        }
+        return false;
+      });
+      const ratio = width / canvas.getBoundingClientRect().width;
+      return { left: columns[0] / ratio, right: columns[columns.length - 1] / ratio };
+    });
+    const tools = (await page.getByTestId('toolbar').boundingBox())!;
+    const before = drawn.left - (tools.x + tools.width - box.x);
+    const after = box.width - drawn.right;
+    expect(Math.abs(before - after)).toBeLessThan(30);
+  });
+
   test('frames what’s drawn clear of the tools, never closer than 150%', async ({ page }) => {
     const box = (await getCanvasBox(page))!;
     // One small box, drawn far to the left
