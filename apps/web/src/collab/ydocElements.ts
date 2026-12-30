@@ -20,13 +20,18 @@ function sameValue(a: unknown, b: unknown): boolean {
  * stay.
  */
 
+/** One of those, new. */
+function keyedMap(value: Record<string, unknown>): Y.Map<unknown> {
+  const map = new Y.Map<unknown>();
+  for (const [k, v] of Object.entries(value)) if (v !== undefined) map.set(k, v);
+  return map;
+}
+
 /** Write one of those: only the entries that changed. */
 function writeKeyed(into: Y.Map<unknown>, field: string, value: Record<string, unknown>): void {
   const existing = into.get(field);
   if (!(existing instanceof Y.Map)) {
-    const map = new Y.Map<unknown>();
-    for (const [k, v] of Object.entries(value)) if (v !== undefined) map.set(k, v);
-    into.set(field, map);
+    into.set(field, keyedMap(value));
     return;
   }
   for (const [k, v] of Object.entries(value)) {
@@ -45,7 +50,8 @@ export function writeElement(elements: Y.Map<unknown>, el: MavisElement): void {
   if (!(existing instanceof Y.Map)) {
     const map = new Y.Map<unknown>();
     for (const [k, v] of Object.entries(el)) {
-      if (isKeyed(k, v)) writeKeyed(map, k, v);
+      // (Nothing is read from it before it's in the document)
+      if (isKeyed(k, v)) map.set(k, keyedMap(v));
       else if (v !== undefined) map.set(k, v);
     }
     elements.set(el.id, map);
