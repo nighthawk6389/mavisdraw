@@ -77,7 +77,8 @@ const NAMED: Record<string, string> = {
   yellow: '#ffff00',
 };
 
-const colourOf = (value: string): string | undefined =>
+/** A colour as CSS says it, in hex. */
+export const colourOf = (value: string): string | undefined =>
   hexColour(value) ?? (Object.hasOwn(NAMED, value) ? NAMED[value] : undefined);
 
 /** What `fill:#f9f,stroke:#333,stroke-width:4px` says of how something looks. */

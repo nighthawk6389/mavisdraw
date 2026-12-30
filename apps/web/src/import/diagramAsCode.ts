@@ -5,7 +5,7 @@ import { undoAction } from '../editor/undoAction';
 import { revealSelection } from '../editor/actions';
 import { getCanvasController } from '../components/canvas/canvasController';
 
-/** Cheap check (no parser loaded) for a Mermaid flowchart or entity relationship diagram. */
+/** Cheap check (no parser loaded) for a Mermaid diagram of a kind there is a reader for. */
 export function looksLikeMermaid(text: string): boolean {
   // (Its settings and comments first, which can be long: each is stepped over once)
   let at =
@@ -20,7 +20,7 @@ export function looksLikeMermaid(text: string): boolean {
     while (/\s/.test(text.charAt(at))) at++;
   }
   // `graph` starts plenty of sentences: nothing but which way it goes comes after it
-  return /^(?:(?:graph|flowchart(?:-elk)?)(?:[ \t]+(?:TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?:[;\r\n]|%%|$)|erDiagram\b)/i.test(
+  return /^(?:(?:graph|flowchart(?:-elk)?)(?:[ \t]+(?:TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?:[;\r\n]|%%|$)|(?:erDiagram|sequenceDiagram)\b)/i.test(
     text.slice(at, at + 200),
   );
 }
@@ -32,10 +32,24 @@ function plural(n: number, word: string): string {
 /** Import Mermaid text into the active diagram, reporting the outcome. */
 export async function importMermaidText(text: string, at: Point): Promise<boolean> {
   try {
-    const [compat, { importMermaidGraph }] = await Promise.all([
+    const [compat, { importMermaidGraph }, { importMermaidSequence }] = await Promise.all([
       import('@mavisdraw/compat'),
       import('./mermaidImport'),
+      import('./sequenceImport'),
     ]);
+    if (compat.isMermaidSequence(text)) {
+      const sequence = compat.parseMermaidSequence(text);
+      importMermaidSequence(sequence, at);
+      getCanvasController()?.invalidate();
+      revealSelection();
+      const said = sequence.steps.filter((step) => step.type === 'message').length;
+      toast(
+        `Imported a sequence of ${plural(said, 'message')} from Mermaid`,
+        'success',
+        undoAction(),
+      );
+      return true;
+    }
     const graph = compat.parseMermaid(text);
     const result = await importMermaidGraph(graph, at);
     getCanvasController()?.invalidate();

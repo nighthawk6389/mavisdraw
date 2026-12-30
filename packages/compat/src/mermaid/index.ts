@@ -11,6 +11,16 @@ export type {
 } from './parse';
 export { isMermaidEr, parseMermaidEr } from './er';
 export { parseMermaid } from './read';
+export { isMermaidSequence, parseMermaidSequence } from './sequence';
+export type {
+  FragmentKind,
+  MermaidSequence,
+  ParticipantKind,
+  SequenceMessage,
+  SequenceNote,
+  SequenceParticipant,
+  SequenceStep,
+} from './sequence';
 export type { ErField } from './er';
 export { exportToMermaid } from './export';
 export type { MermaidExportOptions } from './export';

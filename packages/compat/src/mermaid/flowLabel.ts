@@ -35,7 +35,17 @@ export function readFlowLabel(raw: string): FlowLabel {
   if (icons.length > 0) written = written.replace(ICON, '');
   const icon = icons.map(iconNamed).find(Boolean);
 
-  const lines = written
+  const lines = linesOf(written);
+  const words = markdown ? inMarkdown(lines) : inHtml(lines);
+  return { ...words, ...(icon ? { icon } : {}) };
+}
+
+/** Words written on a line by themselves (a message, a note): in quotes, the quotes are theirs. */
+export const readWords = (raw: string): FormattedText => inHtml(linesOf(raw));
+
+/** The lines of what's written, characters by their number (`#9829;`) as HTML has them. */
+const linesOf = (written: string): string =>
+  written
     .replace(/#(\d+|x[0-9a-f]+|[a-z][a-z0-9]*);/gi, (_, name: string) =>
       /^x?\d/i.test(name) ? `&#${name};` : `&${name};`,
     )
@@ -44,9 +54,6 @@ export function readFlowLabel(raw: string): FlowLabel {
     .map((line) => line.trim())
     .join('\n')
     .trim();
-  const words = markdown ? inMarkdown(lines) : inHtml(lines);
-  return { ...words, ...(icon ? { icon } : {}) };
-}
 
 const inHtml = (lines: string): FormattedText =>
   readLabelHtml(

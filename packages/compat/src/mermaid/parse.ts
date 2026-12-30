@@ -115,6 +115,16 @@ export function unfence(text: string): string {
   );
 }
 
+/** The title given in the settings above a diagram (`title: Buying a book` between `---`s). */
+export function titleAbove(text: string): string | undefined {
+  const fenced = /```\s*mermaid\s*\n([\s\S]*?)```/i.exec(text);
+  const settings = /^\s*---[^\S\n]*\n([\s\S]*?)\n[^\S\n]*---[^\S\n]*(?=\n)/.exec(
+    fenced ? fenced[1] : text,
+  )?.[1];
+  const given = /^title[^\S\n]*:[^\S\n]*(.+?)[^\S\n]*$/m.exec(settings ?? '')?.[1];
+  return given && (/^(["'])(.*)\1$/.exec(given)?.[2] ?? given);
+}
+
 export function normalizeDirection(dir: string | undefined): MermaidDirection {
   const d = (dir ?? 'TB').toUpperCase();
   return d === 'TD' ? 'TB' : (d as MermaidDirection);

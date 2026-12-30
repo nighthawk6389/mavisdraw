@@ -14,7 +14,8 @@ const EXAMPLE = `flowchart LR
   end`;
 
 const PLACEHOLDER = `Paste a .mavisdraw file's contents (JSON), a map in MavisDraw Markdown,
-a Mermaid flowchart or erDiagram, Excalidraw JSON or draw.io XML.
+a Mermaid flowchart, sequence diagram or erDiagram, Excalidraw JSON or
+draw.io XML.
 
 ${EXAMPLE}`;
 

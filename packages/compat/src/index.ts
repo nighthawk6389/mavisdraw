@@ -11,6 +11,8 @@ export {
   parseMermaid,
   parseMermaidEr,
   isMermaidEr,
+  isMermaidSequence,
+  parseMermaidSequence,
   MermaidParseError,
   exportToMermaid,
 } from './mermaid';
@@ -23,6 +25,13 @@ export type {
   MermaidStyle,
   MermaidDirection,
   ErField,
+  FragmentKind,
+  MermaidSequence,
+  ParticipantKind,
+  SequenceMessage,
+  SequenceNote,
+  SequenceParticipant,
+  SequenceStep,
 } from './mermaid';
 export {
   analyzeRepo,
