@@ -6,28 +6,26 @@ import type {
   LinearElement,
   TextElement,
 } from '@mavisdraw/types';
-import { frameOfEach, webLink } from '@mavisdraw/math';
-import {
-  withoutLabelsBeside,
-  withoutSystems,
-  withoutTriangles,
-  type ContentsOf,
-} from '../standIns';
-import { withoutTables, wrappedText } from '../tables';
+import { drawnRoute } from '@mavisdraw/export/library';
+import { curveSegments, evaluateBezier, frameOfEach, webLink } from '@mavisdraw/math';
+import { withoutLabelsBeside, withoutSystems, type ContentsOf } from '../standIns';
+import { withoutTables } from '../tables';
+import { withoutOtherShapes } from './pieces';
 import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
   mavisRoundnessToExcalidraw,
   mapArrowheadToExcalidraw,
 } from './mapping';
+import { wordsAsDrawn } from './words';
 
 /**
  * Convert MavisDraw elements to Excalidraw format.
  *
  * What Excalidraw has nothing like goes as shapes it does have, which
  * connectors still end on: a nested system as a box with its name and those
- * of what's inside (`contentsOf`), a table as a group of boxes, a triangle as
- * a closed line.
+ * of what's inside (`contentsOf`), a table as a group of boxes, a database or
+ * a hexagon as the lines it's drawn with (`pieces.ts`).
  */
 export function exportToExcalidraw(
   given: MavisElement[],
@@ -36,21 +34,24 @@ export function exportToExcalidraw(
 ): ExcalidrawFile {
   const excElements: ExcalidrawElement[] = [];
   const files: NonNullable<ExcalidrawFile['files']> = {};
-  const elements = withoutTriangles(
+  const { elements, notes } = withoutOtherShapes(
     withoutLabelsBeside(withoutSystems(withoutTables(given), contentsOf)),
   );
-  // (Excalidraw draws a text's lines as they're written, until it's edited)
-  const isWrapped = (el: MavisElement) =>
-    el.type === 'text' && !!el.containerId && el.id === `${el.containerId}-text`;
+  for (const el of given) {
+    const holder = el.type === 'text' && el.containerId ? notes.get(el.containerId) : undefined;
+    if (typeof holder === 'object' && holder.labelSide) notes.set(el.id, 'label');
+  }
   // Excalidraw keeps which frame each thing is in (and has none in another)
   const frameOf = frameOfEach(elements);
+  const byId = new Map(elements.map((el) => [el.id, el]));
 
   for (const el of elements) {
     if (el.isDeleted) continue;
 
-    const converted = convertToExcalidraw(el);
+    const converted = convertToExcalidraw(el, byId);
     if (converted) {
-      if (isWrapped(el)) converted.text = wrappedText(el as TextElement);
+      const note = notes.get(el.id);
+      if (note) converted.customData = { mavisdraw: note };
       if (converted.type !== 'frame') {
         const container = el.type === 'text' ? el.containerId : null;
         converted.frameId = frameOf.get(container ?? el.id) ?? null;
@@ -84,7 +85,11 @@ function pictureOf({ id, imageUrl, updatedAt }: ImageElement) {
   return mimeType ? { mimeType, id: `${id}-file`, dataURL: imageUrl, created: updatedAt } : null;
 }
 
-function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
+function convertToExcalidraw(
+  el: MavisElement,
+  byId: Map<string, MavisElement>,
+): ExcalidrawElement | null {
+  const isBare = el.strokeWidth === 0 && el.type !== 'text';
   const base: Partial<ExcalidrawElement> = {
     id: el.id,
     x: el.x,
@@ -92,10 +97,11 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
     width: el.width,
     height: el.height,
     angle: el.angle,
-    strokeColor: el.strokeColor,
+    // (A width of none is drawn as if it weren't said)
+    strokeColor: isBare ? 'transparent' : el.strokeColor,
     backgroundColor: el.backgroundColor,
     fillStyle: el.fillStyle === 'none' ? 'hachure' : el.fillStyle,
-    strokeWidth: el.strokeWidth,
+    strokeWidth: isBare ? 1 : el.strokeWidth,
     strokeStyle: el.strokeStyle,
     roughness: el.roughness,
     opacity: el.opacity,
@@ -140,15 +146,6 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
         roundness: null,
       } as ExcalidrawElement;
 
-    // Excalidraw has no cylinders: a rounded box keeps the shape and its label
-    case 'cylinder':
-    case 'queue':
-      return {
-        ...base,
-        type: 'rectangle',
-        roundness: { type: 3 },
-      } as ExcalidrawElement;
-
     case 'diamond':
       return {
         ...base,
@@ -160,19 +157,22 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
     case 'arrow':
     case 'freedraw': {
       const linear = el as LinearElement;
+      const points = pointsAsDrawn(linear, byId);
+      const [first, last] = [points[0], points[points.length - 1]];
+      const isClosed = points.length > 3 && first[0] === last[0] && first[1] === last[1];
       return {
         ...base,
         type: el.type,
-        points: linear.points,
+        points,
         startBinding: excalidrawBinding(linear.startBinding),
         endBinding: excalidrawBinding(linear.endBinding),
         startArrowhead: mapArrowheadToExcalidraw(linear.startArrowhead),
         endArrowhead: mapArrowheadToExcalidraw(linear.endArrowhead),
-        lastCommittedPoint: linear.points.length > 0
-          ? linear.points[linear.points.length - 1]
-          : null,
-        elbowed: linear.routingMode === 'elbow',
-        roundness: null,
+        lastCommittedPoint: last ?? null,
+        elbowed: el.type === 'arrow' && linear.routingMode === 'elbow',
+        ...(linear.elbowManualRoute ? { fixedSegments: heldSegments(points) } : {}),
+        ...(el.type === 'line' && isClosed ? { polygon: true } : {}),
+        roundness: linear.routingMode === 'curved' && points.length > 2 ? { type: 2 } : null,
       } as ExcalidrawElement;
     }
 
@@ -183,6 +183,7 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
         type: 'text',
         text: text.text,
         originalText: text.text,
+        ...wordsAsDrawn(text),
         fontSize: text.fontSize,
         fontFamily: FONT_FAMILY_REVERSE[text.fontFamily] || 1,
         textAlign: text.textAlign,
@@ -218,6 +219,34 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
       return null;
   }
 }
+
+/**
+ * A connector's points where it's drawn: a right-angled one's corners, and
+ * for a curve without bends two on its way (Excalidraw's curves go through
+ * their points; between two they're straight).
+ */
+function pointsAsDrawn(el: LinearElement, byId: Map<string, MavisElement>): [number, number][] {
+  if (el.type === 'freedraw' || el.points.length < 2) return el.points;
+  if (el.routingMode === 'elbow') return drawnRoute(el, byId);
+  if (el.routingMode !== 'curved' || el.points.length > 2) return el.points;
+  const [start, end] = el.points;
+  const [side] = curveSegments(el, (id) => byId.get(id));
+  const from = { x: start[0], y: start[1] };
+  const on = [1 / 3, 2 / 3].map((t): [number, number] => {
+    const { x, y } = evaluateBezier([from, side.cp1, side.cp2, side.end], t);
+    return [x, y];
+  });
+  // (All in line: it's as straight as it looks)
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  const isStraight = on.every(
+    ([x, y]) => Math.abs((x - start[0]) * dy - (y - start[1]) * dx) <= Math.hypot(dx, dy),
+  );
+  return isStraight ? el.points : [start, ...on, end];
+}
+
+/** The stretches between a route's corners, as Excalidraw keeps those that were put there by hand. */
+const heldSegments = (points: [number, number][]) =>
+  points.slice(1, -2).map((start, i) => ({ index: i + 2, start, end: points[i + 2] }));
 
 /** An end's shape as Excalidraw has it, with the spot it's pinned to, if any. */
 function excalidrawBinding(binding: ConnectorBinding | null): ExcalidrawBinding | null {

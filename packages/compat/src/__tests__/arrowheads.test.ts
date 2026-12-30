@@ -66,14 +66,12 @@ describe('arrowheads in other apps’ files', () => {
     expect(back.map((el) => el.endArrowhead)).toEqual([...ALL].reverse());
   });
 
-  it('Excalidraw has most, and the nearest for the rest', () => {
+  it('Excalidraw has every one, and what it called some before is still read', () => {
     const there = ALL.map((kind) => mapArrowheadToMavis(mapArrowheadToExcalidraw(kind)));
-    const nearest: Partial<Record<Arrowhead, Arrowhead>> = {
-      one: 'bar',
-      'zero-or-one': 'bar',
-      'zero-or-many': 'many',
-    };
-    expect(there).toEqual(ALL.map((kind) => nearest[kind] ?? kind));
+    expect(there).toEqual(ALL);
+    const before = ['crowfoot_one', 'crowfoot_many', 'crowfoot_one_or_many'];
+    const now = ['cardinality_one', 'cardinality_many', 'cardinality_one_or_many'];
+    expect(now.map(mapArrowheadToMavis)).toEqual(before.map(mapArrowheadToMavis));
   });
 
   it('Miro gets names it knows', () => {

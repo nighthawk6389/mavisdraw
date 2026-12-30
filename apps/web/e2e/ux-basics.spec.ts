@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { onPage, viewIsStill } from './helpers/canvas';
 import { fromMore } from './helpers/topBar';
 
 /** Small things that decide whether the editor feels finished. */
@@ -13,6 +14,7 @@ interface El {
   height: number;
   text?: string;
   containerId?: string | null;
+  points?: [number, number][];
 }
 const elements = (page: Page) =>
   page.evaluate(() =>
@@ -113,6 +115,64 @@ test.describe('Pasting from other tools', () => {
     await expect
       .poll(async () => (await elements(page)).map((e) => e.type))
       .toEqual(['rectangle', 'rectangle']);
+  });
+
+  test('…with their arrows, which follow a shape that’s moved', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    const drawn = {
+      ...{ width: 160, height: 80, angle: 0, strokeColor: '#1e1e1e', fillStyle: 'solid' },
+      ...{ backgroundColor: '#ffec99', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 },
+      ...{ opacity: 100, groupIds: [], seed: 1, version: 1, isDeleted: false },
+      ...{ boundElements: [{ id: 'go', type: 'arrow' }] },
+    };
+    // As its versions of 2026 say what an arrow joins: no gap, a point it aims at
+    const joins = (elementId: string) => ({ elementId, fixedPoint: [0.5, 0.5], mode: 'orbit' });
+    await paste(
+      page,
+      JSON.stringify({
+        type: 'excalidraw/clipboard',
+        elements: [
+          { ...drawn, id: 'a', type: 'rectangle', x: 0, y: 0 },
+          { ...drawn, id: 'b', type: 'rectangle', x: 400, y: 0 },
+          {
+            ...{ ...drawn, id: 'go', type: 'arrow', x: 165, y: 40, width: 230, height: 0 },
+            points: [
+              [0, 0],
+              [230, 0],
+            ],
+            boundElements: null,
+            startBinding: joins('a'),
+            endBinding: joins('b'),
+            endArrowhead: 'arrow',
+          },
+        ],
+        files: {},
+      }),
+    );
+    await expect.poll(async () => (await elements(page)).length).toBe(3);
+    await viewIsStill(page);
+    await page.keyboard.press('Escape');
+    /** How far the arrow's end is from the left side of the box on the right. */
+    const short = async () => {
+      const all = await elements(page);
+      const [box] = all.filter((e) => e.type === 'rectangle').sort((a, b) => b.x - a.x);
+      const arrow = all.find((e) => e.type === 'arrow')!;
+      const [x, y] = arrow.points!.at(-1)!;
+      return { x: box.x - (arrow.x + x), y: arrow.y + y - (box.y + box.height / 2), box };
+    };
+    const { box, ...was } = await short();
+    expect([Math.round(was.x), Math.round(was.y)]).toEqual([5, 0]);
+    const [x, y] = await onPage(page, box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y + 90, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await short()).box.y).toBeGreaterThan(box.y + 40);
+    // On its outline or a few pixels off it, wherever that is now
+    const now = await short();
+    expect(now.x).toBeGreaterThan(-now.box.width / 2);
+    expect(now.x).toBeLessThanOrEqual(6);
+    expect(Math.abs(now.y)).toBeLessThanOrEqual(now.box.height / 2 + 6);
   });
 
   test('…and in draw.io, beside what’s already there', async ({ page }) => {

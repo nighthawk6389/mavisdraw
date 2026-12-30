@@ -17,6 +17,7 @@ import {
   routeElbow,
   webLink,
 } from '@mavisdraw/math';
+import { ungrouped } from '../groups';
 import { readDrawioXml, type XY } from './cells';
 import { calledAs, frameFor, headerOf, isContainer, strip } from './containers';
 import { connectorFor, routeOf, type Joined } from './edges';
@@ -370,19 +371,6 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
   }
 
   return ungrouped(out);
-}
-
-/** A group of one is no group. */
-function ungrouped(elements: MavisElement[]): MavisElement[] {
-  const count = new Map<string, number>();
-  for (const el of elements) {
-    for (const group of el.groupIds) count.set(group, (count.get(group) ?? 0) + 1);
-  }
-  return elements.map((el) =>
-    el.groupIds.some((g) => count.get(g) === 1)
-      ? { ...el, groupIds: el.groupIds.filter((g) => count.get(g)! > 1) }
-      : el,
-  );
 }
 
 /**

@@ -24,6 +24,7 @@ export * from './labelPaper.js';
 
 export { ICONS, type IconDefinition };
 export { roundRect } from './paths.js';
+export { drawnRoute } from './utils/route.js';
 export { sansWidth } from './letterWidths.js';
 export { BOX_CORNER } from '@mavisdraw/math';
 

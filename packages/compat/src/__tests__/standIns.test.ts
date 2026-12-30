@@ -133,13 +133,9 @@ describe('a triangle in Excalidraw', () => {
     });
     const file = exportToExcalidraw([triangle, label as TextElement, arrowTo('tri')]);
     const [line, box, words, arrow] = file.elements;
-    expect(line).toMatchObject({ type: 'line', x: 100, y: 0, backgroundColor: '#ffec99' });
-    expect(line.points).toEqual([
-      [0, 0],
-      [100, 160],
-      [-100, 160],
-      [0, 0],
-    ]);
+    expect(line).toMatchObject({ type: 'line', polygon: true, backgroundColor: '#ffec99' });
+    expect(line.points![0]).toEqual([0, 0]);
+    expect(line.points!.at(-1)).toEqual([0, 0]);
     expect(box).toMatchObject({ id: 'tri', type: 'rectangle', strokeColor: 'transparent' });
     expect(line.groupIds).toEqual(box.groupIds);
     expect(words.containerId).toBe('tri');

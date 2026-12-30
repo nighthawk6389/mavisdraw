@@ -1,11 +1,4 @@
-import type {
-  LinearElement,
-  MavisElement,
-  PortalElement,
-  RectangleElement,
-  TextElement,
-  TriangleElement,
-} from '@mavisdraw/types';
+import type { MavisElement, PortalElement, RectangleElement, TextElement } from '@mavisdraw/types';
 import { formatted, nameText, placedOn, textRuns } from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
 import { labelSideOf, PORTAL_PAPER } from '@mavisdraw/export/library';
@@ -93,48 +86,6 @@ export const withoutSystems = (
   );
 
 /**
- * A triangle as a closed line, and an unseen box round it, in one group: the
- * box is what holds its label, and what connectors end on.
- */
-export function triangleAsLine(el: TriangleElement): MavisElement[] {
-  const { width: w, height: h } = el;
-  const groupIds = [...el.groupIds, `${el.id}-triangle`];
-  const line: LinearElement = {
-    ...el,
-    id: `${el.id}-outline`,
-    type: 'line',
-    groupIds,
-    boundElements: [],
-    link: undefined,
-    points: [
-      [0, 0],
-      [w / 2, h],
-      [-w / 2, h],
-      [0, 0],
-    ],
-    // (From its tip, which a line's points start at)
-    x: el.x + w / 2,
-    startBinding: null,
-    endBinding: null,
-    routingMode: 'straight',
-    startArrowhead: 'none',
-    endArrowhead: 'none',
-  };
-  const box: RectangleElement = {
-    ...el,
-    type: 'rectangle',
-    groupIds,
-    strokeColor: 'transparent',
-    backgroundColor: 'transparent',
-    roundness: 0,
-  };
-  return [line, box];
-}
-
-export const withoutTriangles = (elements: readonly MavisElement[]): MavisElement[] =>
-  elements.flatMap((el) => (el.type === 'triangle' && !el.isDeleted ? triangleAsLine(el) : [el]));
-
-/**
  * A label beside its shape, for apps whose labels are only ever inside
  * theirs: words of its own, in one group with the shape.
  */
@@ -148,7 +99,9 @@ export function withoutLabelsBeside(elements: readonly MavisElement[]): MavisEle
   const freed = elements.map((el): MavisElement => {
     if (el.type !== 'text' || !el.containerId || !beside.has(el.containerId)) return el;
     words.add(el.id);
-    return { ...el, containerId: null, groupIds: grouped(el, el.containerId) };
+    // (It still wraps where it did)
+    const groupIds = grouped(el, el.containerId);
+    return { ...el, containerId: null, autoResize: false, groupIds };
   });
   return freed.map((el) =>
     el.boundElements.some(({ id }) => words.has(id))

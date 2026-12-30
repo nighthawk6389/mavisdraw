@@ -219,7 +219,7 @@ A staff engineer's first look (Miro, Excalidraw, Lucid/draw.io, Mermaid, IcePane
 
 Shapes for the messaging, data and systems patterns (`packages/export/src/stencils.ts`), drawn on the canvas, in exports and embeds, used by the library, *Drawn as*, repo maps and proposals. Still open:
 
-- **Excalidraw and Miro exports draw a box** (`packages/compat/src/excalidraw`, `miro`): neither has shapes for them. In Excalidraw one could be a group of lines, but then it's no longer one shape to connect to. (draw.io files bring the drawing along, `drawio/pattern.ts`; Mermaid has its nearest shape and a class that's read back.)
+- **Miro exports draw a box** (`packages/compat/src/miro`): a board made through its API has no shapes like the patterns, only its own. (Excalidraw files now draw them with lines, in one group round the box connectors join, and note what they are for reading back: `excalidraw/pieces.ts`. draw.io files bring the drawing along, `drawio/pattern.ts`; Mermaid has its nearest shape and a class that's read back.)
 - **draw.io files: arrows meet a pattern's box, not its outline**: a stencil can have its own connection points, but the edge is found on the box, so an arrow to a person's shoulder stops a little short.
 - **No tools of their own**: only Datastore and Queue have keys (B, U). The most used patterns (topic, cache, external system) could have keys, or a "recent patterns" row in the toolbar.
 - **The model's kind is one per pattern** (`packages/llm/src/stencils.ts`): a gateway is a service, though some teams think of an API gateway as infrastructure.

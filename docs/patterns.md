@@ -135,8 +135,9 @@ space beside a person's head or outside a hexagon doesn't select the shape.
 - **Exports**: PNG, SVG, PDF and README embeds draw the pattern, and so does a draw.io file, which
   brings the drawing along. Mermaid gets its nearest shape (a topic is slanted, a cache is a
   cylinder, a gateway a hexagon) and the pattern as a class, `orders[/"orders"/]:::topic`.
-  Excalidraw and Miro files get a plain box with the label (Miro its own hexagon, star, cloud and
-  so on). Imported again, draw.io and Mermaid files have the same patterns, and nested systems come
-  back too: Mermaid has them as subgraphs, draw.io as boxes that open their own page.
+  In Excalidraw it's drawn with that app's own lines, in one group round the box its arrows join.
+  Miro files get a plain box with the label (or Miro's own hexagon, star, cloud and so on).
+  Imported again, draw.io, Excalidraw and Mermaid files have the same patterns. Nested systems come
+  back too from two of them: Mermaid has them as subgraphs, draw.io as boxes that open their own page.
 - **Imports**: draw.io's own integration patterns (router, splitter, message filter…) and its actor
   become the matching pattern, and so does any Mermaid node whose class is a pattern's name.

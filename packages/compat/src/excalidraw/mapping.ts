@@ -1,5 +1,5 @@
-import { BOX_CORNER } from '@mavisdraw/math';
 import type { FontFamily, Arrowhead } from '@mavisdraw/types';
+import type { ExcalidrawElement } from './types';
 
 /** Excalidraw fontFamily (number) → MavisDraw FontFamily (string) */
 export const FONT_FAMILY_MAP: Record<number, FontFamily> = {
@@ -12,7 +12,15 @@ export const FONT_FAMILY_MAP: Record<number, FontFamily> = {
   7: 'rounded',
   8: 'monospace',
   9: 'sans-serif',
+  10: 'sans-serif',
 };
+
+/** The font a text is in: a number, or a name for the ones Excalidraw gets from elsewhere. */
+export function fontOf(family: number | string | undefined): FontFamily {
+  if (!family) return 'hand-drawn';
+  const isMono = /mono|code/i.test(String(family));
+  return FONT_FAMILY_MAP[family as number] ?? (isMono ? 'monospace' : 'sans-serif');
+}
 
 /** MavisDraw FontFamily (string) → Excalidraw fontFamily (number) */
 export const FONT_FAMILY_REVERSE: Record<FontFamily, number> = {
@@ -24,23 +32,28 @@ export const FONT_FAMILY_REVERSE: Record<FontFamily, number> = {
   monospace: 3,
 };
 
-/** Convert Excalidraw roundness object to a MavisDraw numeric roundness. */
-export function excalidrawRoundnessToMavis(
-  roundness: { type: number; value?: number } | null,
-): number {
+/** How round Excalidraw's corners are: this much, or this part of a side that's too short for it. */
+const CORNER = { size: 32, part: 0.25 };
+
+/** How round a box's corners are, as Excalidraw draws them. */
+export function excalidrawRoundnessToMavis({
+  roundness,
+  width,
+  height,
+}: Pick<ExcalidrawElement, 'roundness' | 'width' | 'height'>): number {
   if (!roundness) return 0;
-  // Excalidraw type 3 = proportional rounding
-  if (roundness.type === 3) return roundness.value ?? BOX_CORNER;
-  if (roundness.type === 2) return roundness.value ?? 4;
-  return 0;
+  const part = Math.min(Math.abs(width), Math.abs(height)) * CORNER.part;
+  // (Its older kinds, 1 and 2, are always a part of the side)
+  const size = roundness.type === 3 ? Math.min(part, roundness.value ?? CORNER.size) : part;
+  return Math.round(size * 10) / 10;
 }
 
 /** Convert MavisDraw numeric roundness to Excalidraw roundness object. */
 export function mavisRoundnessToExcalidraw(
   roundness: number,
-): { type: number } | null {
+): { type: number; value?: number } | null {
   if (roundness <= 0) return null;
-  return { type: 3 };
+  return { type: 3, value: roundness };
 }
 
 /** Map Excalidraw arrowhead string to MavisDraw Arrowhead type. */
@@ -56,6 +69,7 @@ export function mapArrowheadToMavis(arrowhead: string | null | undefined): Arrow
       return 'circle';
     case 'bar':
     case 'crowfoot_one':
+    case 'cardinality_one':
       return 'bar';
     case 'triangle':
       return 'triangle';
@@ -66,9 +80,17 @@ export function mapArrowheadToMavis(arrowhead: string | null | undefined): Arrow
     case 'diamond_outline':
       return 'diamond-outline';
     case 'crowfoot_many':
+    case 'cardinality_many':
       return 'many';
     case 'crowfoot_one_or_many':
+    case 'cardinality_one_or_many':
       return 'one-or-many';
+    case 'cardinality_exactly_one':
+      return 'one';
+    case 'cardinality_zero_or_one':
+      return 'zero-or-one';
+    case 'cardinality_zero_or_many':
+      return 'zero-or-many';
     default:
       return 'arrow';
   }
@@ -84,12 +106,16 @@ export function mapArrowheadToExcalidraw(arrowhead: Arrowhead): string | null {
       return 'triangle_outline';
     case 'diamond-outline':
       return 'diamond_outline';
-    // Its crow's feet don't tell "zero or" apart, or "one" from "exactly one"
+    // (Those its older versions have too, by the names they know)
+    case 'bar':
+      return 'bar';
     case 'one':
+      return 'cardinality_exactly_one';
     case 'zero-or-one':
-      return 'crowfoot_one';
-    case 'many':
+      return 'cardinality_zero_or_one';
     case 'zero-or-many':
+      return 'cardinality_zero_or_many';
+    case 'many':
       return 'crowfoot_many';
     case 'one-or-many':
       return 'crowfoot_one_or_many';

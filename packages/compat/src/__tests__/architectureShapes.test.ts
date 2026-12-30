@@ -3,6 +3,7 @@ import type { Diagram, MavisElement } from '@mavisdraw/types';
 import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
+import { importFromExcalidraw } from '../excalidraw/import';
 import { exportToMiro } from '../miro/export';
 import type { MiroShapeItem } from '../miro/types';
 
@@ -79,9 +80,13 @@ describe('datastores and queues in other tools', () => {
     expect(importFromDrawio(xml).elements.some((e) => e.type === 'cylinder')).toBe(true);
   });
 
-  it('go to Excalidraw as rounded boxes (it has no cylinders), not dropped', () => {
-    const file = exportToExcalidraw([db, queue]);
-    expect(file.elements.map((e) => e.type)).toEqual(['rectangle', 'rectangle']);
+  it('go to Excalidraw as the lines they’re drawn with, and come back as what they are', () => {
+    const { elements } = exportToExcalidraw([db, queue]);
+    // Each: its outline, its lid (or end), and the box that connectors join
+    const each = ['line', 'line', 'rectangle'];
+    expect(elements.map((e) => e.type)).toEqual([...each, ...each]);
+    const back = importFromExcalidraw(JSON.parse(JSON.stringify(exportToExcalidraw([db, queue]))));
+    expect(back.elements.map((e) => e.type)).toEqual(['cylinder', 'queue']);
   });
 
   it('go to Miro as its “can” shape', () => {

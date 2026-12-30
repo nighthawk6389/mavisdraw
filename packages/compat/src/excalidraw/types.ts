@@ -2,9 +2,13 @@
 
 export interface ExcalidrawBinding {
   elementId: string;
-  focus: number;
-  gap: number;
-  /** Where on the shape's box an elbow arrow's end is (0–1 each way). */
+  /** What it aims at and how far off it stands: not in files from its newer versions. */
+  focus?: number;
+  gap?: number;
+  /**
+   * Where on the shape's box an elbow arrow's end is (0–1 each way); for the
+   * others (in newer versions) the point they aim at.
+   */
   fixedPoint?: [number, number] | null;
 }
 
@@ -15,12 +19,17 @@ export interface ExcalidrawElement {
     | 'ellipse'
     | 'diamond'
     | 'line'
+    /** A line, as very old files call it. */
+    | 'draw'
     | 'arrow'
     | 'freedraw'
     | 'text'
     | 'image'
     | 'frame'
-    | 'magicframe';
+    | 'magicframe'
+    | 'stickynote'
+    | 'embeddable'
+    | 'iframe';
   x: number;
   y: number;
   width: number;
@@ -43,6 +52,10 @@ export interface ExcalidrawElement {
   link: string | null;
   locked: boolean;
   roundness: { type: number; value?: number } | null;
+  /** The same, in files from before that ('round', 'sharp'). */
+  strokeSharpness?: string;
+  /** Whatever others want to keep on it. */
+  customData?: Record<string, unknown>;
   index?: string;
   frameId?: string | null;
   /** A frame's name (null: "Frame", as Excalidraw shows it). */
@@ -56,12 +69,17 @@ export interface ExcalidrawElement {
   endArrowhead?: string | null;
   lastCommittedPoint?: [number, number] | null;
   elbowed?: boolean;
+  /** The stretches of a right-angled arrow someone put where they are. */
+  fixedSegments?: unknown[] | null;
+  /** A closed line that stays closed as its points are moved. */
+  polygon?: boolean;
 
   // Text element fields
   text?: string;
   originalText?: string;
   fontSize?: number;
-  fontFamily?: number; // See FONT_FAMILY_MAP
+  /** See FONT_FAMILY_MAP; a name (`google:Roboto`) for one it gets from elsewhere. */
+  fontFamily?: number | string;
   textAlign?: string;
   verticalAlign?: string;
   containerId?: string | null;

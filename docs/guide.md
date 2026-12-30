@@ -172,6 +172,8 @@ Drop files on the canvas, or paste them: pictures go in where they land, several
 draw.io, Excalidraw, Mermaid, CSV and `.mavisdraw` files are imported. Some pictures carry the diagram
 they show: a PNG exported from MavisDraw, and the `.drawio.svg`, `.drawio.png`, `.excalidraw.svg` and
 `.excalidraw.png` files many repositories keep. Those come in as the diagram itself, ready to edit.
+From Excalidraw, a closed line with a fill becomes a shape with that outline, a sticky note a sticky note,
+and a page shown in the drawing a box that opens it.
 
 ## Diagram as code
 
