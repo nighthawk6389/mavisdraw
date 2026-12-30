@@ -116,6 +116,18 @@ describe('drawing them as SVG', () => {
     expect(sketchy.match(/<path/g)!.length).toBeGreaterThan(4);
   });
 
+  it('is beside the name at the top of a lifeline, or in its corner without room', () => {
+    const lifeline = { type: 'rectangle', stencil: 'lifeline', height: 400, icon: 'user' };
+    const { tile } = iconPlacement({ ...lifeline, width: 160 })!;
+    expect(tile!.y).toBeGreaterThan(0);
+    expect(tile!.y + tile!.size).toBeLessThan(40);
+    const words = { x: 25, y: 10, width: 110, height: 20 };
+    const at = iconPlacement({ ...lifeline, width: 160 }, words)!;
+    expect(at.tile).toBeUndefined();
+    expect(at.x).toBeGreaterThanOrEqual(words.x + words.width);
+    expect(at.y + at.size).toBeLessThan(40);
+  });
+
   it('draws a known icon in the shape’s colour, and ignores anything else', () => {
     const svg = renderSvgMarkup([
       el({

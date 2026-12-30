@@ -124,7 +124,8 @@ export function iconPlacement(
   if (stencil) {
     const inset = stencil.insets(w, h);
     // A general shape: above its label, in the middle, where every one of them has room
-    if (isGeneralShape(stencil.id)) return { x: (w - size) / 2, y: inset.top + pad / 2, size };
+    if (isGeneralShape(stencil.id) && !stencil.iconTile)
+      return { x: (w - size) / 2, y: inset.top + pad / 2, size };
     const small = Math.round(Math.max(12, Math.min(20, size * 0.8)));
     return { x: w - inset.right - small - pad / 2, y: inset.top + pad / 2, size: small };
   }

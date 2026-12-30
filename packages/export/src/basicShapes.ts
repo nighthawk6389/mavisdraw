@@ -3,7 +3,7 @@
  * else that isn't one of the patterns. They carry no meaning of their own:
  * a hexagon is a box drawn as one, in whatever colours are being used.
  */
-import { clamp, f, line, poly, roundPoly, roundRect } from './paths.js';
+import { clamp, f, line, poly, roundPoly, roundRect, tileBox } from './paths.js';
 import type { Insets, StencilDefinition, StencilPaths } from './stencils.js';
 
 type Corner = [number, number];
@@ -629,6 +629,7 @@ export const SHAPES: StencilDefinition[] = [
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, bottom: h - lifelineHead(h) }),
+    iconTile: (w, h) => tileBox(w, lifelineHead(h)),
     // (Messages meet the line itself)
     outline: (w, h) => {
       const head = lifelineHead(h);

@@ -10,9 +10,22 @@
  */
 import type { OutlineId, StencilId } from '@mavisdraw/types';
 import { SHAPES } from './basicShapes.js';
-import { circle, clamp, ellipse, f, line, placed, poly, roundPoly, roundRect } from './paths.js';
+import {
+  circle,
+  clamp,
+  ellipse,
+  f,
+  line,
+  placed,
+  poly,
+  roundPoly,
+  roundRect,
+  tileBox,
+  type Tile,
+} from './paths.js';
 
-export type { StencilId };
+export type { StencilId, Tile };
+export { tileBox };
 export { SHAPES };
 export type StencilCategory = 'Messaging' | 'Data' | 'Systems' | 'Shapes';
 
@@ -176,25 +189,8 @@ const busTap = (h: number) => clamp(h * 0.2, 4, 16);
 /** The gap between a warehouse's stacked disks. */
 const warehouseBand = (h: number) => clamp(h * 0.1, 3, 14);
 
-/** A square behind a glyph or an icon. */
-export interface Tile {
-  x: number;
-  y: number;
-  size: number;
-}
-
 /** How round a box's corners are. */
 const boxCorner = (h: number) => Math.min(12, h * 0.2);
-
-/**
- * The tile a glyph sits on, at a box's left, `cy` down it: a square with
- * soft corners, and how much of the box's left it takes.
- */
-export function tileBox(w: number, h: number, cy = h / 2): Tile & { inset: number } {
-  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
-  const x = clamp((h - size) / 2, 6, 14);
-  return { x, y: cy - size / 2, size, inset: x + size + 2 };
-}
 
 /** A tile's outline. */
 export const tilePath = (t: Tile) => roundRect(t.x, t.y, t.size, t.size, t.size * 0.28);

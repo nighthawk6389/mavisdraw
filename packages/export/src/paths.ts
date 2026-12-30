@@ -82,3 +82,20 @@ export function placed(d: string, x: number, y: number, size: number): string {
 export const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
   `M ${f(cx - rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)} Z`;
 export const circle = (cx: number, cy: number, r: number) => ellipse(cx, cy, r, r);
+
+/** A square behind a glyph or an icon. */
+export interface Tile {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/**
+ * The tile a glyph sits on, at a box's left, `cy` down it: a square with
+ * soft corners, and how much of the box's left it takes.
+ */
+export function tileBox(w: number, h: number, cy = h / 2): Tile & { inset: number } {
+  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
+  const x = clamp((h - size) / 2, 6, 14);
+  return { x, y: cy - size / 2, size, inset: x + size + 2 };
+}
