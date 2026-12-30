@@ -879,8 +879,10 @@ test.describe('Connectors', () => {
       });
     expect(await state()).toMatchObject({ routing: 'straight', auto: true, through: false });
 
-    // C dragged into its way: it goes around, its ends where they were
+    // C dragged into its way (Ctrl: not as a step of it): it goes around, its ends where they were
+    await page.keyboard.down('Control');
     await drag(page, [400, 300], [400, 140]);
+    await page.keyboard.up('Control');
     await expect.poll(async () => (await state()).routing).toBe('elbow');
     expect((await state()).through).toBe(false);
 
