@@ -93,6 +93,11 @@ export function ensureDiagramOnServer(diagram: Diagram): Promise<void> {
   return promise;
 }
 
+/** While a diagram is being created on the server: when that's done, or has failed. */
+export function whenCreated(id: string): Promise<void> | null {
+  return creating.get(id)?.catch(() => undefined) ?? null;
+}
+
 /**
  * Merge server elements into the store without clobbering newer local edits
  * (an element changed locally while the fetch was in flight wins).

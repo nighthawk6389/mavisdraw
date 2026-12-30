@@ -102,6 +102,35 @@ describe('ydoc element helpers', () => {
     expect(byId(doc).a.width).toBe(300);
   });
 
+  it('the same edit arriving twice (live and by saving) is no conflict', () => {
+    const doc = new Y.Doc();
+    const edited = {
+      id: 'a',
+      version: 2,
+      x: 5,
+      startBinding: { gap: 4, anchor: [0, 0.5], elementId: 'b' },
+      updatedAt: 100,
+    };
+    // The live room has it already…
+    seedElements(doc, [edited]);
+    // …and the save, made against what was there before, has it too (a
+    // stored object's properties come back in another order)
+    const again = {
+      ...edited,
+      startBinding: { elementId: 'b', gap: 4, anchor: [0, 0.5] },
+      updatedAt: 101,
+    };
+    const out = mergeElements(doc, { elements: [again], baseVersions: { a: 1 } });
+    expect(out).toEqual({ written: 0, conflicts: [] });
+    // Someone else's change that got to the same version still is one
+    const theirs = mergeElements(doc, {
+      elements: [{ ...again, x: 9 }],
+      baseVersions: { a: 1 },
+    });
+    expect(theirs.conflicts).toEqual(['a']);
+    expect(readElements(doc)[0].x).toBe(5);
+  });
+
   it('a copy older than the base it claims is a conflict, not an overwrite', () => {
     // The base says "I last saw v6" but the copy is v2: the tab never took in
     // the teammate's v6 (the C1 bug); writing it would revert their work

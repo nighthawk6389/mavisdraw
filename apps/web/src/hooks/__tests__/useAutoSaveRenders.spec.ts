@@ -9,6 +9,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
 }));
 vi.mock('../../services/diagramSync', () => ({
   ensureDiagramOnServer: vi.fn().mockResolvedValue(undefined),
+  whenCreated: () => null,
 }));
 
 import { useAutoSave } from '../useAutoSave';

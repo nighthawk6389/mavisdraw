@@ -227,6 +227,36 @@ describe('useAutoSave', () => {
     expect(hook.saveStatus).toBe('saved');
   });
 
+  it('sends a level as it is when its turn comes, not as it was when saving began', async () => {
+    // More levels than are saved at a time, the last one waiting its turn
+    const ids = ['l1', 'l2', 'l3', 'l4', 'l5'];
+    useDiagramStore.setState((s) => ({
+      diagrams: new Map([...s.diagrams, ...ids.map((id) => [id, diagram(id)] as const)]),
+    }));
+    for (const id of ids) recordSaved(id, [], 1);
+    const release: Array<() => void> = [];
+    const saved: string[] = [];
+    updateDiagram.mockImplementation(async (id, body) => {
+      saved.push(id);
+      if (saved.length <= 4) await new Promise<void>((r) => release.push(r));
+      return { diagram: { ...diagram(id), elements: body.elements }, conflicts: [] } as never;
+    });
+    await mount();
+    await setElements(ids.map((id) => box(`in-${id}`, 1, { diagramId: id })));
+    await wait(1500);
+    expect(saved).toEqual(['l1', 'l2', 'l3', 'l4']);
+    // It's opened meanwhile, and the live room saves it: nothing left to send
+    const live = box('in-l5', 2, { diagramId: 'l5' });
+    recordSaved('l5', [live], 1);
+    await setElements([
+      ...ids.slice(0, 4).map((id) => box(`in-${id}`, 1, { diagramId: id })),
+      live,
+    ]);
+    await act(async () => release.forEach((go) => go()));
+    await wait(0);
+    expect(saved).not.toContain('l5');
+  });
+
   it('shows a failed save, and the next edit saves everything', async () => {
     updateDiagram.mockRejectedValueOnce(new api.ApiError('Internal server error', 500));
     await mount();

@@ -61,6 +61,30 @@ function liveElementsByDiagram(elements: Map<string, MavisElement>): Map<string,
   return byDiagram;
 }
 
+/** Whether a diagram, with these elements on it, differs from what the server has. */
+function isDirty(diagram: Diagram, live: MavisElement[]): boolean {
+  const saved = savedElements.get(diagram.id);
+  // Never seen by the server or by a load, and nothing in it: nothing to save
+  if (!saved && live.length === 0) return false;
+  const meta = savedMeta.get(diagram.id);
+  if (meta !== undefined && meta !== diagram.updatedAt) return true;
+  if (!saved || saved.size !== live.length) return true;
+  return live.some((el) => saved.get(el.id) !== el.version);
+}
+
+/** What of one diagram is still to be saved, as it is now (null: nothing). */
+export function unsavedDiagram(
+  id: string,
+  elements: Map<string, MavisElement>,
+  diagrams: Map<string, Diagram>,
+): { diagram: Diagram; elements: MavisElement[] } | null {
+  const diagram = diagrams.get(id);
+  if (!diagram) return null;
+  const live: MavisElement[] = [];
+  for (const el of elements.values()) if (el.diagramId === id && !el.isDeleted) live.push(el);
+  return isDirty(diagram, live) ? { diagram, elements: live } : null;
+}
+
 /** Diagrams whose elements or metadata differ from what the server has. */
 export function findDirtyDiagrams(
   elements: Map<string, MavisElement>,
@@ -74,23 +98,7 @@ export function findDirtyDiagrams(
     const diagram = diagrams.get(id);
     if (!diagram) continue;
     const live = byDiagram.get(id) ?? [];
-    const saved = savedElements.get(id);
-    // Never seen by the server or by a load, and nothing in it: nothing to save
-    if (!saved && live.length === 0) continue;
-
-    let isDirty = !saved || saved.size !== live.length;
-    if (!isDirty) {
-      for (const el of live) {
-        if (saved!.get(el.id) !== el.version) {
-          isDirty = true;
-          break;
-        }
-      }
-    }
-    const meta = savedMeta.get(id);
-    if (meta !== undefined && meta !== diagram.updatedAt) isDirty = true;
-
-    if (isDirty) dirty.push({ diagram, elements: live });
+    if (isDirty(diagram, live)) dirty.push({ diagram, elements: live });
   }
   return dirty;
 }

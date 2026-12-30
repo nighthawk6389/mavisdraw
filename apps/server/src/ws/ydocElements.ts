@@ -64,6 +64,32 @@ export function writeElement(elements: Y.Map<unknown>, el: ElementJSON): void {
   }
 }
 
+/** The same whatever order an object's properties are in. */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+    if (!sameContent(x[k], y[k])) return false;
+  }
+  return true;
+}
+
+/**
+ * The very edit that's there already: the same tab sends one both ways when
+ * it's saved and joins the live room at about the same time.
+ */
+function isSameEdit(live: Y.Map<unknown>, incoming: ElementJSON): boolean {
+  if (Number(live.get('version') ?? 0) !== Number(incoming.version ?? 0)) return false;
+  return sameContent(
+    { ...live.toJSON(), updatedAt: 0 },
+    // (as the server gets it: nothing undefined)
+    { ...incoming, updatedAt: 0 },
+  );
+}
+
 export function readElements(doc: Y.Doc): ElementJSON[] {
   const out: ElementJSON[] = [];
   doc.getMap('elements').forEach((value) => {
@@ -163,7 +189,10 @@ export function mergeElements(
       const current = live instanceof Y.Map ? (live.toJSON() as ElementJSON) : undefined;
       const incoming = Number(el.version ?? 0);
       const decision = decideWrite(current, incoming, write.baseVersions?.[el.id]);
-      if (decision === 'conflict') conflicts.push(el.id);
+      if (decision === 'conflict') {
+        if (live instanceof Y.Map && isSameEdit(live, el)) continue;
+        conflicts.push(el.id);
+      }
       if (decision !== 'apply') continue;
       const version = Math.max(incoming, Number(current?.version ?? 0) + 1);
       writeElement(map, { ...el, version });

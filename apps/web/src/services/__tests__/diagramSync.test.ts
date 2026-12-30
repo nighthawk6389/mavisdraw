@@ -120,6 +120,26 @@ describe('creating nested diagrams on the server', () => {
     expect(createDiagram).toHaveBeenCalledTimes(2);
   });
 
+  it('its contents wait for a level that is still being created', async () => {
+    let created = () => {};
+    createDiagram.mockImplementationOnce(
+      () => new Promise<never>((done) => (created = () => done(undefined as never))),
+    );
+    sync.registerNewDiagram(diagram('a', 'root'));
+    let waited = false;
+    const wait = sync.whenCreated('a')!.then(() => (waited = true));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(waited).toBe(false);
+    created();
+    await wait;
+    // Nothing to wait for: one there already, or whose create failed
+    expect(sync.whenCreated('a')).toBeNull();
+    expect(sync.whenCreated('root')).toBeNull();
+    createDiagram.mockRejectedValueOnce(new Error('offline'));
+    sync.registerNewDiagram(diagram('b', 'root'));
+    await sync.whenCreated('b');
+  });
+
   it('a diagram drawn in the editor is created right away, and needs no load', async () => {
     const a = diagram('a', 'root');
     sync.registerNewDiagram(a);

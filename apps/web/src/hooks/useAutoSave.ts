@@ -6,6 +6,7 @@ import {
   recordSaved,
   registerSaveFlusher,
   savedVersions,
+  unsavedDiagram,
 } from '../services/saveTracker';
 import { toast } from '../stores/toastStore';
 import { acknowledge } from '../services/offlineJournal';
@@ -14,7 +15,7 @@ import { useElementsStore, applyRemoteChanges } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useAuthStore } from '../stores/authStore';
 import { ApiError, apiUpdateDiagram, apiSaveDiagram } from '../services/api';
-import { ensureDiagramOnServer } from '../services/diagramSync';
+import { ensureDiagramOnServer, whenCreated } from '../services/diagramSync';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -28,6 +29,8 @@ const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
  * sends the edits itself) before they're saved the other way.
  */
 const REJOIN_MS = 3_000;
+/** A large map drawn from code is hundreds of levels: this many are saved at a time. */
+const SAVES_AT_ONCE = 4;
 
 /** Worth trying again unasked: a dropped connection or a busy server, not a refusal. */
 function mayPassLater(err: unknown): boolean {
@@ -71,6 +74,9 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
     layers: diagram.layers,
   };
   let response;
+  // (a level just drawn is still being created: its contents go after it)
+  const creating = whenCreated(diagram.id);
+  if (creating) await creating;
   try {
     response = await apiUpdateDiagram(diagram.id, body);
   } catch (err) {
@@ -233,15 +239,27 @@ export function useAutoSave(activeDiagramId: string | null) {
         dirty.sort((a, b) => depth(a.diagram) - depth(b.diagram));
         let failed = false;
         let worthRetrying = false;
-        for (const { diagram, elements: els } of dirty) {
-          try {
-            await saveDiagram(diagram, els);
-          } catch (err) {
-            console.error(`Auto-save of diagram ${diagram.id} failed:`, err);
-            failed = true;
-            worthRetrying ||= mayPassLater(err);
+        const waiting = dirty.map((d) => d.diagram.id);
+        const saveNext = async () => {
+          for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
+            // As it is by now: with hundreds of levels to save, this one may
+            // have been opened, and saved live, since
+            const now = unsavedDiagram(
+              id,
+              useElementsStore.getState().elements,
+              useDiagramStore.getState().diagrams,
+            );
+            if (!now) continue;
+            try {
+              await saveDiagram(now.diagram, now.elements);
+            } catch (err) {
+              console.error(`Auto-save of diagram ${id} failed:`, err);
+              failed = true;
+              worthRetrying ||= mayPassLater(err);
+            }
           }
-        }
+        };
+        await Promise.all(Array.from({ length: SAVES_AT_ONCE }, saveNext));
         if (failed) {
           // Shown until a later save gets everything through
           setSaveStatus('error');
