@@ -12,6 +12,7 @@ import {
   roomBesideIcon,
   searchCatalog,
   tilePath,
+  withPadding,
 } from '../library';
 import { renderSvgMarkup } from '../svgMarkup';
 
@@ -158,5 +159,38 @@ describe('a label in a triangle', () => {
     const wide = at.width * ((room.y - at.y) / at.height);
     expect(room.width).toBeLessThanOrEqual(wide);
     expect(room.x + room.width / 2).toBe(at.x + at.width / 2);
+  });
+});
+
+describe('a label’s room', () => {
+  const room = (width: number, height: number) =>
+    labelRoom({ type: 'rectangle', x: 0, y: 0, width, height });
+
+  it('keeps its distance from the sides', () => {
+    expect(room(180, 80)).toEqual({ x: 10, y: 10, width: 160, height: 60 });
+  });
+
+  it('is most of a small shape, and in its middle', () => {
+    // A line of 16px words is 20 high
+    const small = room(60, 30);
+    expect(small.height).toBeGreaterThanOrEqual(20);
+    expect(small.width).toBeGreaterThanOrEqual(48);
+    for (const [width, height] of [
+      [60, 30],
+      [40, 16],
+      [8, 8],
+    ]) {
+      const at = room(width, height);
+      expect(at.x + at.width / 2).toBeCloseTo(width / 2);
+      expect(at.y + at.height / 2).toBeCloseTo(height / 2);
+    }
+  });
+
+  it('is what a shape that tall has for a label', () => {
+    for (const height of [15, 20, 40, 100]) {
+      expect(room(200, withPadding('rectangle', height)).height).toBeGreaterThanOrEqual(
+        height - 0.01,
+      );
+    }
   });
 });

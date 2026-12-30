@@ -22,12 +22,12 @@ import {
   iconPlacement,
   isStickyNote,
   labelInsets,
-  labelPadding,
   labelRoom,
   labelShare,
   outlineExit,
   pointInOutline,
   roomBesideIcon,
+  withPadding,
   wordsBox,
 } from '@mavisdraw/export/library';
 import { widestWord, wordRoom, wrappedTextSize } from '../utils/textLayout';
@@ -244,7 +244,7 @@ const stencilOf = (el: MavisElement) =>
  * than letting them spill out (Excalidraw, tldraw).
  */
 export function containerHeightForLabel(container: MavisElement, labelHeight: number): number {
-  const inside = (labelHeight + labelPadding(container.type) * 2) / labelShare(container.type);
+  const inside = withPadding(container.type, labelHeight) / labelShare(container.type);
   // A taller cylinder has a deeper lid (up to a limit): size for the one it will have
   const caps = labelInsets(
     container.type,

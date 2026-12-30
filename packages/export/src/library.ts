@@ -172,9 +172,16 @@ export function labelShare(type: string): number {
   return 1;
 }
 
-/** …and how far inside that it stays. */
+/** …and how far inside that it stays, on a shape with room to spare. */
 export const labelPadding = (type: string) =>
   labelShare(type) === 1 ? LABEL_PADDING : LABEL_PADDING / 2;
+
+/** …which is less of a small one, so that a box 30 high has room for a line of words. */
+const PADDED = { across: 0.1, down: 0.16 };
+
+/** How tall a shape's room must be for a label that tall. */
+export const withPadding = (type: string, height: number): number =>
+  Math.min(height + labelPadding(type) * 2, height / (1 - PADDED.down * 2));
 
 /**
  * What of a shape its label keeps clear of besides its edges: a pattern's
@@ -215,14 +222,18 @@ export function labelRoom(shape: {
 }): { x: number; y: number; width: number; height: number } {
   const { type, width, height } = shape;
   const k = labelShare(type);
-  const pad = labelPadding(type);
   const caps = labelInsets(type, width, height, shape.stencil);
   const above = height * (1 - k) * (type === 'triangle' ? 1 : 0.5);
+  const wide = Math.max(0, width * k - caps.left - caps.right);
+  const high = Math.max(0, height * k - caps.top - caps.bottom);
+  const padX = Math.min(labelPadding(type), wide * PADDED.across);
+  const padY = Math.min(labelPadding(type), high * PADDED.down);
+  const room = { width: Math.max(12, wide - padX * 2), height: Math.max(12, high - padY * 2) };
   return {
-    x: shape.x + (width * (1 - k)) / 2 + caps.left + pad,
-    y: shape.y + above + caps.top + pad,
-    width: Math.max(20, width * k - caps.left - caps.right - pad * 2),
-    height: Math.max(20, height * k - caps.top - caps.bottom - pad * 2),
+    // (In the middle of what there is, however little)
+    x: shape.x + (width * (1 - k)) / 2 + caps.left + (wide - room.width) / 2,
+    y: shape.y + above + caps.top + (high - room.height) / 2,
+    ...room,
   };
 }
 
