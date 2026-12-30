@@ -219,4 +219,65 @@ describe('a Mermaid flowchart', () => {
       expect(performance.now() - from, name).toBeLessThan(2000);
     }
   });
+
+  describe('with a group that has no name', () => {
+    const groups = (g: MermaidGraph) => [...g.subgraphs.values()].map((s) => [s.id, s.title]);
+    const joins = (g: MermaidGraph) => g.edges.map((e) => `${e.from} ${e.to}`);
+
+    it('has what’s in it where the group is, side by side as it was', () => {
+      // (As Temporal's own docs put three queues above each other, left of a history)
+      const g = read(`
+        subgraph left["&nbsp"]
+          direction TB
+          subgraph ms[Mutable state]
+            a
+          end
+          b
+          ms ~~~ b
+        end
+        subgraph history[History]
+          c
+        end
+        left ~~~ history
+        style left fill:transparent,stroke:transparent`);
+      expect(groups(g)).toEqual([
+        ['ms', 'Mutable state'],
+        ['history', 'History'],
+      ]);
+      expect(g.nodes.get('b')!.subgraph).toBeNull();
+      expect(g.nodes.get('a')!.subgraph).toBe('ms');
+      expect(g.subgraphs.get('ms')!.parent).toBeNull();
+      // Above each other: nothing says one comes after the other across
+      expect(joins(g).sort()).toEqual(['b history', 'ms history']);
+    });
+
+    it('inside another, one in the other: all of it is in the nearest that has one', () => {
+      const g = read(`
+        subgraph out[Outside]
+          subgraph one[" "]
+            subgraph two[" "]
+              a --> b
+            end
+            c
+          end
+          one ~~~ d
+        end`);
+      expect(groups(g)).toEqual([['out', 'Outside']]);
+      expect([...g.nodes.values()].map((n) => n.subgraph)).toEqual(['out', 'out', 'out', 'out']);
+      expect(joins(g).sort()).toEqual(['a b', 'a d', 'b d', 'c d']);
+    });
+
+    it('stays when something’s joined to it, by what the text calls it', () => {
+      const g = read(`
+        subgraph workers[" "]
+          a
+        end
+        subgraph empty[" "]
+        end
+        q --> workers
+        empty ~~~ q`);
+      expect(groups(g)).toEqual([['workers', 'workers']]);
+      expect(joins(g)).toEqual(['q workers']);
+    });
+  });
 });

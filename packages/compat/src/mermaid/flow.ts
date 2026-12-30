@@ -26,6 +26,7 @@ import {
   type MermaidGraph,
   type MermaidShape,
 } from './parse';
+import { openUnnamedGroups } from './unnamed';
 
 const HEADER =
   /(?:graph|flowchart(?:-elk)?)(?:[ \t]+(TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?=[;\n]|%%|$)/iy;
@@ -544,6 +545,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     const node = graph.nodes.get(id);
     if (node) node.link = url;
   }
+  openUnnamedGroups(graph);
   const title = titleAbove(text);
   return { ...graph, ...(title ? { title } : {}) };
 }

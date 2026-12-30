@@ -572,7 +572,10 @@ async function buildLevel(
       };
       colourNewShape(card, { type: 'portal' });
       const { style: look, runs } = graph.subgraphs.get(sgId) ?? {};
-      paint(card, look && { ...look, stroke: look.stroke ?? look.color });
+      // (With no box drawn round it there, it's still a card here)
+      const isBare = look?.fill === 'none' && look.strokeWidth === 0;
+      const box = isBare ? { ...look, fill: undefined, strokeWidth: undefined } : look;
+      paint(card, box && { ...box, stroke: box.stroke ?? box.color });
       const named = { ...card, ...nameRead(card, { text: entity.label, runs }) } as PortalElement;
       const inked = look?.color ? nameChange(named, { strokeColor: look.color }) : {};
       const portal = { ...named, ...inked } as PortalElement;

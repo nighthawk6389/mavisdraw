@@ -12,6 +12,7 @@ import { parseMermaid } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { importMermaidGraph } from '../import/mermaidImport';
+import { computeElbowPoints } from '../components/canvas/HitTesting';
 import { looksLikeMermaid } from '../import/diagramAsCode';
 import { wrappedTextSize } from '../utils/textLayout';
 
@@ -149,6 +150,42 @@ describe('what a Mermaid flowchart is drawn as', () => {
       Array.from({ length: 60 }, (_, i) => `s${i}[Service ${i}] --> bus[Bus]`).join('\n'),
     );
     expect(many.named('Bus').height).toBeLessThan(500);
+  });
+
+  it('straight into a decision, wherever along its side a connector comes', async () => {
+    // (Airflow's own chart of what happens when a task fails, the start of it)
+    const { arrows } = await draw(`
+      a[Task code throws] --> d{SDK fail-fast error?}
+      d -- yes --> f[TaskState failed]
+      d -- no --> p{Policy?}
+      p -- none --> s[Standard logic]
+      p -- Python reference --> e[EvaluateRetryPolicy to the supervisor, which asks the sidecar]
+      e -- error or timeout --> s
+      e --> x{action}
+      x -- fail --> t[TaskState failed, retry_reason]
+      x -- default --> s`);
+    const { elements } = useElementsStore.getState();
+    for (const arrow of arrows) {
+      const route = computeElbowPoints(arrow, elements);
+      const legs = route.slice(1).map(([x, y], i) => {
+        const [px, py] = route[i];
+        return Math.abs(x - px) + Math.abs(y - py);
+      });
+      // No little step aside anywhere on its way
+      expect(Math.min(...legs), JSON.stringify(route)).toBeGreaterThan(9);
+    }
+  });
+
+  it('a group with no box round it as a card all the same', async () => {
+    const { all } = await draw(`
+      a --> tx
+      subgraph tx[Atomic]
+        b
+      end
+      style tx fill:none,stroke:none`);
+    const card = all.find((el): el is PortalElement => el.type === 'portal')!;
+    expect(card.strokeWidth).toBeGreaterThan(0);
+    expect(card.backgroundColor).not.toBe('transparent');
   });
 
   it('is known when it’s pasted, whatever it starts with, and prose about graphs isn’t', () => {

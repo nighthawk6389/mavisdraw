@@ -107,4 +107,41 @@ test.describe('Import and export', () => {
     // …and A, where the file came from, is untouched
     expect(await onServer(a.rootDiagramId)).toEqual([100, 400]);
   });
+
+  test('a pasted flowchart is saved, down to a group nobody named', async ({ page, context }) => {
+    const user = await registerUser(context, 'Mermaid Fan');
+    const name = `Flow ${uniq()}`;
+    await apiCreateProject(context.request, user, name);
+    const refused: string[] = [];
+    page.on('response', (res) => {
+      if (res.url().includes('/api/diagrams') && res.status() >= 400) {
+        refused.push(`${res.request().method()} ${res.status()}`);
+      }
+    });
+    await openProject(page, name);
+    // (As Kubernetes' documents have them: a group titled with a space)
+    const flow = `flowchart LR
+      client[Client] --> cluster
+      subgraph cluster["&nbsp;"]
+        ingress[Ingress] --> service[Service]
+      end`;
+    await page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, flow);
+    const card = async () =>
+      (await getActiveElements(page)).find((el) => el.type === 'portal') as
+        { targetDiagramId: string; label: string } | undefined;
+    await expect.poll(async () => (await card())?.label).toBe('cluster');
+    await waitForSaved(page);
+    const inside = (await card())!.targetDiagramId;
+    await expect
+      .poll(async () => {
+        const { diagram } = await apiGetDiagram(context.request, user, inside);
+        return diagram?.elements.filter((el) => el.type === 'rectangle').length;
+      })
+      .toBe(2);
+    expect(refused).toEqual([]);
+  });
 });

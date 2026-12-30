@@ -178,7 +178,8 @@ they show: a PNG exported from MavisDraw, and the `.drawio.svg`, `.drawio.png`, 
 Paste a Mermaid diagram (from a README, PR or design doc) straight onto the canvas, or use
 **Search → Import…**, or import a `.mmd` file. In a flowchart, every `subgraph` becomes a portal you can
 drill into, links that cross subgraphs are drawn between the right portals, and every level is
-auto-laid out — a flat README diagram becomes a navigable, multi-level map.
+auto-laid out — a flat README diagram becomes a navigable, multi-level map. A group with no name (one
+that's only there to place things) is opened up where it is.
 
 Paste a whole README, or import it: every Mermaid diagram in it comes in at once, beside each other, with
 the heading each was under. One of a kind that can't be read (a Gantt chart, say) is left out, and named.
