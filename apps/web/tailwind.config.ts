@@ -7,6 +7,8 @@ const token = (name: string) => `rgb(var(--ui-${name}) / <alpha-value>)`;
 
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  // `dark:` is the app's own dark mode (`<html class="dark">`), not the computer's
+  darkMode: 'selector',
   theme: {
     extend: {
       fontFamily: {

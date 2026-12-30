@@ -39,6 +39,19 @@ test.describe('Dark mode', () => {
     expect(await isDark(page)).toBe(false);
   });
 
+  test('tooltips stand out in the theme that was picked, not the computer’s', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await mockAuthAndOpenEditor(page);
+    const tip = page.getByRole('tooltip');
+    const rectangle = page.getByRole('button', { name: 'Rectangle' });
+    await rectangle.hover();
+    await expect(tip).toHaveCSS('background-color', 'rgb(17, 19, 24)');
+    // Dark by the switch, on a computer that's light: a light tooltip on dark panels
+    await page.keyboard.press('Shift+Alt+D');
+    expect(await isDark(page)).toBe(true);
+    await expect(tip).toHaveCSS('background-color', 'rgb(236, 236, 240)');
+  });
+
   test('Shift+Alt+D switches, and shapes keep the colours they were drawn with', async ({
     page,
   }) => {
