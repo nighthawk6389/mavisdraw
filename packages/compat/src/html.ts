@@ -98,15 +98,20 @@ const SKIPPED = new Set([
 /** Where Word says an item's marker is: `mso-list:l0 level2 lfo1` on it, `mso-list:Ignore` on the marker. */
 const WORD_LIST = /mso-list:\s*(Ignore|[^;"]*?level(\d))/i;
 
+interface HtmlReading {
+  /** Words' own colours count too (a drawing's do; a web page's are mostly that page's look). */
+  colours?: boolean;
+  /** Whether words in a font are a name from code. */
+  isCode?: (font: string) => boolean;
+}
+
 /**
  * What text in HTML says, all of it in `base` but where it says otherwise.
- * `colours`: words' own colours count too (a drawing's do; a web page's are
- * mostly that page's look, not what was meant).
  */
 export function readLabelHtml(
   html: string | undefined,
   base: Partial<TextFormat> = {},
-  { colours = false } = {},
+  { colours = false, isCode }: HtmlReading = {},
 ): FormattedText {
   const outer: TextFormat = { ...PLAIN_FORMAT, ...base };
   if (!html) return { text: '' };
@@ -167,7 +172,7 @@ export function readLabelHtml(
       if (!last) runs.push({ text: '\n' });
       return;
     }
-    const own = lookOf(el, look, colours);
+    const own = lookOf(el, look, { colours, isCode });
     const block = BLOCKS.has(el.nodeName);
     if (block && !empty && !marked && !runs[runs.length - 1]?.text.endsWith('\n')) lineDue = true;
     // A row's cells, side by side
@@ -233,7 +238,7 @@ export function hexColour(value: string | null | undefined): string | null {
   return `#${part(rgb[1])}${part(rgb[2])}${part(rgb[3])}`;
 }
 
-function lookOf(el: HTMLElement, outer: TextFormat, colours: boolean): TextFormat {
+function lookOf(el: HTMLElement, outer: TextFormat, { colours, isCode }: HtmlReading): TextFormat {
   const { fontWeight, fontStyle } = el.style;
   // (A linked word's own look: not the underline its page gave it)
   const linked = el.nodeName === 'A' || !!el.closest('a');
@@ -242,6 +247,7 @@ function lookOf(el: HTMLElement, outer: TextFormat, colours: boolean): TextForma
       (el.nodeName === 'FONT' ? hexColour(el.getAttribute('color')) : null))
     : null;
   const behind = colours ? hexColour(el.style.backgroundColor) : null;
+  const font = isCode && (el.style.fontFamily || el.getAttribute('face'));
   const decoration = `${el.style.textDecoration} ${el.style.textDecorationLine}`;
   return {
     bold: fontWeight
@@ -255,7 +261,7 @@ function lookOf(el: HTMLElement, outer: TextFormat, colours: boolean): TextForma
       (!linked && (decoration.includes('underline') || /^(U|INS)$/.test(el.nodeName))),
     strike:
       outer.strike || decoration.includes('line-through') || /^(S|STRIKE|DEL)$/.test(el.nodeName),
-    code: outer.code || /^(CODE|KBD|SAMP|TT)$/.test(el.nodeName),
+    code: font ? isCode(font) : outer.code || /^(CODE|KBD|SAMP|TT)$/.test(el.nodeName),
     color: color ?? outer.color,
     highlight: behind ?? (el.nodeName === 'MARK' ? MARKED : outer.highlight),
     link: el.nodeName === 'A' ? webLink(el.getAttribute('href')) : outer.link,

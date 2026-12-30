@@ -11,7 +11,12 @@ const box = (id: string, x: number, y = 0) =>
   `<mxGeometry x="${x}" y="${y}" width="100" height="60" as="geometry"/></mxCell>`;
 const edge = (attrs: string, geometry = '<mxGeometry relative="1" as="geometry"/>') =>
   `<mxCell id="e" ${attrs} edge="1" parent="1">${geometry}</mxCell>`;
-const label = (id: string, value: string, geometry: string, style = 'edgeLabel;html=1;') =>
+const label = (
+  id: string,
+  value: string,
+  geometry: string,
+  style = 'edgeLabel;html=1;align=center;verticalAlign=middle;',
+) =>
   `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" connectable="0" parent="e">` +
   `<mxGeometry ${geometry}</mxCell>`;
 const read = (cells: string) =>
@@ -169,6 +174,15 @@ describe('to draw.io and back', () => {
     const arrow = arrowIn(back);
     const [x, y] = pointAlongPolyline(arrow.points, 1);
     expect([arrow.x + x, arrow.y + y]).toEqual([400, 200]);
+  });
+
+  it('keeps a label where it was dragged off its line', () => {
+    const els = read(box('a', 0) + box('b', 500) + edge(`value="writes" ${A_TO_B}`));
+    const moved = els.map((e) =>
+      e.type === 'arrow' ? { ...e, labelPosition: 0.25, labelOffset: [0, -48] } : e,
+    ) as MavisElement[];
+    const back = importFromDrawio(exportToDrawio([page], new Map([['p', moved]]))).elements;
+    expect(arrowIn(back)).toMatchObject({ labelPosition: 0.25, labelOffset: [0, -48] });
   });
 
   it('writes how far off a short line its label is drawn', () => {

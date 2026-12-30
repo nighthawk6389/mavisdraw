@@ -62,11 +62,16 @@ function widthFor(words: Words, there: number, measure: Measure): number {
   const lines = linesThere(words, there);
   const lineCount = (width: number) =>
     Math.round(measure(words, width).height / (words.fontSize * words.lineHeight));
+  // (No word is broken)
+  const least = Math.max(there, Math.min(there * 1.5, measure(words, there).word));
   for (let k = 1; k <= 1.3; k += 0.03) {
-    if (lineCount(there * k) <= lines) return there * k;
+    if (lineCount(least * k) <= lines) return least * k;
   }
-  return Math.max(there, measure(words, there).word);
+  return least;
 }
+
+/** How far a cell's words were dragged from where they'd be. */
+const shiftOf = (cell: DrawioCell): XY => cell.geometry?.offset ?? { x: 0, y: 0 };
 
 /** Where draw.io writes a cell's words, and how wide they can get. */
 export function spotOf(
@@ -83,9 +88,10 @@ export function spotOf(
   const aside = across === 'left' ? -1 : across === 'right' ? 1 : 0;
   const over = down === 'top' ? -1 : down === 'bottom' ? 1 : 0;
   const pad = spacing(style);
+  const off = shiftOf(cell);
   const room = {
-    x: upright.x + aside * upright.width + pad.left,
-    y: upright.y + over * upright.height + pad.top,
+    x: upright.x + aside * upright.width + pad.left + off.x,
+    y: upright.y + over * upright.height + pad.top + off.y,
     width: Math.max(1, upright.width - pad.left - pad.right),
     height: Math.max(1, upright.height - pad.top - pad.bottom),
   };
@@ -128,10 +134,24 @@ export function freeText(
   style: Style,
   measure: Measure,
 ): TextElement {
-  const { wrapped, ...spot } = spotOf(cell, style, wordsOf(cell, style), measure);
+  const words = wordsOf(cell, style);
+  const { wrapped, ...spot } = spotOf(cell, style, words, measure);
   // (One that wraps keeps its width; any other is as wide as its words)
-  return textFrom(id, diagramId, cell, style, spot, wrapped ? { autoResize: false } : {});
+  if (wrapped) return textFrom(id, diagramId, cell, style, spot, { autoResize: false });
+  // One that would hang well over both ends of the box draw.io has it in is a little smaller
+  const { width } = boxOf(cell);
+  const over = spot.width - width;
+  if (width > 1 && over > HANGS * 2 && labelPlace(cell, style).textAlign === 'center') {
+    const fontSize = Math.floor((words.fontSize * width) / spot.width);
+    if (fontSize >= words.fontSize * 0.85) {
+      const { wrapped: _wrapped, ...fits } = spotOf(cell, style, { ...words, fontSize }, measure);
+      return textFrom(id, diagramId, cell, style, fits, { fontSize });
+    }
+  }
+  return textFrom(id, diagramId, cell, style, spot);
 }
+/** How far words can stick out of either end of their box before they get smaller. */
+const HANGS = 5;
 
 const sameTurn = (a: number, b: number) => Math.abs(Math.sin((a - b) / 2)) < 0.005;
 /** A label this near where draw.io has it is where it has it. */
@@ -175,6 +195,8 @@ export function boundLabel(
     };
   }
   if (!sameTurn(el.angle, wordsAngle(style))) return null;
+  const off = shiftOf(cell);
+  if (Math.hypot(off.x, off.y) > NEAR) return null;
   const room = labelRoom({ ...el, stencil: (el as { stencil?: string }).stencil });
   const pad = spacing(style);
   // (An indent draw.io makes room for something with: a label here has none)
@@ -182,12 +204,19 @@ export function boundLabel(
   const box = boxOf(cell);
   const there = style.get('horizontal') === '0' ? box.height : box.width;
   const inside = wraps(style) ? Math.max(1, there - pad.left - pad.right) : Infinity;
-  const fontSize = fittingSize(words, room, inside, measure);
+  let fontSize = fittingSize(words, room, inside, measure);
+  let runs = words.runs;
+  // Names from code are wider than the words round them: they're words too, where that's too wide
+  if ((fontSize ?? 0) < words.fontSize && runs?.some((run) => run.code)) {
+    const plain = { ...words, runs: runs.map(({ code: _code, ...run }) => run) };
+    const larger = fittingSize(plain, room, inside, measure);
+    if (larger !== null && larger > (fontSize ?? 0) + 1) [fontSize, runs] = [larger, plain.runs];
+  }
   if (fontSize === null) return null;
   const { x, y, width, height, angle } = el;
   const at = { x, y, width, height, angle };
   return {
-    label: textFrom(id, diagramId, cell, style, at, { containerId: el.id, fontSize }),
+    label: textFrom(id, diagramId, cell, style, at, { containerId: el.id, fontSize, runs }),
     shape: {},
   };
 }

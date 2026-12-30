@@ -6,7 +6,7 @@ import type {
   RenderMode,
   StencilId,
 } from '@mavisdraw/types';
-import { catalogFor } from '@mavisdraw/export/library';
+import { iconLook } from './icons';
 import { inferElementType, mapOpacity } from './mapping';
 import { cornersOf, isOpen, outlineFor, quartersOf } from './outlines';
 import { patternOf, quarterTurned } from './pattern';
@@ -237,57 +237,6 @@ function pictureIn(style: Style, box: Box, angle: number): Made | null {
     imageUrl,
     aspectRatio: box.width / box.height,
   } as Made;
-}
-
-/** The provider a set of draw.io's shapes is of, for finding what one stands for. */
-const SETS: Array<[RegExp, string]> = [
-  [/^mxgraph\.aws|img\/lib\/(clip_art\/)?aws/, 'aws'],
-  [/^mxgraph\.gcp|img\/lib\/(clip_art\/)?gcp/, 'google cloud'],
-  [/^mxgraph\.(azure|mscae)|img\/lib\/(azure|mscae)/, 'azure'],
-  [/^mxgraph\.kubernetes/, 'kubernetes'],
-  [/^mxgraph\.(weblogos|networks|cisco\w*|office|citrix\w*|webicons|signs)\b/, ''],
-  [/^img\/lib\/|^stencils\//, ''],
-];
-
-/** What an icon stands for ("aws simple storage service"), by its style. */
-function pictured(style: Style): string | null {
-  const shape = style.get('shape') ?? '';
-  const image = style.get('image') ?? '';
-  const from = shape === 'image' || shape === 'label' ? image : shape;
-  const set = SETS.find(([names]) => names.test(from));
-  if (!set) return null;
-  const of = style.get('resIcon') ?? style.get('prIcon') ?? from;
-  const name = of
-    .replace(/\.(svg|png)$/i, '')
-    .split(/[./]/)
-    .pop()!
-    .replace(/[_-]+/g, ' ');
-  return `${set[1]} ${name}`.trim();
-}
-
-/** A cloud's icon, or a network's: the nearest of ours, large, in its colours. */
-function iconLook(style: Style): Partial<MavisElement> | null {
-  const name = pictured(style);
-  if (name === null) return null;
-  const icon = catalogFor(name)?.icon;
-  const shape = style.get('shape') ?? '';
-  // A group's icon is in its corner, a box round the rest
-  if (/\.group\w*$|groupCenter/.test(shape)) return null;
-  const { fill, stroke } = coloursOf(style);
-  // Drawn on a tile in its colour, or in that colour itself
-  const tile = /resourceIcon|productIcon|hexIcon|\.icon2?$/i.test(shape) && fill !== null;
-  const ink = shape === 'image' || shape === 'label' ? '#0078d4' : (fill ?? stroke ?? INK);
-  return {
-    icon: icon ?? 'box',
-    strokeWidth: 0,
-    ...(tile
-      ? {
-          backgroundColor: fill,
-          fillStyle: 'solid',
-          strokeColor: colourOf(style.get('strokeColor'), PAPER) ?? PAPER,
-        }
-      : { backgroundColor: 'transparent', fillStyle: 'none', strokeColor: ink }),
-  } as Partial<MavisElement>;
 }
 
 /** Which side of its shape a cell's words are on, by its style; null for inside, 'corner' for off one. */

@@ -8,14 +8,34 @@ import type {
   TextElement,
   TrackBinding,
 } from '@mavisdraw/types';
-import { diagramLink, fromCorner, pointAlongPolyline, routeElbow, webLink } from '@mavisdraw/math';
+import {
+  diagramLink,
+  fromCorner,
+  labelBesideShort,
+  lengthInside,
+  pointAlongPolyline,
+  routeElbow,
+  webLink,
+} from '@mavisdraw/math';
 import { readDrawioXml, type XY } from './cells';
 import { calledAs, frameFor, headerOf, isContainer, strip } from './containers';
 import { connectorFor, routeOf, type Joined } from './edges';
 import { htmlTableIn, pinToRow, type HtmlTable } from './htmlTables';
-import { cellLabel, estimate, labelLook, labelPlace, says, styleOf, type Measure } from './labels';
+import {
+  cellLabel,
+  estimate,
+  labelLook,
+  labelPlace,
+  says,
+  spacing,
+  styleOf,
+  type Measure,
+  SAME_LINES,
+} from './labels';
+import { unstripped } from './icons';
 import { pageIn, pageLink } from './links';
-import { blank, boxOf, shapeFor } from './shapes';
+import { paperBehind } from './paper';
+import { blank, boxOf, shapeFor, type Box } from './shapes';
 import { colourOf, INK, PAPER, type Style } from './style';
 import {
   drawioTableLook,
@@ -73,7 +93,10 @@ export function importFromDrawio(
       if (!opens) return null;
       return diagramLink(opens.id, to.cell && ids[diagrams.indexOf(opens)].get(to.cell));
     };
-    return readPage(page, { diagram: diagrams[i], ids: ids[i], pages, linkOf, measure });
+    const read = readPage(page, { diagram: diagrams[i], ids: ids[i], pages, linkOf, measure });
+    const paper = paperBehind(generateId(), diagrams[i], read);
+    diagrams[i].viewBackgroundColor = PAPER;
+    return paper ? [paper, ...read] : read;
   });
   return { diagrams, elements };
 }
@@ -109,9 +132,10 @@ interface PageContext {
 
 function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
   const { diagram, ids, pages, linkOf, measure } = context;
-  const { cells } = page;
+  const resolved = page.cells.map((c) => unstripped(c, styleOf(c)));
+  const cells = resolved.map((r) => r.cell);
   const byId = new Map(cells.map((c) => [c.id, c]));
-  const styles = new Map(cells.map((c) => [c, styleOf(c)]));
+  const styles = new Map(resolved.map((r) => [r.cell, r.style]));
   const styled = (cell: DrawioCell) => styles.get(cell)!;
   const onEdges = edgeLabels(cells, byId, styled);
   // A table is one thing here: its rows and cells are in it, and what's
@@ -136,6 +160,10 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
   /** What moves together: a cell's own group, for one with others in it. */
   const groups = new Map<string, string>();
   const out: MavisElement[] = [];
+  /** What's drawn so far that has a colour behind it. */
+  const solid: MavisElement[] = [];
+  /** Labels that were drawn alike. */
+  const labels = new Map<string, TextElement[]>();
 
   const readVertex = (cell: DrawioCell): MavisElement[] => {
     const style = styled(cell);
@@ -183,35 +211,54 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
     if (bare && !says(cell) && !hasInside.has(cell.id)) return [];
 
     if (isContainer(cell, style) && (hasInside.has(cell.id) || isFrameLike(style))) {
-      // A frame, unless connectors run to it (they can't to a frame)
-      if (!isJoined) {
+      // A frame, unless connectors run to it (they can't to a frame), or
+      // what's behind it would cover it (frames are beneath everything)
+      if (!isJoined && !solid.some((s) => overlap(s, el))) {
         const { frame, header } = frameFor(el, cell, style, generateId());
         frames.add(cell.id);
-        if (!header) return [linked(frame)];
-        return [linked(frame), ...labelled(header, cell, header.angle ? upright(style) : style)];
+        if (header) {
+          return [linked(frame), ...labelled(header, cell, header.angle ? upright(style) : style)];
+        }
+        // (Its name's above it; words draw.io has in it stay in it)
+        return frame.name || !says(cell)
+          ? [linked(frame)]
+          : [linked(frame), freeText(generateId(), diagram.id, cell, style, measure)];
       }
       const header = headerOf(cell, style);
+      const lane = style.get('shape') === 'swimlane';
+      const body = { ...el, ...(lane ? bodyLook(style) : {}) } as MavisElement;
       if (header) {
-        const body = { ...el, ...bodyLook(style) } as MavisElement;
         const top = strip(generateId(), el, style, header.aside, header.size);
+        solid.push(body, top);
         join(body);
         return [linked(body), ...labelled(top, cell, header.aside ? upright(style) : style)];
       }
+      return shapeAndWords(body, cell, style);
     }
-    const [shape, ...words] = labelled(linked(el), cell, style);
-    join(shape);
-    return [shape, ...words];
+    return shapeAndWords(el, cell, style);
+
+    function shapeAndWords(drawn: MavisElement, cell: DrawioCell, style: Style): MavisElement[] {
+      const [shape, ...words] = labelled(linked(drawn), cell, style);
+      if (shape.fillStyle !== 'none') solid.push(shape);
+      join(shape);
+      return [shape, ...words];
+    }
   };
 
   /** A shape with its cell's words: its label, or beside it as a text that goes with it. */
-  const labelled = (el: MavisElement, cell: DrawioCell, style: Style): MavisElement[] => {
+  const labelled = (drawn: MavisElement, cell: DrawioCell, style: Style): MavisElement[] => {
+    // (An icon that has no name on it is all there is of its shape)
+    const alone = 'icon' in drawn && drawn.icon && !drawn.labelSide;
+    const el = alone ? ({ ...drawn, labelSide: 'bottom' } as MavisElement) : drawn;
     if (!says(cell)) return [el];
     const id = generateId();
     const at = { ...cell, geometry: { ...cell.geometry, ...sizeOf(el) } as DrawioGeometry };
     const own = el.id === ids.get(cell.id) ? cell : at;
-    const bound = boundLabel(id, own, style, el, measure);
+    const bound = boundLabel(id, own, style, drawn, measure);
     if (bound) {
-      const shape = { ...el, ...bound.shape, boundElements: [{ id, type: 'text' }] };
+      const alike = `${cell.style}|${labelLook(cell, style).fontSize}`;
+      labels.set(alike, [...(labels.get(alike) ?? []), bound.label]);
+      const shape = { ...drawn, ...bound.shape, boundElements: [{ id, type: 'text' }] };
       return [shape as MavisElement, bound.label];
     }
     const group = groups.get(cell.id) ?? generateId();
@@ -251,6 +298,9 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
       groups.set(cell.id, generateId());
     }
   }
+  for (const [alike, texts] of labels) {
+    evenOut(texts, Number(alike.slice(alike.lastIndexOf('|') + 1)));
+  }
   for (const [id, table] of tableOfPart) {
     const whole = made.get(table.table.id);
     const part = byId.get(id);
@@ -264,6 +314,7 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
     const style = styled(cell);
     const ends = { from: made.get(cell.source ?? ''), to: made.get(cell.target ?? '') };
     const route = routeOf(cell, style, ends);
+    if (route.unseen && !says(cell) && !onEdges.of.has(cell)) continue;
     const connector = connectorFor(ids.get(cell.id)!, diagram.id, style, route, ends);
     pinToTables(connector, cell, tableOfPart, tracks, byId);
     const [from, to] = [written.get(cell.source ?? ''), written.get(cell.target ?? '')];
@@ -287,30 +338,24 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
       const style = styled(cell);
       const words = { ...cellLabel(cell, style), ...labelLook(cell, style), lineHeight: 1.25 };
       const { width, height } = measure(words);
-      const at = alongEdge(path, cell.geometry);
-      const { t, off } = nearestAlong(path, at);
+      const at = besidePoint(alongEdge(path, cell.geometry), cell, style, { width, height });
+      const t = nearestAlong(path, at);
       // (As the file has it, when that's as good as where it is)
       const said = (Math.min(1, Math.max(-1, cell.geometry?.x || 0)) + 1) / 2;
       const as = Math.abs(t - said) < 0.03 ? said : Math.round(t * 1000) / 1000;
-      return { cell, style, width, height, at, t: as, off };
+      return { cell, style, width, height, at, t: as };
     });
-    // One's its label here: its own, or the one nearest its middle. Not one
-    // that's well off the line
-    const onLine = spots.filter((s) => s.off <= Math.max(26, s.height / 2 + 14));
+    // One's its label here: its own, or the one nearest its middle
     const main =
-      onLine.find((s) => s.cell === edge) ??
-      onLine.reduce<(typeof spots)[number] | undefined>(
-        (best, s) => (best && Math.abs(best.t - 0.5) <= Math.abs(s.t - 0.5) ? best : s),
-        undefined,
-      );
+      spots.find((s) => s.cell === edge) ??
+      spots.reduce((best, s) => (Math.abs(best.t - 0.5) <= Math.abs(s.t - 0.5) ? best : s));
     return spots.map((spot) => {
-      const { cell, style, width, height, at, t } = spot;
+      const { cell, style, width, height, at } = spot;
       const id = generateId();
       const box = { x: at.x - width / 2, y: at.y - height / 2, width, height, angle: 0 };
       const middle = { textAlign: 'center', verticalAlign: 'middle' } as const;
       if (spot !== main) return textFrom(id, diagram.id, cell, style, box, middle);
-      // Near enough the middle: there, wherever the route puts that
-      if (Math.abs(t - 0.5) > 0.05) connector.labelPosition = Math.min(0.95, Math.max(0.05, t));
+      Object.assign(connector, labelAt(path, spot));
       connector.boundElements.push({ id, type: 'text' });
       return textFrom(id, diagram.id, cell, style, box, { ...middle, containerId: connector.id });
     });
@@ -331,6 +376,40 @@ function ungrouped(elements: MavisElement[]): MavisElement[] {
       : el,
   );
 }
+
+/**
+ * Boxes that were drawn alike have words of one size: if one's had to get a
+ * little smaller to fit, the others' are that size too.
+ */
+function evenOut(texts: TextElement[], was: number): void {
+  const least = Math.min(...texts.map((t) => t.fontSize));
+  if (least >= was * SAME_LINES) for (const text of texts) text.fontSize = least;
+}
+
+/**
+ * Where the middle of an edge's words is: draw.io has them centred on their
+ * point, or to one side of it, by their alignment.
+ */
+function besidePoint(
+  at: XY,
+  cell: DrawioCell,
+  style: Style,
+  { width, height }: { width: number; height: number },
+): XY {
+  const { textAlign, verticalAlign } = labelPlace(cell, style);
+  const pad = spacing(style);
+  const shift = (side: string, size: number, before: number, after: number) => {
+    if (side === 'left' || side === 'top') return size / 2 + before;
+    return side === 'right' || side === 'bottom' ? -size / 2 - after : (before - after) / 2;
+  };
+  return {
+    x: at.x + shift(textAlign, width, pad.left, pad.right),
+    y: at.y + shift(verticalAlign, height, pad.top, pad.bottom),
+  };
+}
+
+const overlap = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 const sizeOf = ({ x, y, width, height }: MavisElement) => ({ x, y, width, height });
 
@@ -466,8 +545,58 @@ function alongEdge(on: XY[], geo: DrawioGeometry | undefined): XY {
   };
 }
 
-/** The spot on a path nearest a point: how far along it (0–1), and how far off it the point is. */
-function nearestAlong(path: XY[], p: XY): { t: number; off: number } {
+/** Where a connector's label is, for one centred at `at`: so far along it, and so far off it. */
+function labelAt(
+  path: XY[],
+  { at, t, width, height }: { at: XY; t: number; width: number; height: number },
+): Pick<LinearElement, 'labelPosition' | 'labelOffset'> {
+  // Near enough the middle: there, wherever the route puts that
+  const labelPosition = Math.abs(t - 0.5) > 0.05 ? Math.min(0.95, Math.max(0.05, t)) : undefined;
+  const route = path.map(({ x, y }): [number, number] => [x, y]);
+  const on = pointAlongPolyline(route, labelPosition ?? 0.5);
+  // (Beside a short line, one's there by itself)
+  const usual = labelBesideShort(route, on, { width, height });
+  const near = ([x, y]: [number, number]) => Math.hypot(at.x - x, at.y - y) <= ON_LINE;
+  const place = labelPosition === undefined ? {} : { labelPosition };
+  if (near(usual)) return place;
+  if (!near(on)) {
+    const dx = clearBy(at.x - on[0], width / 2, isUprightAt(route, on));
+    return { ...place, labelOffset: [tenth(dx), tenth(at.y - on[1])] };
+  }
+  // On a short one it stays on the line while there's some of that to see
+  const words = { x: on[0] - width / 2, y: on[1] - height / 2, width, height };
+  const whole = route.slice(1).reduce((sum, [x, y], i) => {
+    return sum + Math.hypot(x - route[i][0], y - route[i][1]);
+  }, 0);
+  return whole - lengthInside(route, words) >= SHOWS ? { ...place, labelOffset: [0, 0] } : place;
+}
+
+/**
+ * How far to a side words `half` as wide as that are of an upright line: ours
+ * are a little wider than draw.io's, so ones that would touch it move off it.
+ */
+function clearBy(off: number, half: number, upright: boolean): number {
+  const gap = Math.abs(off) - half;
+  return upright && gap > -ON_LINE && gap < OFF_LINE ? Math.sign(off) * (half + OFF_LINE) : off;
+}
+const OFF_LINE = 3;
+
+/** Whether a route goes up or down where it passes a point. */
+const isUprightAt = (route: [number, number][], [x, y]: [number, number]) =>
+  route.slice(1).some(([bx, by], i) => {
+    const [ax, ay] = route[i];
+    const within = y >= Math.min(ay, by) - 0.5 && y <= Math.max(ay, by) + 0.5;
+    return Math.abs(ax - bx) < 1 && Math.abs(ax - x) < 1 && Math.abs(ay - by) > 1 && within;
+  });
+
+/** How much of a line has to be left to see beside a label on it. */
+const SHOWS = 24;
+/** A label this near its line was meant to be on it. */
+const ON_LINE = 6;
+const tenth = (n: number) => Math.round(n * 10) / 10;
+
+/** How far along a path (0–1) the spot on it nearest a point is. */
+function nearestAlong(path: XY[], p: XY): number {
   const lengths = path.slice(1).map((b, i) => Math.hypot(b.x - path[i].x, b.y - path[i].y));
   const whole = lengths.reduce((sum, l) => sum + l, 0) || 1;
   let best = { t: 0.5, off: Infinity };
@@ -481,7 +610,7 @@ function nearestAlong(path: XY[], p: XY): { t: number; off: number } {
     if (off < best.off - 0.01) best = { t: (before + on * length) / whole, off };
     before += length;
   });
-  return best;
+  return best.t;
 }
 
 // ── Tables ───────────────────────────────────────────────────

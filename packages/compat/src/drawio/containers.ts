@@ -39,7 +39,8 @@ const headerOf = (cell: DrawioCell, style: Style) => {
 /**
  * A container as a frame. A plain header becomes the frame's name, above it
  * as ours are; one with a colour, or down the side, stays: a box with the
- * name in it, at the frame's edge.
+ * name in it, at the frame's edge. With no header it's left without a name:
+ * its words are in it, among what it holds.
  */
 export function frameFor(
   el: MavisElement,
@@ -60,8 +61,13 @@ export function frameFor(
   const header = headerOf(cell, style);
   const { fill } = coloursOf(style);
   const plain = !fill || fill === PAPER;
-  if (!header || (plain && !header.aside && says(cell))) {
-    const down = header?.size ?? 0;
+  if (!header) {
+    // (One of ours has its name above it, as it's drawn there too)
+    const above = style.get('verticalLabelPosition') === 'top';
+    return { frame: above ? calledAs(frame, cell, style) : frame, header: null };
+  }
+  if (plain && !header.aside && says(cell)) {
+    const down = header.size;
     const below = { y: frame.y + down, height: Math.max(1, frame.height - down) };
     return { frame: calledAs({ ...frame, ...below }, cell, style), header: null };
   }

@@ -240,6 +240,7 @@ const OF_DRAWIO: Record<string, StencilId> = {
   umlLifeline: 'lifeline',
   umlFrame: 'titled-box',
   curlyBracket: 'brace',
+  'mxgraph.dfd.loop': 'pill',
   'mxgraph.basic.star': 'star',
   'mxgraph.basic.pentagon': 'pentagon',
   'mxgraph.basic.octagon': 'octagon',

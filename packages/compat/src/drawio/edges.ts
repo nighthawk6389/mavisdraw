@@ -7,6 +7,7 @@ import {
   turnAbout,
   type Polygon,
 } from '@mavisdraw/export/library';
+import { facingSides } from '@mavisdraw/math';
 import type { XY } from './cells';
 import { mapArrowhead, mapOpacity } from './mapping';
 import { quartersOf } from './outlines';
@@ -81,8 +82,19 @@ function squareTo(polys: Polygon[], p: XY, upright: boolean): XY | null {
 }
 const flip = ([x, y]: readonly [number, number]): [number, number] => [y, x];
 
+/** Shapes whose ends stay where they meet them: a lifeline's at their height, a bar's on it. */
+const holds = ({ style }: Joined) => /^(lifeline|orthogonal)Perimeter$/.test(rimOf(style));
+const rimOf = (style: Style) => style.get('perimeter') ?? '';
+
 /** Where an end nothing pins meets its shape, going to `next`: square to its side if it can. */
-function floating({ el }: Joined, next: XY, square: boolean): XY {
+function floating({ el, cell, style }: Joined, next: XY, right: boolean): XY {
+  if (rimOf(style) === 'lifelinePerimeter') {
+    // On the line down from its box, at the height it comes from
+    const { x, y, width, height } = boxOf(cell);
+    const head = y + numberOf(style, 'size', 40);
+    return { x: x + width / 2, y: Math.min(y + height, Math.max(head, next.y)) };
+  }
+  const square = right || rimOf(style) === 'orthogonalPerimeter';
   const polys = outlineAt(el);
   const box = boundsOf(polys);
   if (square) {
@@ -286,6 +298,69 @@ function loopBends(box: Box, given: XY | undefined, style: Style): XY[] {
   ];
 }
 
+type Side = 'left' | 'right' | 'top' | 'bottom';
+const MIDDLES: Record<Side, [number, number]> = {
+  left: [0, 0.5],
+  right: [1, 0.5],
+  top: [0.5, 0],
+  bottom: [0.5, 1],
+};
+const OPPOSITE: Record<Side, Side> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+
+/** The side of a box a spot on it is at; none for one that's inside. */
+function sideAt(box: Box, p: XY): Side | null {
+  if (Math.abs(p.x - box.x) <= 1) return 'left';
+  if (Math.abs(p.x - box.x - box.width) <= 1) return 'right';
+  if (Math.abs(p.y - box.y) <= 1) return 'top';
+  return Math.abs(p.y - box.y - box.height) <= 1 ? 'bottom' : null;
+}
+
+/**
+ * The sides an edge at right angles nobody bent goes by, as draw.io picks
+ * them (mxGraph's OrthConnector): the ones that face each other, or with room
+ * both across and down, out of the side and in at the top or the bottom.
+ */
+function usualSides({ start, end, from, to }: Terminals): [Side, Side] {
+  const at = (p: XY | null): Box => ({ ...(p ?? { x: 0, y: 0 }), width: 1, height: 1 });
+  const [a, b] = [from ?? at(start), to ?? at(end)];
+  const [left, right] = [a.x - (b.x + b.width), b.x - (a.x + a.width)];
+  const [over, under] = [a.y - (b.y + b.height), b.y - (a.y + a.height)];
+  const across: Side = left >= right ? 'left' : 'right';
+  const down: Side = over >= under ? 'top' : 'bottom';
+  const [beside, apart] = [Math.max(left, right) > 0, Math.max(over, under) > 0];
+  const level = beside && !apart;
+  return [
+    (from && start && sideAt(from, start)) || (beside ? across : down),
+    (to && end && sideAt(to, end)) || OPPOSITE[level ? across : down],
+  ];
+}
+
+/** Where one turns between two ends, out of these sides. */
+function halfway(start: XY, end: XY, [leaves, arrives]: [Side, Side]): XY[] {
+  const across = (side: Side) => side === 'left' || side === 'right';
+  if (across(leaves) !== across(arrives)) {
+    return [across(leaves) ? { x: end.x, y: start.y } : { x: start.x, y: end.y }];
+  }
+  const middle = middleOf({ ...start, width: end.x - start.x, height: end.y - start.y });
+  return across(leaves)
+    ? [
+        { x: middle.x, y: start.y },
+        { x: middle.x, y: end.y },
+      ]
+    : [
+        { x: start.x, y: middle.y },
+        { x: end.x, y: middle.y },
+      ];
+}
+
+/** Between a lifeline and a bar on it: it's all inside the bar. */
+const inside = (from: Joined | undefined, to: Joined | undefined, points: XY[]): boolean =>
+  !!from &&
+  !!to &&
+  points.length === 0 &&
+  [from, to].some((end) => rimOf(end.style) === 'lifelinePerimeter') &&
+  (from.cell.parent === to.cell.id || to.cell.parent === from.cell.id);
+
 /** How the way between an edge's points is drawn. */
 type Way = 'elbow' | 'straight' | 'curved';
 
@@ -295,15 +370,25 @@ export interface Route {
   path: XY[];
   /** It has bends that were put there, and keeps them. */
   bent: boolean;
+  /** Its ends stay at the spots its points put them at. */
+  held: boolean;
   startPin: XY | null;
   endPin: XY | null;
+  /** Where its ends go, left to find their way in draw.io, when they'd go elsewhere here. */
+  sides: [Side, Side] | null;
+  /** draw.io draws nothing of it: a loop with no way round given to it. */
+  unseen: boolean;
 }
 
 export function routeOf(cell: DrawioCell, style: Style, { from, to }: Ends): Route {
   const geo = cell.geometry;
   const points = geo?.points ?? [];
-  const startPin = from ? pinOf(style, 'exit', from) : null;
-  const endPin = to ? pinOf(style, 'entry', to) : null;
+  let startPin = from ? pinOf(style, 'exit', from) : null;
+  let endPin = to ? pinOf(style, 'entry', to) : null;
+  const loops = !!from && from.cell === to?.cell;
+  // (A loop pinned at one end only is all but nothing in draw.io)
+  const tight = loops && points.length === 0 && !startPin !== !endPin;
+  if (tight) startPin = endPin = null;
   const loose = {
     start: from ? null : (geo?.sourcePoint ?? points[0] ?? { x: 0, y: 0 }),
     end: to ? null : (geo?.targetPoint ?? points[points.length - 1] ?? null),
@@ -321,7 +406,6 @@ export function routeOf(cell: DrawioCell, style: Style, { from, to }: Ends): Rou
   };
   const kind = style.get('noEdgeStyle') === '1' ? 'none' : (style.get('edgeStyle') ?? 'none');
   const square = kind !== 'none' && kind !== 'isometricEdgeStyle';
-  const loops = !!from && from.cell === to?.cell;
   const curved = style.get('curved') === '1';
 
   let bends: XY[] = points;
@@ -332,17 +416,47 @@ export function routeOf(cell: DrawioCell, style: Style, { from, to }: Ends): Rou
       kind === 'elbowEdgeStyle' ? elbowBends(ends, points[0], style) : squareBends(ends, points);
   }
   const right = square || loops;
-  const start = ends.start ?? floating(from!, bends[0] ?? ends.end ?? middleOf(to!.el), right);
-  const end = ends.end ?? floating(to!, bends[bends.length - 1] ?? start, right);
-  // (With both ends floating, each faces the other's middle)
-  const first =
-    !ends.start && bends.length === 0 && to ? floating(from!, middleOf(to.el), right) : start;
+  // One nobody bent goes by the middles of its shapes' sides
+  const own =
+    square && points.length === 0 && !loops && !(from && holds(from)) && !(to && holds(to));
+  const sides = own ? usualSides(ends) : null;
+  // (The ones it would go by here are left for it to find, wherever its shapes go)
+  const usual = sides && !curved && ends.from && ends.to ? facingSides(ends.from, ends.to) : null;
+  const onSideOf = (joined: Joined, side: Side): XY => {
+    const [x, y] = MIDDLES[side];
+    const box = boxOf(joined.cell);
+    const p = { x: box.x + x * box.width, y: box.y + y * box.height };
+    const { x: cx, y: cy } = middleOf(box);
+    const hit = outlineExit(outlineAt(joined.el), cx, cy, p.x, p.y);
+    return hit ? { x: hit[0], y: hit[1] } : p;
+  };
+  // (Its end first, then its start from there, as draw.io has them)
+  const end =
+    ends.end ??
+    (sides
+      ? onSideOf(to!, sides[1])
+      : floating(to!, bends[bends.length - 1] ?? ends.start ?? middleOf(boxOf(from!.cell)), right));
+  const start =
+    ends.start ?? (sides ? onSideOf(from!, sides[0]) : floating(from!, bends[0] ?? end, right));
+  if (own && !from !== !to) {
+    // A loose end all but in line with the other is in line with it…
+    const [loose, other] = to ? [start, end] : [end, start];
+    if (Math.abs(loose.y - other.y) < 3) loose.y = other.y;
+    else if (Math.abs(loose.x - other.x) < 3) loose.x = other.x;
+    // …and nothing but its bends says which way a curve gets to one
+    else if (curved) bends = halfway(start, end, sides!);
+  }
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  const unseen = tight || (loops && bends.length === 0 && length < 3) || inside(from, to, points);
   return {
     way: curved ? 'curved' : right ? 'elbow' : 'straight',
-    path: [first, ...bends, end],
+    path: [start, ...bends, end],
     bent: bends.length > 0,
+    held: right && points.length > 0,
     startPin,
     endPin,
+    sides: sides && !(usual && usual[0] === sides[0] && usual[1] === sides[1]) ? sides : null,
+    unseen,
   };
 }
 
@@ -378,7 +492,7 @@ export function connectorFor(
   route: Route,
   { from, to }: Ends,
 ): LinearElement {
-  const { way, path, bent, startPin, endPin } = route;
+  const { way, path, bent, held, startPin, endPin, sides } = route;
   const drawn =
     way === 'curved' ? curvePoints(path) : way === 'elbow' ? withoutStraights(path) : path;
   const [start] = drawn;
@@ -396,11 +510,16 @@ export function connectorFor(
       spacing +
       numberOf(style, `${side}PerimeterSpacing`) +
       numberOf(joined.style, 'perimeterSpacing');
-    const kept = pin ?? (bent && way !== 'straight' ? at : null);
+    const kept = pin ?? (held || (bent && way !== 'straight') || holds(joined) ? at : null);
+    const facing = sides?.[side === 'source' ? 0 : 1];
     return {
       elementId: joined.el.id,
       gap: pin ? 0 : Math.min(40, Math.max(0, gap)),
-      ...(kept ? heldAt(joined.el, kept) : {}),
+      ...(kept
+        ? heldAt(joined.el, kept)
+        : facing && joined.el.angle === 0
+          ? { anchor: MIDDLES[facing] }
+          : {}),
     };
   };
   return {

@@ -28,8 +28,17 @@ const LETTER: Partial<Record<FontFamily, number>> = { monospace: 0.6 };
 export const estimate: Measure = (words, width = Infinity) => {
   const letter = LETTER[words.fontFamily];
   const wide = isBold(words);
+  const inCode = (line: string, share = LETTER.monospace!) => line.length * share * words.fontSize;
+  const plain = (line: string) =>
+    letter ? inCode(line, letter) : sansWidth(line, words.fontSize, wide) * WIDER;
+  const names = new Set(textRuns(words).flatMap((run) => (run.code ? run.text.split(/\s+/) : [])));
   const widthOf = (line: string) =>
-    letter ? line.length * letter * words.fontSize : sansWidth(line, words.fontSize, wide) * WIDER;
+    names.size === 0
+      ? plain(line)
+      : line
+          .split(' ')
+          .map((word) => (names.has(word) ? inCode(word) : plain(word)))
+          .reduce((sum, w) => sum + plain(' ') + w);
   const lines = wrapped(words.text, width, widthOf);
   return {
     width: Math.max(0, ...lines.map(widthOf)),
@@ -61,9 +70,12 @@ function wrapped(text: string, width: number, widthOf: (line: string) => number)
   });
 }
 
-/** How many lines draw.io writes them on in that much room: its font is Helvetica. */
+/**
+ * How many lines draw.io writes them on in that much room: its font is
+ * Helvetica, and a little is allowed for its widths being guessed here.
+ */
 export const linesThere = (words: Words, width: number) =>
-  wrapped(words.text, width, (line) => sansWidth(line, words.fontSize, isBold(words))).length;
+  wrapped(words.text, width + 3, (line) => sansWidth(line, words.fontSize, isBold(words))).length;
 
 /** The font nearest one draw.io names. */
 export function fontOf(name: string | undefined): FontFamily {
@@ -79,6 +91,8 @@ export function fontOf(name: string | undefined): FontFamily {
 /** What a cell says; its style can make all of it bold (1), italic (2), underlined (4) or crossed out (8). */
 export function cellLabel(cell: DrawioCell, style: Style = styleOf(cell)): FormattedText {
   const fontStyle = numberOf(style, 'fontStyle');
+  // Names from code among other words are that here too; words all in that font just have it
+  const all = labelFont(cell, style) === 'monospace';
   return readLabelHtml(
     cell.value,
     {
@@ -87,9 +101,13 @@ export function cellLabel(cell: DrawioCell, style: Style = styleOf(cell)): Forma
       underline: (fontStyle & 4) !== 0,
       strike: (fontStyle & 8) !== 0,
     },
-    { colours: true },
+    { colours: true, isCode: (font) => !all && fontOf(font) === 'monospace' },
   );
 }
+
+/** The font a cell's words are in, or most of them: a text here has one. */
+const labelFont = (cell: DrawioCell, style: Style): FontFamily =>
+  fontOf(insideLook(cell.value).fontFamily ?? style.get('fontFamily'));
 
 export const styleOf = (cell: DrawioCell): Map<string, string> =>
   resolveStyle(cell.style, cell.edge ? 'edge' : 'shape');
@@ -104,7 +122,7 @@ export function labelLook(
   const inside = insideLook(cell.value);
   return {
     fontSize: inside.fontSize ?? (numberOf(style, 'fontSize', 12) || 12),
-    fontFamily: fontOf(inside.fontFamily ?? style.get('fontFamily')),
+    fontFamily: labelFont(cell, style),
     strokeColor: colourOf(style.get('fontColor') ?? 'default', INK) ?? INK,
   };
 }
@@ -184,9 +202,12 @@ function insideLook(html: string): InsideLook {
     for (const [value, letters] of of) if (letters * 2 > all) return value as T;
     return undefined;
   };
+  // (Most of them in a font for code: only when there's hardly another word)
+  const font = mostly<string>(counts.fontFamily);
+  const inFont = counts.fontFamily.get(font) ?? 0;
   const found: InsideLook = {
     fontSize: mostly<number>(counts.fontSize),
-    fontFamily: mostly<string>(counts.fontFamily),
+    fontFamily: font && fontOf(font) === 'monospace' && inFont < all * 0.9 ? undefined : font,
     align: mostly<string>(counts.align),
   };
   if (looks.size > 2000) looks.clear();
@@ -207,10 +228,13 @@ export const wraps = (style: Style) => style.get('whiteSpace') === 'wrap';
 /** Words get no smaller than this share of the size they were, nor than so many pixels. */
 const LEAST = { share: 0.7, size: 8 };
 
+/** Rather a little smaller, down to this share of their size, than on more lines. */
+export const SAME_LINES = 0.8;
+
 /**
- * How large words can be in the room they have here, and still be whole, on
- * as many lines as draw.io writes them on in `there` or within the room's
- * height. Null when they don't fit even smaller.
+ * How large words can be in the room they have here, and still be whole: on
+ * as many lines as draw.io writes them on in `there`, or on more within the
+ * room's height. Null when they don't fit even smaller.
  */
 export function fittingSize(
   words: Words,
@@ -220,11 +244,15 @@ export function fittingSize(
 ): number | null {
   const lines = linesThere(words, there);
   const least = Math.min(words.fontSize, Math.max(LEAST.size, words.fontSize * LEAST.share));
+  let taller: number | null = null;
   for (let fontSize = words.fontSize; fontSize >= least; fontSize--) {
     const drawn = measure({ ...words, fontSize }, room.width);
     const count = Math.round(drawn.height / (fontSize * words.lineHeight));
     if (drawn.word > room.width) continue;
-    if (count <= lines || drawn.height <= room.height) return fontSize;
+    if (count <= lines && (taller === null || fontSize >= words.fontSize * SAME_LINES)) {
+      return fontSize;
+    }
+    if (drawn.height <= room.height) taller ??= fontSize;
   }
-  return null;
+  return taller;
 }
