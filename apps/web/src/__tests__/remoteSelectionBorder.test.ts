@@ -32,9 +32,11 @@ function recordingContext() {
 
 function border(element: Partial<MavisElement>) {
   const { ctx, drawn } = recordingContext();
-  const renderer = { viewport: { getViewport: () => ({ zoom: 1 }) } };
-  CanvasRenderer.prototype.renderRemoteSelectionBorder.call(
-    renderer as unknown as CanvasRenderer,
+  // (A renderer without its canvases: it draws on the context it's given)
+  const renderer = Object.create(CanvasRenderer.prototype, {
+    viewport: { value: { getViewport: () => ({ zoom: 1 }) } },
+  }) as CanvasRenderer;
+  renderer.renderRemoteSelectionBorder(
     ctx,
     { x: 0, y: 0, width: 100, height: 60, angle: 0, ...element } as MavisElement,
     '#e03131',
