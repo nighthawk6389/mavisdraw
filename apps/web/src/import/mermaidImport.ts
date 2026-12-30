@@ -678,7 +678,7 @@ async function buildLevel(
       y: el.y,
       width: el.width,
       height: el.height,
-      ...(isTable(el) ? { table: el } : {}),
+      ...(isTable(el) ? { table: el } : { shape: el }),
     })),
     drawn.map((e, i) => ({
       from: elementFor.get(e.from)!.id,

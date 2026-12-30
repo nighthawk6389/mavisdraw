@@ -39,7 +39,7 @@ import {
 } from '@mavisdraw/export/library';
 import { widestWord, wordRoom, wrappedTextSize } from '../utils/textLayout';
 import { besideEachOther, followTracks, inMiddle } from './trackBindings';
-import { drawnExit, isBoxShaped, isDotAnchor, nearestOnOutline, outlineOf } from './shapeOutline';
+import { anchorOnOutline, drawnExit, isBoxShaped, isDotAnchor, outlineOf } from './shapeOutline';
 
 /**
  * Pure helpers that keep relationships between elements consistent:
@@ -440,12 +440,11 @@ export function getBindingEdgePoint(
 
 /**
  * A fixed attachment point on a shape (0–1 across its box), `gap` outside
- * the side it's on, turned with the shape. Always on the drawn outline: a
- * connection dot sits where its side's middle meets it, any other spot at
- * the nearest point (a resize can carry it a little off).
+ * the side it's on, turned with the shape, and always on the drawn outline
+ * (see `anchorOnOutline`).
  */
 export function anchoredPoint(element: MavisElement, anchor: [number, number], gap: number): Point {
-  const { x, y } = uprightAnchor(element, anchor, gap);
+  const { x, y } = anchorOnOutline(element, anchor, gap);
   if (!element.angle) return { x, y };
   const cx = element.x + element.width / 2;
   const cy = element.y + element.height / 2;
@@ -455,23 +454,6 @@ export function anchoredPoint(element: MavisElement, anchor: [number, number], g
     x: cx + (x - cx) * cos - (y - cy) * sin,
     y: cy + (x - cx) * sin + (y - cy) * cos,
   };
-}
-
-/** `anchoredPoint` before the shape is turned. */
-function uprightAnchor(element: MavisElement, anchor: [number, number], gap: number): Point {
-  const [bx, by] = anchorPoint(element, anchor, 0);
-  if (isDotAnchor(anchor)) {
-    const onOutline = drawnExit(element, bx, by, gap);
-    if (onOutline) return onOutline;
-  } else {
-    const near = nearestOnOutline(outlineOf(element), bx, by);
-    if (near) {
-      const [nx, ny] = OUTWARD[anchorSide(anchor)];
-      return { x: near.x + nx * gap, y: near.y + ny * gap };
-    }
-  }
-  const [x, y] = anchorPoint(element, anchor, gap);
-  return { x, y };
 }
 
 /** Put a shape's label where its shape has it, as large as it is there. */
@@ -610,7 +592,7 @@ function restingEnds(next: Map<string, MavisElement>, l: LinearElement): [Point,
   ): Point | null => {
     if (!binding.anchor || !pinHolds(shape, binding, centre(other), !elbow)) return null;
     return elbow
-      ? uprightAnchor(shape, binding.anchor, binding.gap)
+      ? anchorOnOutline(shape, binding.anchor, binding.gap)
       : anchoredPoint(shape, binding.anchor, binding.gap);
   };
   const pa = dot(a, l.startBinding!, b);
@@ -1049,7 +1031,7 @@ function glueEndpoints(
         return laneEdgePoint(shape, facing, lane, binding.gap);
       }
       if (lane) return laneDotPoint(shape, binding.anchor, binding.gap, lane);
-      const { x, y } = uprightAnchor(shape, binding.anchor, binding.gap);
+      const { x, y } = anchorOnOutline(shape, binding.anchor, binding.gap);
       return [x, y];
     };
     if (startShape && arrow.startBinding) {
@@ -1220,7 +1202,7 @@ function rerouteAround(
       binding: ConnectorBinding,
       side: ReturnType<typeof anchorSide>,
     ) => {
-      if (binding.anchor) return uprightAnchor(shape, binding.anchor, binding.gap);
+      if (binding.anchor) return anchorOnOutline(shape, binding.anchor, binding.gap);
       const [x, y] = laneEdgePoint(shape, side, 0, binding.gap);
       return { x, y };
     };

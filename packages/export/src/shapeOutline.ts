@@ -1,4 +1,5 @@
 import type { MavisElement, Point, RectangleElement } from '@mavisdraw/types';
+import { anchorPoint, anchorSide, OUTWARD } from '@mavisdraw/math';
 import { cylinderPaths, queuePaths } from './library.js';
 import {
   outlineExit,
@@ -195,4 +196,40 @@ const DOTS: ReadonlyArray<readonly [number, number]> = [
 /** Whether a fixed attachment is one of the four connection dots (the middle of a side). */
 export function isDotAnchor(anchor: readonly [number, number]): boolean {
   return DOTS.some(([x, y]) => x === anchor[0] && y === anchor[1]);
+}
+
+/** Off it by no more than rounding is. */
+const SAME = 1e-6;
+
+/**
+ * Where a fixed attachment (0–1 across a shape's box) is, `gap` outside what's
+ * drawn: a connection dot where its side's middle meets the outline, a spot
+ * along a side of the box straight in from there (on a diamond too: a
+ * connector that comes square to that side then needs no step aside at the
+ * end), any other at the nearest point (a resize can carry it a little off).
+ * Unturned frame.
+ */
+export function anchorOnOutline(
+  element: MavisElement,
+  anchor: [number, number],
+  gap: number,
+): Point {
+  const [bx, by] = anchorPoint(element, anchor, 0);
+  const at = ([x, y]: readonly [number, number]): Point => ({ x, y });
+  if (isDotAnchor(anchor)) {
+    return drawnExit(element, bx, by, gap) ?? at(anchorPoint(element, anchor, gap));
+  }
+  const polys = outlineOf(element);
+  const near = nearestOnOutline(polys, bx, by);
+  if (!near) return at(anchorPoint(element, anchor, gap));
+  const [nx, ny] = OUTWARD[anchorSide(anchor)];
+  const along = nx ? anchor[0] : anchor[1];
+  const aside = Math.abs(nx ? near.y - by : near.x - bx) > SAME;
+  if (aside && (along === 0 || along === 1)) {
+    const [x, y] = nx ? [element.x + element.width / 2, by] : [bx, element.y + element.height / 2];
+    const far = element.width + element.height;
+    const hit = pointInOutline(polys, x, y) && outlineExit(polys, x, y, x + nx * far, y + ny * far);
+    if (hit) return nx ? { x: hit[0] + nx * gap, y: by } : { x: bx, y: hit[1] + ny * gap };
+  }
+  return { x: near.x + nx * gap, y: near.y + ny * gap };
 }

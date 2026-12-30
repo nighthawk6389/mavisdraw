@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import {
+  anchorOnOutline,
   CATALOG,
   catalogFor,
   cylinderPaths,
@@ -223,5 +224,30 @@ describe('an icon with its name beside it', () => {
 
   it('…and has no room taken beside it', () => {
     expect(roomBesideIcon({ ...s3, x: 0, y: 0, width: 200 })).toBeNull();
+  });
+});
+
+describe('where a connector’s end is on what’s drawn', () => {
+  const box = { type: 'diamond', x: 100, y: 100, width: 200, height: 100 };
+
+  it('straight in from the side of the box, on one that slopes too', () => {
+    const diamond = el(box);
+    expect(anchorOnOutline(diamond, [0.4, 0], 4)).toEqual({ x: 180, y: 106 });
+    expect(anchorOnOutline(diamond, [1, 0.3], 4)).toEqual({ x: 264, y: 130 });
+    const { x, y } = anchorOnOutline(el({ ...box, type: 'ellipse' }), [0.3, 1], 0);
+    expect(x).toBe(160);
+    expect(y).toBeCloseTo(195.8, 0);
+    expect(anchorOnOutline(el({ ...box, type: 'rectangle' }), [0.4, 0], 4)).toEqual({
+      x: 180,
+      y: 96,
+    });
+  });
+
+  it('at a corner or a dot as it is, and one put by hand where it was put', () => {
+    const diamond = el(box);
+    expect(anchorOnOutline(diamond, [0.5, 0], 4)).toEqual({ x: 200, y: 96 });
+    // On its upper left side
+    const { x, y } = anchorOnOutline(diamond, [0.25, 0.25], 0);
+    expect([x, y].map(Math.round)).toEqual([150, 125]);
   });
 });

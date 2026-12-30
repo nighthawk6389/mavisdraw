@@ -433,7 +433,7 @@ export async function tidyUpDiagram(
   for (const p of positions) {
     const box = { ...p, x: originX + p.x, y: originY + p.y };
     const shape = nodes.get(p.id);
-    if (shape) laid.push(isTable(shape) ? { ...box, table: shape } : box);
+    if (shape) laid.push({ ...box, ...(isTable(shape) ? { table: shape } : { shape }) });
     updates.push({
       id: p.id,
       changes: frames.has(p.id)

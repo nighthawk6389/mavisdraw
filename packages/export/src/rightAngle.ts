@@ -1,6 +1,7 @@
-import type { TrackBinding } from '@mavisdraw/types';
+import type { MavisElement, TrackBinding } from '@mavisdraw/types';
 import {
   anchorPoint,
+  getConnectionSide,
   isSideOf,
   openSides,
   routeElbow,
@@ -19,6 +20,7 @@ import {
   type Pass,
   type Run,
 } from './channels.js';
+import { anchorOnOutline, isBoxShaped } from './shapeOutline.js';
 
 interface Point {
   x: number;
@@ -34,6 +36,8 @@ export interface LaidBox {
   height: number;
   /** A table's rows, columns and cells: connectors can be at one of them. */
   table?: Grid;
+  /** What's drawn there (a diamond, a drum), wherever it is now: connectors end on that. */
+  shape?: MavisElement;
 }
 
 /** Two shapes to join; at a table's row or column (`fromTrack`, `toTrack`), or as wholes. */
@@ -171,11 +175,28 @@ export function rightAngleEnds(
     };
   });
 
+  const anchorAt = (side: ConnectionSide, f: number): [number, number] =>
+    side === 'top' ? [f, 0] : side === 'bottom' ? [f, 1] : side === 'left' ? [0, f] : [1, f];
+  /** What's drawn in a box, where it's laid out. */
+  const drawnIn = ({ shape, x, y, width, height }: LaidBox) =>
+    shape && ({ ...shape, x, y, width, height } as MavisElement);
+  /** How near a corner connectors come on a side: where it slopes off (a diamond's), not past it. */
+  const cornerOf = (box: LaidBox, side: ConnectionSide): number => {
+    const shape = drawnIn(box);
+    if (!shape || isBoxShaped(shape)) return CORNER;
+    const isThere = (f: number) => {
+      const { x, y } = anchorOnOutline(shape, anchorAt(side, f), 0);
+      return getConnectionSide(x, y, box.x, box.y, box.width, box.height) === side;
+    };
+    return [CORNER, 0.16, 0.2, 0.24].find((f) => isThere(f) && isThere(1 - f)) ?? 0.28;
+  };
   /** Where an end is, on its shape's side. */
   const pointOf = (index: number, end: 'start' | 'end', result: RightAngle): Point => {
     const box = byId.get(end === 'start' ? connectors[index].from : connectors[index].to)!;
     const anchor = end === 'start' ? result.startAnchor : result.endAnchor;
     const side = end === 'start' ? result.fromSide : result.toSide;
+    const shape = drawnIn(box);
+    if (shape) return anchorOnOutline(shape, anchor ?? anchorAt(side, 0.5), 0);
     const [x, y] = anchor ? anchorPoint(box, anchor, 0) : sideMidpoint(box, side);
     return { x, y };
   };
@@ -314,8 +335,6 @@ export function rightAngleEnds(
       onSide.set(key, [...(onSide.get(key) ?? []), { index, end, toward }]);
     }
   });
-  const anchorAt = (side: ConnectionSide, f: number): [number, number] =>
-    side === 'top' ? [f, 0] : side === 'bottom' ? [f, 1] : side === 'left' ? [0, f] : [1, f];
   const result = sides.map((s, index): RightAngle => {
     const { from, label } = connectors[index];
     if (!isLoop(connectors[index])) return { ...s };
@@ -347,7 +366,7 @@ export function rightAngleEnds(
     const meet = size < SMALL && list.every((e) => e.end === list[0].end);
     const apart = meet
       ? 0
-      : Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
+      : Math.min(SPREAD / size, (1 - 2 * cornerOf(box, side)) / Math.max(1, list.length - 1));
     const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart);
     placed.set(key, { list, at });
     if (list.length < 2) continue;
@@ -371,8 +390,9 @@ export function rightAngleEnds(
     const [origin, size] = horizontal(side) ? [box.y, box.height] : [box.x, box.width];
     const f = (to - origin) / size;
     const room = BESIDE / size;
-    const from = k > 0 ? entry.at[k - 1] + room : CORNER;
-    const until = k < entry.at.length - 1 ? entry.at[k + 1] - room : 1 - CORNER;
+    const corner = cornerOf(box, side);
+    const from = k > 0 ? entry.at[k - 1] + room : corner;
+    const until = k < entry.at.length - 1 ? entry.at[k + 1] - room : 1 - corner;
     if (f < from || f > until) return false;
     if (!move) return true;
     entry.at[k] = f;

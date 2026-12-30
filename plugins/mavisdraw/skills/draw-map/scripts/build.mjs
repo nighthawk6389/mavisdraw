@@ -6981,347 +6981,6 @@ function separate(order2, runs, turns, apart2, [from, to]) {
   });
 }
 
-// ../export/src/rightAngle.ts
-function trackEnd(box, track, facing, other) {
-  if (!track || !box.table) return { side: facing };
-  const before = track.axis === "row" ? other.x + other.width / 2 < box.x + box.width / 2 : other.y + other.height / 2 < box.y + box.height / 2;
-  const [low, high] = track.axis === "row" ? ["left", "right"] : ["top", "bottom"];
-  const side = isSideOf(track, facing) ? facing : before ? low : high;
-  const anchor = trackAnchor(box.table, track, side);
-  return anchor ? { side, anchor } : { side: facing };
-}
-var OPPOSITE2 = {
-  left: "right",
-  right: "left",
-  top: "bottom",
-  bottom: "top"
-};
-var ROOM = 40;
-var EDGE = 10;
-var LOOP_SIDES = ["bottom", "top", "right", "left"];
-var LOOP = 70;
-var SPREAD = 30;
-var SMALL = 40;
-var CORNER = 0.12;
-var BESIDE2 = 18;
-function rightAngleEnds(boxes, connectors, flow) {
-  const byId = new Map(boxes.map((b) => [b.id, b]));
-  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-  const across = flow !== "TB" && flow !== "BT";
-  const freeSide = (id, axis) => {
-    const table = centre(byId.get(id));
-    let after = 0;
-    for (const { from, to } of connectors) {
-      if (from === to || from !== id && to !== id) continue;
-      const other = centre(byId.get(from === id ? to : from));
-      after += Math.sign(axis === "row" ? other.x - table.x : other.y - table.y);
-    }
-    if (axis === "row") return after > 0 ? "left" : "right";
-    return after > 0 ? "top" : "bottom";
-  };
-  const alongFlow = (a, b) => {
-    if (!flow) return null;
-    const [after, before] = across ? [b.x - (a.x + a.width), a.x - (b.x + b.width)] : [b.y - (a.y + a.height), a.y - (b.y + b.height)];
-    if (after >= ROOM) return across ? ["right", "left"] : ["bottom", "top"];
-    if (before >= ROOM) return across ? ["left", "right"] : ["top", "bottom"];
-    return null;
-  };
-  const sides = connectors.map((c) => {
-    const from = byId.get(c.from);
-    const to = byId.get(c.to);
-    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, boxes);
-    let start = trackEnd(from, c.fromTrack, leaving, to);
-    let end = trackEnd(to, c.toTrack, arriving, from);
-    const axis = c.fromTrack?.axis;
-    if (axis && c.toTrack?.axis === axis && start.anchor && end.anchor) {
-      const side = from === to ? freeSide(c.from, axis) : sideOfBoth(from, to, axis);
-      if (side) {
-        start = trackEnd(from, c.fromTrack, side, to);
-        end = trackEnd(to, c.toTrack, side, from);
-      }
-    }
-    return {
-      fromSide: start.side,
-      toSide: end.side,
-      ...start.anchor && { startAnchor: start.anchor },
-      ...end.anchor && { endAnchor: end.anchor }
-    };
-  });
-  const pointOf = (index, end, result2) => {
-    const box = byId.get(end === "start" ? connectors[index].from : connectors[index].to);
-    const anchor = end === "start" ? result2.startAnchor : result2.endAnchor;
-    const side = end === "start" ? result2.fromSide : result2.toSide;
-    const [x, y] = anchor ? anchorPoint(box, anchor, 0) : sideMidpoint(box, side);
-    return { x, y };
-  };
-  const isStraightOver = (r) => OPPOSITE2[r.fromSide] === r.toSide;
-  const horizontal = (side) => side === "left" || side === "right";
-  const runOf = (index, result2) => {
-    const turned = (p) => horizontal(result2.fromSide) ? p : { x: p.y, y: p.x };
-    const a = turned(pointOf(index, "start", result2));
-    const b = turned(pointOf(index, "end", result2));
-    return a.x <= b.x ? { left: a, right: b, backwards: false } : { left: b, right: a, backwards: true };
-  };
-  const turnedOver = (b) => ({
-    ...b,
-    x: b.y,
-    y: b.x,
-    width: b.height,
-    height: b.width
-  });
-  const wayRound = (index, run2, way, others) => {
-    const { from, to } = connectors[index];
-    const [a, b] = [byId.get(from), byId.get(to)].map((x) => way === "y" ? x : turnedOver(x));
-    const [left, right] = a.x <= b.x ? [a, b] : [b, a];
-    return routeElbow([run2.left.x, run2.left.y], [run2.right.x, run2.right.y], left, right, others);
-  };
-  const passes = (of, before) => {
-    const result2 = /* @__PURE__ */ new Map();
-    if (!flow) return result2;
-    for (const way of ["y", "x"]) {
-      const all = way === "y" ? boxes : boxes.map(turnedOver);
-      const levels = [];
-      const blocked = [];
-      connectors.forEach(({ from, to }, index) => {
-        if (from === to || !isStraightOver(of[index])) return;
-        if (horizontal(of[index].fromSide) !== (way === "y")) return;
-        const run2 = runOf(index, of[index]);
-        const others = all.filter((b) => b.id !== from && b.id !== to);
-        const room = wayAcross(run2, others);
-        if (!room) blocked.push({ index, run: run2, others });
-        const { left, right } = run2;
-        levels.push({ y: left.y, from: left.x, to: room?.[1] ?? left.x + ROOM });
-        levels.push({ y: right.y, from: room?.[0] ?? right.x - ROOM, to: right.x });
-      });
-      const length = ({ run: { left, right } }) => right.x - left.x + Math.abs(right.y - left.y);
-      for (const { index, run: run2, others } of blocked.sort((a, b) => length(a) - length(b))) {
-        const pass = passFor(run2, others, levels, before?.get(index)) ?? passAlong(wayRound(index, run2, way, others), others, levels);
-        if (!pass) continue;
-        result2.set(index, pass);
-        pass.heights.forEach((y, k) => {
-          levels.push({ y, from: pass.rooms[k][0], to: pass.rooms[k + 1][1] });
-        });
-      }
-    }
-    return result2;
-  };
-  const planned = passes(sides);
-  const goesAcross = (index, others) => wayAcross(
-    runOf(index, sides[index]),
-    horizontal(sides[index].fromSide) ? others : others.map(turnedOver)
-  ) !== null;
-  const isLoop2 = ({ from, to, fromTrack, toTrack }) => from === to && !(fromTrack && toTrack);
-  const onSide = /* @__PURE__ */ new Map();
-  const taken = /* @__PURE__ */ new Map();
-  const take = (id, side) => taken.set(id, [...taken.get(id) ?? [], side]);
-  connectors.forEach((c, index) => {
-    if (isLoop2(c)) return;
-    const from = byId.get(c.from);
-    const to = byId.get(c.to);
-    take(from.id, sides[index].fromSide);
-    take(to.id, sides[index].toSide);
-    const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
-    let starts = centre(to);
-    let ends = centre(from);
-    const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
-    const pass = planned.get(index);
-    if (pass) {
-      const { backwards } = runOf(index, sides[index]);
-      const [first, final] = [pass.heights[0], pass.heights[pass.heights.length - 1]];
-      const [off, back] = backwards ? [final, first] : [first, final];
-      [starts, ends] = [
-        { x: off, y: off },
-        { x: back, y: back }
-      ];
-    } else if (!flow || from === to || !isStraightOver(sides[index]) || !goesAcross(index, others)) {
-      const route = routeElbow(
-        startAnchor ? anchorPoint(from, startAnchor, 0) : sideMidpoint(from, fromSide),
-        endAnchor ? anchorPoint(to, endAnchor, 0) : sideMidpoint(to, toSide),
-        from,
-        to,
-        others
-      );
-      const approach = (points, side, fallback) => {
-        const [x0, y0] = points[0];
-        const turn = points.find(
-          ([x, y]) => horizontal(side) ? Math.abs(y - y0) > 0.5 : Math.abs(x - x0) > 0.5
-        );
-        return turn ? { x: turn[0], y: turn[1] } : fallback;
-      };
-      starts = approach(route, fromSide, starts);
-      ends = approach([...route].reverse(), toSide, ends);
-    }
-    for (const [shape2, side, end, toward, at] of [
-      [from, fromSide, "start", starts, startAnchor],
-      [to, toSide, "end", ends, endAnchor]
-    ]) {
-      if (at) continue;
-      const key = `${shape2.id}\0${side}`;
-      onSide.set(key, [...onSide.get(key) ?? [], { index, end, toward }]);
-    }
-  });
-  const anchorAt = (side, f2) => side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
-  const result = sides.map((s, index) => {
-    const { from, label } = connectors[index];
-    if (!isLoop2(connectors[index])) return { ...s };
-    const others = (side2) => (taken.get(from) ?? []).filter((t) => t === side2);
-    const side = LOOP_SIDES.reduce(
-      (best, x) => others(x).length < others(best).length ? x : best
-    );
-    take(from, side);
-    const { width: width2, height } = byId.get(from);
-    const [size, words] = horizontal(side) ? [height, 0] : [width2, label?.width ?? 0];
-    const half = Math.min(0.4, Math.max(LOOP, words) / 2 / Math.max(1, size));
-    return {
-      fromSide: side,
-      toSide: side,
-      startAnchor: anchorAt(side, 0.5 - half),
-      endAnchor: anchorAt(side, 0.5 + half),
-      loop: true
-    };
-  });
-  const placed2 = /* @__PURE__ */ new Map();
-  for (const [key, list] of onSide) {
-    const side = key.slice(key.indexOf("\0") + 1);
-    list.sort((p, q) => horizontal(side) ? p.toward.y - q.toward.y : p.toward.x - q.toward.x);
-    const box = byId.get(key.slice(0, key.indexOf("\0")));
-    const size = Math.max(1, horizontal(side) ? box.height : box.width);
-    const meet2 = size < SMALL && list.every((e) => e.end === list[0].end);
-    const apart2 = meet2 ? 0 : Math.min(SPREAD / size, (1 - 2 * CORNER) / Math.max(1, list.length - 1));
-    const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart2);
-    placed2.set(key, { list, at });
-    if (list.length < 2) continue;
-    list.forEach((entry, k) => {
-      if (entry.end === "start") result[entry.index].startAnchor = anchorAt(side, at[k]);
-      else result[entry.index].endAnchor = anchorAt(side, at[k]);
-    });
-  }
-  if (!flow) return result;
-  const settled = /* @__PURE__ */ new Set();
-  const slide = (index, end, to, move) => {
-    const id = end === "start" ? connectors[index].from : connectors[index].to;
-    const side = end === "start" ? result[index].fromSide : result[index].toSide;
-    const entry = placed2.get(`${id}\0${side}`);
-    const k = entry?.list.findIndex((e) => e.index === index && e.end === end) ?? -1;
-    if (!entry || k < 0 || settled.has(`${index} ${end}`)) return false;
-    const box = byId.get(id);
-    const [origin, size] = horizontal(side) ? [box.y, box.height] : [box.x, box.width];
-    const f2 = (to - origin) / size;
-    const room = BESIDE2 / size;
-    const from = k > 0 ? entry.at[k - 1] + room : CORNER;
-    const until = k < entry.at.length - 1 ? entry.at[k + 1] - room : 1 - CORNER;
-    if (f2 < from || f2 > until) return false;
-    if (!move) return true;
-    entry.at[k] = f2;
-    if (end === "start") result[index].startAnchor = anchorAt(side, f2);
-    else result[index].endAnchor = anchorAt(side, f2);
-    return true;
-  };
-  const isTracked = (index) => {
-    const { fromTrack, toTrack } = connectors[index];
-    return {
-      start: !!(fromTrack && sides[index].startAnchor),
-      end: !!(toTrack && sides[index].endAnchor)
-    };
-  };
-  const axisOf = (index) => horizontal(result[index].fromSide) ? "y" : "x";
-  connectors.forEach((c, index) => {
-    if (c.from === c.to || !isStraightOver(result[index])) return;
-    const axis = axisOf(index);
-    const [a, b] = [pointOf(index, "start", result[index]), pointOf(index, "end", result[index])];
-    const clear = !boxes.some(
-      (o) => o.id !== c.from && o.id !== c.to && crossesLine(o, a, b, axis)
-    );
-    if (!clear) return;
-    if (Math.abs(a[axis] - b[axis]) >= 0.5) {
-      const tracked = isTracked(index);
-      const middle = (a[axis] + b[axis]) / 2;
-      if (!tracked.end && slide(index, "end", a[axis], false)) slide(index, "end", a[axis], true);
-      else if (!tracked.start && slide(index, "start", b[axis], false))
-        slide(index, "start", b[axis], true);
-      else if (!tracked.start && !tracked.end && slide(index, "start", middle, false) && slide(index, "end", middle, false)) {
-        slide(index, "start", middle, true);
-        slide(index, "end", middle, true);
-      } else return;
-    }
-    settled.add(`${index} start`);
-    settled.add(`${index} end`);
-  });
-  connectors.forEach((c, index) => {
-    const r = result[index];
-    if (r.loop) return;
-    const [leaving, arriving] = openSides(byId.get(c.from), byId.get(c.to), boxes);
-    if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
-    if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
-  });
-  const joinedTo = /* @__PURE__ */ new Map();
-  for (const { from, to } of connectors) {
-    for (const id of /* @__PURE__ */ new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
-  }
-  const past = passes(result, planned);
-  for (const way of ["y", "x"]) {
-    const all = way === "y" ? boxes : boxes.map(turnedOver);
-    const mine = connectors.map((_, index) => index).filter(
-      (index) => connectors[index].from !== connectors[index].to && isStraightOver(result[index]) && axisOf(index) === way
-    );
-    const parts = mine.flatMap((index) => {
-      const run2 = runOf(index, result[index]);
-      const { from, to, label } = connectors[index];
-      const byEnd = joinedTo.get(from) - joinedTo.get(to);
-      const on = byEnd > 0 === run2.backwards ? "left" : "right";
-      const needs = (way === "y" ? label?.width : label?.height) ?? 0;
-      const labelled = (side) => label && byEnd !== 0 && on === side ? { label: { on, needs } } : {};
-      const { left, right } = run2;
-      const pass = past.get(index);
-      if (!pass) return [{ index, run: { left, right, ...labelled(on) } }];
-      const heights = [left.y, ...pass.heights, right.y];
-      return pass.rooms.map(([start, end], k) => {
-        const [isFirst, isLast] = [k === 0, k === pass.rooms.length - 1];
-        return {
-          index,
-          run: {
-            left: isFirst ? left : { x: start - EDGE, y: heights[k] },
-            right: isLast ? right : { x: end + EDGE, y: heights[k + 1] },
-            ...isFirst ? labelled("left") : isLast ? labelled("right") : {}
-          }
-        };
-      });
-    });
-    const turns = lanesFor(
-      parts.map((p) => p.run),
-      (k) => {
-        const { from, to } = connectors[parts[k].index];
-        return all.filter((b) => b.id !== from && b.id !== to);
-      }
-    );
-    for (const index of mine) {
-      const at = parts.flatMap((p, k) => p.index === index ? [turns[k]] : []);
-      const { left, right, backwards } = runOf(index, result[index]);
-      const along = (x) => {
-        const f2 = (x - left.x) / (right.x - left.x);
-        return Math.round((backwards ? 1 - f2 : f2) * 1e3) / 1e3;
-      };
-      const pass = past.get(index);
-      if (!pass) {
-        if (at[0] !== null) result[index].turns = [along(at[0])];
-        continue;
-      }
-      const turnsAt = pass.rooms.map(([start], k) => along(at[k] ?? start));
-      const asides = pass.heights.map((y) => Math.round(y - (left.y + right.y) / 2));
-      const inTurn = turnsAt.flatMap((t, k) => k < asides.length ? [t, asides[k]] : [t]);
-      result[index].turns = backwards ? inTurn.reverse() : inTurn;
-    }
-  }
-  return result;
-}
-function crossesLine(b, p, q, level) {
-  const [low, high] = [Math.min(p[level], q[level]) - 6, Math.max(p[level], q[level]) + 6];
-  const along = level === "y" ? "x" : "y";
-  const [from, to] = [Math.min(p[along], q[along]), Math.max(p[along], q[along])];
-  const size = { x: b.width, y: b.height };
-  return b[level] < high && b[level] + size[level] > low && b[along] < to && b[along] + size[along] > from;
-}
-
 // ../export/src/iconData.ts
 var ICONS = {
   server: {
@@ -9222,13 +8881,137 @@ function stencilById(id) {
   if (typeof id !== "string") return null;
   return BY_ID.get(id) ?? (id.startsWith(OUTLINE) ? ownOutline(id) : null);
 }
+function pathPolygons(d, stepsPerArc = 10) {
+  const t = d.trim().split(/\s+/);
+  const out = [];
+  let poly2 = [];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < t.length; ) {
+    const cmd = t[i++];
+    if (cmd === "M") {
+      if (poly2.length > 1) out.push(poly2);
+      x = Number(t[i++]);
+      y = Number(t[i++]);
+      poly2 = [[x, y]];
+    } else if (cmd === "L") {
+      x = Number(t[i++]);
+      y = Number(t[i++]);
+      poly2.push([x, y]);
+    } else if (cmd === "A") {
+      const rx = Math.abs(Number(t[i++]));
+      const ry = Math.abs(Number(t[i++]));
+      i++;
+      const large = t[i++] === "1";
+      const sweep = t[i++] === "1";
+      const x2 = Number(t[i++]);
+      const y2 = Number(t[i++]);
+      poly2.push(...arcPoints(x, y, rx, ry, large, sweep, x2, y2, stepsPerArc));
+      x = x2;
+      y = y2;
+    } else if (cmd === "Z") {
+      continue;
+    } else {
+      throw new Error(`Unexpected path command "${cmd}"`);
+    }
+  }
+  if (poly2.length > 1) out.push(poly2);
+  return out;
+}
+function arcPoints(x1, y1, rx, ry, large, sweep, x2, y2, steps) {
+  if (rx === 0 || ry === 0 || x1 === x2 && y1 === y2) return [[x2, y2]];
+  const dx = (x1 - x2) / 2;
+  const dy = (y1 - y2) / 2;
+  const lambda = dx * dx / (rx * rx) + dy * dy / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx;
+  const den = rx * rx * dy * dy + ry * ry * dx * dx;
+  const coef = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+  const cxp = coef * rx * dy / ry;
+  const cyp = -coef * ry * dx / rx;
+  const cx = cxp + (x1 + x2) / 2;
+  const cy = cyp + (y1 + y2) / 2;
+  const angle = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const start = angle(1, 0, (dx - cxp) / rx, (dy - cyp) / ry);
+  let delta = angle((dx - cxp) / rx, (dy - cyp) / ry, (-dx - cxp) / rx, (-dy - cyp) / ry);
+  if (!sweep && delta > 0) delta -= 2 * Math.PI;
+  if (sweep && delta < 0) delta += 2 * Math.PI;
+  const n = Math.max(2, Math.ceil(steps * Math.abs(delta) / Math.PI));
+  const pts = [];
+  for (let k = 1; k <= n; k++) {
+    const a = start + delta * k / n;
+    pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+  }
+  pts[pts.length - 1] = [x2, y2];
+  return pts;
+}
+var silhouettes = /* @__PURE__ */ new Map();
+function stencilOutline(id, w, h) {
+  const def = stencilById(id);
+  if (!def || !(w > 0) || !(h > 0)) return null;
+  const key = `${def.id}:${w}:${h}`;
+  let polys = silhouettes.get(key);
+  if (!polys) {
+    polys = pathPolygons(def.outline?.(w, h) ?? def.paths(w, h).body);
+    if (silhouettes.size > 500) silhouettes.clear();
+    silhouettes.set(key, polys);
+  }
+  return polys;
+}
+function outlineExit(polys, cx, cy, tx, ty) {
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (dx === 0 && dy === 0) return null;
+  let best = -1;
+  for (const poly2 of polys) {
+    for (let i = 0; i < poly2.length; i++) {
+      const [ax, ay] = poly2[i];
+      const [bx, by] = poly2[(i + 1) % poly2.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - cx) * ey - (ay - cy) * ex) / den;
+      const u = ((ax - cx) * dy - (ay - cy) * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1 && t > best) best = t;
+    }
+  }
+  return best > 0 ? [cx + dx * best, cy + dy * best] : null;
+}
+function pointInOutline(polys, x, y, tolerance = 0) {
+  for (const poly2 of polys) {
+    let inside = false;
+    for (let i = 0, j = poly2.length - 1; i < poly2.length; j = i++) {
+      const [xi, yi] = poly2[i];
+      const [xj, yj] = poly2[j];
+      if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  if (tolerance <= 0) return false;
+  for (const poly2 of polys) {
+    for (let i = 0; i < poly2.length; i++) {
+      const [ax, ay] = poly2[i];
+      const [bx, by] = poly2[(i + 1) % poly2.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const len2 = ex * ex + ey * ey || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / len2));
+      if (Math.hypot(x - (ax + u * ex), y - (ay + u * ey)) <= tolerance) return true;
+    }
+  }
+  return false;
+}
 function stencilInsets(id, w, h) {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS2;
 }
 
 // ../export/src/portalCard.ts
 var SHEET = 5;
-var CORNER2 = 12;
+var CORNER = 12;
 var LINE = 18;
 var FONT2 = 12;
 function portalCard(el, repository = false) {
@@ -9238,7 +9021,7 @@ function portalCard(el, repository = false) {
   const badge = bar === null;
   const stacked = !badge && el.height >= bar + SHEET && w >= 48;
   const h = stacked ? el.height - SHEET : el.height;
-  const corner = clamp(Math.min(w, h) / 2, 0, CORNER2);
+  const corner = clamp(Math.min(w, h) / 2, 0, CORNER);
   const tile = portalTile(el);
   const at = { x: w - pad - icon / 2, y: (bar ?? h) / 2 };
   const c = 4;
@@ -9583,6 +9366,496 @@ var CATALOG = Object.keys(ROWS).flatMap(
   })
 );
 
+// ../export/src/shapeOutline.ts
+var ELLIPSE_STEPS = 96;
+function cornerArc(cx, cy, r, from) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const t = from + i / 6 * (Math.PI / 2);
+    return [cx + r * Math.cos(t), cy + r * Math.sin(t)];
+  });
+}
+function drawnOutline(el) {
+  const { width: w, height: h } = el;
+  if (!(w > 0) || !(h > 0)) return null;
+  switch (el.type) {
+    case "rectangle":
+      return stencilOutline(el.stencil, w, h);
+    case "triangle":
+      return [
+        [
+          [w / 2, 0],
+          [w, h],
+          [0, h]
+        ]
+      ];
+    case "cylinder":
+      return pathPolygons(cylinderPaths(w, h).body);
+    case "queue":
+      return pathPolygons(queuePaths(w, h).body);
+    default:
+      return null;
+  }
+}
+function isBoxShaped(el) {
+  return el.type !== "ellipse" && el.type !== "diamond" && !drawnOutline(el);
+}
+function outlineOf(el) {
+  const { x, y, width: w, height: h } = el;
+  const drawn = drawnOutline(el);
+  if (drawn) return drawn.map((poly2) => poly2.map(([px, py]) => [x + px, y + py]));
+  if (el.type === "ellipse") {
+    return [
+      Array.from({ length: ELLIPSE_STEPS }, (_, i) => {
+        const t = i / ELLIPSE_STEPS * Math.PI * 2;
+        return [x + w / 2 * (1 + Math.cos(t)), y + h / 2 * (1 + Math.sin(t))];
+      })
+    ];
+  }
+  if (el.type === "diamond") {
+    return [
+      [
+        [x + w / 2, y],
+        [x + w, y + h / 2],
+        [x + w / 2, y + h],
+        [x, y + h / 2]
+      ]
+    ];
+  }
+  const rounded = el.type === "rectangle" ? el.roundness ?? 0 : 0;
+  const r = Math.min(rounded, w / 2, h / 2);
+  if (r > 0) {
+    return [
+      [
+        ...cornerArc(x + r, y + r, r, Math.PI),
+        ...cornerArc(x + w - r, y + r, r, -Math.PI / 2),
+        ...cornerArc(x + w - r, y + h - r, r, 0),
+        ...cornerArc(x + r, y + h - r, r, Math.PI / 2)
+      ]
+    ];
+  }
+  return [
+    [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h]
+    ]
+  ];
+}
+function drawnExit(element, toX, toY, gap) {
+  const polys = drawnOutline(element);
+  if (!polys) return null;
+  const { x, y, width: width2, height } = element;
+  const hit = outlineExit(polys, width2 / 2, height / 2, toX - x, toY - y);
+  if (!hit) return null;
+  const dx = toX - (x + width2 / 2);
+  const dy = toY - (y + height / 2);
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: x + hit[0] + dx / len * gap, y: y + hit[1] + dy / len * gap };
+}
+function nearestOnOutline(polys, x, y) {
+  let best = null;
+  for (const poly2 of polys) {
+    for (let i = 0; i < poly2.length; i++) {
+      const [ax, ay] = poly2[i];
+      const [bx, by] = poly2[(i + 1) % poly2.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const len2 = ex * ex + ey * ey;
+      const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / len2)) : 0;
+      const px = ax + ex * t;
+      const py = ay + ey * t;
+      const distance = Math.hypot(x - px, y - py);
+      if (!best || distance < best.distance) best = { x: px, y: py, distance };
+    }
+  }
+  return best;
+}
+var DOTS = [
+  [0.5, 0],
+  [1, 0.5],
+  [0.5, 1],
+  [0, 0.5]
+];
+function isDotAnchor(anchor) {
+  return DOTS.some(([x, y]) => x === anchor[0] && y === anchor[1]);
+}
+var SAME = 1e-6;
+function anchorOnOutline(element, anchor, gap) {
+  const [bx, by] = anchorPoint(element, anchor, 0);
+  const at = ([x, y]) => ({ x, y });
+  if (isDotAnchor(anchor)) {
+    return drawnExit(element, bx, by, gap) ?? at(anchorPoint(element, anchor, gap));
+  }
+  const polys = outlineOf(element);
+  const near = nearestOnOutline(polys, bx, by);
+  if (!near) return at(anchorPoint(element, anchor, gap));
+  const [nx, ny] = OUTWARD[anchorSide(anchor)];
+  const along = nx ? anchor[0] : anchor[1];
+  const aside = Math.abs(nx ? near.y - by : near.x - bx) > SAME;
+  if (aside && (along === 0 || along === 1)) {
+    const [x, y] = nx ? [element.x + element.width / 2, by] : [bx, element.y + element.height / 2];
+    const far = element.width + element.height;
+    const hit = pointInOutline(polys, x, y) && outlineExit(polys, x, y, x + nx * far, y + ny * far);
+    if (hit) return nx ? { x: hit[0] + nx * gap, y: by } : { x: bx, y: hit[1] + ny * gap };
+  }
+  return { x: near.x + nx * gap, y: near.y + ny * gap };
+}
+
+// ../export/src/rightAngle.ts
+function trackEnd(box, track, facing, other) {
+  if (!track || !box.table) return { side: facing };
+  const before = track.axis === "row" ? other.x + other.width / 2 < box.x + box.width / 2 : other.y + other.height / 2 < box.y + box.height / 2;
+  const [low, high] = track.axis === "row" ? ["left", "right"] : ["top", "bottom"];
+  const side = isSideOf(track, facing) ? facing : before ? low : high;
+  const anchor = trackAnchor(box.table, track, side);
+  return anchor ? { side, anchor } : { side: facing };
+}
+var OPPOSITE2 = {
+  left: "right",
+  right: "left",
+  top: "bottom",
+  bottom: "top"
+};
+var ROOM = 40;
+var EDGE = 10;
+var LOOP_SIDES = ["bottom", "top", "right", "left"];
+var LOOP = 70;
+var SPREAD = 30;
+var SMALL = 40;
+var CORNER2 = 0.12;
+var BESIDE2 = 18;
+function rightAngleEnds(boxes, connectors, flow) {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const across = flow !== "TB" && flow !== "BT";
+  const freeSide = (id, axis) => {
+    const table = centre(byId.get(id));
+    let after = 0;
+    for (const { from, to } of connectors) {
+      if (from === to || from !== id && to !== id) continue;
+      const other = centre(byId.get(from === id ? to : from));
+      after += Math.sign(axis === "row" ? other.x - table.x : other.y - table.y);
+    }
+    if (axis === "row") return after > 0 ? "left" : "right";
+    return after > 0 ? "top" : "bottom";
+  };
+  const alongFlow = (a, b) => {
+    if (!flow) return null;
+    const [after, before] = across ? [b.x - (a.x + a.width), a.x - (b.x + b.width)] : [b.y - (a.y + a.height), a.y - (b.y + b.height)];
+    if (after >= ROOM) return across ? ["right", "left"] : ["bottom", "top"];
+    if (before >= ROOM) return across ? ["left", "right"] : ["top", "bottom"];
+    return null;
+  };
+  const sides = connectors.map((c) => {
+    const from = byId.get(c.from);
+    const to = byId.get(c.to);
+    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, boxes);
+    let start = trackEnd(from, c.fromTrack, leaving, to);
+    let end = trackEnd(to, c.toTrack, arriving, from);
+    const axis = c.fromTrack?.axis;
+    if (axis && c.toTrack?.axis === axis && start.anchor && end.anchor) {
+      const side = from === to ? freeSide(c.from, axis) : sideOfBoth(from, to, axis);
+      if (side) {
+        start = trackEnd(from, c.fromTrack, side, to);
+        end = trackEnd(to, c.toTrack, side, from);
+      }
+    }
+    return {
+      fromSide: start.side,
+      toSide: end.side,
+      ...start.anchor && { startAnchor: start.anchor },
+      ...end.anchor && { endAnchor: end.anchor }
+    };
+  });
+  const anchorAt = (side, f2) => side === "top" ? [f2, 0] : side === "bottom" ? [f2, 1] : side === "left" ? [0, f2] : [1, f2];
+  const drawnIn = ({ shape: shape2, x, y, width: width2, height }) => shape2 && { ...shape2, x, y, width: width2, height };
+  const cornerOf = (box, side) => {
+    const shape2 = drawnIn(box);
+    if (!shape2 || isBoxShaped(shape2)) return CORNER2;
+    const isThere = (f2) => {
+      const { x, y } = anchorOnOutline(shape2, anchorAt(side, f2), 0);
+      return getConnectionSide(x, y, box.x, box.y, box.width, box.height) === side;
+    };
+    return [CORNER2, 0.16, 0.2, 0.24].find((f2) => isThere(f2) && isThere(1 - f2)) ?? 0.28;
+  };
+  const pointOf = (index, end, result2) => {
+    const box = byId.get(end === "start" ? connectors[index].from : connectors[index].to);
+    const anchor = end === "start" ? result2.startAnchor : result2.endAnchor;
+    const side = end === "start" ? result2.fromSide : result2.toSide;
+    const shape2 = drawnIn(box);
+    if (shape2) return anchorOnOutline(shape2, anchor ?? anchorAt(side, 0.5), 0);
+    const [x, y] = anchor ? anchorPoint(box, anchor, 0) : sideMidpoint(box, side);
+    return { x, y };
+  };
+  const isStraightOver = (r) => OPPOSITE2[r.fromSide] === r.toSide;
+  const horizontal = (side) => side === "left" || side === "right";
+  const runOf = (index, result2) => {
+    const turned = (p) => horizontal(result2.fromSide) ? p : { x: p.y, y: p.x };
+    const a = turned(pointOf(index, "start", result2));
+    const b = turned(pointOf(index, "end", result2));
+    return a.x <= b.x ? { left: a, right: b, backwards: false } : { left: b, right: a, backwards: true };
+  };
+  const turnedOver = (b) => ({
+    ...b,
+    x: b.y,
+    y: b.x,
+    width: b.height,
+    height: b.width
+  });
+  const wayRound = (index, run2, way, others) => {
+    const { from, to } = connectors[index];
+    const [a, b] = [byId.get(from), byId.get(to)].map((x) => way === "y" ? x : turnedOver(x));
+    const [left, right] = a.x <= b.x ? [a, b] : [b, a];
+    return routeElbow([run2.left.x, run2.left.y], [run2.right.x, run2.right.y], left, right, others);
+  };
+  const passes = (of, before) => {
+    const result2 = /* @__PURE__ */ new Map();
+    if (!flow) return result2;
+    for (const way of ["y", "x"]) {
+      const all = way === "y" ? boxes : boxes.map(turnedOver);
+      const levels = [];
+      const blocked = [];
+      connectors.forEach(({ from, to }, index) => {
+        if (from === to || !isStraightOver(of[index])) return;
+        if (horizontal(of[index].fromSide) !== (way === "y")) return;
+        const run2 = runOf(index, of[index]);
+        const others = all.filter((b) => b.id !== from && b.id !== to);
+        const room = wayAcross(run2, others);
+        if (!room) blocked.push({ index, run: run2, others });
+        const { left, right } = run2;
+        levels.push({ y: left.y, from: left.x, to: room?.[1] ?? left.x + ROOM });
+        levels.push({ y: right.y, from: room?.[0] ?? right.x - ROOM, to: right.x });
+      });
+      const length = ({ run: { left, right } }) => right.x - left.x + Math.abs(right.y - left.y);
+      for (const { index, run: run2, others } of blocked.sort((a, b) => length(a) - length(b))) {
+        const pass = passFor(run2, others, levels, before?.get(index)) ?? passAlong(wayRound(index, run2, way, others), others, levels);
+        if (!pass) continue;
+        result2.set(index, pass);
+        pass.heights.forEach((y, k) => {
+          levels.push({ y, from: pass.rooms[k][0], to: pass.rooms[k + 1][1] });
+        });
+      }
+    }
+    return result2;
+  };
+  const planned = passes(sides);
+  const goesAcross = (index, others) => wayAcross(
+    runOf(index, sides[index]),
+    horizontal(sides[index].fromSide) ? others : others.map(turnedOver)
+  ) !== null;
+  const isLoop2 = ({ from, to, fromTrack, toTrack }) => from === to && !(fromTrack && toTrack);
+  const onSide = /* @__PURE__ */ new Map();
+  const taken = /* @__PURE__ */ new Map();
+  const take = (id, side) => taken.set(id, [...taken.get(id) ?? [], side]);
+  connectors.forEach((c, index) => {
+    if (isLoop2(c)) return;
+    const from = byId.get(c.from);
+    const to = byId.get(c.to);
+    take(from.id, sides[index].fromSide);
+    take(to.id, sides[index].toSide);
+    const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
+    let starts = centre(to);
+    let ends = centre(from);
+    const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
+    const pass = planned.get(index);
+    if (pass) {
+      const { backwards } = runOf(index, sides[index]);
+      const [first, final] = [pass.heights[0], pass.heights[pass.heights.length - 1]];
+      const [off, back] = backwards ? [final, first] : [first, final];
+      [starts, ends] = [
+        { x: off, y: off },
+        { x: back, y: back }
+      ];
+    } else if (!flow || from === to || !isStraightOver(sides[index]) || !goesAcross(index, others)) {
+      const route = routeElbow(
+        startAnchor ? anchorPoint(from, startAnchor, 0) : sideMidpoint(from, fromSide),
+        endAnchor ? anchorPoint(to, endAnchor, 0) : sideMidpoint(to, toSide),
+        from,
+        to,
+        others
+      );
+      const approach = (points, side, fallback) => {
+        const [x0, y0] = points[0];
+        const turn = points.find(
+          ([x, y]) => horizontal(side) ? Math.abs(y - y0) > 0.5 : Math.abs(x - x0) > 0.5
+        );
+        return turn ? { x: turn[0], y: turn[1] } : fallback;
+      };
+      starts = approach(route, fromSide, starts);
+      ends = approach([...route].reverse(), toSide, ends);
+    }
+    for (const [shape2, side, end, toward, at] of [
+      [from, fromSide, "start", starts, startAnchor],
+      [to, toSide, "end", ends, endAnchor]
+    ]) {
+      if (at) continue;
+      const key = `${shape2.id}\0${side}`;
+      onSide.set(key, [...onSide.get(key) ?? [], { index, end, toward }]);
+    }
+  });
+  const result = sides.map((s, index) => {
+    const { from, label } = connectors[index];
+    if (!isLoop2(connectors[index])) return { ...s };
+    const others = (side2) => (taken.get(from) ?? []).filter((t) => t === side2);
+    const side = LOOP_SIDES.reduce(
+      (best, x) => others(x).length < others(best).length ? x : best
+    );
+    take(from, side);
+    const { width: width2, height } = byId.get(from);
+    const [size, words] = horizontal(side) ? [height, 0] : [width2, label?.width ?? 0];
+    const half = Math.min(0.4, Math.max(LOOP, words) / 2 / Math.max(1, size));
+    return {
+      fromSide: side,
+      toSide: side,
+      startAnchor: anchorAt(side, 0.5 - half),
+      endAnchor: anchorAt(side, 0.5 + half),
+      loop: true
+    };
+  });
+  const placed2 = /* @__PURE__ */ new Map();
+  for (const [key, list] of onSide) {
+    const side = key.slice(key.indexOf("\0") + 1);
+    list.sort((p, q) => horizontal(side) ? p.toward.y - q.toward.y : p.toward.x - q.toward.x);
+    const box = byId.get(key.slice(0, key.indexOf("\0")));
+    const size = Math.max(1, horizontal(side) ? box.height : box.width);
+    const meet2 = size < SMALL && list.every((e) => e.end === list[0].end);
+    const apart2 = meet2 ? 0 : Math.min(SPREAD / size, (1 - 2 * cornerOf(box, side)) / Math.max(1, list.length - 1));
+    const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart2);
+    placed2.set(key, { list, at });
+    if (list.length < 2) continue;
+    list.forEach((entry, k) => {
+      if (entry.end === "start") result[entry.index].startAnchor = anchorAt(side, at[k]);
+      else result[entry.index].endAnchor = anchorAt(side, at[k]);
+    });
+  }
+  if (!flow) return result;
+  const settled = /* @__PURE__ */ new Set();
+  const slide = (index, end, to, move) => {
+    const id = end === "start" ? connectors[index].from : connectors[index].to;
+    const side = end === "start" ? result[index].fromSide : result[index].toSide;
+    const entry = placed2.get(`${id}\0${side}`);
+    const k = entry?.list.findIndex((e) => e.index === index && e.end === end) ?? -1;
+    if (!entry || k < 0 || settled.has(`${index} ${end}`)) return false;
+    const box = byId.get(id);
+    const [origin, size] = horizontal(side) ? [box.y, box.height] : [box.x, box.width];
+    const f2 = (to - origin) / size;
+    const room = BESIDE2 / size;
+    const corner = cornerOf(box, side);
+    const from = k > 0 ? entry.at[k - 1] + room : corner;
+    const until = k < entry.at.length - 1 ? entry.at[k + 1] - room : 1 - corner;
+    if (f2 < from || f2 > until) return false;
+    if (!move) return true;
+    entry.at[k] = f2;
+    if (end === "start") result[index].startAnchor = anchorAt(side, f2);
+    else result[index].endAnchor = anchorAt(side, f2);
+    return true;
+  };
+  const isTracked = (index) => {
+    const { fromTrack, toTrack } = connectors[index];
+    return {
+      start: !!(fromTrack && sides[index].startAnchor),
+      end: !!(toTrack && sides[index].endAnchor)
+    };
+  };
+  const axisOf = (index) => horizontal(result[index].fromSide) ? "y" : "x";
+  connectors.forEach((c, index) => {
+    if (c.from === c.to || !isStraightOver(result[index])) return;
+    const axis = axisOf(index);
+    const [a, b] = [pointOf(index, "start", result[index]), pointOf(index, "end", result[index])];
+    const clear = !boxes.some(
+      (o) => o.id !== c.from && o.id !== c.to && crossesLine(o, a, b, axis)
+    );
+    if (!clear) return;
+    if (Math.abs(a[axis] - b[axis]) >= 0.5) {
+      const tracked = isTracked(index);
+      const middle = (a[axis] + b[axis]) / 2;
+      if (!tracked.end && slide(index, "end", a[axis], false)) slide(index, "end", a[axis], true);
+      else if (!tracked.start && slide(index, "start", b[axis], false))
+        slide(index, "start", b[axis], true);
+      else if (!tracked.start && !tracked.end && slide(index, "start", middle, false) && slide(index, "end", middle, false)) {
+        slide(index, "start", middle, true);
+        slide(index, "end", middle, true);
+      } else return;
+    }
+    settled.add(`${index} start`);
+    settled.add(`${index} end`);
+  });
+  connectors.forEach((c, index) => {
+    const r = result[index];
+    if (r.loop) return;
+    const [leaving, arriving] = openSides(byId.get(c.from), byId.get(c.to), boxes);
+    if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
+    if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
+  });
+  const joinedTo = /* @__PURE__ */ new Map();
+  for (const { from, to } of connectors) {
+    for (const id of /* @__PURE__ */ new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
+  }
+  const past = passes(result, planned);
+  for (const way of ["y", "x"]) {
+    const all = way === "y" ? boxes : boxes.map(turnedOver);
+    const mine = connectors.map((_, index) => index).filter(
+      (index) => connectors[index].from !== connectors[index].to && isStraightOver(result[index]) && axisOf(index) === way
+    );
+    const parts = mine.flatMap((index) => {
+      const run2 = runOf(index, result[index]);
+      const { from, to, label } = connectors[index];
+      const byEnd = joinedTo.get(from) - joinedTo.get(to);
+      const on = byEnd > 0 === run2.backwards ? "left" : "right";
+      const needs = (way === "y" ? label?.width : label?.height) ?? 0;
+      const labelled = (side) => label && byEnd !== 0 && on === side ? { label: { on, needs } } : {};
+      const { left, right } = run2;
+      const pass = past.get(index);
+      if (!pass) return [{ index, run: { left, right, ...labelled(on) } }];
+      const heights = [left.y, ...pass.heights, right.y];
+      return pass.rooms.map(([start, end], k) => {
+        const [isFirst, isLast] = [k === 0, k === pass.rooms.length - 1];
+        return {
+          index,
+          run: {
+            left: isFirst ? left : { x: start - EDGE, y: heights[k] },
+            right: isLast ? right : { x: end + EDGE, y: heights[k + 1] },
+            ...isFirst ? labelled("left") : isLast ? labelled("right") : {}
+          }
+        };
+      });
+    });
+    const turns = lanesFor(
+      parts.map((p) => p.run),
+      (k) => {
+        const { from, to } = connectors[parts[k].index];
+        return all.filter((b) => b.id !== from && b.id !== to);
+      }
+    );
+    for (const index of mine) {
+      const at = parts.flatMap((p, k) => p.index === index ? [turns[k]] : []);
+      const { left, right, backwards } = runOf(index, result[index]);
+      const along = (x) => {
+        const f2 = (x - left.x) / (right.x - left.x);
+        return Math.round((backwards ? 1 - f2 : f2) * 1e3) / 1e3;
+      };
+      const pass = past.get(index);
+      if (!pass) {
+        if (at[0] !== null) result[index].turns = [along(at[0])];
+        continue;
+      }
+      const turnsAt = pass.rooms.map(([start], k) => along(at[k] ?? start));
+      const asides = pass.heights.map((y) => Math.round(y - (left.y + right.y) / 2));
+      const inTurn = turnsAt.flatMap((t, k) => k < asides.length ? [t, asides[k]] : [t]);
+      result[index].turns = backwards ? inTurn.reverse() : inTurn;
+    }
+  }
+  return result;
+}
+function crossesLine(b, p, q, level) {
+  const [low, high] = [Math.min(p[level], q[level]) - 6, Math.max(p[level], q[level]) + 6];
+  const along = level === "y" ? "x" : "y";
+  const [from, to] = [Math.min(p[along], q[along]), Math.max(p[along], q[along])];
+  const size = { x: b.width, y: b.height };
+  return b[level] < high && b[level] + size[level] > low && b[along] < to && b[along] + size[along] > from;
+}
+
 // ../export/src/layoutScene.ts
 var dagre = dagreNs.default ?? dagreNs;
 var NODE_TYPES = /* @__PURE__ */ new Set([
@@ -9807,7 +10080,7 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     if (label) Object.assign(label, labelBox(n, label.text));
   }
   const ends = rightAngleEnds(
-    nodes.map((n) => isTable(n) ? { ...boxOf2(n), table: n } : n),
+    nodes.map((n) => ({ ...boxOf2(n), ...isTable(n) ? { table: n } : { shape: n } })),
     arrows.map((a, i) => ({
       from: a.startBinding.elementId,
       to: a.endBinding.elementId,
@@ -9821,8 +10094,12 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     const from = byId.get(a.startBinding.elementId);
     const to = byId.get(a.endBinding.elementId);
     const { fromSide, toSide, startAnchor, endAnchor, turns, loop } = ends[i];
-    const start = startAnchor ? anchorPoint(from, startAnchor, END_GAP) : sideMidpoint(from, fromSide, END_GAP);
-    const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
+    const at = (shape2, anchor) => {
+      const { x, y } = anchorOnOutline(shape2, anchor, END_GAP);
+      return [x, y];
+    };
+    const start = at(from, startAnchor ?? SIDE_DOT[fromSide]);
+    const end = at(to, endAnchor ?? SIDE_DOT[toSide]);
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding.track);
     a.endBinding = bindingAt(to.id, endAnchor, a.endBinding.track);
     if (loop) for (const end2 of [a.startBinding, a.endBinding]) end2.fixed = true;
@@ -9855,6 +10132,12 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
 }
 var isLoop = ({ startBinding: a, endBinding: b }) => !!a && a.elementId === b?.elementId && !(a.track && b.track);
 var betweenRows = ({ startBinding: a, endBinding: b }) => !!a?.track && !!b?.track && a.track.axis === b.track.axis && a.track.id !== b.track.id;
+var SIDE_DOT = {
+  top: [0.5, 0],
+  right: [1, 0.5],
+  bottom: [0.5, 1],
+  left: [0, 0.5]
+};
 var boxOf2 = ({ id, x, y, width: width2, height }) => ({ id, x, y, width: width2, height });
 function cellsOf(nodes) {
   const tables = nodes.filter((n) => isTable(n));

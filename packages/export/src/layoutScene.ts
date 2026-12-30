@@ -10,7 +10,6 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
-  anchorPoint,
   CELL_ROOM,
   cellBox,
   cellKey,
@@ -23,17 +22,18 @@ import {
   PORTAL_TITLE,
   routeElbow,
   shapesInCells,
-  sideMidpoint,
   tableLayout,
   tableOfEach,
   withCellSize,
   writtenCells,
   type CellRef,
   type CellShape,
+  type ConnectionSide,
 } from '@mavisdraw/math';
 import { settle, type SettleEdge } from './settle.js';
 import { rightAngleEnds } from './rightAngle.js';
 import {
+  anchorOnOutline,
   LABEL_PADDING,
   iconRoom,
   labelInsets,
@@ -376,7 +376,7 @@ function layoutLevel(
   // facing back, around the shapes in the way. Shapes in line get a straight
   // one (the route is a single leg).
   const ends = rightAngleEnds(
-    nodes.map((n) => (isTable(n) ? { ...boxOf(n), table: n } : n)),
+    nodes.map((n) => ({ ...boxOf(n), ...(isTable(n) ? { table: n } : { shape: n }) })),
     arrows.map((a, i) => ({
       from: a.startBinding!.elementId,
       to: a.endBinding!.elementId,
@@ -390,10 +390,12 @@ function layoutLevel(
     const from = byId.get(a.startBinding!.elementId)!;
     const to = byId.get(a.endBinding!.elementId)!;
     const { fromSide, toSide, startAnchor, endAnchor, turns, loop } = ends[i];
-    const start = startAnchor
-      ? anchorPoint(from, startAnchor, END_GAP)
-      : sideMidpoint(from, fromSide, END_GAP);
-    const end = endAnchor ? anchorPoint(to, endAnchor, END_GAP) : sideMidpoint(to, toSide, END_GAP);
+    const at = (shape: MavisElement, anchor: [number, number]): [number, number] => {
+      const { x, y } = anchorOnOutline(shape, anchor, END_GAP);
+      return [x, y];
+    };
+    const start = at(from, startAnchor ?? SIDE_DOT[fromSide]);
+    const end = at(to, endAnchor ?? SIDE_DOT[toSide]);
     // Pinned where they're spread, so the editor keeps them apart; a spot
     // picked for where the shapes were goes (but not a table's row)
     a.startBinding = bindingAt(from.id, startAnchor, a.startBinding!.track);
@@ -437,6 +439,14 @@ const isLoop = ({ startBinding: a, endBinding: b }: LinearElement) =>
 /** Whether a connector joins two different rows (or columns). */
 const betweenRows = ({ startBinding: a, endBinding: b }: LinearElement) =>
   !!a?.track && !!b?.track && a.track.axis === b.track.axis && a.track.id !== b.track.id;
+
+/** The middle of each side, as a fixed attachment. */
+const SIDE_DOT: Record<ConnectionSide, [number, number]> = {
+  top: [0.5, 0],
+  right: [1, 0.5],
+  bottom: [0.5, 1],
+  left: [0, 0.5],
+};
 
 const boxOf = ({ id, x, y, width, height }: MavisElement) => ({ id, x, y, width, height });
 
