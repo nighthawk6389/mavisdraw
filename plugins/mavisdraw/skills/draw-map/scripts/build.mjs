@@ -8492,6 +8492,7 @@ var NODE_TYPES = /* @__PURE__ */ new Set([
   "table"
 ]);
 var MAX_NODE_WIDTH = 240;
+var MAX_WORD_WIDTH = 360;
 var END_GAP = 4;
 function estimateTextWidth(text, fontSize) {
   return Math.max(...text.split("\n").map((l) => l.length)) * fontSize * 0.56;
@@ -8559,7 +8560,9 @@ function sizeFor(el, label) {
   const stencil = stencilById(stencilOf(el));
   const base = stencil?.size ?? (el.type === "portal" ? { width: 200, height: 90 } : el.type === "cylinder" ? { width: 160, height: 110 } : labelShare(el.type) < 1 ? { width: 180, height: 100 } : { width: 180, height: 80 });
   if (!label || stencil) {
-    return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
+    const width2 = label ? wideEnough(el, base, label) : base.width;
+    const size = { width: width2, height: base.height };
+    return { width: width2, height: Math.max(base.height, heightFor(el, size, label)) };
   }
   const k = labelShare(el.type);
   let wanted;
@@ -8577,6 +8580,16 @@ function sizeFor(el, label) {
     width,
     height: Math.max(base.height, heightFor(el, { width, height: base.height }, label))
   };
+}
+function wideEnough(el, base, label) {
+  const longest = estimateTextWidth(label.replace(/\s+/g, "\n"), 16);
+  let width = base.width;
+  for (let i = 0; i < 4 && width < MAX_WORD_WIDTH; i++) {
+    const room = labelBox({ ...el, ...base, width }, label).width;
+    if (room >= longest) break;
+    width = Math.min(MAX_WORD_WIDTH, Math.ceil(width + (longest - room)));
+  }
+  return width;
 }
 function heightFor(el, size, label) {
   if (!label) return 0;

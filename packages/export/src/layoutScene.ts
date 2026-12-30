@@ -75,6 +75,8 @@ const NODE_TYPES = new Set([
 /** Room between a label and its shape's edge (as in the editor). */
 /** The widest a shape grows for its name before the name wraps. */
 const MAX_NODE_WIDTH = 240;
+/** A pattern's shape goes wider than that for one long word (`payments.refund-requested`). */
+const MAX_WORD_WIDTH = 360;
 /** Gap between a connector's end and the outline it's joined to. */
 const END_GAP = 4;
 
@@ -182,7 +184,9 @@ function sizeFor(el: MavisElement, label: string): { width: number; height: numb
           ? { width: 180, height: 100 }
           : { width: 180, height: 80 });
   if (!label || stencil) {
-    return { width: base.width, height: Math.max(base.height, heightFor(el, base, label)) };
+    const width = label ? wideEnough(el, base, label) : base.width;
+    const size = { width, height: base.height };
+    return { width, height: Math.max(base.height, heightFor(el, size, label)) };
   }
   const k = labelShare(el.type);
   let wanted: number;
@@ -202,6 +206,23 @@ function sizeFor(el: MavisElement, label: string): { width: number; height: numb
     width,
     height: Math.max(base.height, heightFor(el, { width, height: base.height }, label)),
   };
+}
+
+/** How wide a pattern's shape must be for its label to break between words, not in one. */
+function wideEnough(
+  el: MavisElement,
+  base: { width: number; height: number },
+  label: string,
+): number {
+  const longest = estimateTextWidth(label.replace(/\s+/g, '\n'), 16);
+  let width = base.width;
+  // (The words' part grows with the shape, though not always by as much)
+  for (let i = 0; i < 4 && width < MAX_WORD_WIDTH; i++) {
+    const room = labelBox({ ...el, ...base, width } as MavisElement, label).width;
+    if (room >= longest) break;
+    width = Math.min(MAX_WORD_WIDTH, Math.ceil(width + (longest - room)));
+  }
+  return width;
 }
 
 /** How tall a shape this wide must be for its label, wrapped, to fit inside it. */

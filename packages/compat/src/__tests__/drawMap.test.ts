@@ -22,8 +22,8 @@ import {
   writtenCells,
 } from '@mavisdraw/math';
 import { deserializeScene, serializeScene } from '@mavisdraw/llm';
-import { labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
-import { patternColors } from '@mavisdraw/export/stencils';
+import { estimateTextWidth, labelBox, layoutReport, layoutScene } from '@mavisdraw/export/layout';
+import { patternColors, stencilById } from '@mavisdraw/export/stencils';
 // @ts-expect-error: a plain .mjs build script, without types
 import { bundleDrawScript, DRAW_SCRIPT } from '../../scripts/build-skill.mjs';
 import { checkMarkdown, describeReport } from '../draw/drawCli';
@@ -91,8 +91,7 @@ const inside = (inner: Box, outer: Box) =>
 
 function named(elements: MavisElement[], name: string): MavisElement {
   const label = elements.find((el) => el.type === 'text' && (el as TextElement).text === name) as
-    | TextElement
-    | undefined;
+    TextElement | undefined;
   const found = label
     ? elements.find((el) => el.id === label.containerId)
     : elements.find((el) => el.type === 'portal' && (el as PortalElement).label === name);
@@ -126,6 +125,27 @@ describe('laying out a map written in Markdown', () => {
     expect(topic.backgroundColor).toBe(colors.backgroundColor);
     // Not every pattern the same 180×80 box
     expect([topic.width, topic.height]).not.toEqual([gateway.width, gateway.height]);
+  });
+
+  it('makes a pattern wide enough for a long name, so no word is broken', () => {
+    const names = ['booking.confirmed', 'payments.refund-requested', 'inventory-reservations'];
+    const patterns = ['topic', 'event-log', 'dead-letter', 'cache', 'gateway', 'external-system'];
+    const listed = patterns.flatMap((p) => names.map((n) => [p, `${p}.${n}`.slice(-24)] as const));
+    const { elements } = layoutScene(
+      deserializeScene(
+        `# Architecture: Names\n\n### Elements\n\n${listed
+          .map(([pattern, name], i) => `- [rectangle] "${i}${name}" (pattern: ${pattern})`)
+          .join('\n')}\n`,
+      ),
+    );
+    listed.forEach(([pattern, name], i) => {
+      const shape = named(elements, `${i}${name}`);
+      const needed = estimateTextWidth(`${i}${name}`, 16);
+      const room = labelBox(shape, `${i}${name}`).width;
+      expect(room, `${pattern} “${i}${name}”`).toBeGreaterThan(needed - 0.5);
+    });
+    // A short one keeps its pattern's own size
+    expect(named(live, 'order.placed').width).toBe(stencilById('topic')!.size.width);
   });
 
   it('keeps each label inside its shape', () => {
@@ -212,7 +232,9 @@ describe('laying out a map written in Markdown', () => {
     const arrow = elements.find((el) => el.type === 'arrow') as LinearElement;
     const [dx, dy] = arrow.points[arrow.points.length - 1];
     const end = { x: arrow.x + dx, y: arrow.y + dy, width: 0, height: 0 } as MavisElement;
-    expect(overlaps(end, { ...table, x: table.x - 6, width: width + 12 } as MavisElement)).toBe(true);
+    expect(overlaps(end, { ...table, x: table.x - 6, width: width + 12 } as MavisElement)).toBe(
+      true,
+    );
   });
 
   it('runs connectors between rows down one side: of tables above each other, or of one', () => {
