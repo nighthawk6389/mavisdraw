@@ -23,6 +23,7 @@ import {
 } from '@mavisdraw/math';
 import { iconById, isGeneralShape, patternColors, TONE_OUTLINE } from '@mavisdraw/export/library';
 import { hexColour, labelHtml } from '../html';
+import { exportClasses } from './classExport';
 import { exportEr } from './erExport';
 import { ICON_CLASS } from './flow';
 import { withRows, type JoinedRows } from './joins';
@@ -270,10 +271,11 @@ const isPart = (el: MavisElement) => (SHAPES.has(el.type) && !isNote(el)) || el.
  * A map as a Mermaid flowchart, to keep in a README or a pull request: its
  * shapes as nodes, its connectors as edges, and each nested system a
  * subgraph holding its own level (and theirs, all the way down), in their
- * colours. Pasted back into MavisDraw, it's the same map. Free text, drawings
- * and images aren't part of it. One of nothing but a database's tables, or of
- * lifelines and what passes between them, is what Mermaid has for those
- * (`exportEr`, `exportSequence`).
+ * colours. Pasted back into MavisDraw, it's the same map. Free text no
+ * connector joins, drawings and images aren't part of it. One of nothing but a
+ * database's tables, of classes, or of lifelines and what passes between
+ * them, is what Mermaid has for those (`exportEr`, `exportClasses`,
+ * `exportSequence`).
  */
 export function exportToMermaid(
   rootDiagramId: string,
@@ -288,6 +290,8 @@ export function exportToMermaid(
   const direction = options.direction ?? directionOf(live(rootDiagramId));
   const er = exportEr(rootDiagramId, live, isPart, direction);
   if (er) return er;
+  const classes = exportClasses(rootDiagramId, live, isPart, direction);
+  if (classes) return classes;
 
   // Readable ids from names, unique across the whole file
   const used = new Set<string>();

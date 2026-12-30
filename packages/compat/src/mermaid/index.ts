@@ -11,6 +11,10 @@ export type {
   MermaidNote,
 } from './parse';
 export { isMermaidEr, parseMermaidEr } from './er';
+export { isMermaidClass, parseMermaidClass } from './class';
+export type { ClassParts } from './class';
+export { mermaidDiagrams, otherMermaidKind } from './find';
+export type { FoundMermaid } from './find';
 export { isMermaidState, parseMermaidState } from './state';
 export { parseMermaid } from './read';
 export { isMermaidSequence, KIND_ICONS, parseMermaidSequence } from './sequence';

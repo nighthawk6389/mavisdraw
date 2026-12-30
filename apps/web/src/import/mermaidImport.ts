@@ -50,6 +50,7 @@ import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
+import { classTable } from '../editor/classTable';
 import { databaseTable } from '../editor/databaseTable';
 import { NOTE_LOOK, noteShape } from './noteShape';
 
@@ -305,6 +306,8 @@ function representative(
 
 export interface MermaidImportResult {
   elements: number;
+  /** What's on the diagram it was imported into. */
+  drawn: string[];
   diagrams: number;
   /** Subgraph id → the portal created for it. */
   portals: Map<string, string>;
@@ -381,10 +384,14 @@ function collectLevels(
   }
   for (const node of graph.nodes.values()) {
     const extras = extrasOf(node, options);
-    if (node.fields) {
-      const table = databaseTable(node.label, node.fields);
+    if (node.fields || node.parts) {
+      const table = node.parts
+        ? classTable({ text: node.label, runs: node.runs }, node.parts)
+        : databaseTable(node.label, node.fields!);
       const { width, height } = table;
-      add(node.subgraph, { key: node.id, label: node.label, kind: 'node', table, width, height });
+      const { id: key, label } = node;
+      const entity: Entity = { key, label, kind: 'node', table, width, height };
+      add(node.subgraph, withNotes(entity, node.notes));
       continue;
     }
     if (node.className === 'table') {
@@ -427,7 +434,10 @@ function collectLevels(
     // between the same two shapes that say something else each
     const between = `${from}→${to}`;
     const same = levelEdges.get(between);
-    const another = same && edge.label && same.labels.length > 0 && !same.labels.includes(edge.label);
+    const another =
+      same &&
+      ((edge.label && same.labels.length > 0 && !same.labels.includes(edge.label)) ||
+        (!edge.layoutOnly && !same.layoutOnly && !drawnAlike(edge, same)));
     const apart = own && (edge.heads || edge.rows || another);
     const key = apart ? `${between}#${levelEdges.size}` : between;
     const existing = levelEdges.get(key);
@@ -455,6 +465,13 @@ function collectLevels(
   }
   return { entitiesByLevel, edgesByLevel };
 }
+
+/** Whether two links between the same shapes look the same, but for what they say. */
+const drawnAlike = (a: LevelEdge | MermaidEdge, b: LevelEdge): boolean =>
+  a.style === b.style &&
+  a.arrowStart === b.arrowStart &&
+  a.arrowEnd === b.arrowEnd &&
+  String(a.tips) === String(b.tips);
 
 /** Between two connectors on a box's side, so each can be followed. */
 const LINK_PITCH = 22;
@@ -565,8 +582,15 @@ async function buildLevel(
     }
 
     if (entity.table) {
-      const link = graph.nodes.get(entity.key)?.link;
+      const { link, style } = graph.nodes.get(entity.key) ?? {};
       const table = { ...entity.table, diagramId, x, y, ...(link ? { link } : {}) };
+      paint(table, style);
+      if (style?.color) {
+        const { color: strokeColor } = style;
+        table.cells = Object.fromEntries(
+          Object.entries(table.cells).map(([key, cell]) => [key, { ...cell, strokeColor }]),
+        );
+      }
       elementFor.set(entity.key, table);
       created.push(table);
       continue;
@@ -819,6 +843,7 @@ export async function importMermaidGraph(
   // Root content lands centred on the cursor; nested levels start at the origin
   const created: MavisElement[] = [];
   const rootIds: string[] = [];
+  let drawn: string[] = [];
   for (const [level, entities] of entitiesByLevel) {
     const built = await buildLevel(
       graph,
@@ -830,10 +855,13 @@ export async function importMermaidGraph(
       level === null ? at : null,
       options,
     );
+    const before = created.length;
     created.push(...built.created);
     if (level === null) {
       if (graph.title && built.created.length > 0) created.push(titleOver(built.created, graph.title));
-      for (const el of created) {
+      const here = created.slice(before);
+      drawn = here.map((el) => el.id);
+      for (const el of here) {
         if (!isLinear(el) && !(el.type === 'text' && el.containerId)) rootIds.push(el.id);
       }
     }
@@ -854,5 +882,10 @@ export async function importMermaidGraph(
   // after the usual pause: the open level syncs live, the rest wait for it
   flushPendingSaves().catch(() => {});
 
-  return { elements: created.length, diagrams: createdDiagrams.length, portals: new Map(portalIdFor) };
+  return {
+    elements: created.length,
+    drawn,
+    diagrams: createdDiagrams.length,
+    portals: new Map(portalIdFor),
+  };
 }

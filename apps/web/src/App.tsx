@@ -115,8 +115,9 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const interactionManagerRef = useRef<{ setSpacePressed: (p: boolean) => void } | null>(null);
   useKeyboard(interactionManagerRef);
   useClipboard();
-  useEffect(() => installDiagramAsCodePaste(), []);
+  // (A map first: its Markdown can have a Mermaid diagram in it)
   useEffect(() => installScenePaste(), []);
+  useEffect(() => installDiagramAsCodePaste(), []);
   // Warm every panel's code once the editor is idle (the ⌘K palette first:
   // until then, what's typed into it waits in its loading search box), so a
   // connection that drops later doesn't leave any of them unopenable

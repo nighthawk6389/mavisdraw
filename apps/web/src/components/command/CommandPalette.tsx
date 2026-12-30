@@ -11,7 +11,8 @@ import { usePermissionStore } from '../../stores/permissionStore';
 import { loadDiagramElements } from '../../services/diagramSync';
 import { getCanvasController } from '../canvas/canvasController';
 import * as actions from '../../editor/actions';
-import { insertDatabaseTable } from '../../editor/insertFromLibrary';
+import { insertReadyTable } from '../../editor/insertFromLibrary';
+import { READY_TABLES } from '../../editor/readyTables';
 import { copyShapeLink, editSelectionLink } from '../../editor/links';
 import {
   goToShape,
@@ -43,7 +44,7 @@ interface Result {
 const EDITING_COMMANDS = new Set([
   'cmd-tidy',
   'cmd-table',
-  'cmd-db-table',
+  ...READY_TABLES.map((table) => `cmd-${table.id}-table`),
   'cmd-mermaid',
   'cmd-repo',
   'cmd-template',
@@ -120,13 +121,13 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: shortcut('Shift+T'),
         run: () => useToolStore.getState().setTool('table'),
       },
-      {
-        id: 'cmd-db-table',
-        kind: 'command',
-        title: 'Database table',
-        subtitle: 'Its name over its columns, with their keys and types',
-        run: () => void insertDatabaseTable(),
-      },
+      ...READY_TABLES.map((table) => ({
+        id: `cmd-${table.id}-table`,
+        kind: 'command' as const,
+        title: table.name,
+        subtitle: table.description,
+        run: () => void insertReadyTable(table),
+      })),
       {
         id: 'cmd-mermaid',
         kind: 'command',

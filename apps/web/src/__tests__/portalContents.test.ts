@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { PortalElement } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
+import { classTable } from '../editor/classTable';
 import { portalContents } from '@mavisdraw/export/portal-contents';
 
 const D = 'inside';
@@ -31,6 +32,14 @@ describe('what a nested system’s card lists', () => {
     void api;
     void db;
     expect(portalContents(store().elements, D)).toEqual(['API', 'Cache', 'Orders DB', 'Billing']);
+  });
+
+  it('its tables too: classes, or a database’s', () => {
+    named('API', 0, 0);
+    const parts = { stereotypes: ['entity'], attributes: { text: '+int id' } };
+    const table = classTable({ text: 'Order' }, parts);
+    store().addElement({ ...table, id: 'order', diagramId: D, y: 100 });
+    expect(portalContents(store().elements, D)).toEqual(['API', 'Order']);
   });
 
   it('each name once, and no more than asked', () => {

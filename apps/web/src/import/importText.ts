@@ -51,13 +51,15 @@ export function unfence(text: string): string {
 /**
  * What a text is, by its content (and its file name, when there is one):
  * a .mavisdraw file (or just its scene: diagrams, elements and the root),
- * an Excalidraw file, a draw.io diagram, a map in MavisDraw's Markdown or
- * a Mermaid diagram of a kind there is a reader for. Null for anything else.
+ * an Excalidraw file, a draw.io diagram, a map in MavisDraw's Markdown, or
+ * a Mermaid diagram of a kind there is a reader for (or a document with some
+ * in it). Null for anything else.
  */
 export function detectTextFormat(text: string, filename?: string): ImportFormat | null {
   const ext = filename?.split('.').pop()?.toLowerCase();
-  if (ext === 'mmd' || ext === 'mermaid' || looksLikeMermaid(text)) return 'mermaid';
+  if (ext === 'mmd' || ext === 'mermaid') return 'mermaid';
   if (looksLikeMapMarkdown(text)) return 'markdown';
+  if (looksLikeMermaid(text)) return 'mermaid';
   if (ext === 'mavisdraw') return 'mavisdraw';
   if (ext === 'excalidraw') return 'excalidraw';
   if (ext === 'drawio') return 'drawio';
@@ -157,13 +159,15 @@ export async function importText(raw: string, filename?: string, at?: Point): Pr
   const format = detectTextFormat(text, filename);
   const cells = format ? null : cellsOf(text, filename);
   if (cells) return importCells(cells, at);
+  // (A kind of Mermaid's with no reader: what it is, and what can be read, is said)
+  const other = !format && (await import('@mavisdraw/compat')).otherMermaidKind(text);
+  if (format === 'mermaid' || other) {
+    const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
+    return importMermaidText(text, at);
+  }
   if (!format) {
     toast(`Nothing to import: paste or choose ${SUPPORTED}.`, 'error');
     return false;
-  }
-  if (format === 'mermaid') {
-    const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
-    return importMermaidText(text, at);
   }
   return importScene(format, text);
 }

@@ -6,7 +6,8 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
-import { dropFromLibrary, freeSpot, insertDatabaseTable } from '../editor/insertFromLibrary';
+import { dropFromLibrary, freeSpot, insertReadyTable } from '../editor/insertFromLibrary';
+import { READY_TABLES } from '../editor/readyTables';
 import { looksLikeMermaid } from '../import/diagramAsCode';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { detectTextFormat } from '../import/importText';
@@ -180,7 +181,7 @@ describe('a flowchart', () => {
 
 describe('a database table from the library', () => {
   it('is one to fill in, picked, one step to undo', () => {
-    const id = insertDatabaseTable({ x: 300, y: 200 });
+    const id = insertReadyTable(READY_TABLES[0], { x: 300, y: 200 });
     const [table] = tables();
     expect(tableWords(table).map((row) => row.join('|'))).toEqual([
       'table_name||',
@@ -194,6 +195,20 @@ describe('a database table from the library', () => {
     expect(tables().filter((t) => !t.isDeleted)).toEqual([]);
     expect(dropFromLibrary('{"kind":"table","id":"database"}', { x: 0, y: 0 })).toBe(true);
     expect(tables().filter((t) => !t.isDeleted)).toHaveLength(1);
+  });
+
+  it('a class too: its name over what it has and what it does', () => {
+    expect(dropFromLibrary('{"kind":"table","id":"class"}', { x: 0, y: 0 })).toBe(true);
+    expect(dropFromLibrary('{"kind":"table","id":"else"}', { x: 0, y: 0 })).toBe(false);
+    const [table] = tables();
+    expect(tableWords(table).map(([cell]) => cell)).toEqual([
+      'ClassName',
+      '- name: string',
+      '+ rename(name): void',
+    ]);
+    // It's one Mermaid has a kind of diagram for
+    const written = exportToMermaid(ROOT, new Map([[ROOT, tables()]]));
+    expect(written).toMatch(/^classDiagram\n/);
   });
 
   it('goes to the nearest place there’s room, not the first to the right', () => {

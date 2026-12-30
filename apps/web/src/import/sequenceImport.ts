@@ -248,11 +248,11 @@ export function buildSequence(
 }
 
 /** Put a Mermaid sequence diagram on the open diagram, its middle at `at`, as one undo step. */
-export function importMermaidSequence(sequence: MermaidSequence, at: Point): { elements: number } {
+export function importMermaidSequence(sequence: MermaidSequence, at: Point): { drawn: string[] } {
   const store = useElementsStore.getState();
   const made = buildSequence(sequence, useDiagramStore.getState().activeDiagramId, { x: 0, y: 0 });
   const box = unionVisualBounds(made);
-  if (!box) return { elements: 0 };
+  if (!box) return { drawn: [] };
   const by = {
     x: Math.round(at.x - box.x - box.width / 2),
     y: Math.round(at.y - box.y - box.height / 2),
@@ -266,5 +266,5 @@ export function importMermaidSequence(sequence: MermaidSequence, at: Point): { e
   const own = made.filter((el) => !(el.type === 'text' && el.containerId));
   useSelectionStore.getState().selectMultiple(own.map((el) => el.id));
   flushPendingSaves().catch(() => {});
-  return { elements: made.length };
+  return { drawn: made.map((el) => el.id) };
 }

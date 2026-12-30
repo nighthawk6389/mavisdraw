@@ -180,6 +180,9 @@ Paste a Mermaid diagram (from a README, PR or design doc) straight onto the canv
 drill into, links that cross subgraphs are drawn between the right portals, and every level is
 auto-laid out — a flat README diagram becomes a navigable, multi-level map.
 
+Paste a whole README, or import it: every Mermaid diagram in it comes in at once, beside each other, with
+the heading each was under. One of a kind that can't be read (a Gantt chart, say) is left out, and named.
+
 Everything Mermaid 13 reads in a flowchart is read here: shapes by name (`db@{ shape: cyl }`), signs
 and icons, Markdown and HTML in labels, line ends (`--o`, `--x`) and colours (`style`, `classDef`,
 `linkStyle`). **Export → Mermaid** writes them back in the syntax older versions know too, so it
@@ -188,7 +191,13 @@ shows in a GitHub README, and pasted back into MavisDraw it's the same map.
 A Mermaid `erDiagram` becomes a table for each entity, with its keys, types and comments. Each
 relationship is a crow's-foot connector between the rows it's about: from `customers.id` to
 `orders.customer_id`, not just from one table to the other. **Export → Mermaid** writes a diagram of
-database tables as an `erDiagram`, and any other as a flowchart.
+database tables as an `erDiagram`.
+
+A `classDiagram` becomes a table for each class: its kind and name, what it has, and what it does, with
+static members underlined and abstract ones in italics. What they are to each other is drawn as in UML
+(inheritance, composition, aggregation), and each `namespace` opens as a level of its own. To draw one by
+hand, add a **Class** from the library or **Search**. **Export → Mermaid** writes classes as a
+`classDiagram`.
 
 A `sequenceDiagram` becomes lifelines with everything that happens between them: messages of every
 kind (numbered, too), bars where someone is busy, notes, `loop`, `alt`, `par` and the other blocks,

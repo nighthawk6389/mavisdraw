@@ -14,12 +14,12 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { defaultShapeSize } from '../components/canvas/gestures/transform';
-import { newDatabaseTable } from './databaseTable';
 import { labelBoxFor, widthBesideIcon } from '../stores/elementBindings';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
 import { insertStep } from './flowStep';
 import { settle } from './settle';
+import { READY_TABLES, type ReadyTable } from './readyTables';
 import { PLAIN_SHAPES } from './shapeChoice';
 
 interface NewShape {
@@ -110,9 +110,9 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
   return shape.id;
 }
 
-/** Put a database table to fill in on the canvas (where a library entry would go). Returns its id. */
-export function insertDatabaseTable(at?: { x: number; y: number }): string {
-  const table = newDatabaseTable();
+/** Put a table to fill in on the canvas (where a library entry would go). Returns its id. */
+export function insertReadyTable(ready: ReadyTable, at?: { x: number; y: number }): string {
+  const table = ready.make();
   const { width, height, diagramId } = table;
   const middle = at ?? getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
   const corner = { x: Math.round(middle.x - width / 2), y: Math.round(middle.y - height / 2) };
@@ -207,7 +207,9 @@ export function dropFromLibrary(data: string, at: { x: number; y: number }): boo
     return false;
   }
   if (item.kind === 'table') {
-    insertDatabaseTable(at);
+    const ready = READY_TABLES.find((table) => table.id === item.id);
+    if (!ready) return false;
+    insertReadyTable(ready, at);
     return true;
   }
   if (item.kind === 'pattern') {

@@ -310,6 +310,12 @@ Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, 
 - **The hosted site is suspended** (`https://mavisdraw.onrender.com`, the repository's homepage link): the README points at running it yourself until there's a site to try.
 - **No release yet**: the self-hosted images are only on GHCR once a `v*` tag is pushed, so the README's quick start builds them (`docker compose up -d --build`).
 
+### Building large diagrams of open source projects (2026-12-30) — what's still open
+
+- **One label per connector** (`packages/types`, `packages/compat/src/mermaid/class.ts`, `drawio/import.ts`): how many there are of each at the ends of a UML association (`1`, `0..*`), and draw.io's labels at an end, go in the one label in the middle (`1 places 0..*`). Labels of an end's own would stay beside their shapes.
+- **Relations between classes in different namespaces** (`apps/web/src/import/mermaidImport.ts`): each namespace is a level, so they're drawn between the nested systems, without their UML ends, and such a diagram is exported as a flowchart (Mermaid has no line to a namespace).
+- **Mermaid's other kinds** (`packages/compat/src/mermaid/find.ts`, `OTHER_KINDS`): mind maps, C4 and architecture diagrams would suit the canvas; Gantt charts, pies and the like are charts rather than diagrams. A paste says which kind it can't read.
+
 ### Testing / CI
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.

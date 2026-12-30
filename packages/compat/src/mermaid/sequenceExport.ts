@@ -6,6 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { hexColour } from '../html';
+import { lineWords } from './lineWords';
 import { KIND_ICONS, type FragmentKind, type ParticipantKind } from './sequence';
 
 /**
@@ -37,15 +38,6 @@ const isFilled = (el: MavisElement) =>
   !!hexColour(el.backgroundColor) &&
   el.fillStyle !== 'none' &&
   el.backgroundColor !== 'transparent';
-
-/** Words on one line of the file: what Mermaid would read as more than words, by number. */
-const written = (text: string) =>
-  text
-    .trim()
-    .replace(/[#;]/g, (sign) => (sign === '#' ? '#35;' : '#59;'))
-    .replace(/</g, '#lt;')
-    .replace(/%%/g, '#37;#37;')
-    .replace(/[^\S\n]*\n[^\S\n]*/g, '<br>');
 
 /** What a word in this language can't be, if it's a name. */
 const RESERVED =
@@ -156,7 +148,7 @@ export function exportSequence(elements: MavisElement[]): string | null {
     else if (head === 'arrow' && nobodyWaits) sign = `${line})`;
     const [a, b] = back ? [to, from] : [from, to];
     const says = numbers ? words.replace(NUMBER, '') : words;
-    events.push({ y, rank: 3, write: () => say(`${a.id}${sign}${b.id}: ${written(says)}`) });
+    events.push({ y, rank: 3, write: () => say(`${a.id}${sign}${b.id}: ${lineWords(says)}`) });
   }
 
   /** The height of the message someone is busy from, or up to. */
@@ -253,11 +245,11 @@ export function exportSequence(elements: MavisElement[]): string | null {
           !guards.has(text),
       );
       if (about) guards.add(about);
-      return written((about?.text ?? '').trim().replace(/^\[([\s\S]*)\]$/, '$1'));
+      return lineWords((about?.text ?? '').trim().replace(/^\[([\s\S]*)\]$/, '$1'));
     });
     // (A block of a kind of its own: what it is goes first)
     if (kind !== word.toLowerCase())
-      abouts[0] = [written(word), abouts[0]].filter(Boolean).join(': ');
+      abouts[0] = [lineWords(word), abouts[0]].filter(Boolean).join(': ');
     start(el, kind, `${kind} ${abouts[0]}`.trim());
     parts.slice(1).forEach((y, i) => {
       const write = () => {
@@ -305,14 +297,14 @@ export function exportSequence(elements: MavisElement[]): string | null {
       const [nearest] = [...people].sort((a, b) => apart(a) - apart(b));
       where = `${middle(nearest.el) < el.x ? 'right' : 'left'} of ${nearest.id}`;
     }
-    const write = () => say(`Note ${where}: ${written(words)}`);
+    const write = () => say(`Note ${where}: ${lineWords(words)}`);
     events.push({ y: middle({ ...el, x: el.y, width: el.height }), rank: 3, write });
   }
 
   const title = texts
     .filter((text) => foot(text) <= top && !groups.some(({ el }) => holds(el, text)))
     .sort((a, b) => b.fontSize - a.fontSize)[0];
-  if (title) say(`title ${written(title.text)}`);
+  if (title) say(`title ${lineWords(title.text)}`);
   if (numbers) {
     const usual = numbers.first === 1 && numbers.by === 1;
     say(usual ? 'autonumber' : `autonumber ${numbers.first} ${numbers.by}`);
@@ -323,7 +315,7 @@ export function exportSequence(elements: MavisElement[]): string | null {
     if (group !== round) {
       if (round) say('end');
       // (Without a colour, its first word could be read as one)
-      if (group) say(`box ${group.color ?? 'transparent'} ${written(group.title)}`.trim());
+      if (group) say(`box ${group.color ?? 'transparent'} ${lineWords(group.title)}`.trim());
       round = group;
     }
     if (!later.has(person)) say(`${group ? '  ' : ''}${declared(person)}`);
@@ -339,7 +331,7 @@ export function exportSequence(elements: MavisElement[]): string | null {
 }
 
 const declared = ({ id, name, kind }: Person) =>
-  `${kind === 'actor' ? 'actor' : 'participant'} ${id}${name === id ? '' : ` as ${written(name)}`}`;
+  `${kind === 'actor' ? 'actor' : 'participant'} ${id}${name === id ? '' : ` as ${lineWords(name)}`}`;
 
 /** Everyone, with an id made of their name. */
 function named(lifelines: RectangleElement[], saidOn: (el: MavisElement) => string): Person[] {

@@ -155,6 +155,14 @@ describe('what a pasted text is', () => {
     expect(detectTextFormat('flowchart LR\n  a --> b')).toBe('mermaid');
   });
 
+  it('a README with Mermaid in it, unless it’s a map with some in its words', () => {
+    const fence = '```mermaid\nflowchart LR\n  a --> b\n```';
+    expect(detectTextFormat(`# Shop\n\nHow it works:\n\n${fence}\n`, 'README.md')).toBe('mermaid');
+    expect(detectTextFormat(`# Shop\n\n> as in ${fence}`)).toBeNull();
+    expect(detectTextFormat(`${MAP}\n${fence}\n`)).toBe('markdown');
+    expect(detectTextFormat('classDiagram\n  A <|-- B')).toBe('mermaid');
+  });
+
   it('by its file name when it has one; nothing for anything else', () => {
     expect(detectTextFormat('{}', 'map.mavisdraw')).toBe('mavisdraw');
     expect(detectTextFormat('a --> b', 'flow.mmd')).toBe('mermaid');

@@ -11,12 +11,13 @@ import {
 } from '@mavisdraw/export/library';
 import { useUIStore } from '../../stores/uiStore';
 import {
-  insertDatabaseTable,
   insertFromLibrary,
   insertPattern,
+  insertReadyTable,
   LIBRARY_DRAG_TYPE,
   libraryDragData,
 } from '../../editor/insertFromLibrary';
+import { READY_TABLES, type ReadyTable } from '../../editor/readyTables';
 import { LibraryIcon } from './LibraryIcon';
 import { PlainPreview, StencilPreview } from './StencilPreview';
 import { shortName } from '../toolbar/ShapeChooser';
@@ -109,29 +110,31 @@ function PatternTile({ stencil }: { stencil: StencilDefinition }) {
   );
 }
 
-const TABLE_WORDS = 'database table entity relationship er schema data model crow’s foot sql';
-
-/** Whether a database's table is among what's shown; `database` mostly means the store. */
-function tableFor(tab: Tab, sought: string): 'first' | 'last' | null {
-  if (tab !== 'shapes' && (tab !== 'all' || !sought)) return null;
-  if (!TABLE_WORDS.includes(sought)) return null;
-  return sought && 'database'.startsWith(sought) ? 'last' : 'first';
+/**
+ * The tables to fill in that are among what's shown, and whether before the
+ * patterns: `database` mostly means the store.
+ */
+function tablesFor(tab: Tab, sought: string): { tables: readonly ReadyTable[]; last: boolean } {
+  if (tab !== 'shapes' && (tab !== 'all' || !sought)) return { tables: [], last: false };
+  const tables = READY_TABLES.filter(({ name, words }) =>
+    `${name} ${words}`.toLowerCase().includes(sought),
+  );
+  return { tables, last: !!sought && 'database'.startsWith(sought) };
 }
 
-/** A database's table, to fill in. */
-function DatabaseTableTile() {
+function TableTile({ table }: { table: ReadyTable }) {
   return (
     <Tile
-      id="database-table"
-      name="Database table"
-      description="Its name over its columns, with their keys and types"
-      drag={{ kind: 'table', id: 'database' }}
-      onAdd={() => insertDatabaseTable()}
+      id={`${table.id}-table`}
+      name={table.name}
+      description={table.description}
+      drag={{ kind: 'table', id: table.id }}
+      onAdd={() => insertReadyTable(table)}
     >
       <svg viewBox="0 0 60 36" width={60} height={36} fill="none" stroke="currentColor">
         <rect x="8.5" y="2.5" width="43" height="31" rx="3" />
-        <path d="M8.5 11.5h43M8.5 18.5h43M8.5 25.5h43M17.5 11.5v22M37.5 11.5v22" opacity="0.55" />
-        <path d="M12 7h17" strokeWidth="2" strokeLinecap="round" />
+        <path d={table.lines} opacity="0.55" />
+        <path d={table.title} strokeWidth="2" strokeLinecap="round" />
       </svg>
     </Tile>
   );
@@ -140,21 +143,23 @@ function DatabaseTableTile() {
 function PatternGrid({
   patterns,
   grouped,
-  table,
+  children,
+  childrenLast,
 }: {
   patterns: StencilDefinition[];
   grouped: boolean;
-  /** A database's table too: before them, or after when they're likelier meant. */
-  table: 'first' | 'last' | null;
+  /** Tables to fill in too: before them, or after when they're likelier meant. */
+  children: ReactNode;
+  childrenLast: boolean;
 }) {
   if (!grouped) {
     return (
       <div className="grid grid-cols-3 gap-1 px-1">
-        {table === 'first' && <DatabaseTableTile />}
+        {!childrenLast && children}
         {patterns.map((s) => (
           <PatternTile key={s.id} stencil={s} />
         ))}
-        {table === 'last' && <DatabaseTableTile />}
+        {childrenLast && children}
       </div>
     );
   }
@@ -208,12 +213,12 @@ export default function LibraryPanel() {
   }, [query, tab]);
 
   const sought = query.trim().toLowerCase();
-  const table = tableFor(tab, sought);
-  const tiles = table !== null || patterns.length > 0;
+  const { tables, last } = tablesFor(tab, sought);
+  const tiles = tables.length > 0 || patterns.length > 0;
 
   // Enter adds the first thing shown
   const addFirst = () => {
-    if (table === 'first') insertDatabaseTable();
+    if (tables[0] && !last) insertReadyTable(tables[0]);
     else if (patterns[0]) insertPattern(patterns[0]);
     else if (entries[0]) insertFromLibrary(entries[0]);
   };
@@ -301,7 +306,11 @@ export default function LibraryPanel() {
                 Shapes and patterns
               </h4>
             )}
-            <PatternGrid patterns={patterns} grouped={tab === 'patterns'} table={table} />
+            <PatternGrid patterns={patterns} grouped={tab === 'patterns'} childrenLast={last}>
+              {tables.map((table) => (
+                <TableTile key={table.id} table={table} />
+              ))}
+            </PatternGrid>
           </div>
         )}
         {tab === 'all' && tiles && entries.length > 0 && (

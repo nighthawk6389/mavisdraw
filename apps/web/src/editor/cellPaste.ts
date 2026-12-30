@@ -80,11 +80,15 @@ export function tableOf(
 const NARROWEST = { usual: 80, compact: 36 };
 
 /** Columns as wide as their words, but not so wide that nobody reads across. `only`: these. */
-export function fitColumns(table: TableElement, only?: readonly string[]): TableElement {
+export function fitColumns(
+  table: TableElement,
+  only?: readonly string[],
+  most = 320,
+): TableElement {
   let fitted = table;
   const least = table.compact ? NARROWEST.compact : NARROWEST.usual;
   for (const id of only ?? tableLayout(table).columns.map((c) => c.id)) {
-    const width = Math.min(320, Math.max(least, widthNeeded(table, id)));
+    const width = Math.min(most, Math.max(least, widthNeeded(table, id)));
     fitted = { ...fitted, ...resizeTracks(fitted, 'column', [id], width) } as TableElement;
   }
   return fitted;

@@ -6,6 +6,7 @@
 
 import type { Arrowhead, StencilId, TextRun } from '@mavisdraw/types';
 import type { FormattedText } from '@mavisdraw/math';
+import type { ClassParts } from './class';
 import type { ErField } from './er';
 import type { MermaidStyle } from './flowStyle';
 import type { JoinedRows } from './joins';
@@ -61,6 +62,8 @@ export interface MermaidNode {
   link?: string;
   /** An entity's fields (`erDiagram`): it's a table. */
   fields?: ErField[];
+  /** What a class has in it (`classDiagram`): it's a table too, of one column. */
+  parts?: ClassParts;
   notes?: MermaidNote[];
   /** It's a note itself, about nothing in particular. */
   isNote?: boolean;
