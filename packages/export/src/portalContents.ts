@@ -1,8 +1,9 @@
 import type { MavisElement, PortalElement, RectangleElement, TextElement } from '@mavisdraw/types';
+import { isTable, tableName } from '@mavisdraw/math';
 import { isStickyNote } from './stencils.js';
 
 interface Level {
-  /** Its labelled shapes and nested systems, and its free text, where they are. */
+  /** Its labelled shapes, tables and nested systems, and its free text, where they are. */
   named: { name: string; x: number; y: number; componentId?: string }[];
   written: { text: string; x: number; y: number }[];
   /** The components drawn on it. */
@@ -46,6 +47,12 @@ function levels(elements: Map<string, MavisElement>): Levels {
         here.named.push({ name, x: el.x, y: el.y, componentId: el.componentId ?? undefined });
       continue;
     }
+    if (isTable(el)) {
+      const name = tableName(el);
+      if (name)
+        here.named.push({ name, x: el.x, y: el.y, componentId: el.componentId ?? undefined });
+      continue;
+    }
     if (el.type !== 'text') continue;
     const text = (el as TextElement).text.trim();
     if (!text) continue;
@@ -74,8 +81,8 @@ function levels(elements: Map<string, MavisElement>): Levels {
 const asRead = (a: { x: number; y: number }, b: { x: number; y: number }) => a.y - b.y || a.x - b.x;
 
 /**
- * The names of what's in a diagram (its labelled shapes and nested systems),
- * top to bottom, left to right: what a nested system's card lists, so a map
+ * The names of what's in a diagram (its labelled shapes, tables and nested
+ * systems), top to bottom, left to right: what a nested system's card lists, so a map
  * says what each part holds without opening it. Not itself, nor what it's
  * shown working with there: things drawn beside its card or further up, or
  * whose own card is on another level. When

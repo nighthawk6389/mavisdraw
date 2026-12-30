@@ -132,9 +132,15 @@ export function tableWords(table: Pick<TableElement, 'rows' | 'columns' | 'cells
   );
 }
 
-/** What people call a table: its titles (or its first row), on one line. Null when they say nothing. */
+/**
+ * What people call a table: its titles (or its first row), on one line. A
+ * class's, without the line that says what kind it is («interface»). Null
+ * when they say nothing.
+ */
 export function tableName(table: Pick<TableElement, 'rows' | 'columns' | 'cells'>): string | null {
-  const titles = (tableWords(table)[0] ?? []).map((w) => w.replace(/\s+/g, ' ').trim());
+  const titles = (tableWords(table)[0] ?? []).map((w) =>
+    (w.replace(/^\s*«[^»\n]*»\s*$/gm, '').trim() || w).replace(/\s+/g, ' ').trim(),
+  );
   return titles.filter(Boolean).join(' · ') || null;
 }
 

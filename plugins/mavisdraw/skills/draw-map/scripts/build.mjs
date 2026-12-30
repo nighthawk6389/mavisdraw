@@ -9981,7 +9981,8 @@ function layoutScene(scene, options = {}) {
       n.width = width2;
       n.height = height;
       if (isFreeText(n)) {
-        if (height > n.text.split("\n").length * n.fontSize * n.lineHeight + 1) n.autoResize = false;
+        if (height > n.text.split("\n").length * n.fontSize * n.lineHeight + 1)
+          n.autoResize = false;
         continue;
       }
       const colors = isPlain2(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;

@@ -351,6 +351,10 @@ describe('a cell’s words as a text', () => {
     expect(tableName(table())).toBe('1a · 1b');
     const wordless = { ...table(), cells: { 'r2:c1': { text: 'x' } } };
     expect(tableName(wordless)).toBeNull();
+    // A class goes by its name, not by what kind it is
+    const titled = (text: string) => ({ ...table(), cells: { 'r1:c1': { text } } });
+    expect(tableName(titled('«interface»\nRepository<T>'))).toBe('Repository<T>');
+    expect(tableName(titled('«interface»'))).toBe('«interface»');
   });
 
   it('a pasted one can’t be larger than a diagram holds', () => {
