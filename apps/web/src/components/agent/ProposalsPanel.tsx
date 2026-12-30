@@ -90,7 +90,7 @@ export default function ProposalsPanel() {
               return (
                 <li key={p.id} className="border-b px-3 py-3 text-sm" data-testid="proposal">
                   <div className="mb-1 flex items-center gap-1 text-[11px] text-ui-subtle">
-                    <span className="rounded bg-violet-100 px-1.5 py-0.5 font-medium text-violet-800">
+                    <span className="rounded bg-violet-100 px-1.5 py-0.5 font-medium text-violet-800 dark:bg-violet-500/20 dark:text-violet-300">
                       {p.source === 'pull_request' ? 'Pull request' : 'Agent'}
                     </span>
                     <span className="truncate" title={p.sourceLabel}>

@@ -119,7 +119,7 @@ it('shows what names, text and labels will say, in their formats', () => {
   act(() => root.render(<ProposalCard proposal={{ ...proposal, changes, connections }} />));
   const items = Array.from(container.querySelectorAll('li'));
   expect(items.map((li) => li.textContent)).toEqual([
-    '+Add "Orders API" (rectangle)• takes payments (acme.com/pay)• ships',
+    '+Add "Orders API" (box)• takes payments (acme.com/pay)• ships',
     '~Format "Billing" as "Billing"',
     `~Change the text under "Jobs"${'• a'.repeat(8)}and 4 more`,
     '~Remove the text under "Web"',
@@ -158,4 +158,25 @@ describe('a proposal in the AI chat', () => {
     expect(container.textContent).toContain('Dismissed');
     expect(apply).not.toHaveBeenCalled();
   });
+});
+
+it('says what a new shape is drawn as, in the words the shapes go by', () => {
+  const changes: DiagramProposal['changes'] = [
+    {
+      action: 'add',
+      elementType: 'rectangle',
+      label: 'sailing.cancelled',
+      properties: { stencil: 'topic' },
+    },
+    { action: 'add', elementType: 'cylinder', label: 'Ledger' },
+    { action: 'add', elementType: 'rectangle', label: 'Billing' },
+    { action: 'modify', elementId: 'Hooks', properties: { stencil: 'external-system' } },
+  ];
+  act(() => root.render(<ProposalCard proposal={{ ...proposal, changes, connections: [] }} />));
+  expect(Array.from(container.querySelectorAll('li')).map((li) => li.textContent)).toEqual([
+    '+Add "sailing.cancelled" (topic)',
+    '+Add "Ledger" (datastore)',
+    '+Add "Billing" (box)',
+    '~Draw "Hooks" as an external system',
+  ]);
 });

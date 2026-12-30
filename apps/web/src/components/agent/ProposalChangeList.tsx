@@ -41,25 +41,24 @@ function changeIcon(change: ProposedChange): string {
 
 /** What a shape is called where people read it (the style panel's words). */
 const SHAPE_WORDS: Record<string, string> = {
-  rectangle: 'a box',
-  ellipse: 'an ellipse',
-  diamond: 'a diamond',
-  triangle: 'a triangle',
-  cylinder: 'a datastore',
-  queue: 'a queue',
+  rectangle: 'box',
+  ellipse: 'ellipse',
+  diamond: 'diamond',
+  triangle: 'triangle',
+  cylinder: 'datastore',
+  queue: 'queue',
 };
 
-/** What a change draws something as ("a topic"), if it does. */
-function drawnAsWords(change: Extract<ProposedChange, { action: 'modify' }>): string | null {
-  if (change.elementType === 'portal') return 'a nested system';
+/** What a change draws something as ("topic"), if it does. */
+function drawnAs(change: Extract<ProposedChange, { action: 'add' | 'modify' }>): string | null {
+  if (change.elementType === 'portal') return 'nested system';
   const pattern = stencilById(change.properties?.stencil);
-  if (pattern) {
-    const name = pattern.name.replace(/ \(.*\)$/, '').toLowerCase();
-    return `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
-  }
+  if (pattern) return pattern.name.replace(/ \(.*\)$/, '').toLowerCase();
   if (change.elementType) return SHAPE_WORDS[change.elementType] ?? null;
-  return change.properties?.stencil === null ? 'a plain box' : null;
+  return change.properties?.stencil === null ? 'plain box' : null;
 }
+
+const withArticle = (noun: string) => `${/^[aeiou]/.test(noun) ? 'an' : 'a'} ${noun}`;
 
 /** What something's called, or a connection says, in its formats. */
 const said = ({ label, written }: { label?: string; written?: string }): ReactNode =>
@@ -79,8 +78,7 @@ function changeLabel(
       }
       return (
         <>
-          Add &quot;{said(change)}&quot; (
-          {change.elementType === 'portal' ? 'nested system' : change.elementType})
+          Add &quot;{said(change)}&quot; ({drawnAs(change) ?? change.elementType})
         </>
       );
     case 'modify': {
@@ -114,11 +112,11 @@ function changeLabel(
         return `${change.under ? 'Change' : 'Remove'} the text under "${name}"`;
       }
       if (change.table) return `Change the table "${current ?? name}"`;
-      const as = drawnAsWords(change);
+      const as = drawnAs(change);
       if (!as && !change.properties && change.link !== undefined) {
         return change.link === null ? `Remove the link of "${name}"` : `Link "${name}"`;
       }
-      return as ? `Draw "${name}" as ${as}` : `Modify "${name}"`;
+      return as ? `Draw "${name}" as ${withArticle(as)}` : `Modify "${name}"`;
     }
     case 'delete':
       return change.everywhere
@@ -395,9 +393,9 @@ export default function ProposalChangeList({
       ))}
       {connections.map((conn, i) => (
         <li key={`conn-${i}`}>
-          <div className="flex items-center gap-1 text-ui-accent">
-            <span className="w-4 text-center font-mono text-xs">&rarr;</span>
-            <span>
+          <div className="flex items-baseline gap-1 text-ui-accent">
+            <span className="w-4 shrink-0 text-center font-mono text-xs">&rarr;</span>
+            <span className="min-w-0">
               {endName(conn.fromLabel, conn.fromRow)} &rarr; {endName(conn.toLabel, conn.toRow)}
               {conn.label && <span className="text-ui-subtle"> ({said(conn)})</span>}
               {(conn.fromComponentId || conn.toComponentId) && (
