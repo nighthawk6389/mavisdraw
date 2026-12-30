@@ -30,7 +30,8 @@ docker compose up -d
 ```
 
 Open the address, create an account and start mapping. Only the `deploy/` folder is needed on the
-server; the images are pulled. To build them from the checkout instead, add `--build`.
+server; the images are pulled. To build them from the checkout instead, add `--build` (as you need to
+until a first release is published).
 
 ### Getting the images
 
