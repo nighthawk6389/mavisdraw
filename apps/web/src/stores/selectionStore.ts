@@ -8,6 +8,8 @@ interface SelectionState {
    * use this so they don't pop up under the second click of a double-click.
    */
   settledSelectedIds: Set<string>;
+  /** A first label is being typed: its shape's details wait until it's named. */
+  naming: boolean;
   selectionBox: Bounds | null;
   hoveredId: string | null;
 
@@ -23,6 +25,7 @@ interface SelectionState {
   selectAll: (ids: string[]) => void;
   clearSelection: () => void;
   setHovered: (id: string | null) => void;
+  setNaming: (naming: boolean) => void;
 
   // Selection box
   startSelectionBox: (point: Point) => void;
@@ -46,6 +49,7 @@ function computeBounds(start: Point, current: Point): Bounds {
 export const useSelectionStore = create<SelectionState>((set, get) => ({
   selectedIds: new Set<string>(),
   settledSelectedIds: new Set<string>(),
+  naming: false,
   selectionBox: null,
   hoveredId: null,
   _selectionStart: null,
@@ -96,6 +100,10 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
 
   setHovered: (id: string | null) => {
     set({ hoveredId: id });
+  },
+
+  setNaming: (naming: boolean) => {
+    set({ naming });
   },
 
   startSelectionBox: (point: Point) => {

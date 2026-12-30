@@ -59,6 +59,7 @@ import { getCanvasController } from './components/canvas/canvasController';
 import { useAutoSnapshot } from './hooks/useAutoSnapshot';
 import { useAutoSave } from './hooks/useAutoSave';
 import { useSelectionStore } from './stores/selectionStore';
+import { useToolStore } from './stores/toolStore';
 import { useElementsStore } from './stores/elementsStore';
 import { useAuthStore } from './stores/authStore';
 import { useUIStore } from './stores/uiStore';
@@ -230,6 +231,10 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
     const id = Array.from(selectedIds)[0];
     return settledSelectedIds.has(id) ? id : null;
   }, [selectedIds, settledSelectedIds]);
+  // Details come once a shape has its name, and leave the canvas clear while
+  // the next one is drawn
+  const naming = useSelectionStore((s) => s.naming);
+  const drawing = useToolStore((s) => s.activeTool !== 'select' && s.activeTool !== 'hand');
   const compact = useCompact();
   const showPortalProperties = useElementsStore((s) =>
     settledSingleId ? s.elements.get(settledSingleId)?.type === 'portal' : false,
@@ -322,7 +327,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
               )}
               {/* The component the selected shape shows: under its style,
                   or on its own when there's no style panel (viewers) */}
-              {settledSingleId && !(canEditProject && showStylePanel) && (
+              {settledSingleId && !naming && !drawing && !(canEditProject && showStylePanel) && (
                 <Suspense fallback={null}>
                   <ComponentPanel elementId={settledSingleId} canEdit={canEditProject} />
                 </Suspense>

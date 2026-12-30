@@ -1577,6 +1577,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     if (textEditState && !textEditState.isNew) useElementsStore.getState().pushHistory();
   }, [textEditState]);
 
+  useEffect(() => {
+    if (!textEditState?.isNew) return;
+    useSelectionStore.getState().setNaming(true);
+    return () => useSelectionStore.getState().setNaming(false);
+  }, [textEditState]);
+
   // Teammates see who is typing into what
   useEffect(() => {
     if (!textEditState) return;
