@@ -3728,8 +3728,8 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
       height
     });
     const boxes = [reaching(startBox), reaching(endBox)];
-    const room = !obstacles.some((o) => boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o));
-    if (room && !isVertical(side) && side === sideOf(end, endBox)) {
+    const room2 = !obstacles.some((o) => boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o));
+    if (room2 && !isVertical(side) && side === sideOf(end, endBox)) {
       const [from, to] = [start, end].map(([x, y]) => [x + by, y]);
       const route2 = routeElbow(from, to, boxes[0], boxes[1], obstacles, lane);
       return [start, ...route2.slice(1, -1), end];
@@ -3740,17 +3740,21 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
   const startDir = startBox ? sideOf(start, startBox) : null;
   const endDir = endBox ? sideOf(end, endBox) : null;
   const joined2 = [startBox, endBox].filter((b) => !!b);
+  const atSide = startDir ? stepOut(start, startDir, startBox, 0) : start;
+  const toSide = endDir ? stepOut(end, endDir, endBox, 0) : end;
+  const room = startDir && endDir ? roomBetween(atSide, startDir, toSide, endDir) : null;
+  const usual2 = room === null ? MARGIN : Math.min(MARGIN, room / 2);
   const around = (margin, most) => {
     const from = startDir ? stepOut(start, startDir, startBox, margin) : start;
     const to = endDir ? stepOut(end, endDir, endBox, margin) : end;
     const others = obstaclesInTheWay(from, to, joined2, obstacles, margin - 1, most);
     const route2 = (past) => routeAroundBoxes(start, from, startDir, end, to, endDir, [...joined2, ...past], margin);
-    return (others.length > 0 ? route2(others) : null) ?? (margin === MARGIN ? route2([]) : null);
+    return (others.length > 0 ? route2(others) : null) ?? (margin === usual2 ? route2([]) : null);
   };
-  const route = around(MARGIN, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
+  const route = around(usual2, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
   if (!runsThrough(route, joined2, obstacles))
     return route;
-  const close = around(CLOSE, MAX_OBSTACLES * 2);
+  const close = around(Math.min(CLOSE, usual2), MAX_OBSTACLES * 2);
   return close && !runsThrough(close, joined2, obstacles) ? close : route;
 }
 var PASSING = 6;
@@ -4049,10 +4053,29 @@ function stepOut([x, y], dir, box, by) {
       return [Math.max(x, box.x + box.width) + by, y];
   }
 }
+var OPPOSITE = {
+  top: "bottom",
+  bottom: "top",
+  left: "right",
+  right: "left"
+};
+function roomBetween(start, startDir, end, endDir) {
+  if (endDir !== OPPOSITE[startDir])
+    return null;
+  const along = isVertical(startDir) ? 1 : 0;
+  const ahead = startDir === "right" || startDir === "bottom" ? 1 : -1;
+  const room = (end[along] - start[along]) * ahead;
+  return room > 0 ? room : null;
+}
 function isVertical(dir) {
   return dir === "top" || dir === "bottom";
 }
 function routeBothDirections(start, end, startDir, endDir) {
+  const room = roomBetween(start, startDir, end, endDir);
+  if (room !== null && room < 2 * MARGIN) {
+    const turn = ([x, y]) => isVertical(startDir) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
+    return [start, turn(start), turn(end), end];
+  }
   const depart = departPoint(start, startDir);
   const approach = departPoint(end, endDir);
   if (isVertical(startDir) && isVertical(endDir)) {
@@ -6845,7 +6868,7 @@ function trackEnd(box, track, facing, other) {
   const anchor = trackAnchor(box.table, track, side);
   return anchor ? { side, anchor } : { side: facing };
 }
-var OPPOSITE = {
+var OPPOSITE2 = {
   left: "right",
   right: "left",
   top: "bottom",
@@ -6906,7 +6929,7 @@ function rightAngleEnds(boxes, connectors, flow) {
     const [x, y] = anchor ? anchorPoint(box, anchor, 0) : sideMidpoint(box, side);
     return { x, y };
   };
-  const isStraightOver = (r) => OPPOSITE[r.fromSide] === r.toSide;
+  const isStraightOver = (r) => OPPOSITE2[r.fromSide] === r.toSide;
   const horizontal = (side) => side === "left" || side === "right";
   const runOf = (index, result2) => {
     const turned = (p) => horizontal(result2.fromSide) ? p : { x: p.y, y: p.x };

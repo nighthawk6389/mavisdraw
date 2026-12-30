@@ -29,6 +29,32 @@ const orthogonal = (route: [number, number][]) =>
   route.slice(1).every((p, i) => p[0] === route[i][0] || p[1] === route[i][1]);
 const bends = (route: [number, number][]) => route.length - 2;
 
+describe('shapes close together that face each other', () => {
+  const left = { x: 0, y: 0, width: 100, height: 60 };
+  /** Never back over where it's been: each leg goes on, or turns. */
+  const turnsBack = (route: [number, number][]) =>
+    route.some(([x, y], i) => {
+      const [a, b] = [route[i - 1], route[i + 1]];
+      if (!a || !b) return false;
+      return (x - a[0]) * (b[0] - x) + (y - a[1]) * (b[1] - y) < 0;
+    });
+
+  it.each([8, 20, 36, 39.5, 40, 60])('are joined with one turn halfway, %d apart', (gap) => {
+    const right = { x: 100 + gap, y: 40, width: 100, height: 60 };
+    const route = routeElbow([100, 20], [right.x, 80], left, right);
+    expect(turnsBack(route)).toBe(false);
+    expect(route.slice(1, -1)).toEqual([
+      [100 + gap / 2, 20],
+      [100 + gap / 2, 80],
+    ]);
+    // The same from above to below
+    const flip = ([x, y]: [number, number]): [number, number] => [y, x];
+    const turned = (b: typeof left) => ({ x: b.y, y: b.x, width: b.height, height: b.width });
+    const down = routeElbow([80, right.x], [20, 100], turned(right), turned(left));
+    expect(down).toEqual([...route].reverse().map(flip));
+  });
+});
+
 describe('elbow connectors go around the shapes they join', () => {
   const a: ElbowBox = { x: 0, y: 0, width: 100, height: 60 };
 

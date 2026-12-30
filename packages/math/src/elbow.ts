@@ -385,19 +385,24 @@ export function routeElbow(
   const startDir = startBox ? sideOf(start, startBox) : null;
   const endDir = endBox ? sideOf(end, endBox) : null;
   const joined = [startBox, endBox].filter((b): b is ElbowBox => !!b);
+  // Shapes that face each other closer than two margins: it turns halfway
+  const atSide = startDir ? stepOut(start, startDir, startBox!, 0) : start;
+  const toSide = endDir ? stepOut(end, endDir, endBox!, 0) : end;
+  const room = startDir && endDir ? roomBetween(atSide, startDir, toSide, endDir) : null;
+  const usual = room === null ? MARGIN : Math.min(MARGIN, room / 2);
   const around = (margin: number, most: number) => {
     const from = startDir ? stepOut(start, startDir, startBox!, margin) : start;
     const to = endDir ? stepOut(end, endDir, endBox!, margin) : end;
     const others = obstaclesInTheWay(from, to, joined, obstacles, margin - 1, most);
     const route = (past: ElbowBox[]) =>
       routeAroundBoxes(start, from, startDir, end, to, endDir, [...joined, ...past], margin);
-    return (others.length > 0 ? route(others) : null) ?? (margin === MARGIN ? route([]) : null);
+    return (others.length > 0 ? route(others) : null) ?? (margin === usual ? route([]) : null);
   };
   const route =
-    around(MARGIN, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
+    around(usual, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
   if (!runsThrough(route, joined, obstacles)) return route;
   // The shapes leave no way that wide: closer to them, rather than through one
-  const close = around(CLOSE, MAX_OBSTACLES * 2);
+  const close = around(Math.min(CLOSE, usual), MAX_OBSTACLES * 2);
   return close && !runsThrough(close, joined, obstacles) ? close : route;
 }
 
@@ -844,6 +849,27 @@ function stepOut(
   }
 }
 
+const OPPOSITE: Record<ConnectionSide, ConnectionSide> = {
+  top: 'bottom',
+  bottom: 'top',
+  left: 'right',
+  right: 'left',
+};
+
+/** How far apart two ends are that face each other: out of one side, straight on into the other's. */
+function roomBetween(
+  start: [number, number],
+  startDir: ConnectionSide,
+  end: [number, number],
+  endDir: ConnectionSide,
+): number | null {
+  if (endDir !== OPPOSITE[startDir]) return null;
+  const along = isVertical(startDir) ? 1 : 0;
+  const ahead = startDir === 'right' || startDir === 'bottom' ? 1 : -1;
+  const room = (end[along] - start[along]) * ahead;
+  return room > 0 ? room : null;
+}
+
 function isVertical(dir: ConnectionSide): boolean {
   return dir === 'top' || dir === 'bottom';
 }
@@ -854,6 +880,14 @@ function routeBothDirections(
   startDir: ConnectionSide,
   endDir: ConnectionSide,
 ): [number, number][] {
+  // Facing each other with less room than two margins: it turns halfway
+  // across (going out as far as usual, it would come back on itself)
+  const room = roomBetween(start, startDir, end, endDir);
+  if (room !== null && room < 2 * MARGIN) {
+    const turn = ([x, y]: [number, number]): [number, number] =>
+      isVertical(startDir) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
+    return [start, turn(start), turn(end), end];
+  }
   const depart = departPoint(start, startDir);
   const approach = departPoint(end, endDir);
 
