@@ -302,6 +302,12 @@ Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, 
 - ~~**Dialogs open with their Close button's tooltip showing**~~ — fixed: a dialog's first field has focus, else the dialog itself; tooltips on hover are for mice.
 - ~~**Separate groups in pasted Mermaid stack in one column**~~ — fixed: `layout/packRows.ts` puts groups with nothing between them in rows (Tidy up too).
 
+### Taking the README's pictures (2026-12-30)
+
+- **A message can cover a dialog's last button** (`apps/web/src/components/ui/Toaster.tsx`): messages show bottom-centre, over dialogs too. Import something and open **Publish** at once, on a window about 720 px high, and "Imported 3 shapes…" sits on **Done** until it goes; a pointer waiting there keeps it from going. Messages could move to the top while a dialog is open, as they do while presenting.
+- **The hosted site is suspended** (`https://mavisdraw.onrender.com`, the repository's homepage link): the README points at running it yourself until there's a site to try.
+- **No release yet**: the self-hosted images are only on GHCR once a `v*` tag is pushed, so the README's quick start builds them (`docker compose up -d --build`).
+
 ### Testing / CI
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.
