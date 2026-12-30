@@ -10,6 +10,7 @@ import {
   cellAt,
   cellBox,
   fromCorner,
+  isFreeText,
   isTable,
   onCanvas,
   trackAtSide,
@@ -116,13 +117,17 @@ function dotNear(element: MavisElement, p: Point, zoom: number): AnchorSpot | nu
   return best;
 }
 
+/** How far from the letters of a text a connector stops. */
+const TEXT_GAP = 6;
+const gapFor = (element: MavisElement) => (isFreeText(element) ? TEXT_GAP : 0);
+
 /** An end at a connection dot. */
 export const atDot = (
   element: MavisElement,
   { position, at, track }: Pick<AnchorSpot, 'position' | 'at' | 'track'>,
 ): EndTarget => ({
   element,
-  gap: 0,
+  gap: gapFor(element),
   anchor: at,
   side: position,
   ...(track && { track }),
@@ -152,11 +157,12 @@ export function endTargetAt(
   const caught = findBindingTarget(p.x, p.y, elements, exclude, CATCH_PX / zoom);
   if (!caught) return null;
   const { element } = caught;
+  const gap = gapFor(element);
   const spot = outlineSpot(element, p);
-  if (!spot) return { element, gap: 0 };
+  if (!spot) return { element, gap };
   const reach = Math.min(INSIDE_PX / zoom, Math.min(element.width, element.height) * INSIDE_SHARE);
   if (spot.inside && spot.distance > reach) {
-    if (!isTable(element)) return { element, gap: 0 };
+    if (!isTable(element)) return { element, gap };
     const at = fromCorner(element, p);
     const cell = cellAt(element, at.x, at.y);
     return { element, gap: 0, ...(cell && { cell }) };
@@ -167,7 +173,7 @@ export function endTargetAt(
       return atDot(element, a);
     }
   }
-  return { element, gap: 0, anchor: spot.anchor, ...trackAtSpot(element, spot.anchor) };
+  return { element, gap, anchor: spot.anchor, ...trackAtSpot(element, spot.anchor) };
 }
 
 /** The row or column an end well inside a table joins, coming from `toward` (null: not known yet). */

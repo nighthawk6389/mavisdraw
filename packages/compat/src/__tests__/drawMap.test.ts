@@ -148,6 +148,28 @@ describe('laying out a map written in Markdown', () => {
     expect(named(live, 'order.placed').width).toBe(stencilById('topic')!.size.width);
   });
 
+  it('gives text the room it takes, with no box round it, and lays it out with the rest', () => {
+    const { elements } = layoutScene(
+      deserializeScene(
+        '### Elements\n\n- [rectangle] "API"\n- [text] "Everyone"\n' +
+          `- [text] "${'So many words that they take several lines '.repeat(3)}"\n\n` +
+          '### Connections\n\n- "Everyone" --> "API"\n',
+      ),
+      { direction: 'LR' },
+    );
+    const free = elements.filter((el) => el.type === 'text' && !el.containerId);
+    const [short, long] = free as TextElement[];
+    expect([short.width < 100, short.height, short.autoResize]).toEqual([true, 20, undefined]);
+    expect([long.width, long.height > 50, long.autoResize]).toEqual([320, true, false]);
+    const api = elements.find((el) => el.type === 'rectangle')!;
+    expect(short.x + short.width).toBeLessThan(api.x);
+    const apart = [short, long, api].flatMap((a, i, all) => all.slice(i + 1).map((b) => [a, b]));
+    for (const [a, b] of apart) {
+      const over = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height; // prettier-ignore
+      expect(over).toBe(false);
+    }
+  });
+
   it('keeps each label inside its shape', () => {
     for (const label of live.filter((el) => el.type === 'text') as TextElement[]) {
       const shape = live.find((el) => el.id === label.containerId);

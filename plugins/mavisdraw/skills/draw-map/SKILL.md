@@ -49,6 +49,7 @@ ask rather than guess.
 | Things sorted by two questions (a board, who runs what where) | a `[table]` with the shapes in its cells: under its rows, `- in "Payments", "Doing": "Refunds"` (row, column, shapes defined on that level) |
 | A database schema (an ER diagram) | a `[table] "Orders"` per entity with its fields as rows, joined at them: `"Orders" › "customer_id" --> "Customers" › "id"` (or to a row of its own table) |
 | The start or end of a flow; its documents and inputs | `[rectangle] "Start" (pattern: pill)`, `document`, `parallelogram` |
+| A few words that aren't a part of it (an assumption, where traffic comes from) | `[text] "EU only for now"`: no box, and a connector can join it (sparingly) |
 
 For detailed messaging flows there are also `router`, `splitter`, `aggregator`, `translator`,
 `filter` and `message` (an enterprise integration pattern each). A `[rectangle]` can carry an icon

@@ -12,6 +12,7 @@ import {
   endLeg,
   getConnectionSide,
   isElbowObstacle,
+  isLabel,
   moveSquareEnd,
   OUTWARD,
   openSides,
@@ -546,7 +547,7 @@ export function connectorsAt(
  */
 export function syncBoundElements(next: Map<string, MavisElement>, id: string): void {
   const shape = next.get(id);
-  if (!shape || shape.isDeleted || shape.type === 'text') return;
+  if (!shape || shape.isDeleted || isLabel(shape)) return;
   if (isLinear(shape)) {
     syncConnectorLabels(next, shape);
     return;
@@ -872,7 +873,7 @@ function squareEnds(next: Map<string, MavisElement>, arrow: LinearElement): [num
   for (const end of ['start', 'end'] as const) {
     const binding = end === 'start' ? arrow.startBinding : arrow.endBinding;
     const shape = binding && next.get(binding.elementId);
-    if (!shape || shape.isDeleted || shape.type === 'text') continue;
+    if (!shape || shape.isDeleted || isLabel(shape)) continue;
     const [, near] = end === 'start' ? route : [...route].reverse();
     const toward = { x: near[0], y: near[1] };
     if (binding.anchor && pinHolds(shape, binding, toward, false)) {
@@ -1014,7 +1015,7 @@ function glueEndpoints(
   // when one of them moves: both are looked up, whichever one moved
   const shapeOf = (binding: LinearElement['startBinding']) => {
     const el = binding ? next.get(binding.elementId) : undefined;
-    return el && !el.isDeleted && el.type !== 'text' ? el : null;
+    return el && !el.isDeleted && !isLabel(el) ? el : null;
   };
   const startShape = autoElbow && (start || end) ? shapeOf(arrow.startBinding) : null;
   const endShape = autoElbow && (start || end) ? shapeOf(arrow.endBinding) : null;
@@ -1158,7 +1159,7 @@ function rerouteAround(
 ): boolean {
   const live = (binding: LinearElement['startBinding']) => {
     const el = binding ? next.get(binding.elementId) : undefined;
-    return el && !el.isDeleted && el.type !== 'text' && !isLinear(el) ? el : null;
+    return el && !el.isDeleted && !isLabel(el) && !isLinear(el) ? el : null;
   };
   const from = live(arrow.startBinding);
   const to = live(arrow.endBinding);
@@ -1302,7 +1303,7 @@ export function reglueArrowEndpoints(next: Map<string, MavisElement>, arrowId: s
     arrow as LinearElement,
     (targetId) => {
       const target = next.get(targetId);
-      return target && !target.isDeleted && target.type !== 'text' ? target : null;
+      return target && !target.isDeleted && !isLabel(target) ? target : null;
     },
     false,
   );

@@ -2,6 +2,15 @@
  * Laying text out in lines, shared by the editor's canvas, its label sizing
  * and the SVG export, so a label wraps the same everywhere.
  */
+import type { MavisElement, TextElement } from '@mavisdraw/types';
+
+/** The words in a shape or on a connector: part of it, not something on the canvas itself. */
+export const isLabel = (el: MavisElement): el is TextElement =>
+  el.type === 'text' && !!(el as TextElement).containerId;
+
+/** Words on their own, which connectors can join as they do a shape. */
+export const isFreeText = (el: MavisElement): el is TextElement =>
+  el.type === 'text' && !(el as TextElement).containerId;
 
 /**
  * How wide a line of text may get: that much, or a little more for a word

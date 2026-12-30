@@ -208,6 +208,14 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
     if (bare && !isJoined) {
       return says(cell) ? [linked(freeText(id, diagram.id, cell, style, measure))] : [];
     }
+    if (bare && style.get('_shape') === 'text' && says(cell) && !hasInside.has(cell.id)) {
+      // (In a box with room to spare its connectors would reach for the words)
+      const text = linked(freeText(id, diagram.id, cell, style, measure));
+      if (Math.abs(text.width - el.width) <= 24 && Math.abs(text.height - el.height) <= 16) {
+        join(text);
+        return [text];
+      }
+    }
     if (bare && !says(cell) && !hasInside.has(cell.id)) return [];
 
     if (isContainer(cell, style) && (hasInside.has(cell.id) || isFrameLike(style))) {

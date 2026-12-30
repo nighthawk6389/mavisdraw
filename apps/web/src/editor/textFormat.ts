@@ -23,7 +23,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { fontLoaded, measureText, whenFontsReady } from '../utils/fonts';
-import { wrappedTextHeight, wrappedTextSize } from '../utils/textLayout';
+import { FREE_TEXT_ROOM, wrappedTextHeight, wrappedTextSize } from '../utils/textLayout';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 import { isLockedIn } from './styleChanges';
 import { pickedIn, tableTexts } from './cells';
@@ -64,7 +64,8 @@ export function fittedText(el: TextElement, change: Partial<TextElement>): Updat
       : measureText(text, fontSize, fontFamily, lineHeight, runs);
     return [
       own({
-        width: Math.max(size.width + 10, 20),
+        // (A connector's label wraps at its width: with room for another computer's letters)
+        width: Math.max(size.width + (on ? 10 : FREE_TEXT_ROOM), 20),
         height: Math.max(size.height, fontSize * lineHeight),
       }),
     ];

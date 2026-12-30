@@ -2,7 +2,7 @@ import type { TextElement } from '@mavisdraw/types';
 import { listMarker, type FormattedText } from '@mavisdraw/math';
 import { readLabelHtml } from '@mavisdraw/compat/html';
 import { measureText } from '../utils/fonts';
-import { wrappedTextHeight } from '../utils/textLayout';
+import { FREE_TEXT_ROOM, wrappedTextHeight } from '../utils/textLayout';
 
 /**
  * What was copied elsewhere, as text here: with its bold, links, lists and
@@ -56,7 +56,7 @@ export function pastedTextBox(
   else {
     const free = measureText(text, fontSize, fontFamily, lineHeight, runs);
     box = {
-      width: Math.max(20, free.width + 10),
+      width: Math.max(20, free.width + FREE_TEXT_ROOM),
       height: Math.max(fontSize * lineHeight, free.height),
     };
   }

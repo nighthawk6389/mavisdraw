@@ -4174,6 +4174,7 @@ function routeEndDirection(start, end, endDir) {
 }
 
 // ../math/dist/text.js
+var isFreeText = (el) => el.type === "text" && !el.containerId;
 function listMarker(line2) {
   const found = /^( *)(?:(•)|(\d{1,3})\.) +/.exec(line2);
   if (!found)
@@ -6035,6 +6036,28 @@ var ParseContext = class {
         tableY += table.height + 100;
         continue;
       }
+      if (s.type === "text") {
+        const words = {
+          ...baseProps,
+          id: s.id,
+          type: "text",
+          diagramId: s.diagramId,
+          x,
+          y,
+          width: WIDTH,
+          height: 20,
+          ...labelWith(s.name, readDetails(s.details ?? [])),
+          fontSize: 16,
+          fontFamily: "sans-serif",
+          textAlign: "left",
+          verticalAlign: "top",
+          containerId: null,
+          lineHeight: 1.25,
+          ...this.linkOf(s.link)
+        };
+        elements.push(words);
+        continue;
+      }
       const kept = KEPT_SHAPES.has(s.type);
       const el = {
         ...baseProps,
@@ -6184,7 +6207,8 @@ var SHAPE_TYPES = /* @__PURE__ */ new Set([
   "triangle",
   "cylinder",
   "queue",
-  "table"
+  "table",
+  "text"
 ]);
 var LOOK_UNDER = "how a table looks goes under a [table] and its rows";
 var LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;
@@ -9574,6 +9598,7 @@ var NODE_TYPES = /* @__PURE__ */ new Set([
 ]);
 var MAX_NODE_WIDTH = 240;
 var MAX_WORD_WIDTH = 360;
+var MAX_TEXT_WIDTH = 320;
 var END_GAP = 4;
 function estimateTextWidth(text, fontSize) {
   return Math.max(...text.split("\n").map((l) => l.length)) * fontSize * 0.56;
@@ -9638,6 +9663,11 @@ function fittedTable(table, said) {
   return { ...sized2, width: width2, height };
 }
 function sizeFor(el, label) {
+  if (isFreeText(el)) {
+    const width3 = Math.min(MAX_TEXT_WIDTH, Math.ceil(estimateTextWidth(label, el.fontSize)));
+    const lines = wrappedLines(label, width3, el.fontSize);
+    return { width: width3, height: Math.ceil(lines * el.fontSize * el.lineHeight) };
+  }
   const stencil = stencilById(stencilOf(el));
   const base = stencil?.size ?? (el.type === "portal" ? { width: 200, height: 90 } : el.type === "cylinder" ? { width: 160, height: 110 } : labelShare(el.type) < 1 ? { width: 180, height: 100 } : { width: 180, height: 80 });
   if (!label || stencil) {
@@ -9930,10 +9960,10 @@ function layoutScene(scene, options = {}) {
       labelOf.set(el.containerId, el);
     }
   }
-  const nameOf2 = (el) => el.type === "portal" ? el.label : labelOf.get(el.id)?.text ?? "";
+  const nameOf2 = (el) => el.type === "portal" ? el.label : isFreeText(el) ? el.text : labelOf.get(el.id)?.text ?? "";
   for (const diagram of scene.diagrams) {
     const nodes = elements.filter(
-      (el) => el.diagramId === diagram.id && !el.isDeleted && NODE_TYPES.has(el.type)
+      (el) => el.diagramId === diagram.id && !el.isDeleted && (NODE_TYPES.has(el.type) || isFreeText(el))
     );
     if (nodes.length === 0) continue;
     const cells = cellsOf(nodes);
@@ -9950,6 +9980,10 @@ function layoutScene(scene, options = {}) {
       const { width: width2, height } = sizeFor(n, nameOf2(n));
       n.width = width2;
       n.height = height;
+      if (isFreeText(n)) {
+        if (height > n.text.split("\n").length * n.fontSize * n.lineHeight + 1) n.autoResize = false;
+        continue;
+      }
       const colors = isPlain2(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;
       if (colors) {
         n.strokeColor = colors.strokeColor;
@@ -10018,7 +10052,8 @@ function layoutReport(scene) {
   const byId = new Map(scene.elements.map((el) => [el.id, el]));
   const nameOf2 = (id) => {
     const el = byId.get(id);
-    return el?.type === "portal" ? el.label : labelOf.get(id) ?? id;
+    if (el?.type === "portal") return el.label;
+    return el && isFreeText(el) ? el.text : labelOf.get(id) ?? id;
   };
   return scene.diagrams.map((d) => {
     const shapes = scene.elements.filter(

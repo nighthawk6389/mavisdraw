@@ -47,6 +47,9 @@ export function wrappedLines(
   return layoutLines(text, maxWidth, measure);
 }
 
+/** What free text's box has beside its longest line: its outline, and connectors, are right at it. */
+export const FREE_TEXT_ROOM = 2;
+
 /** How tall a label's text is once wrapped to `maxWidth` (canvas units). */
 export function wrappedTextHeight(
   text: string,

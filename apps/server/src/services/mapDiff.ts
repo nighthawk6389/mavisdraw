@@ -285,7 +285,7 @@ function levelsFrom(scene: MavisDrawScene, diagramId: string): Set<string> {
 
 /**
  * What a map's Markdown says that isn't a component: free text and pictures
- * (which `read_architecture` lists, and reading it back makes boxes of).
+ * (which `read_architecture` lists, and reading it back makes text and boxes of).
  */
 function asides(markdown: string): string[] {
   const lines = markdown.matchAll(/^\s*-\s+\[(?:text|image)\]\s+"([^"]+)"/gm);

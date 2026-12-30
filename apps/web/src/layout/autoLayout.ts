@@ -1,7 +1,14 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { settle } from '@mavisdraw/export/settle';
-import { connectorLabelRoom, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
+import {
+  connectorLabelRoom,
+  frameOfEach,
+  isFrame,
+  isFreeText,
+  isTable,
+  tableOfEach,
+} from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
@@ -171,14 +178,20 @@ function looseOnes(
 ): MavisElement[] {
   const notes = Array.from(nodes.values()).filter((el) => isNote(el) || isTable(el));
   if (notes.length === 0) return notes;
+  const joined = joinedIds(all.values(), (id) => tableOf.get(id) ?? id);
+  return notes.filter((n) => !joined.has(n.id));
+}
+
+/** What connectors to something else are attached to. */
+function joinedIds(elements: Iterable<MavisElement>, holder = (id: string) => id): Set<string> {
   const joined = new Set<string>();
-  for (const el of all.values()) {
+  for (const el of elements) {
     if (el.isDeleted || (el.type !== 'arrow' && el.type !== 'line')) continue;
     const ends = [el.startBinding, el.endBinding].flatMap((b) => (b ? [b.elementId] : []));
-    const [from, to] = ends.map((id) => tableOf.get(id) ?? id);
+    const [from, to] = ends.map(holder);
     if (from !== to) for (const id of [from, to]) if (id) joined.add(id);
   }
-  return notes.filter((n) => !joined.has(n.id));
+  return joined;
 }
 
 /** Space left between the laid-out shapes and what's moved out of their way. */
@@ -344,10 +357,12 @@ export async function tidyUpDiagram(
     const up = parentOf.get(id);
     return up !== undefined && (all.get(up)!.isLocked || held(up));
   };
+  const joined = joinedIds(live);
   for (const el of live) {
     if (el.isLocked || (onlyIds && !onlyIds.has(el.id)) || held(el.id)) continue;
     if (isFrame(el)) frames.set(el.id, el);
-    else if (NODE_TYPES.has(el.type)) nodes.set(el.id, el);
+    // (Words connectors join are in the flow, as a shape is)
+    else if (NODE_TYPES.has(el.type) || (isFreeText(el) && joined.has(el.id))) nodes.set(el.id, el);
   }
   // What's in a table's cells goes along with the table (picked out without
   // it, it's what's being arranged)

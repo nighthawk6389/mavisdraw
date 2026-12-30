@@ -719,3 +719,28 @@ describe('labels with a list under their name', () => {
     );
   });
 });
+
+describe('text on its own', () => {
+  it('reads back as text, joined to what it was', () => {
+    const markdown = [
+      '### Elements',
+      '',
+      '- [rectangle] "API"',
+      '- [text] "Everyone **comes in** here"',
+      '',
+      '### Connections',
+      '',
+      '- "Everyone comes in here" --> "API"',
+    ].join('\n');
+    const read = deserializeScene(markdown);
+    const text = read.elements.find(
+      (el): el is TextElement => el.type === 'text' && !el.containerId,
+    )!;
+    expect(text.text).toBe('Everyone comes in here');
+    expect(text.runs).toContainEqual({ text: 'comes in', bold: true });
+    expect(read.elements.filter((el) => el.type === 'rectangle')).toHaveLength(1);
+    const arrow = read.elements.find((el) => el.type === 'arrow') as LinearElement;
+    expect(arrow.startBinding?.elementId).toBe(text.id);
+    expect(serializeScene(read)).toContain('- [text] "Everyone **comes in** here"');
+  });
+});

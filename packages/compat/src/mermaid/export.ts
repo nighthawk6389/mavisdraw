@@ -11,6 +11,7 @@ import type {
 import {
   BOX_CORNER,
   isCovered,
+  isFreeText,
   isTable,
   nameSaid,
   nameText,
@@ -161,6 +162,8 @@ function node(el: MavisElement, label: Label): string {
     case 'table':
       // (Its columns are told apart by the bars, whatever is beside them)
       return `[${q.replace(/#nbsp;/g, ' ')}]:::table`;
+    case 'text':
+      return `@{ shape: text, label: ${q} }`;
     default:
       return `[${q}]`;
   }
@@ -328,7 +331,16 @@ export function exportToMermaid(
       labels.set(label.containerId, label);
     }
     // Top to bottom, left to right: the order a reader would list them
-    const shapes = elements.filter(isPart).sort((a, b) => a.y - b.y || a.x - b.x);
+    const joined = new Set(
+      elements.flatMap((el) =>
+        el.type === 'arrow' || el.type === 'line'
+          ? [el.startBinding?.elementId, el.endBinding?.elementId]
+          : [],
+      ),
+    );
+    const shapes = elements
+      .filter((el) => isPart(el) || (isFreeText(el) && joined.has(el.id) && el.text.trim()))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
     const byId = new Map(elements.map((el) => [el.id, el]));
     for (const el of shapes) {
       if (el.type === 'portal') {
@@ -345,13 +357,18 @@ export function exportToMermaid(
         continue;
       }
       const rows = tableLines(el);
-      const label = rows === null ? labels.get(el.id) : { text: rows };
+      const label = isFreeText(el) ? el : rows === null ? labels.get(el.id) : { text: rows };
       const id = idFor(el, (rows ? rows.split('\n')[0] : label?.text.trim()) || el.type);
       lines.push(`${indent}${id}${node(el, label ?? { text: ' ' })}`);
       const url = webLink(el.link);
       if (url) clicks.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);
       if (iconById(el.icon)) icons.push([id, el.icon!]);
       if (isTable(el)) continue;
+      if (isFreeText(el)) {
+        const color = inkOf(el);
+        if (color !== INK) styles.push([id, `color:${color}`]);
+        continue;
+      }
       styles.push([id, shapeStyle(el, inkOf(labels.get(el.id)))]);
       const usual = usualColors(el);
       const kind = el.type === 'queue' ? el.type : (el as RectangleElement).stencil;

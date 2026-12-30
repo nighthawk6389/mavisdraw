@@ -992,4 +992,48 @@ test.describe('Connectors', () => {
     expect(Math.abs(at(request, 0)[1] - at(reply, 1)[1])).toBeGreaterThan(10);
     expect(Math.abs(at(request, 1)[1] - at(reply, 0)[1])).toBeGreaterThan(10);
   });
+
+  test('an arrow holds on to words written on the canvas, and follows them', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [500, 100], [660, 180]);
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    await page.keyboard.press('t');
+    await page.mouse.click(b.x + 120, b.y + 300);
+    await page.keyboard.type('Everyone');
+    await page.keyboard.press('Escape');
+    const words = () =>
+      page.evaluate(() =>
+        (window as unknown as { __MAVISDRAW__: { getActiveElements: () => El[] } }).__MAVISDRAW__
+          .getActiveElements()
+          .find((e) => e.type === 'text'),
+      );
+    const text = (await words())!;
+    const middle: [number, number] = [text.x + text.width / 2, text.y + text.height / 2];
+
+    // From the words to the box
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('a');
+    await drag(page, middle, [580, 140]);
+    const arrow = async () => (await elements(page)).find((e) => e.type === 'arrow')!;
+    expect((await arrow()).startBinding?.elementId).toBe(text.id);
+    // It stops short of the letters, just beside them
+    const beside = async () => {
+      const [from, t] = [await arrow(), (await words())!];
+      const [x, y] = [from.x + from.points![0][0], from.y + from.points![0][1]];
+      const dx = Math.max(t.x - x, x - t.x - t.width);
+      const dy = Math.max(t.y - y, y - t.y - t.height);
+      return Math.max(dx, dy);
+    };
+    expect(await beside()).toBeGreaterThan(0);
+    expect(await beside()).toBeLessThan(12);
+
+    // Moved, the words bring that end along
+    await page.keyboard.press('Escape');
+    await drag(page, middle, [middle[0], middle[1] + 150]);
+    const moved = (await words())!;
+    expect(moved.y).toBeGreaterThan(text.y + 100);
+    expect(await beside()).toBeGreaterThan(0);
+    expect(await beside()).toBeLessThan(12);
+  });
 });

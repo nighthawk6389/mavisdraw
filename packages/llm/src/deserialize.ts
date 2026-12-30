@@ -286,7 +286,7 @@ function tableGrid({ label, rows, aligned }: ParsedShape) {
   return gridFrom(rows ?? [titles, titles.map(() => '')], aligned, genId);
 }
 
-/** Shapes kept as written; anything else becomes a (rounded) rectangle. */
+/** Shapes kept as written; anything else (but a table, or text) becomes a (rounded) rectangle. */
 const KEPT_SHAPES = new Set(['ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
 
 interface ParsedPortal {
@@ -626,6 +626,29 @@ class ParseContext {
         }
         elements.push(table);
         tableY += table.height + 100;
+        continue;
+      }
+
+      if (s.type === 'text') {
+        const words: TextElement = {
+          ...baseProps,
+          id: s.id,
+          type: 'text',
+          diagramId: s.diagramId,
+          x,
+          y,
+          width: WIDTH,
+          height: 20,
+          ...labelWith(s.name, readDetails(s.details ?? [])),
+          fontSize: 16,
+          fontFamily: 'sans-serif',
+          textAlign: 'left',
+          verticalAlign: 'top',
+          containerId: null,
+          lineHeight: 1.25,
+          ...this.linkOf(s.link),
+        };
+        elements.push(words);
         continue;
       }
 

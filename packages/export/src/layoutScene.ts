@@ -17,6 +17,7 @@ import {
   cellSpace,
   cellText,
   changeCells,
+  isFreeText,
   isTable,
   mergedCells,
   PORTAL_TITLE,
@@ -61,7 +62,7 @@ export interface LayoutSceneOptions {
 
 type Point = { x: number; y: number };
 
-/** Shapes a level is laid out with (not text, not connectors). */
+/** Shapes a level is laid out with (and its text, but for labels; not connectors). */
 const NODE_TYPES = new Set([
   'rectangle',
   'ellipse',
@@ -78,6 +79,8 @@ const NODE_TYPES = new Set([
 const MAX_NODE_WIDTH = 240;
 /** A pattern's shape goes wider than that for one long word (`payments.refund-requested`). */
 const MAX_WORD_WIDTH = 360;
+/** The widest words on their own get before they wrap. */
+const MAX_TEXT_WIDTH = 320;
 /** Gap between a connector's end and the outline it's joined to. */
 const END_GAP = 4;
 
@@ -174,6 +177,11 @@ function fittedTable(table: TableElement, said: SaidSizes | undefined): Partial<
 
 /** A shape's size: its pattern's own, or its default, wide enough for its name and tall enough for it wrapped. */
 function sizeFor(el: MavisElement, label: string): { width: number; height: number } {
+  if (isFreeText(el)) {
+    const width = Math.min(MAX_TEXT_WIDTH, Math.ceil(estimateTextWidth(label, el.fontSize)));
+    const lines = wrappedLines(label, width, el.fontSize);
+    return { width, height: Math.ceil(lines * el.fontSize * el.lineHeight) };
+  }
   const stencil = stencilById(stencilOf(el));
   const base =
     stencil?.size ??
@@ -574,11 +582,16 @@ export function layoutScene(
     }
   }
   const nameOf = (el: MavisElement) =>
-    el.type === 'portal' ? (el as PortalElement).label : (labelOf.get(el.id)?.text ?? '');
+    el.type === 'portal'
+      ? (el as PortalElement).label
+      : isFreeText(el)
+        ? el.text
+        : (labelOf.get(el.id)?.text ?? '');
 
   for (const diagram of scene.diagrams) {
     const nodes = elements.filter(
-      (el) => el.diagramId === diagram.id && !el.isDeleted && NODE_TYPES.has(el.type),
+      (el) =>
+        el.diagramId === diagram.id && !el.isDeleted && (NODE_TYPES.has(el.type) || isFreeText(el)),
     );
     if (nodes.length === 0) continue;
     const cells = cellsOf(nodes);
@@ -607,6 +620,12 @@ export function layoutScene(
       const { width, height } = sizeFor(n, nameOf(n));
       n.width = width;
       n.height = height;
+      if (isFreeText(n)) {
+        // (Kept to that width, when it's what makes it wrap)
+        if (height > n.text.split('\n').length * n.fontSize * n.lineHeight + 1)
+          n.autoResize = false;
+        continue;
+      }
       const colors = isPlain(n) ? patternColors({ stencil: stencilOf(n), type: n.type }) : null;
       if (colors) {
         n.strokeColor = colors.strokeColor;
@@ -707,7 +726,8 @@ export function layoutReport(scene: MavisDrawScene): LevelReport[] {
   const byId = new Map(scene.elements.map((el) => [el.id, el] as const));
   const nameOf = (id: string) => {
     const el = byId.get(id);
-    return el?.type === 'portal' ? (el as PortalElement).label : (labelOf.get(id) ?? id);
+    if (el?.type === 'portal') return (el as PortalElement).label;
+    return el && isFreeText(el) ? el.text : (labelOf.get(id) ?? id);
   };
   return scene.diagrams.map((d) => {
     const shapes = scene.elements.filter(

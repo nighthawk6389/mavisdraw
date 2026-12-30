@@ -27,6 +27,7 @@ const SHAPE_TYPES = new Set([
   'cylinder',
   'queue',
   'table',
+  'text',
 ]);
 const LOOK_UNDER = 'how a table looks goes under a [table] and its rows';
 const LINKED_WORDS = /\[([^[\]]+)\]\(([^\s()]+)\)/g;

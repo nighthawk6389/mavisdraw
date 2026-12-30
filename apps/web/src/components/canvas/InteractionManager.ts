@@ -29,6 +29,7 @@ import {
   fromCorner,
   heldAt,
   isFrame,
+  isFreeText,
   isHolder,
   isTable,
   moveSquareEnd,
@@ -3402,7 +3403,6 @@ export class InteractionManager {
     // flip; text is scaled, never stretched or mirrored (its font grows with it)
     const isCorner = !handle.includes('center') && !handle.includes('middle');
     const originals = Array.from(this.gestureOriginals.values());
-    const isFreeText = (el: MavisElement) => el.type === 'text' && !(el as TextElement).containerId;
     const allImages = originals.length > 0 && originals.every((el) => el.type === 'image');
     const allText = originals.length > 0 && originals.every(isFreeText);
     const noFlip = originals.some((el) => el.type === 'image' || isTable(el) || isFreeText(el));

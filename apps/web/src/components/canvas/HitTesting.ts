@@ -20,6 +20,7 @@ import {
   FRAME_TITLE,
   ELBOW_OBSTACLE_REACH,
   elbowLane,
+  isFreeText,
   labelWidth,
   elbowLabelPoint,
   hiddenByLabel,
@@ -1264,7 +1265,10 @@ const BINDABLE_TYPES = new Set([
   'table',
 ]);
 
-/** Can connectors attach to it (shapes and pictures, not lines or text)? */
+/**
+ * Is it a shape connectors attach to, or a picture? (Words on their own hold
+ * them too, but don't offer to: see `findBindingTarget`.)
+ */
 export function isBindable(element: MavisElement): boolean {
   return BINDABLE_TYPES.has(element.type);
 }
@@ -1273,7 +1277,9 @@ export function isBindable(element: MavisElement): boolean {
  * The shape an arrow endpoint here connects to, and how far outside its
  * outline the end sits (`gap`). Anywhere over a shape connects to it
  * (the topmost one, gap 0: the end goes onto the outline), as in Excalidraw
- * and tldraw; otherwise the nearest outline within `threshold`.
+ * and tldraw; otherwise the nearest outline within `threshold`. Words on
+ * their own hold one put on them, or right beside them with no shape as near:
+ * those written on a shape are part of what it says.
  *
  * @param canvasX - X coordinate in canvas space
  * @param canvasY - Y coordinate in canvas space
@@ -1307,7 +1313,16 @@ export function findBindingTarget(
     }
   }
 
-  return best;
+  const wordsWithin = (reach: number) => {
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const el = elements[i];
+      if (el.isDeleted || excludeIds.has(el.id) || !isFreeText(el)) continue;
+      if (containsPoint(point, el) || distanceToElementEdge(point, el) <= reach) return el;
+    }
+    return null;
+  };
+  const words = wordsWithin(0) ?? (best ? null : wordsWithin(threshold / 2));
+  return words ? { element: words, gap: 0 } : best;
 }
 
 /** Is the point on or inside the shape's outline (turned shapes included)? */

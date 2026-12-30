@@ -577,7 +577,7 @@ test.describe('colours, marker pens and fonts', () => {
       ctx.font = '20px Lora';
       return ctx.measureText('Architecture overview').width;
     });
-    expect((await label(page))!.width).toBeCloseTo(drawn + 10, 0);
+    expect((await label(page))!.width).toBeCloseTo(drawn + 2, 0);
   });
 });
 
