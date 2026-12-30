@@ -87,6 +87,38 @@ test('Tab while writing adds the next note beside it', async ({ page }) => {
   expect((await elements(page)).some((el) => el.type === 'arrow')).toBe(false);
 });
 
+test('notes written one after another stay in their frame, and an empty one goes', async ({
+  page,
+}) => {
+  await page.keyboard.press('f');
+  const box = (await page.locator('canvas').last().boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 600, box.y + 560, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await clickCanvas(page, 310, 190);
+  for (const words of ['One', 'Two', 'Three']) {
+    await page.keyboard.type(words);
+    await page.keyboard.press('Tab');
+  }
+  // Nothing written on the last: Escape takes it back, and the one before is selected
+  await page.keyboard.press('Escape');
+  const all = await notes(page);
+  expect(all).toHaveLength(3);
+  expect(all.map((n) => [n.x - all[0].x, n.y - all[0].y])).toEqual([
+    [0, 0],
+    [180, 0],
+    [0, 180],
+  ]);
+  // Undo takes back the last words written, not the note that went
+  await page.keyboard.press('Control+z');
+  const written = async () => (await elements(page)).flatMap((el) => el.text || []);
+  await expect.poll(written).toEqual(['One', 'Two']);
+  expect(await notes(page)).toHaveLength(3);
+});
+
 test('a note keeps its colour to notes', async ({ page }) => {
   await page.keyboard.press('n');
   await clickCanvas(page, 300, 250);

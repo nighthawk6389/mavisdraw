@@ -242,6 +242,10 @@ interface ElementsState {
   getVisibleElements: (diagramId: string) => MavisElement[];
 
   // History
+  /** Where the history is now, to come back to (`takeBackTo`). */
+  markHistory: () => HistoryEntry | null;
+  /** Undo everything since then as if it never was: there's nothing of it to redo. */
+  takeBackTo: (mark: HistoryEntry | null) => void;
   undo: () => void;
   redo: () => void;
   /**
@@ -748,6 +752,24 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     } finally {
       batchDepth -= 1;
     }
+  },
+
+  markHistory: () => {
+    const { history, historyIndex } = get();
+    // (An empty step is used for what's next)
+    let idx = historyIndex;
+    while (idx >= 0 && history[idx].before.size === 0) idx--;
+    return history[idx] ?? null;
+  },
+
+  takeBackTo: (mark: HistoryEntry | null) => {
+    const to = mark ? get().history.indexOf(mark) : -1;
+    if (mark && to < 0) return;
+    const { history } = get();
+    while (history.some((entry, i) => i > to && i <= get().historyIndex && !isNoopEntry(entry))) {
+      get().undo();
+    }
+    set({ history: history.slice(0, to + 1), historyIndex: to });
   },
 
   undo: () => {
@@ -1555,6 +1577,7 @@ const MUTATORS = [
   'reorderElements',
   'setElementsLocked',
   'undo',
+  'takeBackTo',
   'redo',
 ] as const;
 

@@ -81,6 +81,22 @@ describe('a sticky note', () => {
     expect(live().some((el) => el.type === 'arrow')).toBe(false);
   });
 
+  it('is taken back whole, with nothing left to redo', () => {
+    const first = note('One');
+    const mark = store().markHistory();
+    const second = addNoteBeside(first.id)!;
+    store().addElement({ ...first.label(), id: 'words', containerId: second } as MavisElement);
+    store().takeBackTo(mark);
+    expect(store().elements.has(second) && !store().elements.get(second)!.isDeleted).toBe(false);
+    expect(live().filter(isNote)).toHaveLength(1);
+    expect(store().canRedo()).toBe(false);
+    // What came before is still there to undo
+    store().undo();
+    expect(
+      live().filter(isNote).length + live().filter((e) => e.type === 'text').length,
+    ).toBeLessThan(2);
+  });
+
   it('keeps its colour for the next note, not the next shape', () => {
     const { id } = note();
     const { changesFor, remembered } = fillChange('#fcc2d7');

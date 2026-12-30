@@ -665,6 +665,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       // A cell is there with or without words
       const empty = { text: '', runs: undefined } as Partial<MavisElement>;
       commit(() => store.updateElementSilent(textEditState.elementId, empty));
+    } else if (blank && reason === 'cancel' && textEditState.nextNote) {
+      store.takeBackTo(textEditState.nextNote.mark);
     } else if (blank && textEditState.isNew) {
       // Nothing typed: the draft never existed
       commit(() => store.discardElements([textEditState.elementId]));
@@ -2119,7 +2121,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
         e.preventDefault();
         e.stopPropagation();
-        finalizeTextEdit();
+        finalizeTextEdit(e.key === 'Escape' ? 'cancel' : 'explicit');
         return;
       }
       // Tab in a list: an item inside the one above (Shift: back out)
@@ -2164,9 +2166,12 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         e.preventDefault();
         e.stopPropagation();
         finalizeTextEdit();
-        const next = addNoteBeside(noteId, { x: e.shiftKey ? -1 : 1, y: 0 });
+        const nextNote = { mark: useElementsStore.getState().markHistory() };
+        const next = addNoteBeside(noteId, { x: e.shiftKey ? -1 : 1, y: 0 }, { inRows: true });
         const note = next ? useElementsStore.getState().elements.get(next) : undefined;
-        if (note) startTextEditing(note, true);
+        if (!note) return;
+        startTextEditing(note, true);
+        setTextEditState((state) => state && { ...state, nextNote });
       }
     },
     [finalizeTextEdit, startTextEditing, textEditState],

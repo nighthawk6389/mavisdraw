@@ -1,9 +1,11 @@
 import type { MavisElement, RectangleElement } from '@mavisdraw/types';
 import { isStickyNote, patternColors, STICKY_NOTE } from '@mavisdraw/export/library';
+import { contentsOf, frameOfEach } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useStylePrefs } from '../stores/stylePrefsStore';
 import { getCanvasController } from '../components/canvas/canvasController';
+import { makeRoomSince } from './makeRoom';
 
 /** Is this a sticky note? */
 export const isNote = (el: MavisElement | undefined): el is RectangleElement =>
@@ -37,20 +39,35 @@ export function newNote(
   });
 }
 
+/** The frame something is directly in. */
+function frameAround(el: MavisElement): MavisElement | null {
+  const { elements } = useElementsStore.getState();
+  const here = Array.from(elements.values()).filter(
+    (e) => e.diagramId === el.diagramId && !e.isDeleted,
+  );
+  return elements.get(frameOfEach(here).get(el.id) ?? '') ?? null;
+}
+
 /**
  * Another note like `sourceId`, beside it that way (Miro): not joined to
  * it, and further along when there's something there already. Selected;
- * its id, or null when that isn't a note to follow.
+ * its id, or null when that isn't a note to follow. `inRows`: notes written
+ * one after another stay in the frame they're in, in rows (a column of a
+ * retro fills up downwards), and the frame gets longer when it's full.
  */
 export function addNoteBeside(
   sourceId: string,
   direction: { x: -1 | 0 | 1; y: -1 | 0 | 1 } = { x: 1, y: 0 },
+  { inRows = false }: { inRows?: boolean } = {},
 ): string | null {
   const store = useElementsStore.getState();
   const source = store.elements.get(sourceId);
   if (!isNote(source) || source.isDeleted) return null;
   const { width, height, diagramId } = source;
-  const others = Array.from(store.elements.values()).filter(
+  const frame = inRows && direction.x > 0 ? frameAround(source) : null;
+  // (In a frame only what's in it is in the way: it makes room for itself as it grows)
+  const inFrame = frame ? contentsOf(frame, store.elements.values()) : [];
+  const others = (frame ? inFrame : Array.from(store.elements.values())).filter(
     (e) =>
       !e.isDeleted &&
       e.diagramId === diagramId &&
@@ -66,9 +83,18 @@ export function addNoteBeside(
       (e) => x < e.x + e.width && e.x < x + width && y < e.y + e.height && e.y < y + height,
     );
   const at = { x: source.x, y: source.y };
-  for (let i = 0; i < 50; i++) {
+  // Where the row it's in starts
+  const row = inFrame.filter(
+    (e) => isNote(e) && e.y < source.y + height && e.y + e.height > source.y,
+  );
+  const start = Math.min(source.x, ...row.map((e) => e.x));
+  for (let i = 0; i < 200; i++) {
     at.x += direction.x * (width + NOTE_GAP);
     at.y += direction.y * (height + NOTE_GAP);
+    if (frame && at.x + width > frame.x + frame.width) {
+      at.x = start;
+      at.y += height + NOTE_GAP;
+    }
     if (!taken(at.x, at.y)) break;
   }
   const note = newNote(diagramId, at.x, at.y, width, height);
@@ -80,8 +106,15 @@ export function addNoteBeside(
     strokeStyle: source.strokeStyle,
     opacity: source.opacity,
   });
+  const before = store.elements;
   store.pushHistory();
   store.addElement(note);
+  const lacks = frame ? at.y + height + NOTE_GAP - (frame.y + frame.height) : 0;
+  if (frame && !frame.isLocked && lacks > 0) {
+    const changes = { height: frame.height + lacks };
+    store.updateElementsSilent([{ id: frame.id, changes }]);
+    makeRoomSince(frame.id, before);
+  }
   useSelectionStore.getState().select(note.id);
   const controller = getCanvasController();
   controller?.reveal?.({ x: at.x, y: at.y, width, height });

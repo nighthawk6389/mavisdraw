@@ -206,6 +206,31 @@ describe('what is in a frame goes with it', () => {
     const next = addNoteBeside(note.id)!;
     expect(get(next)).toMatchObject({ x: 200, y: 130 });
   });
+
+  it('is filled in rows by notes written one after another, and gets longer', () => {
+    add('frame', [2000, 0, 400, 400], { id: 'column' } as Partial<MavisElement>);
+    add('frame', [2420, 0, 400, 400], { id: 'other' } as Partial<MavisElement>);
+    add('rectangle', [2020, 450, 100, 60], { id: 'below' } as Partial<MavisElement>);
+    const first = newNote(D, 2020, 20);
+    store().addElement(first);
+    const places = [];
+    for (let i = 0, id: string = first.id; i < 4; i++) {
+      id = addNoteBeside(id, { x: 1, y: 0 }, { inRows: true })!;
+      places.push([get(id).x, get(id).y]);
+    }
+    expect(places).toEqual([
+      [2200, 20],
+      [2020, 200],
+      [2200, 200],
+      [2020, 380],
+    ]);
+    expect(get('column')).toMatchObject({ x: 2000, y: 0, width: 400, height: 560 });
+    expect(get('other').height).toBe(400);
+    expect(get('below').y).toBeGreaterThanOrEqual(580);
+    // (All in the step that added it)
+    store().undo();
+    expect([get('column').height, get('below').y]).toEqual([400, 450]);
+  });
 });
 
 describe('tidying up with frames', () => {
