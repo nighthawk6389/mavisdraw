@@ -103,6 +103,19 @@ export function settleInCells(
   return settled;
 }
 
+/** The connectors that join any of these shapes. */
+export function joinedTo(
+  unit: readonly MavisElement[],
+  elements: readonly MavisElement[],
+): MavisElement[] {
+  const ids = new Set(unit.map((el) => el.id));
+  return elements.filter(
+    (el) =>
+      (el.type === 'arrow' || el.type === 'line') &&
+      [el.startBinding, el.endBinding].some((end) => end && ids.has(end.elementId)),
+  );
+}
+
 /**
  * New stacking places, on top of everything, for a shape put in a cell from
  * beneath the table, and the connectors at it (they'd be hidden behind it
@@ -123,8 +136,7 @@ export function raisedAbove(
   if (unit.every(isAbove)) return raised;
   let top = 0;
   for (const el of elements) top = Math.max(top, el.zIndex ?? 0);
-  const joined = new Set(unit.flatMap((el) => el.boundElements.map((b) => b.id)));
-  const under = elements.filter((el) => isConnector(el) && joined.has(el.id) && !isAbove(el));
+  const under = joinedTo(unit, elements).filter((el) => !isAbove(el));
   const order = (a: MavisElement, b: MavisElement) =>
     (a.zIndex ?? 0) - (b.zIndex ?? 0) || (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0);
   for (const el of [...under.sort(order), ...[...unit].sort(order)]) raised.set(el.id, ++top);

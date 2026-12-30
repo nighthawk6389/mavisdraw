@@ -54,6 +54,23 @@ describe('remapImport', () => {
     ],
   };
 
+  it('tells shapes of the connectors that join them, whatever the file says', () => {
+    const join = {
+      startBinding: { elementId: 'a', gap: 0 },
+      endBinding: { elementId: 'b', gap: 0 },
+    };
+    const elements = [
+      el('a', 'src-root', { boundElements: undefined }),
+      el('b', 'src-root'),
+      el('e', 'src-root', { type: 'arrow', ...join }),
+      el('itself', 'src-root', { type: 'arrow', startBinding: join.startBinding, endBinding: join.startBinding }), // prettier-ignore
+    ];
+    const out = remapImport({ ...file, diagrams: [file.diagrams[0]], elements }, target, ids);
+    const [a, b, e, itself] = out.elements;
+    expect(a.boundElements.map((bound) => bound.id)).toEqual([e.id, itself.id]);
+    expect(b.boundElements).toEqual([{ id: e.id, type: 'arrow' }]);
+  });
+
   it('puts the top level on screen and nested diagrams in this project, all with new ids', () => {
     const out = remapImport(file, target, ids);
     expect(out.diagrams).toHaveLength(1);

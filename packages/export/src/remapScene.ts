@@ -148,5 +148,17 @@ export function remapScene(
     return out as unknown as MavisElement;
   });
 
+  // Its shapes know the connectors that join them, whatever the file says
+  // (draw.io's says nothing): moved, they bring them along
+  const byId = new Map(elements.map((el) => [el.id, el]));
+  for (const el of elements) {
+    if (el.type !== 'arrow' && el.type !== 'line') continue;
+    for (const end of [el.startBinding, el.endBinding]) {
+      const shape = end && byId.get(end.elementId);
+      if (!shape || shape.boundElements?.some((b) => b.id === el.id)) continue;
+      shape.boundElements = [...(shape.boundElements ?? []), { id: el.id, type: 'arrow' }];
+    }
+  }
+
   return { diagrams, elements };
 }

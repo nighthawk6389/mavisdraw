@@ -9,6 +9,7 @@ import {
   passThrough,
 } from '../components/canvas/HitTesting';
 import { getCanvasController } from '../components/canvas/canvasController';
+import { connectorsAt } from '../stores/elementBindings';
 import { useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { isNote } from './notes';
@@ -44,10 +45,7 @@ function endsOf(c: LinearElement, elements: Elements): [MavisElement, MavisEleme
 /** Shapes that can be a step: not a note stuck on a line, a table, or one that's connected already. */
 function canBeStep(shape: MavisElement, elements: Elements): boolean {
   if (!isBindable(shape) || isTable(shape) || isNote(shape) || shape.isLocked) return false;
-  return !shape.boundElements.some((b) => {
-    const el = live(elements, b.id);
-    return !!el && isLine(el);
-  });
+  return connectorsAt(elements, shape.id).length === 0;
 }
 
 /** Is `inner`'s middle in this box? */

@@ -15,6 +15,7 @@ import { fitTable, type CellRoom } from '../../utils/tableFit';
 import {
   cellTarget,
   cellUnits,
+  joinedTo,
   raisedAbove,
   settleInCells,
   tablesAmong,
@@ -2951,6 +2952,7 @@ export class InteractionManager {
       for (const el of live) {
         for (const id of [el.id, ...el.boundElements.map((b) => b.id)]) over.add(id);
       }
+      for (const { id } of joinedTo(live, elements)) over.add(id);
       for (const [id, level] of raisedAbove(target.table, live, elements)) {
         const el = byId.get(id)!;
         if (!this.raised.has(id)) this.raised.set(id, el.zIndex);

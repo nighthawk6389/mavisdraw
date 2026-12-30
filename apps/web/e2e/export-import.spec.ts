@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import { deflateRawSync } from 'zlib';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { hook, onPage, viewIsStill } from './helpers/canvas';
 import { choose } from './helpers/select';
 import { fromMore } from './helpers/topBar';
 import { pdfLinks } from './helpers/pdf';
@@ -696,6 +697,45 @@ test('the words on a draw.io file’s arrows come in on the arrows', async ({ pa
     return els.filter((e) => arrows.has(e.containerId ?? '')).map((e) => e.text);
   });
   expect(onArrows.sort()).toEqual(['REST', 'publishes', 'reads']);
+});
+
+test('a draw.io file’s arrows follow the shapes they join', async ({ page }) => {
+  await mockAuthAndOpenEditor(page);
+  const cell = (id: string, name: string, x: number) =>
+    `<mxCell id="${id}" value="${name}" vertex="1" parent="1"><mxGeometry x="${x}" width="120" height="60" as="geometry"/></mxCell>`;
+  await page.locator('#import-file-input').setInputFiles({
+    name: 'two.drawio',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(
+      `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cell('a', 'Alpha', 0)}${cell('b', 'Beta', 300)}` +
+        '<mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel>',
+    ),
+  });
+  type El = { type: string; x: number; y: number; width: number; height: number; points?: [number, number][] }; // prettier-ignore
+  const all = () => hook<El[], El>(page, (h) => h.getActiveElements());
+  const beta = async () => (await all()).filter((e) => e.type === 'rectangle')[1];
+  const end = async () => {
+    const { x, y, points } = (await all()).find((e) => e.type === 'arrow')!;
+    const [dx, dy] = points!.at(-1)!;
+    return [x + dx, y + dy];
+  };
+  await expect.poll(async () => (await all()).length).toBeGreaterThanOrEqual(5);
+  await viewIsStill(page);
+
+  await page.keyboard.press('Escape');
+  const at = await beta();
+  const [x, y] = await onPage(page, at.x + 20, at.y + 15);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y + 160, { steps: 8 });
+  await page.mouse.up();
+  const moved = await beta();
+  expect(moved.y).toBeGreaterThan(at.y + 60);
+  const [ex, ey] = await end();
+  expect(ex).toBeGreaterThan(moved.x - 10);
+  expect(ex).toBeLessThan(moved.x + moved.width + 10);
+  expect(ey).toBeGreaterThan(moved.y - 10);
+  expect(ey).toBeLessThan(moved.y + moved.height + 10);
 });
 
 test('dropped files: a picture with its diagram inside is the diagram; others are pictures, one undo', async ({

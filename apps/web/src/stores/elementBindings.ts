@@ -502,6 +502,44 @@ export function placeLabels(next: Map<string, MavisElement>, shapes: Iterable<Ma
   }
 }
 
+/** The connectors of a map, by the shapes they say they join. */
+const joinedIn = new WeakMap<ReadonlyMap<string, MavisElement>, Map<string, string[]>>();
+
+function joinedOf(elements: ReadonlyMap<string, MavisElement>): Map<string, string[]> {
+  const known = joinedIn.get(elements);
+  if (known) return known;
+  const joined = new Map<string, string[]>();
+  for (const el of elements.values()) {
+    if (el.isDeleted || !isLinear(el)) continue;
+    for (const id of new Set([el.startBinding?.elementId, el.endBinding?.elementId])) {
+      if (!id) continue;
+      const at = joined.get(id);
+      if (at) at.push(el.id);
+      else joined.set(id, [el.id]);
+    }
+  }
+  joinedIn.set(elements, joined);
+  return joined;
+}
+
+/**
+ * The connectors joined to a shape. Its own list can miss some: two people
+ * who joined one each at once have the list of whoever was last, and other
+ * apps' files may have none. (That list has those joined since `elements`,
+ * being changed, was first asked.)
+ */
+export function connectorsAt(
+  elements: ReadonlyMap<string, MavisElement>,
+  id: string,
+): LinearElement[] {
+  const listed = (elements.get(id)?.boundElements ?? []).map((b) => b.id);
+  return Array.from(new Set([...listed, ...(joinedOf(elements).get(id) ?? [])])).flatMap((at) => {
+    const el = elements.get(at);
+    if (!el || el.isDeleted || !isLinear(el)) return [];
+    return el.startBinding?.elementId === id || el.endBinding?.elementId === id ? [el] : [];
+  });
+}
+
 /**
  * After a container moved or resized, re-fit its label and re-glue every
  * arrow bound to it. Safe to call for any element id; no-ops otherwise.
@@ -509,8 +547,6 @@ export function placeLabels(next: Map<string, MavisElement>, shapes: Iterable<Ma
 export function syncBoundElements(next: Map<string, MavisElement>, id: string): void {
   const shape = next.get(id);
   if (!shape || shape.isDeleted || shape.type === 'text') return;
-  if (!shape.boundElements || shape.boundElements.length === 0) return;
-
   if (isLinear(shape)) {
     syncConnectorLabels(next, shape);
     return;
@@ -518,16 +554,14 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
 
   for (const bound of shape.boundElements) {
     const el = next.get(bound.id);
-    if (!el || el.isDeleted) continue;
-
-    if (el.type === 'text') {
-      if (el.containerId === id) placeLabel(next, shape, el);
-      continue;
+    if (el && !el.isDeleted && el.type === 'text' && el.containerId === id) {
+      placeLabel(next, shape, el);
     }
-
-    if (el.type === 'arrow' || el.type === 'line') {
-      glueEndpoints(next, el as LinearElement, (targetId) => (targetId === id ? shape : null), true);
-    }
+  }
+  for (const { id: arrow } of connectorsAt(next, id)) {
+    // (As it is by now: the one before may have moved it to a lane beside its own)
+    const el = next.get(arrow) as LinearElement;
+    glueEndpoints(next, el, (targetId) => (targetId === id ? shape : null), true);
   }
 }
 
@@ -649,12 +683,10 @@ function parallelsOf(
   if (!kind(arrow)) return [];
   const a = arrow.startBinding!.elementId;
   const b = arrow.endBinding!.elementId;
-  const shape = next.get(a);
   const mine = restingEnds(next, arrow);
   if (!mine) return [];
   const found: LinearElement[] = [];
-  for (const bound of shape?.boundElements ?? []) {
-    const el = next.get(bound.id);
+  for (const el of connectorsAt(next, a)) {
     if (!kind(el)) continue;
     const theirs = el.id === arrow.id ? mine : restingEnds(next, el);
     if (!theirs || !sameEnds(mine, theirs)) continue;
@@ -765,9 +797,8 @@ export function reglueParallels(next: Map<string, MavisElement>, arrowId: string
   const { startBinding, endBinding } = arrow as LinearElement;
   if (!startBinding || !endBinding || startBinding.elementId === endBinding.elementId) return;
   const ends = [startBinding.elementId, endBinding.elementId];
-  for (const bound of next.get(ends[0])?.boundElements ?? []) {
-    const el = next.get(bound.id);
-    if (bound.id === arrowId || (!isFloatingStraight(el) && !isFloatingElbow(el))) continue;
+  for (const el of connectorsAt(next, ends[0])) {
+    if (el.id === arrowId || (!isFloatingStraight(el) && !isFloatingElbow(el))) continue;
     const joins = [el.startBinding!.elementId, el.endBinding!.elementId];
     if (joins.includes(ends[0]) && joins.includes(ends[1])) reglueArrowEndpoints(next, el.id);
   }
@@ -898,9 +929,8 @@ export function carryBends(
   for (const id of ids) {
     const shape = next.get(id);
     if (!shape || isLinear(shape)) continue;
-    for (const bound of shape.boundElements) {
-      const el = next.get(bound.id);
-      if (!el || el.isDeleted || !isLinear(el) || ids.has(el.id) || seen.has(el.id)) continue;
+    for (const el of connectorsAt(next, id)) {
+      if (ids.has(el.id) || seen.has(el.id)) continue;
       seen.add(el.id);
       if (el.points.length < 3 || el.autoRoute) continue;
       const byHand = isHandShaped(el);
@@ -1346,13 +1376,7 @@ export function cascadeDelete(next: Map<string, MavisElement>, ids: Iterable<str
     withLabel(el);
     // A connector says how this relates to something else: without it, it
     // means nothing, so it goes too (a locked one is only let go, below)
-    for (const bound of el.boundElements ?? []) {
-      if (bound.type !== 'arrow' && bound.type !== 'line') continue;
-      const arrow = next.get(bound.id) as LinearElement | undefined;
-      if (!arrow || arrow.isDeleted || arrow.isLocked) continue;
-      if (arrow.startBinding?.elementId !== id && arrow.endBinding?.elementId !== id) continue;
-      withLabel(arrow);
-    }
+    for (const arrow of connectorsAt(next, id)) if (!arrow.isLocked) withLabel(arrow);
   }
 
   for (const id of toDelete) {
@@ -1383,11 +1407,8 @@ export function cascadeDelete(next: Map<string, MavisElement>, ids: Iterable<str
     }
 
     // Shape deleted: a locked arrow that pointed at it stays, let go of it.
-    for (const bound of el.boundElements ?? []) {
-      if (bound.type !== 'arrow' && bound.type !== 'line') continue;
-      if (toDelete.has(bound.id)) continue;
-      const arrow = next.get(bound.id) as LinearElement | undefined;
-      if (!arrow || arrow.isDeleted) continue;
+    for (const arrow of connectorsAt(next, id)) {
+      if (toDelete.has(arrow.id)) continue;
       next.set(
         arrow.id,
         bump(arrow, {
