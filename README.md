@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="docs/media/film.mp4">
+  <a href="docs/film.md">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/hero-still.webp">
       <img src="docs/media/hero.webp" width="100%" alt="Open the box. MavisDraw showing a ferry company’s ticket system: the pointer opens the Bookings box, then the Booking API inside it, and goes back up to the whole.">
@@ -12,7 +12,7 @@
 Architecture diagrams that open. Any box can hold another diagram, so one map goes from the whole
 system down to a single service, and every level still fits on a screen.
 
-**[Watch the film](docs/media/film.mp4)** (53 seconds), **[run it yourself](#run-it-yourself)**, or
+**[Watch the film](docs/film.md)** (53 seconds), **[run it yourself](#run-it-yourself)**, or
 **[read the guide](docs/guide.md)**.
 
 ## Start from the code you have
@@ -120,17 +120,15 @@ pnpm run dev    # http://localhost:3000
 
 ## Documentation
 
-| | |
-| --- | --- |
-| [Guide](docs/guide.md) | Every feature and keyboard shortcut |
-| [Mapping code](docs/topology.md) | What’s read from a repository, and teaching it your own technology |
-| [Pull request checks](docs/pr-checks.md) | Setting up the GitHub App |
-| [Coding agents](docs/mcp.md) | MCP, sign-in, limits, and the Claude Code plugin |
-| [Embeds](docs/embeds.md) | Live maps in docs, wikis and READMEs |
-| [Pattern shapes](docs/patterns.md) | The notation, and what each shape means |
-| [Self-hosting](docs/self-hosting.md) | Your own server, with [single sign-on](docs/sso.md) |
-| [Deploying](docs/deploying.md) | Docker, Render, or by hand, and running it |
-| [Development](docs/development.md) | Project layout, scripts and tests |
+- [Guide](docs/guide.md): every feature and keyboard shortcut
+- [Mapping code](docs/topology.md): what’s read from a repository, and teaching it your own technology
+- [Pull request checks](docs/pr-checks.md): setting up the GitHub App
+- [Coding agents](docs/mcp.md): MCP, sign-in, limits, and the Claude Code plugin
+- [Embeds](docs/embeds.md): live maps in docs, wikis and READMEs
+- [Pattern shapes](docs/patterns.md): the notation, and what each shape means
+- [Self-hosting](docs/self-hosting.md): your own server, with [single sign-on](docs/sso.md)
+- [Deploying](docs/deploying.md): Docker, Render, or by hand, and running it
+- [Development](docs/development.md): project layout, scripts and tests
 
 ## License
 

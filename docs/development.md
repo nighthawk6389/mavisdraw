@@ -123,6 +123,13 @@ GitHub Actions runs on every push to `main` and on pull requests:
 
 See [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) for the full configuration.
 
+## How it's built
+
+- [Design system](design-system.md): colours, type and components of the interface
+- [Model layer](model-layer.md): components, relationships, and the diagrams that draw them
+- [Maps as Markdown](llm-markdown-syntax.md): the text form agents and the assistant read and write
+- [GitHub and the assistant](github-llm-integration.md)
+
 ## The README's pictures and film
 
 They're taken from the app itself, by script: see [apps/web/media](../apps/web/media/README.md).

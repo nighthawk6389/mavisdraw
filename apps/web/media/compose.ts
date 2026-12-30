@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
+import { movingPicture } from './moving.ts';
 
 /**
  * Makes the README's pictures and film out of what the captures took
@@ -398,6 +399,13 @@ if (wanted('film')) {
     'jpg',
   );
   await ffmpeg('-framerate', '30', '-i', drawn, '-c:v', 'libx264', '-preset', 'slow', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(TO, 'film.mp4')); // prettier-ignore
+  // (GitHub only downloads a video that's in a repository: it plays this)
+  await movingPicture(drawn, count, path.join(TO, 'film.webp'), {
+    width: 1280,
+    height: 720,
+    fps: 20,
+    quality: 62,
+  });
 }
 
 await browser.close();
