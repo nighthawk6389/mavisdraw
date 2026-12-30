@@ -30,7 +30,8 @@ export function ShapeArt({
   /** Drawn larger or smaller than it is: its lines stay as thin as they are. */
   scaled?: boolean;
 }) {
-  const { body, details, shade = [], solid = [], glyph = [], glyphWidth = 1.5, spots = [] } = paths;
+  const { body, open, details, shade = [], solid = [] } = paths;
+  const { glyph = [], glyphWidth = 1.5, spots = [] } = paths;
   // (On a tile in the text's own colour: the panel's shows through)
   const onSolid = ink === 'currentColor' ? 'rgb(var(--ui-surface))' : inkOn(ink);
   const effect = scaled ? 'non-scaling-stroke' : undefined;
@@ -43,6 +44,7 @@ export function ShapeArt({
         <path key={d} d={d} fill={ink} fillOpacity={0.3} />
       ))}
       <path d={body} stroke={ink} strokeWidth={strokeWidth} vectorEffect={effect} />
+      {open && <path d={open} stroke={ink} strokeWidth={strokeWidth} vectorEffect={effect} />}
       {details.map((d) => (
         <path key={d} d={d} stroke={ink} strokeWidth={strokeWidth * 0.7} vectorEffect={effect} />
       ))}

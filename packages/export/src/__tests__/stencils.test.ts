@@ -82,9 +82,11 @@ describe('pattern shapes', () => {
         [80, 200],
         [30, 30],
       ]) {
-        const { body, details, ...faces } = s.paths(w, h);
+        const { body, open = '', details, ...faces } = s.paths(w, h);
         const { shade = [], solid = [], glyph = [], spots = [] } = faces;
-        for (const d of [body, ...details, ...shade, ...solid, ...glyph, ...spots]) {
+        const outline = [body, open].filter(Boolean);
+        expect(outline.length, s.id).toBeGreaterThan(0);
+        for (const d of [...outline, ...details, ...shade, ...solid, ...glyph, ...spots]) {
           for (const [x, y] of points(d)) {
             expect(Number.isFinite(x) && Number.isFinite(y), `${s.id} ${d}`).toBe(true);
             expect(x, `${s.id} at ${w}×${h}`).toBeGreaterThanOrEqual(-0.5);
@@ -458,6 +460,17 @@ describe('a sequence diagram’s shapes', () => {
     expect(pointInOutline(outline, 20, 300)).toBe(false);
     expect(pointInOutline(outline, 20, 20)).toBe(true);
     expect(outlineExit(outline, 60, 200, 300, 200)).toEqual([61, 200]);
+  });
+
+  it('a titled box has a colour behind its title only, a bracket none', () => {
+    const size = [400, 300] as const;
+    const [titled, brace] = [stencilById('titled-box')!, stencilById('brace')!];
+    expect(Math.max(...points(titled.paths(...size).body).map(([x]) => x))).toBeLessThan(140);
+    expect(brace.paths(20, 200).body).toBe('');
+    // Arrows still meet the whole of it, and a click anywhere in it is on it
+    const outline = stencilOutline('titled-box', ...size)!;
+    expect(pointInOutline(outline, 300, 200)).toBe(true);
+    expect(outlineExit(outline, 200, 150, 600, 150)).toEqual([400, 150]);
   });
 
   it('a titled box’s words are in its corner, a bracket’s beside its point', () => {

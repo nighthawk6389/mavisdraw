@@ -329,7 +329,7 @@ function roughPaths(
  * lighter, and whole even when the outline is dashed.
  */
 function pattern(el: MavisElement, ctx: Ctx, paths: StencilPaths): string {
-  const { body, details, shade = [], solid = [] } = paths;
+  const { body, open, details, shade = [], solid = [] } = paths;
   const detail = {
     ...el,
     strokeStyle: 'solid',
@@ -353,7 +353,8 @@ function pattern(el: MavisElement, ctx: Ctx, paths: StencilPaths): string {
     // (Its few strokes need more than a wash does)
     const wash = el.fillStyle === 'solid' ? tone.opacity : 0.45;
     return (
-      roughPaths(ctx, (g, o) => g.path(body, o), el) +
+      (body ? roughPaths(ctx, (g, o) => g.path(body, o), el) : '') +
+      (open ? roughPaths(ctx, (g, o) => g.path(open, o), { ...el, fillStyle: 'none' }) : '') +
       (faces && tone.opacity < 1 ? `<g opacity="${wash}">${faces}</g>` : faces) +
       solid.map((d) => roughSolid(d, el, ctx)).join('') +
       details
@@ -371,10 +372,14 @@ function pattern(el: MavisElement, ctx: Ctx, paths: StencilPaths): string {
   const fill = cleanFill(el);
   const opacity = tone.opacity < 1 ? ` fill-opacity="${num(tone.opacity)}"` : '';
   return (
-    (fillOf(el) ? `${fill.defs}<path d="${body}" ${fill.attr} stroke="none" />` : '') +
+    (body && fillOf(el) ? `${fill.defs}<path d="${body}" ${fill.attr} stroke="none" />` : '') +
     shade.map((d) => `<path d="${d}" fill="${tone.color}"${opacity} stroke="none" />`).join('') +
     solid.map((d) => `<path d="${d}" fill="${strokeOf(el, ctx)}" stroke="none" />`).join('') +
-    `<path d="${body}" fill="none" ${strokeAttrs(el, ctx)} stroke-linejoin="round" />` +
+    [body, open]
+      .map((d) =>
+        d ? `<path d="${d}" fill="none" ${strokeAttrs(el, ctx)} stroke-linejoin="round" />` : '',
+      )
+      .join('') +
     details
       .map((d) => `<path d="${d}" fill="none" ${strokeAttrs(detail, ctx)} ${ROUND_ENDS} />`)
       .join('') +

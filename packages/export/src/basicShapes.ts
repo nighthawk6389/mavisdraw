@@ -113,6 +113,20 @@ function titleCorner(w: number, h: number) {
   return { width: clamp(w * 0.4, 24, 130), height, cut: Math.min(10, height * 0.45) };
 }
 
+/** A curly bracket from its top end by its point to its bottom one, and the way back. */
+function braceLine(w: number, h: number): [string, string] {
+  const r = Math.min(w / 2, h / 4);
+  const [m, x] = [h / 2, w / 2];
+  const turn = (sweep: 0 | 1, tx: number, ty: number) =>
+    `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
+  return [
+    `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)} ` +
+      `${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
+    `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)} ` +
+      `${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`,
+  ];
+}
+
 export const SHAPES: StencilDefinition[] = [
   shape({
     id: 'pill',
@@ -641,12 +655,17 @@ export const SHAPES: StencilDefinition[] = [
         [t.width, t.height - t.cut],
         [t.width, 0],
       ];
-      return {
-        body: roundRect(0, 0, w, h, 0),
-        details: [poly(corner)],
-        shade: [poly([[0, 0], ...corner], true)],
-      };
+      const rest: Corner[] = [
+        [t.width, 0],
+        [w, 0],
+        [w, h],
+        [0, h],
+        [0, t.height],
+      ];
+      // (What's in it shows through: only its title has a colour behind it)
+      return { body: poly([[0, 0], ...corner], true), open: poly(rest), details: [] };
     },
+    outline: (w, h) => roundRect(0, 0, w, h, 0),
     insets: (w, h) => {
       const t = titleCorner(w, h);
       return { ...NO_INSETS, right: w - t.width, bottom: h - t.height };
@@ -658,22 +677,9 @@ export const SHAPES: StencilDefinition[] = [
     description: 'A curly bracket: takes things beside it together, for a word about all of them.',
     size: { width: 28, height: 180 },
     keywords: 'brace curly bracket group together accolade',
-    paths: (w, h) => {
-      const r = Math.min(w / 2, h / 4);
-      const [m, x] = [h / 2, w / 2];
-      const turn = (sweep: 0 | 1, tx: number, ty: number) =>
-        `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
-      // There and back along it, so that there's nothing in it to fill
-      return {
-        body: [
-          `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)}`,
-          `${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
-          `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)}`,
-          `${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`,
-        ].join(' '),
-        details: [],
-      };
-    },
+    paths: (w, h) => ({ body: '', open: braceLine(w, h)[0], details: [] }),
+    // There and back along it: what's between it and its ends isn't on it
+    outline: (w, h) => braceLine(w, h).join(' '),
     // (Its words are beside its point)
     insets: (w) => ({ ...NO_INSETS, left: -150, right: w }),
   }),

@@ -128,6 +128,7 @@ function stencilXml(el: RectangleElement, id: StencilId | OutlineId): string | n
   if (!def || !(w > 0) || !(h > 0)) return null;
   const {
     body,
+    open,
     details,
     shade = [],
     solid = [],
@@ -136,7 +137,7 @@ function stencilXml(el: RectangleElement, id: StencilId | OutlineId): string | n
     spots = [],
   } = def.paths(w, h);
   const tone = shadeOf(el);
-  const outline = stencilPath(body);
+  const outline = body ? stencilPath(body) : '';
   // (It sets the shape's own opacity aside, so that's in it)
   const wash =
     tone.opacity < 1 ? node('fillalpha', { alpha: (tone.opacity * el.opacity) / 100 }) : '';
@@ -156,9 +157,10 @@ function stencilXml(el: RectangleElement, id: StencilId | OutlineId): string | n
   const at = icon ? iconPlacement(el) : null;
   return (
     `<shape${attrs({ name: id, w, h, aspect: 'variable', strokewidth: 'inherit' })}>` +
-    `<background>${outline}</background><foreground><fill/>` +
+    `<background>${outline}</background><foreground>${outline && '<fill/>'}` +
     filled(shade, tone.color, wash) +
-    `${outline}<stroke/>` +
+    (outline && `${outline}<stroke/>`) +
+    (open ? `${stencilPath(open)}<stroke/>` : '') +
     node('dashed', { dashed: 0 }) +
     node('linecap', { cap: 'round' }) +
     node('linejoin', { join: 'round' }) +

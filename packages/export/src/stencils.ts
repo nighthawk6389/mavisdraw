@@ -23,6 +23,8 @@ export type PatternTone =
 export interface StencilPaths {
   /** The outline: filled and stroked (subpaths allowed). */
   body: string;
+  /** The rest of its outline, round nothing that's filled: stroked as the body is. */
+  open?: string;
   /** Lines drawn over it: stroked only. */
   details: string[];
   /**

@@ -51,7 +51,11 @@ describe('pattern shapes in draw.io files', () => {
       const shape = new DOMParser().parseFromString(outline(style), 'text/xml');
       expect(shape.querySelector('parsererror')).toBeNull();
       expect(shape.documentElement.getAttribute('name')).toBe(ALL[i].id);
-      expect(shape.querySelectorAll('background > path > move').length).toBeGreaterThan(0);
+      // (What's filled is its background; a bracket has nothing that is)
+      const [behind, over] = ['background', 'foreground'].map(
+        (part) => shape.querySelectorAll(`${part} > path > move`).length,
+      );
+      expect(ALL[i].id === 'brace' ? over : behind).toBeGreaterThan(0);
       for (const el of shape.querySelectorAll('path *')) {
         for (const { name, value } of el.attributes)
           expect(Number.isFinite(+value), name).toBe(true);

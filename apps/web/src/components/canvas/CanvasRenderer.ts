@@ -135,7 +135,7 @@ const LINEAR = new Set<string>(['arrow', 'line', 'freedraw']);
 type DrawnPaths = Record<
   'details' | 'shade' | 'solid' | 'glyph' | 'spots',
   Path2D[]
-> & { body: Path2D };
+> & { body: Path2D; open: Path2D | null };
 
 /** How long the layer bitmaps outlive the last frame that used them. */
 const LAYER_KEEP_MS = 5000;
@@ -1525,13 +1525,14 @@ export class CanvasRenderer {
     renderMode: RenderMode,
   ): void {
     const { strokeColor, fillStyle, strokeWidth, strokeStyle } = element;
-    const { body, details, shade = [], solid = [] } = paths;
+    const { body, open, details, shade = [], solid = [] } = paths;
     const tone = shadeOf(element);
     let drawn = this.drawnPaths.get(element);
     if (!drawn) {
       const made = (ds: string[] = []) => ds.map((d) => new Path2D(d));
       drawn = {
         body: new Path2D(body),
+        open: open ? new Path2D(open) : null,
         details: made(details),
         shade: made(shade),
         solid: made(solid),
@@ -1542,7 +1543,17 @@ export class CanvasRenderer {
     }
     if (renderMode === 'sketchy') {
       const { generator } = this.roughCanvas;
-      this.drawRoughShape(ctx, () => generator.path(body, this.buildRoughOptions(element)));
+      if (body) {
+        this.drawRoughShape(ctx, () => generator.path(body, this.buildRoughOptions(element)));
+      }
+      if (open) {
+        this.drawRoughShape(ctx, () => {
+          const options = this.buildRoughOptions(element);
+          delete options.fill;
+          delete options.fillStyle;
+          return generator.path(open, options);
+        });
+      }
       for (const d of shade) {
         this.drawRoughShape(ctx, () => {
           const options = this.buildRoughOptions(element);
@@ -1585,6 +1596,7 @@ export class CanvasRenderer {
       if (strokeWidth > 0) {
         this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
         ctx.stroke(drawn.body);
+        if (drawn.open) ctx.stroke(drawn.open);
         ctx.setLineDash([]);
         ctx.lineWidth = detailWidth(strokeWidth);
         for (const path of drawn.details) ctx.stroke(path);
