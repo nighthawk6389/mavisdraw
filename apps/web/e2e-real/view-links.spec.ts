@@ -38,7 +38,7 @@ test('a view link opens the map without an account; revoking it ends that', asyn
   const { owner, project, page, link } = await ownerWithMap(context, 'Shared Map');
 
   // The dialog says who can use it
-  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(page.getByTestId('share-link-hint')).toContainText('without an account');
   const { id, shareToken } = await link('viewer');
 

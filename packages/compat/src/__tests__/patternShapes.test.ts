@@ -34,6 +34,7 @@ const box = (id: string, stencil: StencilId | undefined, over: object = {}) =>
     ...over,
   }) as unknown as RectangleElement;
 
+const ALL = [...STENCILS, ...SHAPES];
 const drawio = (els: MavisElement[]) => exportToDrawio([diagram], new Map([['d', els]]));
 const stylesOf = (xml: string) =>
   [...xml.matchAll(/style="([^"]*)" vertex/g)].map(([, style]) => style);
@@ -45,7 +46,6 @@ const outline = (style: string) =>
 
 describe('pattern shapes in draw.io files', () => {
   it('each pattern is drawn as itself there, and read back as itself', () => {
-    const ALL = [...STENCILS, ...SHAPES];
     const xml = drawio(ALL.map((s) => box(s.id, s.id)));
     stylesOf(xml).forEach((style, i) => {
       const shape = new DOMParser().parseFromString(outline(style), 'text/xml');
@@ -70,6 +70,27 @@ describe('pattern shapes in draw.io files', () => {
     const [style] = stylesOf(drawio([box('t', 'topic')]));
     expect(style).toMatch(/spacingRight=[1-9]/);
     expect(style).toMatch(/spacingLeft=[1-9]/);
+  });
+
+  it('its name comes back in it, whatever room its drawing takes', () => {
+    const named = [...ALL.map((s) => s.id), undefined].flatMap((stencil, i) => {
+      const own = ALL.find((s) => s.id === stencil)?.size;
+      const { width, height } = own ?? { width: 210, height: 90 };
+      const shape = box(`s${i}`, stencil, { x: i * 400, width, height });
+      const text = {
+        ...shape,
+        id: `t${i}`,
+        type: 'text',
+        stencil: undefined,
+        containerId: shape.id,
+      };
+      return [shape, { ...text, text: `Name ${i}`, fontSize: 16 } as unknown as MavisElement];
+    });
+    const back = importFromDrawio(drawio(named)).elements;
+    const texts = back.filter((el) => el.type === 'text') as Array<MavisElement & { text: string; containerId: string | null }>; // prettier-ignore
+    const loose = texts.filter((el) => !el.containerId).map((el) => el.text);
+    expect(loose).toEqual([]);
+    expect(texts).toHaveLength(ALL.length + 1);
   });
 
   it('its solid mark, what’s on it and its icon come along', () => {

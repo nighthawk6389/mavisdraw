@@ -1,5 +1,5 @@
 import type { MavisElement, TextElement } from '@mavisdraw/types';
-import { labelBeside, labelRoom } from '@mavisdraw/export/library';
+import { labelBeside, labelInsets, labelRoom } from '@mavisdraw/export/library';
 import type { XY } from './cells';
 import {
   fittingSize,
@@ -197,10 +197,14 @@ export function boundLabel(
   if (!sameTurn(el.angle, wordsAngle(style))) return null;
   const off = shiftOf(cell);
   if (Math.hypot(off.x, off.y) > NEAR) return null;
-  const room = labelRoom({ ...el, stencil: (el as { stencil?: string }).stencil });
+  const { stencil } = el as { stencil?: string };
+  const room = labelRoom({ ...el, stencil });
   const pad = spacing(style);
-  // (An indent draw.io makes room for something with: a label here has none)
-  if (pad.left - pad.right > 24 || pad.top - pad.bottom > 24) return null;
+  // (An indent draw.io makes room for something with: a label here has only what a pattern's sign needs)
+  const own = labelInsets(el.type, el.width, el.height, stencil);
+  const [left, top] = [Math.max(0, own.left), Math.max(0, own.top)];
+  const indents = [pad.left - pad.right - left + own.right, pad.top - pad.bottom - top + own.bottom]; // prettier-ignore
+  if (indents.some((indent) => indent > 24)) return null;
   const box = boxOf(cell);
   const there = style.get('horizontal') === '0' ? box.height : box.width;
   const inside = wraps(style) ? Math.max(1, there - pad.left - pad.right) : Infinity;
