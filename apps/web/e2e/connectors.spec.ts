@@ -613,6 +613,44 @@ test.describe('Connectors', () => {
     expect(await selected()).toEqual([two.id]);
   });
 
+  test('a hovered connector lights up along its line, not in a box round it', async ({ page }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]);
+    await page.keyboard.press('r');
+    await drag(page, [500, 400], [620, 460]);
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [560, 430]);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    expect((await elements(page)).map((e) => e.type)).toContain('arrow');
+    const b = await canvasBox(page);
+    // How opaque what's drawn over the canvas is at a point
+    const over = (x: number, y: number) =>
+      page
+        .locator('canvas')
+        .nth(1)
+        .evaluate(
+          (canvas: HTMLCanvasElement, [x, y]) => {
+            const ratio = canvas.width / canvas.getBoundingClientRect().width;
+            return canvas.getContext('2d')!.getImageData(x * ratio, y * ratio, 1, 1).data[3];
+          },
+          [x, y],
+        );
+    const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+    const [dx, dy] = arrow.points!.at(-1)!;
+    const along = (t: number): [number, number] => [arrow.x + dx * t, arrow.y + dy * t];
+    // Beside it, then on it: lit up some way along from the pointer
+    await page.mouse.move(b.x + along(0.5)[0] + 60, b.y + along(0.5)[1]);
+    expect(await over(...along(0.25))).toBe(0);
+    await page.mouse.move(b.x + along(0.5)[0], b.y + along(0.5)[1], { steps: 4 });
+    await expect.poll(() => over(...along(0.25))).toBeGreaterThan(40);
+    // No box: nothing just past its bounds, where one would be drawn
+    for (const pad of [3, 4, 5]) {
+      expect(await over(along(0.5)[0], arrow.y - pad)).toBe(0);
+      expect(await over(along(1)[0] + pad, along(0.3)[1])).toBe(0);
+    }
+  });
+
   test('arrows beside a hovered shape add the next one with a click, or a connector when dragged', async ({
     page,
   }) => {

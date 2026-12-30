@@ -1,13 +1,7 @@
 import { useChangeFlashStore, FLASH_MS } from '../../stores/changeFlashStore';
 import { useViewportStore } from '../../stores/viewportStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { highlightBounds, type ChangeKind } from '../../versions/diff';
-
-const COLORS: Record<ChangeKind, string> = {
-  added: '#2f9e44',
-  changed: '#f08c00',
-  removed: '#e03131',
-};
+import ChangeOutline from '../version/ChangeOutline';
 
 /**
  * What an apply just did, outlined for a moment as version compare does:
@@ -20,7 +14,6 @@ export default function ChangeFlash() {
   const scrollX = useViewportStore((s) => s.scrollX);
   const scrollY = useViewportStore((s) => s.scrollY);
   if (!flash || flash.diagramId !== diagramId) return null;
-  const pad = 8 / zoom;
   return (
     <svg
       key={flash.id}
@@ -30,25 +23,11 @@ export default function ChangeFlash() {
       aria-hidden
     >
       <g transform={`translate(${scrollX} ${scrollY}) scale(${zoom})`}>
-        {flash.changes.map((c) => {
-          const b = highlightBounds(c.element);
-          return (
-            <rect
-              key={`${c.kind}-${c.id}`}
-              data-kind={c.kind}
-              x={b.x - pad}
-              y={b.y - pad}
-              width={b.width + pad * 2}
-              height={b.height + pad * 2}
-              rx={8 / zoom}
-              fill={c.kind === 'removed' ? 'rgba(224,49,49,0.06)' : 'none'}
-              stroke={COLORS[c.kind]}
-              strokeWidth={2.5}
-              strokeDasharray={c.kind === 'removed' ? '6 4' : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          );
-        })}
+        {flash.changes.map((c) => (
+          <g key={`${c.kind}-${c.id}`} data-kind={c.kind}>
+            <ChangeOutline change={c} zoom={zoom} room={8} />
+          </g>
+        ))}
       </g>
     </svg>
   );

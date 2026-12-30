@@ -34,6 +34,9 @@ test('AI chat proposes a change that applies as a laid-out, persistent diagram',
   // What it added is outlined, in view, with nothing selected (no style panel over it)
   const flash = page.getByTestId('change-flash');
   await expect(flash.locator('[data-kind="added"]')).toHaveCount(5);
+  // (boxes round shapes, a band along each connector)
+  await expect(flash.locator('[data-kind="added"] rect')).toHaveCount(3);
+  await expect(flash.locator('[data-kind="added"] path')).toHaveCount(2);
   await expect(page.getByTestId('style-panel')).toHaveCount(0);
 
   const els = await getActiveElements(page);

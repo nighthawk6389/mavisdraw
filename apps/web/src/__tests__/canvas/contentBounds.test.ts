@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LinearElement, MavisElement } from '@mavisdraw/types';
 import { computeElementsBounds } from '@mavisdraw/export/svg-markup';
-import { contentBounds } from '../../components/canvas/HitTesting';
+import { connectorPath, contentBounds } from '../../components/canvas/HitTesting';
 import { syncBoundElements } from '../../stores/elementBindings';
 
 /** What's framed by "Zoom to fit", opening a level, thumbnails and exports. */
@@ -104,5 +104,34 @@ describe('the part of the canvas a diagram takes', () => {
     syncBoundElements(next, 'b');
     expect((next.get('arrow') as LinearElement).points).toHaveLength(4);
     expect(contentBounds([...next.values()], next).height).toBe(430);
+  });
+});
+
+describe('the way a connector goes, for what lights up along it', () => {
+  const free = (over: Partial<LinearElement>) =>
+    arrow({ x: 10, y: 20, startBinding: null, endBinding: null, ...over });
+
+  it('through its points when straight', () => {
+    const line = free({ routingMode: 'straight', points: [[0, 0], [100, 50]] }); // prettier-ignore
+    expect(connectorPath(line)).toBe('M10 20L110 70');
+  });
+
+  it('round the corners an elbow one is drawn with, not straight across', () => {
+    const corners = connectorPath(
+      free({ routingMode: 'elbow', points: [[0, 0], [100, 50]] }), // prettier-ignore
+    )
+      .slice(1)
+      .split('L')
+      .map((p) => p.split(' ').map(Number));
+    expect(corners.length).toBeGreaterThan(2);
+    for (let i = 1; i < corners.length; i++) {
+      const [x, y] = corners[i];
+      expect(x === corners[i - 1][0] || y === corners[i - 1][1]).toBe(true);
+    }
+  });
+
+  it('along the curve of a curved one', () => {
+    const curve = free({ routingMode: 'curved', points: [[0, 0], [100, 50]] }); // prettier-ignore
+    expect(connectorPath(curve)).toMatch(/^M10 20C.* 110 70$/);
   });
 });

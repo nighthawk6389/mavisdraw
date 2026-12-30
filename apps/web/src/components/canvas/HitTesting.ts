@@ -342,6 +342,20 @@ function onArc(el: LinearElement, elementsMap?: Map<string, MavisElement>): (t: 
   return (t) => cubicPoint({ x, y }, cp1, cp2, end, t);
 }
 
+/** The way a connector goes as drawn, as an SVG path in canvas coordinates. */
+export function connectorPath(el: LinearElement, elementsMap?: Map<string, MavisElement>): string {
+  if (el.points.length === 0) return '';
+  const at = (x: number, y: number) => `${el.x + x} ${el.y + y}`;
+  if (el.routingMode === 'curved' && el.points.length > 1) {
+    const stretches = curveOf(el, elementsMap).map(
+      ({ cp1, cp2, end }) => `C${at(cp1.x, cp1.y)} ${at(cp2.x, cp2.y)} ${at(end.x, end.y)}`,
+    );
+    return `M${at(...el.points[0])}${stretches.join('')}`;
+  }
+  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  return `M${route.map(([x, y]) => at(x, y)).join('L')}`;
+}
+
 /**
  * Where a connector's label is drawn: `labelPosition` (the middle when
  * unset) of the way along it as drawn: an elbow connector's route, a

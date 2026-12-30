@@ -51,6 +51,7 @@ import {
   isBindable,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
+  connectorPath,
   connectorLabelBackdrop,
   connectorLabelPoint,
   shownResizeHandles,
@@ -925,6 +926,14 @@ export class CanvasRenderer {
                 : remote.hasCursor
                   ? ''
                   : remote.userName;
+            if (el.type === 'arrow' || el.type === 'line') {
+              this.strokeBand(ctx, el as LinearElement, remote.color);
+              if (tag) {
+                const at = connectorLabelPoint(el as LinearElement, this.elementsMap);
+                this.renderNameTag(ctx, tag, remote.color, at.x, at.y);
+              }
+              continue;
+            }
             const cells = remote.cells?.tableId === el.id && isTable(el) ? remote.cells : null;
             const box = cells && this.remoteCells(ctx, el as TableElement, cells, remote.color);
             this.renderRemoteSelectionBorder(ctx, box ?? el, remote.color, tag, box ? 0 : 4);
@@ -2428,7 +2437,7 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** What's under the pointer: a shape's own outline (Figma), or a box round anything else. */
+  /** What's under the pointer: a shape's own outline (Figma), a band along a connector, or a box. */
   renderHoverHighlight(ctx: CanvasRenderingContext2D, element: MavisElement): void {
     const { zoom } = this.viewport.getViewport();
     ctx.save();
@@ -2438,6 +2447,8 @@ export class CanvasRenderer {
     if (isBindable(element)) {
       this.traceOutline(ctx, element);
       ctx.stroke();
+    } else if (element.type === 'arrow' || element.type === 'line') {
+      this.strokeBand(ctx, element as LinearElement, CanvasRenderer.ACCENT);
     } else {
       const bounds = this.getElementsBounds([element]);
       const padding = 4 / zoom;
@@ -2455,6 +2466,18 @@ export class CanvasRenderer {
         bounds.height + padding * 2,
       );
     }
+    ctx.restore();
+  }
+
+  /** A see-through band along a connector, following it as it's drawn. */
+  private strokeBand(ctx: CanvasRenderingContext2D, element: LinearElement, color: string): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = element.strokeWidth + 8 / this.viewport.getViewport().zoom;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D(connectorPath(element, this.elementsMap)));
     ctx.restore();
   }
 
@@ -2512,27 +2535,38 @@ export class CanvasRenderer {
     );
     ctx.restore();
 
-    // Draw user name label above the element (none: their cursor says who)
-    if (!userName) {
-      ctx.restore();
-      return;
-    }
-    const fontSize = 10 / zoom;
-    ctx.font = `${fontSize}px "Segoe UI", system-ui, sans-serif`;
-    ctx.textBaseline = 'bottom';
-    ctx.textAlign = 'left';
+    ctx.restore();
 
-    const labelText = userName;
-    const metrics = ctx.measureText(labelText);
-    const labelPadX = 4 / zoom;
-    const labelPadY = 2 / zoom;
-    // Upright, above the top left of what the (turned) border takes up
+    // Their name above the element (none: their cursor says who): upright,
+    // above the top left of what the (turned) border takes up
+    if (!userName) return;
     const halfW = element.width / 2 + padding;
     const halfH = element.height / 2 + padding;
     const cos = Math.abs(Math.cos(angle));
     const sin = Math.abs(Math.sin(angle));
     const labelX = cx - (halfW * cos + halfH * sin);
-    const labelY = cy - (halfW * sin + halfH * cos) - labelPadY;
+    const labelY = cy - (halfW * sin + halfH * cos) - 2 / zoom;
+    this.renderNameTag(ctx, userName, color, labelX, labelY);
+  }
+
+  /** Someone's name on their colour, its bottom left at `(labelX, labelY)`. */
+  private renderNameTag(
+    ctx: CanvasRenderingContext2D,
+    labelText: string,
+    color: string,
+    labelX: number,
+    labelY: number,
+  ): void {
+    const zoom = this.viewport.getViewport().zoom;
+    ctx.save();
+    const fontSize = 10 / zoom;
+    ctx.font = `${fontSize}px "Segoe UI", system-ui, sans-serif`;
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'left';
+
+    const metrics = ctx.measureText(labelText);
+    const labelPadX = 4 / zoom;
+    const labelPadY = 2 / zoom;
 
     // Background pill for the label
     ctx.globalAlpha = 0.85;

@@ -2,14 +2,9 @@ import React, { useEffect } from 'react';
 import { useVersionStore } from '../../stores/versionStore';
 import { useViewportStore } from '../../stores/viewportStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { highlightBounds, summarize, type ChangeKind } from '../../versions/diff';
+import { highlightBounds, summarize } from '../../versions/diff';
+import ChangeOutline, { CHANGE_COLORS as COLORS } from './ChangeOutline';
 import { useCompareDiff } from './useCompareDiff';
-
-const COLORS: Record<ChangeKind, string> = {
-  added: '#2f9e44',
-  changed: '#f08c00',
-  removed: '#e03131',
-};
 
 /**
  * Comparing with a version: outlines what was added (green) and changed
@@ -30,7 +25,6 @@ export default function DiffOverlay() {
   }, [diagramId]);
 
   if (!compare || !diff) return null;
-  const pad = 6 / zoom;
 
   return (
     <>
@@ -45,18 +39,7 @@ export default function DiffOverlay() {
             const color = COLORS[c.kind];
             return (
               <g key={`${c.kind}-${c.id}`} data-kind={c.kind}>
-                <rect
-                  x={b.x - pad}
-                  y={b.y - pad}
-                  width={b.width + pad * 2}
-                  height={b.height + pad * 2}
-                  rx={6 / zoom}
-                  fill={c.kind === 'removed' ? 'rgba(224,49,49,0.06)' : 'none'}
-                  stroke={color}
-                  strokeWidth={2}
-                  strokeDasharray={c.kind === 'removed' ? '6 4' : undefined}
-                  vectorEffect="non-scaling-stroke"
-                />
+                <ChangeOutline change={c} zoom={zoom} room={6} />
                 {c.kind === 'removed' && (
                   <text
                     x={b.x + b.width / 2}
