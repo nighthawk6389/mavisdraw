@@ -40,8 +40,12 @@ const NOT_COMPONENTS = new Set(['text', 'arrow', 'line', 'freedraw', 'image', 'f
 
 export { isNote };
 
+/** …and boxes drawn round others, or beside them, to say something about them. */
+const ABOUT_OTHERS = new Set<string | null | undefined>(['sticky-note', 'titled-box', 'brace']);
+
 export const canShowComponent = (el: Pick<MavisElement, 'type'>) =>
-  !NOT_COMPONENTS.has(el.type) && !isNote(el);
+  !NOT_COMPONENTS.has(el.type) &&
+  !(el.type === 'rectangle' && ABOUT_OTHERS.has((el as RectangleElement).stencil));
 
 /**
  * Which component a shape shows: its componentId, or — for a labelled shape

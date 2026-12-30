@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import {
   hasPatternTone,
+  isGeneralShape,
   isStickyNote,
   outlineExit,
+  outlineOfCorners,
   pathPolygons,
   pointInOutline,
   stencilOutline,
@@ -16,7 +18,15 @@ import {
   stencilById,
   stencilInsets,
 } from '../stencils';
-import { CATALOG, cylinderPaths, iconPlacement, queuePaths, shadeOf, tintOf } from '../library';
+import {
+  CATALOG,
+  cylinderPaths,
+  iconPlacement,
+  labelRoom,
+  queuePaths,
+  shadeOf,
+  tintOf,
+} from '../library';
 import { renderSvgMarkup } from '../svgMarkup';
 
 /** Every point a path visits (moves, lines, arc ends). */
@@ -91,7 +101,9 @@ describe('pattern shapes', () => {
     for (const s of [...STENCILS, ...SHAPES]) {
       const { width: w, height: h } = s.size;
       const i = s.insets(w, h);
-      expect(w - i.left - i.right, s.id).toBeGreaterThan(w * 0.45);
+      // (A titled box's words are its title, in its corner)
+      const least = s.id === 'titled-box' ? 100 : w * 0.45;
+      expect(w - i.left - i.right, s.id).toBeGreaterThan(least);
       expect(h - i.top - i.bottom, s.id).toBeGreaterThanOrEqual(24);
     }
     expect(stencilInsets('nope', 100, 100)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
@@ -391,5 +403,77 @@ describe('sticky notes', () => {
     // Hand-drawn, there's no hairline round it either
     const sketch = renderSvgMarkup([el], { renderMode: 'sketchy' });
     expect(sketch).not.toContain('stroke="#1e1e1e"');
+  });
+});
+
+describe('an outline of its own', () => {
+  const arrow = outlineOfCorners([
+    [0, 0],
+    [0.5, 0],
+    [1, 0.5],
+    [0.5, 1],
+    [0, 1],
+    [0, 0],
+  ]);
+
+  it('is its corners, each once, across whatever box it has', () => {
+    expect(arrow).toBe('outline:0,0 0.5,0 1,0.5 0.5,1 0,1');
+    const shape = stencilById(arrow)!;
+    expect(shape.id).toBe(arrow);
+    expect(points(shape.paths(200, 80).body)).toEqual([
+      [0, 0],
+      [100, 0],
+      [200, 40],
+      [100, 80],
+      [0, 80],
+    ]);
+    expect(isGeneralShape(arrow)).toBe(true);
+  });
+
+  it('is what arrows end on and clicks hit', () => {
+    const [outline] = stencilOutline(arrow, 200, 80)!;
+    expect(pointInOutline([outline], 190, 5)).toBe(false);
+    expect(pointInOutline([outline], 100, 40)).toBe(true);
+  });
+
+  it('that makes no sense is none', () => {
+    for (const id of [
+      'outline:',
+      'outline:0,0 1,1',
+      'outline:0,0 1,0 1,x',
+      'outline:0,0 1,0 1,9',
+      'outline:0,0 1,0 1',
+      `outline:${'0,0 1,0 1,1 '.repeat(100).trim()}`,
+      `outline:${'0,0 '.repeat(100_000)}`,
+    ]) {
+      expect(stencilById(id), id.slice(0, 40)).toBeNull();
+    }
+  });
+});
+
+describe('a sequence diagram’s shapes', () => {
+  it('messages end on a lifeline’s line, and on its box', () => {
+    const outline = stencilOutline('lifeline', 120, 400)!;
+    expect(pointInOutline(outline, 60, 300)).toBe(true);
+    expect(pointInOutline(outline, 20, 300)).toBe(false);
+    expect(pointInOutline(outline, 20, 20)).toBe(true);
+    expect(outlineExit(outline, 60, 200, 300, 200)).toEqual([61, 200]);
+  });
+
+  it('a titled box’s words are in its corner, a bracket’s beside its point', () => {
+    const titled = labelRoom({
+      type: 'rectangle',
+      stencil: 'titled-box',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 300,
+    });
+    expect(titled.x + titled.width).toBeLessThan(140);
+    expect(titled.y + titled.height).toBeLessThan(30);
+    const box = { type: 'rectangle', stencil: 'brace', x: 200, y: 0, width: 20, height: 200 };
+    const beside = labelRoom(box);
+    expect(beside.x + beside.width).toBeLessThanOrEqual(200);
+    expect(beside.width).toBeGreaterThan(100);
   });
 });

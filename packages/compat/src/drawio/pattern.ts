@@ -1,4 +1,4 @@
-import type { RectangleElement, StencilId } from '@mavisdraw/types';
+import type { OutlineId, RectangleElement, StencilId } from '@mavisdraw/types';
 import {
   detailWidth,
   iconById,
@@ -121,7 +121,7 @@ export function stencilPath(d: string, at?: { x: number; y: number; size: number
  * A shape drawn as its pattern: faces a shade darker, its outline over them,
  * then inner lines, solid faces and what's on them, and its icon.
  */
-function stencilXml(el: RectangleElement, id: StencilId): string | null {
+function stencilXml(el: RectangleElement, id: StencilId | OutlineId): string | null {
   const def = stencilById(id);
   const w = Math.abs(el.width);
   const h = Math.abs(el.height);
@@ -235,6 +235,9 @@ const OF_DRAWIO: Record<string, StencilId> = {
   cross: 'cross',
   callout: 'speech-bubble',
   manualInput: 'manual-input',
+  umlLifeline: 'lifeline',
+  umlFrame: 'titled-box',
+  curlyBracket: 'brace',
   'mxgraph.basic.star': 'star',
   'mxgraph.basic.pentagon': 'pentagon',
   'mxgraph.basic.octagon': 'octagon',
@@ -253,9 +256,10 @@ const OF_DRAWIO: Record<string, StencilId> = {
 };
 
 /** The pattern a cell is drawn as, by its style. */
-export function patternOf(style: Map<string, string>): StencilId | null {
+export function patternOf(style: Map<string, string>): StencilId | OutlineId | null {
   const own = style.get('mavisdraw');
-  if (stencilById(own)) return own as StencilId;
+  const drawn = stencilById(own);
+  if (drawn) return drawn.id;
   const shape = style.get('shape') ?? style.get('_shape') ?? '';
   const pattern = Object.hasOwn(OF_DRAWIO, shape) ? OF_DRAWIO[shape] : null;
   return pattern === 'arrow-right' ? (FACING[style.get('direction') ?? ''] ?? pattern) : pattern;

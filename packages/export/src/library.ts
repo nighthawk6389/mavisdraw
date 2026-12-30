@@ -13,6 +13,7 @@ import {
 
 export * from './stencils.js';
 export * from './portalCard.js';
+export * from './shapeOutline.js';
 
 /**
  * Architecture shapes and icons, shared by the editor's canvas, SVG exports,

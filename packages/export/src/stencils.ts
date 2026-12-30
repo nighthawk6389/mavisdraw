@@ -8,7 +8,7 @@
  * details (stroked), in the shape's own coordinates, scaled to its size.
  * The drawings are MavisDraw's own.
  */
-import type { StencilId } from '@mavisdraw/types';
+import type { OutlineId, StencilId } from '@mavisdraw/types';
 import { SHAPES } from './basicShapes.js';
 import { circle, clamp, ellipse, f, line, placed, poly, roundPoly, roundRect } from './paths.js';
 
@@ -83,8 +83,10 @@ export interface StencilDefinition {
   outline?: (w: number, h: number) => string;
 }
 
-/** Anything drawn as a stencil: a pattern, or a sticky note (which is in no category). */
-export type StencilShape = Omit<StencilDefinition, 'category'>;
+/** Anything drawn as a stencil: a pattern, or (in no category) a sticky note or an outline. */
+export type StencilShape = Omit<StencilDefinition, 'category' | 'id'> & {
+  id: StencilId | OutlineId;
+};
 
 // ── Glyph helpers ─────────────────────────────────────────────────────
 
@@ -850,16 +852,73 @@ export const STICKY_NOTE: StencilShape = {
 export const isStickyNote = (el: { type: string; stencil?: string | null }): boolean =>
   el.type === 'rectangle' && el.stencil === 'sticky-note';
 
-const BY_ID = new Map<StencilId, StencilShape>(
+const BY_ID = new Map<string, StencilShape>(
   [...STENCILS, ...SHAPES, STICKY_NOTE].map((s) => [s.id, s]),
 );
 
-/** Is this one of the general shapes (a hexagon, a star…), which mean nothing by themselves? */
-export const isGeneralShape = (id: unknown): boolean => SHAPES.some((s) => s.id === id);
+/** Is this one of the general shapes (a hexagon, an outline…), which mean nothing by themselves? */
+export const isGeneralShape = (id: unknown): boolean =>
+  SHAPES.some((s) => s.id === id) || (typeof id === 'string' && id.startsWith(OUTLINE));
 
-/** A stencil by id (null for anything else, from a file or an older version). */
+/** The most corners an outline of its own has; more than any shape a hand would draw. */
+const MAX_CORNERS = 200;
+const OUTLINE = 'outline:';
+
+/** The id of a shape drawn from its corners, 0–1 across its box, joined by straight sides. */
+export function outlineOfCorners(corners: ReadonlyArray<readonly [number, number]>): OutlineId {
+  const n = (v: number) => String(Math.round(v * 10_000) / 10_000);
+  const said = corners.map(([x, y]) => `${n(x)},${n(y)}`);
+  // (A corner twice is one, and the last is joined to the first anyway)
+  const own = said.filter((corner, i) => i === 0 || corner !== said[i - 1]);
+  if (own.length > 1 && own[own.length - 1] === own[0]) own.pop();
+  return `${OUTLINE}${own.slice(0, MAX_CORNERS).join(' ')}`;
+}
+
+const outlines = new Map<string, StencilShape | null>();
+
+/** The corners an outline's id says, checked: it may come from a file. */
+function cornersIn(id: string): Polygon | null {
+  if (id.length > MAX_CORNERS * 16) return null;
+  const corners = id
+    .slice(OUTLINE.length)
+    .split(' ')
+    .map((corner) => corner.split(',').map(Number) as [number, number]);
+  const fine = corners.every(
+    (corner) => corner.length === 2 && corner.every((v) => v >= -0.001 && v <= 1.001),
+  );
+  return fine && corners.length >= 3 && corners.length <= MAX_CORNERS ? corners : null;
+}
+
+function ownOutline(id: string): StencilShape | null {
+  let shape = outlines.get(id);
+  if (shape === undefined) {
+    const corners = cornersIn(id);
+    shape = corners && {
+      id: id as OutlineId,
+      name: 'Shape',
+      description: 'A shape from another tool.',
+      size: { width: 160, height: 80 },
+      keywords: '',
+      paths: (w, h) => ({
+        body: poly(
+          corners.map(([x, y]): [number, number] => [x * w, y * h]),
+          true,
+        ),
+        details: [],
+      }),
+      insets: () => NO_INSETS,
+      takesIcon: true,
+    };
+    if (outlines.size > 500) outlines.clear();
+    outlines.set(id, shape);
+  }
+  return shape;
+}
+
+/** A stencil by id, or an outline's (null for anything else, from a file or an older version). */
 export function stencilById(id: unknown): StencilShape | null {
-  return typeof id === 'string' ? (BY_ID.get(id as StencilId) ?? null) : null;
+  if (typeof id !== 'string') return null;
+  return BY_ID.get(id) ?? (id.startsWith(OUTLINE) ? ownOutline(id) : null);
 }
 
 // ── Silhouettes: where arrows meet a pattern, and what a click hits ────

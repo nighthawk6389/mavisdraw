@@ -5308,6 +5308,10 @@ var STENCIL_KIND = {
   "arrow-both": "service",
   cube: "service",
   folder: "service",
+  lifeline: "service",
+  // …but these go round others, or beside them
+  "titled-box": "other",
+  brace: "other",
   // Never a component (canShowComponent): words beside the diagram
   "sticky-note": "other"
 };
@@ -7832,6 +7836,17 @@ var cubeDepth = (w, h) => clamp(Math.min(w, h) * 0.18, 4, 28);
 var tabHeight = (h) => clamp(h * 0.16, 4, 18);
 var sheet = (w, h) => clamp(Math.min(w, h) * 0.07, 2, 8);
 var sideBar = (w) => clamp(w * 0.09, 4, 14);
+var lifelineHead = (h) => Math.min(40, h * 0.5);
+function dashesDown(x, from, to) {
+  const step = Math.max(11, (to - from) / 300);
+  const parts = [];
+  for (let y = from; y < to; y += step) parts.push(line(x, y, x, Math.min(to, y + step * 0.6)));
+  return parts.join(" ");
+}
+function titleCorner(w, h) {
+  const height = clamp(h * 0.25, 12, 28);
+  return { width: clamp(w * 0.4, 24, 130), height, cut: Math.min(10, height * 0.45) };
+}
 var SHAPES = [
   shape({
     id: "pill",
@@ -8310,6 +8325,80 @@ var SHAPES = [
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: tabHeight(h) })
+  }),
+  shape({
+    id: "lifeline",
+    name: "Lifeline",
+    description: "Who takes part in a sequence, with their time running down: messages go across.",
+    size: { width: 130, height: 320 },
+    keywords: "lifeline sequence diagram participant actor uml time",
+    paths: (w, h) => {
+      const head = lifelineHead(h);
+      return {
+        body: roundRect(0, 0, w, head, softCorner(w, head)),
+        details: [dashesDown(w / 2, head, h)]
+      };
+    },
+    insets: (_w, h) => ({ ...NO_INSETS, bottom: h - lifelineHead(h) }),
+    // (Messages meet the line itself)
+    outline: (w, h) => {
+      const head = lifelineHead(h);
+      const strip = [
+        [w / 2 - 1, head],
+        [w / 2 + 1, head],
+        [w / 2 + 1, h],
+        [w / 2 - 1, h]
+      ];
+      return `${roundRect(0, 0, w, head, softCorner(w, head))} ${poly(strip, true)}`;
+    }
+  }),
+  shape({
+    id: "titled-box",
+    name: "Titled box",
+    description: "A box with its title in the corner: a choice or a loop in a sequence, or a part.",
+    size: { width: 320, height: 200 },
+    keywords: "titled box frame fragment sequence diagram alt loop opt uml",
+    paths: (w, h) => {
+      const t = titleCorner(w, h);
+      const corner = [
+        [0, t.height],
+        [t.width - t.cut, t.height],
+        [t.width, t.height - t.cut],
+        [t.width, 0]
+      ];
+      return {
+        body: roundRect(0, 0, w, h, 0),
+        details: [poly(corner)],
+        shade: [poly([[0, 0], ...corner], true)]
+      };
+    },
+    insets: (w, h) => {
+      const t = titleCorner(w, h);
+      return { ...NO_INSETS, right: w - t.width, bottom: h - t.height };
+    }
+  }),
+  shape({
+    id: "brace",
+    name: "Curly bracket",
+    description: "A curly bracket: takes things beside it together, for a word about all of them.",
+    size: { width: 28, height: 180 },
+    keywords: "brace curly bracket group together accolade",
+    paths: (w, h) => {
+      const r = Math.min(w / 2, h / 4);
+      const [m, x] = [h / 2, w / 2];
+      const turn = (sweep, tx, ty) => `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
+      return {
+        body: [
+          `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)}`,
+          `${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
+          `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)}`,
+          `${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`
+        ].join(" "),
+        details: []
+      };
+    },
+    // (Its words are beside its point)
+    insets: (w) => ({ ...NO_INSETS, left: -150, right: w })
   })
 ];
 
@@ -8943,8 +9032,45 @@ var STICKY_NOTE = {
 var BY_ID = new Map(
   [...STENCILS, ...SHAPES, STICKY_NOTE].map((s) => [s.id, s])
 );
+var MAX_CORNERS = 200;
+var OUTLINE = "outline:";
+var outlines = /* @__PURE__ */ new Map();
+function cornersIn(id) {
+  if (id.length > MAX_CORNERS * 16) return null;
+  const corners = id.slice(OUTLINE.length).split(" ").map((corner) => corner.split(",").map(Number));
+  const fine = corners.every(
+    (corner) => corner.length === 2 && corner.every((v) => v >= -1e-3 && v <= 1.001)
+  );
+  return fine && corners.length >= 3 && corners.length <= MAX_CORNERS ? corners : null;
+}
+function ownOutline(id) {
+  let shape2 = outlines.get(id);
+  if (shape2 === void 0) {
+    const corners = cornersIn(id);
+    shape2 = corners && {
+      id,
+      name: "Shape",
+      description: "A shape from another tool.",
+      size: { width: 160, height: 80 },
+      keywords: "",
+      paths: (w, h) => ({
+        body: poly(
+          corners.map(([x, y]) => [x * w, y * h]),
+          true
+        ),
+        details: []
+      }),
+      insets: () => NO_INSETS2,
+      takesIcon: true
+    };
+    if (outlines.size > 500) outlines.clear();
+    outlines.set(id, shape2);
+  }
+  return shape2;
+}
 function stencilById(id) {
-  return typeof id === "string" ? BY_ID.get(id) ?? null : null;
+  if (typeof id !== "string") return null;
+  return BY_ID.get(id) ?? (id.startsWith(OUTLINE) ? ownOutline(id) : null);
 }
 function stencilInsets(id, w, h) {
   return stencilById(id)?.insets(Math.abs(w), Math.abs(h)) ?? NO_INSETS2;
@@ -9013,6 +9139,7 @@ function labelShare(type) {
   return 1;
 }
 var labelPadding = (type) => labelShare(type) === 1 ? LABEL_PADDING : LABEL_PADDING / 2;
+var PADDED = { across: 0.1, down: 0.16 };
 function labelInsets(type, width2, height, stencil) {
   const w = Math.abs(width2);
   const h = Math.abs(height);
@@ -9030,14 +9157,18 @@ function labelInsets(type, width2, height, stencil) {
 function labelRoom(shape2) {
   const { type, width: width2, height } = shape2;
   const k = labelShare(type);
-  const pad = labelPadding(type);
   const caps = labelInsets(type, width2, height, shape2.stencil);
   const above = height * (1 - k) * (type === "triangle" ? 1 : 0.5);
+  const wide = Math.max(0, width2 * k - caps.left - caps.right);
+  const high = Math.max(0, height * k - caps.top - caps.bottom);
+  const padX = Math.min(labelPadding(type), wide * PADDED.across);
+  const padY = Math.min(labelPadding(type), high * PADDED.down);
+  const room = { width: Math.max(12, wide - padX * 2), height: Math.max(12, high - padY * 2) };
   return {
-    x: shape2.x + width2 * (1 - k) / 2 + caps.left + pad,
-    y: shape2.y + above + caps.top + pad,
-    width: Math.max(20, width2 * k - caps.left - caps.right - pad * 2),
-    height: Math.max(20, height * k - caps.top - caps.bottom - pad * 2)
+    // (In the middle of what there is, however little)
+    x: shape2.x + width2 * (1 - k) / 2 + caps.left + (wide - room.width) / 2,
+    y: shape2.y + above + caps.top + (high - room.height) / 2,
+    ...room
   };
 }
 function roomBesideIcon(shape2) {

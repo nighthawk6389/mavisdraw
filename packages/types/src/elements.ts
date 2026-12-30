@@ -165,14 +165,25 @@ export type StencilId =
   | 'arrow-both'
   | 'cube'
   | 'folder'
+  // …and those of a sequence diagram, and a bracket
+  | 'lifeline'
+  | 'titled-box'
+  | 'brace'
   /** A sticky note: words beside the diagram, not a component of the system. */
   | 'sticky-note';
+
+/**
+ * A shape that isn't one of ours, from another tool's file: `outline:` and
+ * its corners, 0–1 across its box ("outline:0.5,0 1,1 0,1"). Written by
+ * `outlineOfCorners` (@mavisdraw/export).
+ */
+export type OutlineId = `outline:${string}`;
 
 export interface RectangleElement extends BaseElement {
   type: 'rectangle';
   roundness: number;
-  /** Drawn as this pattern shape instead of a plain box. */
-  stencil?: StencilId | null;
+  /** Drawn as this pattern shape, or this outline, instead of a plain box. */
+  stencil?: StencilId | OutlineId | null;
 }
 
 export interface EllipseElement extends BaseElement {

@@ -151,10 +151,9 @@ function node(el: MavisElement, label: Label): string {
     case 'rectangle': {
       const rect = el as RectangleElement;
       // A shape Mermaid has nothing like (a star, a folder) is a box
-      const pattern =
-        rect.stencil &&
-        (PATTERN_SHAPES[rect.stencil] ?? (isGeneralShape(rect.stencil) ? ['[', ']'] : null));
-      if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${rect.stencil}`;
+      const id = rect.stencil?.startsWith('outline:') ? null : (rect.stencil as StencilId | null);
+      const pattern = id && (PATTERN_SHAPES[id] ?? (isGeneralShape(id) ? ['[', ']'] : null));
+      if (pattern) return `${pattern[0]}${q}${pattern[1]}:::${id}`;
       // (Every box has its corners taken off a little)
       return rect.roundness > BOX_CORNER ? `(${q})` : `[${q}]`;
     }

@@ -96,6 +96,23 @@ const tabHeight = (h: number) => clamp(h * 0.16, 4, 18);
 const sheet = (w: number, h: number) => clamp(Math.min(w, h) * 0.07, 2, 8);
 const sideBar = (w: number) => clamp(w * 0.09, 4, 14);
 
+/** How tall the box at the top of a lifeline is. */
+export const lifelineHead = (h: number) => Math.min(40, h * 0.5);
+
+/** A dashed line straight down. (Its dashes are the shape's own, whatever its outline's like.) */
+function dashesDown(x: number, from: number, to: number): string {
+  const step = Math.max(11, (to - from) / 300);
+  const parts: string[] = [];
+  for (let y = from; y < to; y += step) parts.push(line(x, y, x, Math.min(to, y + step * 0.6)));
+  return parts.join(' ');
+}
+
+/** The corner of a titled box that its title is in: how wide and how tall, and its cut corner. */
+function titleCorner(w: number, h: number) {
+  const height = clamp(h * 0.25, 12, 28);
+  return { width: clamp(w * 0.4, 24, 130), height, cut: Math.min(10, height * 0.45) };
+}
+
 export const SHAPES: StencilDefinition[] = [
   shape({
     id: 'pill',
@@ -583,5 +600,81 @@ export const SHAPES: StencilDefinition[] = [
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, top: tabHeight(h) }),
+  }),
+  shape({
+    id: 'lifeline',
+    name: 'Lifeline',
+    description: 'Who takes part in a sequence, with their time running down: messages go across.',
+    size: { width: 130, height: 320 },
+    keywords: 'lifeline sequence diagram participant actor uml time',
+    paths: (w, h) => {
+      const head = lifelineHead(h);
+      return {
+        body: roundRect(0, 0, w, head, softCorner(w, head)),
+        details: [dashesDown(w / 2, head, h)],
+      };
+    },
+    insets: (_w, h) => ({ ...NO_INSETS, bottom: h - lifelineHead(h) }),
+    // (Messages meet the line itself)
+    outline: (w, h) => {
+      const head = lifelineHead(h);
+      const strip: Corner[] = [
+        [w / 2 - 1, head],
+        [w / 2 + 1, head],
+        [w / 2 + 1, h],
+        [w / 2 - 1, h],
+      ];
+      return `${roundRect(0, 0, w, head, softCorner(w, head))} ${poly(strip, true)}`;
+    },
+  }),
+  shape({
+    id: 'titled-box',
+    name: 'Titled box',
+    description: 'A box with its title in the corner: a choice or a loop in a sequence, or a part.',
+    size: { width: 320, height: 200 },
+    keywords: 'titled box frame fragment sequence diagram alt loop opt uml',
+    paths: (w, h) => {
+      const t = titleCorner(w, h);
+      const corner: Corner[] = [
+        [0, t.height],
+        [t.width - t.cut, t.height],
+        [t.width, t.height - t.cut],
+        [t.width, 0],
+      ];
+      return {
+        body: roundRect(0, 0, w, h, 0),
+        details: [poly(corner)],
+        shade: [poly([[0, 0], ...corner], true)],
+      };
+    },
+    insets: (w, h) => {
+      const t = titleCorner(w, h);
+      return { ...NO_INSETS, right: w - t.width, bottom: h - t.height };
+    },
+  }),
+  shape({
+    id: 'brace',
+    name: 'Curly bracket',
+    description: 'A curly bracket: takes things beside it together, for a word about all of them.',
+    size: { width: 28, height: 180 },
+    keywords: 'brace curly bracket group together accolade',
+    paths: (w, h) => {
+      const r = Math.min(w / 2, h / 4);
+      const [m, x] = [h / 2, w / 2];
+      const turn = (sweep: 0 | 1, tx: number, ty: number) =>
+        `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
+      // There and back along it, so that there's nothing in it to fill
+      return {
+        body: [
+          `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)}`,
+          `${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
+          `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)}`,
+          `${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`,
+        ].join(' '),
+        details: [],
+      };
+    },
+    // (Its words are beside its point)
+    insets: (w) => ({ ...NO_INSETS, left: -150, right: w }),
   }),
 ];

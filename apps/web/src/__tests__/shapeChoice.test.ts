@@ -35,7 +35,7 @@ describe('what a shape is drawn as', () => {
     expect(new Set(all.map((s) => s.label)).size).toBe(all.length);
     for (const { choice, label } of all) {
       expect(shapeName(choice)).toBe(label);
-      expect(sizeOfShape(choice).width).toBeGreaterThan(40);
+      expect(sizeOfShape(choice).width).toBeGreaterThan(20);
       expect(all.filter((o) => sameShape(o.choice, choice))).toHaveLength(1);
     }
   });

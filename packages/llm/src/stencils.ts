@@ -46,6 +46,10 @@ export const STENCIL_KIND: Record<StencilId, ModelComponentKind> = {
   'arrow-both': 'service',
   cube: 'service',
   folder: 'service',
+  lifeline: 'service',
+  // …but these go round others, or beside them
+  'titled-box': 'other',
+  brace: 'other',
   // Never a component (canShowComponent): words beside the diagram
   'sticky-note': 'other',
 };

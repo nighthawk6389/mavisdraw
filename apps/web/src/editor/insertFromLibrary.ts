@@ -24,7 +24,7 @@ import { PLAIN_SHAPES } from './shapeChoice';
 
 interface NewShape {
   type: ElementType;
-  stencil?: StencilId;
+  stencil?: StencilShape['id'];
   icon?: string;
   /** A cloud provider's colour, for its services */
   providerColor?: string;
