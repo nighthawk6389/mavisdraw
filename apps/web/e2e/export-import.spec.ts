@@ -697,3 +697,47 @@ test('the words on a draw.io file’s arrows come in on the arrows', async ({ pa
   });
   expect(onArrows.sort()).toEqual(['REST', 'publishes', 'reads']);
 });
+
+test('dropped files: a picture with its diagram inside is the diagram; others are pictures, one undo', async ({
+  page,
+}) => {
+  await mockAuthAndOpenEditor(page);
+  const canvas = page.locator('canvas').last();
+  await expect(canvas).toBeVisible();
+  const drop = (files: Array<{ name: string; type: string; text: string }>) =>
+    page.evaluate((files) => {
+      const data = new DataTransfer();
+      for (const { name, type, text } of files) data.items.add(new File([text], name, { type }));
+      const target = document.querySelector('canvas')!;
+      const { left, top } = target.getBoundingClientRect();
+      const at = { clientX: left + 500, clientY: top + 300, bubbles: true, cancelable: true };
+      target.dispatchEvent(new DragEvent('drop', { ...at, dataTransfer: data }));
+    }, files);
+  const types = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __MAVISDRAW__: { getActiveElements: () => Array<{ type: string }> } }
+      ).__MAVISDRAW__
+        .getActiveElements()
+        .map((el) => el.type)
+        .sort(),
+    );
+
+  const picture = (inside = '') =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"${inside}><rect width="80" height="60" fill="teal"/></svg>`;
+  const svg = (name: string, text: string) => ({ name, type: 'image/svg+xml', text });
+  await drop([svg('one.svg', picture()), svg('two.svg', picture())]);
+  await expect.poll(types).toEqual(['image', 'image']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(types).toEqual([]);
+
+  const model =
+    `<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>` +
+    `<mxCell id="a" value="API" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell>` +
+    `<mxCell id="b" value="Worker" vertex="1" parent="1"><mxGeometry x="240" y="40" width="120" height="60" as="geometry"/></mxCell>` +
+    `<mxCell id="c" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+    `</root></mxGraphModel></diagram></mxfile>`;
+  const attribute = model.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  await drop([svg('system.drawio.svg', picture(` content="${attribute}"`))]);
+  await expect.poll(types).toEqual(['arrow', 'rectangle', 'rectangle', 'text', 'text']);
+});

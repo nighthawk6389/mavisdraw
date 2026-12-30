@@ -163,6 +163,13 @@ in its cells, and works the same turned.
 Tables go to and from draw.io (its entity shapes and tables written in HTML come in as tables too)
 and Markdown, and are drawn in every picture and embed.
 
+## Pictures and files
+
+Drop files on the canvas, or paste them: pictures go in where they land, several of them in rows, and
+draw.io, Excalidraw, Mermaid, CSV and `.mavisdraw` files are imported. Some pictures carry the diagram
+they show: a PNG exported from MavisDraw, and the `.drawio.svg`, `.drawio.png`, `.excalidraw.svg` and
+`.excalidraw.png` files many repositories keep. Those come in as the diagram itself, ready to edit.
+
 ## Diagram as code
 
 Paste a Mermaid flowchart (from a README, PR or design doc) straight onto the canvas, or use

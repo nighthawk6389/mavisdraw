@@ -2,6 +2,7 @@ import type { ImageElement, MavisElement, Point } from '@mavisdraw/types';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
+import { toast } from '../stores/toastStore';
 import { getCanvasController } from '../components/canvas/canvasController';
 
 /** Longest edge kept when storing an image (images are stored inline and synced). */
@@ -60,39 +61,67 @@ export const withSmallerPictures = (elements: MavisElement[]): Promise<MavisElem
     }),
   );
 
-/** Insert an image file/blob centered on `at` (canvas coordinates) and select it. */
-export async function insertImageFile(file: Blob, at: Point): Promise<ImageElement | null> {
-  try {
-    const original = await readAsDataUrl(file);
-    const img = await loadImage(original);
-    const dataUrl = downscale(img, original, file.type);
+/** A picture as it goes on the canvas: stored no larger than needed, and its size there. */
+async function readPicture(file: Blob) {
+  const original = await readAsDataUrl(file);
+  const img = await loadImage(original);
+  const longest = Math.max(img.naturalWidth, img.naturalHeight);
+  const scale = Math.min(1, MAX_PLACED_EDGE / longest);
+  return {
+    imageUrl: downscale(img, original, file.type),
+    width: img.naturalWidth * scale,
+    height: img.naturalHeight * scale,
+  };
+}
 
-    let width = img.naturalWidth;
-    let height = img.naturalHeight;
-    const longest = Math.max(width, height);
-    if (longest > MAX_PLACED_EDGE) {
-      const scale = MAX_PLACED_EDGE / longest;
-      width *= scale;
-      height *= scale;
-    }
+/** Between pictures put in together. */
+const BETWEEN = 20;
 
-    const store = useElementsStore.getState();
-    const diagramId = useDiagramStore.getState().activeDiagramId;
-    const base = store.createElement(
-      'image',
-      diagramId,
-      at.x - width / 2,
-      at.y - height / 2,
-      width,
-      height,
-    ) as ImageElement;
-    const element: ImageElement = { ...base, imageUrl: dataUrl, aspectRatio: width / height };
-    store.addElement(element);
-    useSelectionStore.getState().select(element.id);
-    getCanvasController()?.invalidate();
-    return element;
-  } catch (err) {
-    console.error('Failed to insert image:', err);
-    return null;
+/**
+ * Put pictures on the diagram about `at` (canvas coordinates), several in
+ * rows, as one step to undo, and select them. Says so if any can't be read.
+ */
+export async function insertPictures(files: Blob[], at: Point): Promise<ImageElement[]> {
+  const read = await Promise.allSettled(files.map(readPicture));
+  const pictures = read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  const unread = read.length - pictures.length;
+  if (unread > 0) {
+    for (const r of read) if (r.status === 'rejected') console.error('Unread picture:', r.reason);
+    toast(
+      files.length === 1
+        ? 'Couldn’t read that picture. PNG, JPEG, GIF, WebP and SVG files work.'
+        : `Couldn’t read ${unread} of the ${files.length} pictures.`,
+      'error',
+    );
   }
+  if (pictures.length === 0) return [];
+
+  const perRow = Math.ceil(Math.sqrt(pictures.length));
+  const rows: (typeof pictures)[] = [];
+  for (let i = 0; i < pictures.length; i += perRow) rows.push(pictures.slice(i, i + perRow));
+  const heights = rows.map((row) => Math.max(...row.map((p) => p.height)));
+  const total = heights.reduce((sum, h) => sum + h, 0) + BETWEEN * (rows.length - 1);
+
+  const store = useElementsStore.getState();
+  const diagramId = useDiagramStore.getState().activeDiagramId;
+  const placed: ImageElement[] = [];
+  let y = at.y - total / 2;
+  rows.forEach((row, i) => {
+    let x = at.x - (row.reduce((sum, p) => sum + p.width, 0) + BETWEEN * (row.length - 1)) / 2;
+    for (const { imageUrl, width, height } of row) {
+      const base = store.createElement('image', diagramId, x, y, width, height) as ImageElement;
+      placed.push({ ...base, imageUrl, aspectRatio: width / height });
+      x += width + BETWEEN;
+    }
+    y += heights[i] + BETWEEN;
+  });
+  store.beginHistoryBatch();
+  try {
+    for (const picture of placed) store.addElement(picture);
+  } finally {
+    store.endHistoryBatch();
+  }
+  useSelectionStore.getState().selectMultiple(placed.map((el) => el.id));
+  getCanvasController()?.invalidate();
+  return placed;
 }

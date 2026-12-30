@@ -10,9 +10,10 @@ import { undoAction } from '../editor/undoAction';
 import { registerNewDiagram } from '../services/diagramSync';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
-import { registerTextPasteHandler } from '../hooks/useClipboard';
+import { registerFilePasteHandler, registerTextPasteHandler } from '../hooks/useClipboard';
 import { readCells, readCsv, type PastedCell } from '../editor/cellClipboard';
 import { tableOf } from '../editor/cellPaste';
+import { insertPictures } from '../utils/imageInsert';
 import { remapImport } from './remapImport';
 import { shiftClearOf } from '../layout/placement';
 import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
@@ -98,7 +99,51 @@ function asMavisDrawFile(text: string): string {
 
 const SUPPORTED =
   'a .mavisdraw file (or its JSON), a map in MavisDraw Markdown, Mermaid, Excalidraw, ' +
-  'draw.io, a CSV file or a PNG exported from MavisDraw';
+  'draw.io, a CSV file, or a picture with its diagram inside';
+
+/** Text that's an SVG picture. */
+export const isSvg = (text: string): boolean =>
+  /^\s*(?:<\?xml[^>]*>\s*)?(?:<!DOCTYPE[^>]*>\s*|<!--[\s\S]*?-->\s*)*<svg\b/i.test(text);
+
+/**
+ * The diagram a picture carries besides showing it: a PNG exported from
+ * MavisDraw, or an SVG or PNG from draw.io or Excalidraw. Null when it's a
+ * picture and nothing more.
+ */
+export async function sceneInPicture(
+  file: Blob,
+): Promise<
+  | { format: 'png'; content: ArrayBuffer }
+  | { format: 'drawio' | 'excalidraw'; content: string }
+  | null
+> {
+  if (!/^image\/(png|svg\+xml)$/.test(file.type)) return null;
+  try {
+    const content = await file.arrayBuffer();
+    const [{ hasMavisDrawScene }, { diagramInPicture }] = await Promise.all([
+      import('@mavisdraw/export'),
+      import('@mavisdraw/compat'),
+    ]);
+    if (hasMavisDrawScene(content)) return { format: 'png', content };
+    const inside = await diagramInPicture(content);
+    return inside && { format: inside.format, content: inside.text };
+  } catch (err) {
+    // (Damaged, it's still a picture)
+    console.warn('The diagram in a picture can’t be read:', err);
+    return null;
+  }
+}
+
+/** Import the diagram a picture carries. */
+async function importPicture(file: Blob): Promise<boolean> {
+  const scene = await sceneInPicture(file);
+  if (scene) return importScene(scene.format, scene.content);
+  toast(
+    'There’s no diagram inside this picture. To add it as a picture, drop it on the canvas.',
+    'error',
+  );
+  return false;
+}
 
 /**
  * Import pasted or loaded text into the diagram on screen: its top level
@@ -108,6 +153,7 @@ const SUPPORTED =
  */
 export async function importText(raw: string, filename?: string, at?: Point): Promise<boolean> {
   const text = unfence(raw);
+  if (isSvg(text)) return importPicture(new Blob([text], { type: 'image/svg+xml' }));
   const format = detectTextFormat(text, filename);
   const cells = format ? null : cellsOf(text, filename);
   if (cells) return importCells(cells, at);
@@ -122,10 +168,12 @@ export async function importText(raw: string, filename?: string, at?: Point): Pr
   return importScene(format, text);
 }
 
-/** Import a file: by its name and content (a PNG exported from MavisDraw carries its scene). */
+/** Import a file: by its name and content (some pictures carry the diagram they show). */
 export async function importFile(file: File, at?: Point): Promise<boolean> {
-  if (file.name.toLowerCase().endsWith('.png')) {
-    return importScene('png', await file.arrayBuffer());
+  const picture = /\.(png|svg)$/i.exec(file.name)?.[1].toLowerCase();
+  if (picture) {
+    const type = picture === 'png' ? 'image/png' : 'image/svg+xml';
+    return importPicture(file.type === type ? file : new Blob([file], { type }));
   }
   if (/\.(xlsx?|xlsm|ods|numbers)$/i.test(file.name)) {
     toast(
@@ -135,6 +183,25 @@ export async function importFile(file: File, at?: Point): Promise<boolean> {
     return false;
   }
   return importText(decoded(await file.arrayBuffer()), file.name, at);
+}
+
+/**
+ * Files dropped on the canvas or pasted. A picture goes in as a picture,
+ * unless it carries the diagram it shows: then that's what goes in. Any
+ * other file is imported.
+ */
+export async function placeFiles(files: File[], at: Point): Promise<void> {
+  const pictures: File[] = [];
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) {
+      await importFile(file, at);
+      continue;
+    }
+    const scene = await sceneInPicture(file);
+    if (scene) await importScene(scene.format, scene.content);
+    else pictures.push(file);
+  }
+  if (pictures.length > 0) await insertPictures(pictures, at);
 }
 
 /** A file's words: UTF-8, or as Excel saves them where that isn't what it uses. */
@@ -336,15 +403,22 @@ let installed = false;
 
 /**
  * Paste a whole diagram onto the canvas: a .mavisdraw file's JSON (or just
- * its scene), Excalidraw JSON, draw.io XML or a map in MavisDraw's Markdown.
+ * its scene), Excalidraw JSON, draw.io XML, an SVG or a map in MavisDraw's
+ * Markdown.
  * (Mermaid has its own handler; copied shapes come as MavisDraw's own
  * clipboard data and never reach here.)
  */
 export function installScenePaste(): void {
   if (installed) return;
   installed = true;
+  registerFilePasteHandler((files, at) => void placeFiles(files, at));
   registerTextPasteHandler((raw) => {
     const text = unfence(raw);
+    if (isSvg(text) && /<\/svg>\s*$/i.test(text)) {
+      const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
+      void placeFiles([new File([text], 'pasted.svg', { type: 'image/svg+xml' })], at);
+      return true;
+    }
     const format = detectTextFormat(text);
     if (!format || format === 'mermaid' || format === 'png') return false;
     void importScene(format, text);

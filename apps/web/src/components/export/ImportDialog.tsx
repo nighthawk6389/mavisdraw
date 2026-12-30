@@ -66,10 +66,11 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
           Import
         </h2>
         <p className="mt-1 text-sm text-ui-subtle">
-          Paste a diagram as text, or choose a file (.mavisdraw, .md, .mmd, .excalidraw, .drawio or
-          a PNG exported from MavisDraw). It joins this diagram as one undoable step; nested levels
-          and <code className="text-ui-fg">subgraph</code>s become portals you can double-click
-          into. You can also paste any of these straight onto the canvas.
+          Paste a diagram as text, or choose a file: .mavisdraw, .md, .mmd, .excalidraw, .drawio, or
+          an SVG or PNG saved from these apps with the diagram inside. It joins this diagram as one
+          undoable step; nested levels and <code className="text-ui-fg">subgraph</code>s become
+          portals you can double-click into. You can also paste any of these straight onto the
+          canvas.
         </p>
         <textarea
           ref={areaRef}

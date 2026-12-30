@@ -1,6 +1,8 @@
 export { importFromExcalidraw, exportToExcalidraw } from './excalidraw';
 export type { ExcalidrawFile } from './excalidraw';
 export { importFromDrawio, inflateDrawio, exportToDrawio } from './drawio';
+export { diagramInPicture } from './picture';
+export type { DiagramInPicture } from './picture';
 export { exportToMiro } from './miro';
 export {
   parseMermaidFlowchart,

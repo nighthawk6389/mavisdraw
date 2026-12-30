@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import type { TextElement } from '@mavisdraw/types';
+import type { Point, TextElement } from '@mavisdraw/types';
 import {
   copySelection,
   deleteSelection,
@@ -12,7 +12,6 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getCanvasController } from '../components/canvas/canvasController';
-import { insertImageFile } from '../utils/imageInsert';
 import { canEdit } from '../stores/permissionStore';
 import { pasteCells, tableOf } from '../editor/cellPaste';
 import { pickedCells } from '../editor/cells';
@@ -24,7 +23,7 @@ import { copiedCells, readCells } from '../editor/cellClipboard';
  * handled. Other modules (e.g. diagram-as-code import) can register handlers
  * that run before the default "make a text element" behaviour.
  */
-export type TextPasteHandler = (text: string, at: { x: number; y: number }) => boolean;
+export type TextPasteHandler = (text: string, at: Point) => boolean;
 const textPasteHandlers: TextPasteHandler[] = [];
 
 export function registerTextPasteHandler(handler: TextPasteHandler): () => void {
@@ -33,6 +32,14 @@ export function registerTextPasteHandler(handler: TextPasteHandler): () => void 
     const i = textPasteHandlers.indexOf(handler);
     if (i >= 0) textPasteHandlers.splice(i, 1);
   };
+}
+
+type FilePasteHandler = (files: File[], at: Point) => void;
+let placePastedFiles: FilePasteHandler | null = null;
+
+/** What takes pasted files: pictures, and diagrams to import. */
+export function registerFilePasteHandler(handler: FilePasteHandler): void {
+  placePastedFiles = handler;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -145,11 +152,12 @@ export function useClipboard(enabled = true): void {
 
       // (Excel puts a picture of its cells beside them)
       const html = data?.getData('text/html');
-      const image = Array.from(data?.files ?? []).find((f) => f.type.startsWith('image/'));
+      const files = Array.from(data?.files ?? []);
+      const pasted = files.some((f) => f.type.startsWith('image/')) || !html;
       const text = data?.getData('text/plain') ?? '';
-      if (image && !(html && readCells(text, html, { one: true }))) {
+      if (files.length > 0 && pasted && !(html && readCells(text, html, { one: true }))) {
         const at = getCanvasController()?.getPasteAnchor() ?? { x: 0, y: 0 };
-        void insertImageFile(image, at);
+        placePastedFiles?.(files, at);
         return;
       }
 

@@ -73,8 +73,7 @@ import { addConnectedShape, deleteSelection, shapeAtConnectorEnd } from '../../e
 import { colourDrawnShape } from '../../editor/patternStyle';
 import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
-import { importFile } from '../../import/importText';
-import { insertImageFile } from '../../utils/imageInsert';
+import { placeFiles } from '../../import/importText';
 import {
   ensureDiagramKnown,
   loadDiagramElements,
@@ -2096,10 +2095,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const fromLibrary = e.dataTransfer.getData(LIBRARY_DRAG_TYPE);
     if (fromLibrary && dropFromLibrary(fromLibrary, at)) return;
     if (!usePermissionStore.getState().canEdit) return;
-    for (const file of Array.from(e.dataTransfer.files)) {
-      if (file.type.startsWith('image/')) insertImageFile(file, at);
-      else void importFile(file, at);
-    }
+    void placeFiles(Array.from(e.dataTransfer.files), at);
   }, [getCanvasOffset]);
 
   // ─── Text Editor Key Handling ──────────────────────────────

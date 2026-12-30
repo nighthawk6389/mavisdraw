@@ -25,7 +25,7 @@ export default function ImportHandler() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".mavisdraw,.excalidraw,.drawio,.png,.json,.xml,.mmd,.mermaid,.md,.txt,.csv,.tsv"
+        accept=".mavisdraw,.excalidraw,.drawio,.svg,.png,.json,.xml,.mmd,.mermaid,.md,.txt,.csv,.tsv"
         onChange={handleFileChange}
         className="hidden"
         id="import-file-input"
