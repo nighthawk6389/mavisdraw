@@ -30,7 +30,7 @@ import {
 } from '@mavisdraw/math';
 import { intoHolders, textById } from '../utils/heldTexts';
 import { cellMover } from './cellShapes';
-import { nextFrameName } from '../editor/frameName';
+import { nextFrameName, UNNAMED_PORTAL } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
 import { componentKeyOf } from '@mavisdraw/llm';
@@ -915,7 +915,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           ...base,
           type: 'portal',
           targetDiagramId: '',
-          label: 'Portal',
+          label: UNNAMED_PORTAL,
           thumbnailDataUrl: null,
           portalStyle: 'card',
           githubLink: null,

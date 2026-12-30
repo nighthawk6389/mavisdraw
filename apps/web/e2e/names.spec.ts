@@ -174,3 +174,17 @@ test("a frame's name is written and formatted where it's drawn, at any zoom", as
   expect(after.height).toBeCloseTo(before.height, 0);
   expect(after.width).toBeCloseTo(before.width, 0);
 });
+
+test('the first name typed is kept on Escape, as a shape’s first label is', async ({ page }) => {
+  await draw(page, 'o', [300, 200], [560, 380]);
+  await expect.poll(async () => (await the(page, 'portal'))?.type).toBe('portal');
+  await page.keyboard.type('Billing');
+  await page.keyboard.press('Escape');
+  expect(await the(page, 'portal')).toMatchObject({ label: 'Billing' });
+
+  await draw(page, 'f', [620, 200], [900, 420]);
+  await expect(frameName(page)).toBeFocused();
+  await page.keyboard.type('Edge');
+  await page.keyboard.press('Escape');
+  expect(await the(page, 'frame')).toMatchObject({ name: 'Edge' });
+});

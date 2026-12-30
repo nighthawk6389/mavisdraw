@@ -124,6 +124,7 @@ import { openTable, pickCell, pickedBoxes, pickedCells, pickedIn, showCell } fro
 import { cellAfter, fitTracks, isTitle } from '../../editor/tableEdits';
 import { forgetMeasuredCells } from '../../utils/tableFit';
 import { useCellStore, type CellSelection } from '../../stores/cellStore';
+import { isUnnamed } from '../../editor/frameName';
 import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -133,8 +134,10 @@ interface TextEditState {
   isNew: boolean;
   isShapeBinding: boolean;
   shapeId?: string;
-  /** The name something had, and its look: what Escape puts back. */
+  /** The name something had, and its look: what emptying it puts back, and Escape too… */
   nameBefore?: Partial<Named>;
+  /** …unless that's just what it was drawn with: a first name is kept, as any words are. */
+  unnamed?: boolean;
 }
 
 interface CanvasProps {
@@ -534,6 +537,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           nameBefore: isFrame(target)
             ? { name: target.name, runs }
             : { label: target.label, runs },
+          unnamed: isUnnamed(target),
         });
         return;
       }
@@ -639,7 +643,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
     const inTable = parseCellTextId(textEditState.elementId);
     const { nameBefore } = textEditState;
-    if (named !== null && nameBefore && (blank || reason === 'cancel')) {
+    const putBack = blank || (reason === 'cancel' && !textEditState.unnamed);
+    if (named !== null && nameBefore && putBack) {
       // Escape, or nothing typed: the name it had (part of what was streamed)
       commit(() => store.updateElementSilent(named, nameBefore as Partial<MavisElement>));
     } else if (blank && inTable) {
@@ -2071,7 +2076,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       // An input method is composing (Japanese, Chinese, Korean): its keys,
       // Enter included, are its own
       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-      // A name: Enter keeps it, Escape leaves the one it had (as in a list of files)
+      // A name: Enter keeps it, Escape leaves the one it was given (as in a list of files)
       if (textEditState?.nameBefore && (e.key === 'Escape' || e.key === 'Enter')) {
         e.preventDefault();
         e.stopPropagation();

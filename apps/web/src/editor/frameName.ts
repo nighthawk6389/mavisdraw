@@ -1,5 +1,5 @@
 import type { MavisElement } from '@mavisdraw/types';
-import { isFrame } from '@mavisdraw/math';
+import { isFrame, type Named } from '@mavisdraw/math';
 
 /** A name for a new frame on a diagram: the first "Frame N" that isn't taken. */
 export function nextFrameName(elements: Iterable<MavisElement>, diagramId: string): string {
@@ -11,3 +11,10 @@ export function nextFrameName(elements: Iterable<MavisElement>, diagramId: strin
   while (taken.has(`Frame ${n}`)) n++;
   return `Frame ${n}`;
 }
+
+/** What a nested system is called until it's given a name. */
+export const UNNAMED_PORTAL = 'Portal';
+
+/** Whether it still has the name it was drawn with, not one that it's been given. */
+export const isUnnamed = (el: Named): boolean =>
+  isFrame(el) ? !el.name || /^Frame \d+$/.test(el.name) : !el.label || el.label === UNNAMED_PORTAL;
