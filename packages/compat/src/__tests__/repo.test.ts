@@ -89,7 +89,8 @@ describe('repo → nested map', () => {
       expect.objectContaining({
         from: componentKey('apps/storefront'),
         to: componentKey('packages/ui'),
-        label: 'uses',
+        // (that it's built with it, the arrow says)
+        label: null,
       }),
     );
   });
@@ -100,10 +101,10 @@ describe('repo → nested map', () => {
     const api = componentKey('apps/api');
     const inApi = Array.from(graph.nodes.values()).filter((n) => n.subgraph === api);
     expect(inApi.map((n) => n.label).sort()).toEqual([
-      'Orders and payments API\nFastify · apps/api\nCode: routes (2 files), db (1 file), services (1 file)',
+      'Orders and payments API\nFastify · apps/api\nCode: routes (2 files), db (1 file),\nservices (1 file)',
       'PostgreSQL',
       'Redis',
-      'Shop API (4 endpoints)\n/orders, /payments',
+      'Shop API\n4 endpoints: /orders, /payments',
       'Stripe',
       'Tables: orders, payments',
       'api',
@@ -118,7 +119,7 @@ describe('repo → nested map', () => {
     const has = (from: string, to: string, label: string | null) =>
       expect(graph.edges).toContainEqual(expect.objectContaining({ from, to, label }));
     has(`${api}__self`, `${api}__r_postgres`, 'reads/writes');
-    has(`${api}__self`, `${api}__c_packages_core`, 'uses');
+    has(`${api}__self`, `${api}__c_packages_core`, null);
     has(`${api}__api_0`, `${api}__self`, null);
     // Notes are text beside what they're about, placed but not connected
     expect(notes).toEqual(
@@ -132,7 +133,7 @@ describe('repo → nested map', () => {
     expect(tablesEdge).toMatchObject({ from: `${api}__r_postgres`, layoutOnly: true });
     // Whoever uses it shows on its level too
     const core = componentKey('packages/core');
-    has(`${core}__c_apps_api`, `${core}__self`, 'uses');
+    has(`${core}__c_apps_api`, `${core}__self`, null);
   });
 
   it('a component with no folders of note says what it is, not "."', () => {

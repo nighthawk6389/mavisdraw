@@ -7415,9 +7415,19 @@ var POSTGRES = {
     "github.com/jackc/pgx*",
     "org.postgresql:postgresql",
     "tokio-postgres",
-    "npgsql"
+    "npgsql*",
+    "aspire.npgsql*",
+    "postgrex",
+    "psycopg-binary"
   ],
-  images: ["postgres*", "postgis/postgis*", "timescale/*", "bitnami/postgresql*"],
+  images: [
+    "postgres*",
+    "postgis/postgis*",
+    "pgvector/*",
+    "ankane/pgvector*",
+    "timescale/*",
+    "bitnami/postgresql*"
+  ],
   env: ["DATABASE_URL", "POSTGRES_URL", "PG_URL", "*_DATABASE_URL", "*_DB_URL", "PGHOST"],
   schemes: ["postgres", "postgresql", "jdbc:postgresql"]
 };
@@ -7438,7 +7448,10 @@ var BUILTIN_RULES = {
         "github.com/go-sql-driver/mysql",
         "mysql:mysql-connector-java",
         "com.mysql:mysql-connector-j",
-        "mysql_async"
+        "mysql_async",
+        "mysqlconnector",
+        "pomelo.entityframeworkcore.mysql",
+        "myxql"
       ],
       images: ["mysql*", "mariadb*", "bitnami/mysql*"],
       env: ["MYSQL_URL", "MYSQL_HOST"],
@@ -7454,7 +7467,10 @@ var BUILTIN_RULES = {
         "pymongo",
         "motor",
         "go.mongodb.org/mongo-driver*",
-        "org.mongodb:*"
+        "org.mongodb:*",
+        "org.springframework.boot:spring-boot-starter-data-mongodb*",
+        "mongodb.driver",
+        "mongoid"
       ],
       images: ["mongo*", "bitnami/mongodb*"],
       env: ["MONGO_URL", "MONGODB_URI", "MONGO_URI", "*_MONGO_URL", "*_MONGODB_URI"],
@@ -7476,9 +7492,16 @@ var BUILTIN_RULES = {
         "io.lettuce:lettuce-core",
         "org.springframework.boot:spring-boot-starter-data-redis",
         "org.redisson:redisson",
-        "stackexchange.redis"
+        "stackexchange.redis",
+        "aspire.stackexchange.redis*",
+        "microsoft.extensions.caching.stackexchangeredis",
+        "django-redis",
+        "predis/predis",
+        "redix",
+        "sidekiq",
+        "resque"
       ],
-      images: ["redis*", "valkey/*", "bitnami/redis*", "eqalpha/keydb*"],
+      images: ["redis*", "valkey*", "bitnami/redis*", "bitnami/valkey*", "eqalpha/keydb*"],
       env: ["REDIS_URL", "REDIS_HOST", "*_REDIS_URL", "*_REDIS_HOST", "CACHE_URL"],
       schemes: ["redis", "rediss"]
     },
@@ -7486,7 +7509,7 @@ var BUILTIN_RULES = {
       id: "memcached",
       name: "Memcached",
       kind: "cache",
-      packages: ["memcached", "memjs", "pymemcache", "github.com/bradfitz/gomemcache*"],
+      packages: ["memcached", "memjs", "pymemcache", "dalli", "github.com/bradfitz/gomemcache*"],
       images: ["memcached*"],
       env: ["MEMCACHED_URL", "MEMCACHED_HOST", "MEMCACHE_SERVERS"],
       schemes: ["memcached"]
@@ -7510,7 +7533,10 @@ var BUILTIN_RULES = {
         "org.apache.kafka:kafka-clients",
         "org.springframework.kafka:spring-kafka",
         "rdkafka",
-        "confluent.kafka"
+        "confluent.kafka",
+        "aspire.confluent.kafka",
+        "ruby-kafka",
+        "karafka"
       ],
       images: ["*kafka*", "redpandadata/redpanda*", "vectorized/redpanda*"],
       env: [
@@ -7540,7 +7566,11 @@ var BUILTIN_RULES = {
         "com.rabbitmq:amqp-client",
         "org.springframework.boot:spring-boot-starter-amqp",
         "lapin",
-        "rabbitmq.client"
+        "rabbitmq.client",
+        "aspire.rabbitmq.client*",
+        "masstransit.rabbitmq",
+        "bunny",
+        "php-amqplib/php-amqplib"
       ],
       images: ["rabbitmq*", "bitnami/rabbitmq*"],
       env: [
@@ -7558,7 +7588,13 @@ var BUILTIN_RULES = {
       id: "sqs",
       name: "Amazon SQS",
       kind: "queue",
-      packages: ["@aws-sdk/client-sqs", "sqs-consumer", "software.amazon.awssdk:sqs"],
+      packages: [
+        "@aws-sdk/client-sqs",
+        "sqs-consumer",
+        "software.amazon.awssdk:sqs",
+        "awssdk.sqs",
+        "aws-sdk-sqs"
+      ],
       env: ["SQS_QUEUE_URL", "*_SQS_QUEUE_URL", "*_SQS_URL"],
       topicEnv: ["*_SQS_QUEUE", "*_SQS_QUEUE_NAME"]
     },
@@ -7566,7 +7602,7 @@ var BUILTIN_RULES = {
       id: "sns",
       name: "Amazon SNS",
       kind: "queue",
-      packages: ["@aws-sdk/client-sns", "software.amazon.awssdk:sns"],
+      packages: ["@aws-sdk/client-sns", "software.amazon.awssdk:sns", "aws-sdk-sns"],
       env: ["SNS_TOPIC_ARN", "*_SNS_TOPIC_ARN"]
     },
     {
@@ -7617,7 +7653,8 @@ var BUILTIN_RULES = {
         "@azure/service-bus",
         "azure-servicebus",
         "com.azure:azure-messaging-servicebus",
-        "azure.messaging.servicebus"
+        "azure.messaging.servicebus",
+        "aspire.azure.messaging.servicebus"
       ],
       env: ["SERVICEBUS_*", "*_SERVICEBUS_CONNECTION*", "AZURE_SERVICE_BUS_*"],
       topicEnv: ["*_SERVICEBUS_QUEUE*", "*_SERVICEBUS_TOPIC*"]
@@ -7633,7 +7670,14 @@ var BUILTIN_RULES = {
       id: "sqlite",
       name: "SQLite",
       kind: "datastore",
-      packages: ["sqlite3", "better-sqlite3", "github.com/mattn/go-sqlite3", "rusqlite"],
+      packages: [
+        "sqlite3",
+        "better-sqlite3",
+        "github.com/mattn/go-sqlite3",
+        "rusqlite",
+        "microsoft.entityframeworkcore.sqlite",
+        "microsoft.data.sqlite*"
+      ],
       schemes: ["sqlite"]
     },
     {
@@ -7646,7 +7690,10 @@ var BUILTIN_RULES = {
         "elasticsearch",
         "opensearch-py",
         "github.com/elastic/go-elasticsearch*",
-        "co.elastic.clients:*"
+        "co.elastic.clients:*",
+        "elastic.clients.elasticsearch",
+        "org.springframework.boot:spring-boot-starter-data-elasticsearch",
+        "chewy"
       ],
       images: ["elasticsearch*", "docker.elastic.co/elasticsearch/*", "opensearchproject/*"],
       env: ["ELASTICSEARCH_URL", "OPENSEARCH_URL", "*_ELASTICSEARCH_URL"]
@@ -7666,45 +7713,232 @@ var BUILTIN_RULES = {
       packages: [
         "@aws-sdk/client-dynamodb",
         "@aws-sdk/lib-dynamodb",
-        "software.amazon.awssdk:dynamodb"
+        "software.amazon.awssdk:dynamodb",
+        "awssdk.dynamodbv2",
+        "aws-sdk-dynamodb"
       ],
-      env: ["DYNAMODB_TABLE", "*_DYNAMODB_TABLE", "*_TABLE_NAME"]
+      env: ["DYNAMODB_*", "*_DYNAMODB_*", "DYNAMO_TABLE*"]
+    },
+    {
+      id: "gcs",
+      name: "Google Cloud Storage",
+      kind: "datastore",
+      packages: [
+        "@google-cloud/storage",
+        "google-cloud-storage",
+        "cloud.google.com/go/storage",
+        "com.google.cloud:google-cloud-storage"
+      ],
+      env: ["GCS_BUCKET*", "*_GCS_BUCKET*"]
     },
     {
       id: "s3",
       name: "Amazon S3",
       kind: "datastore",
-      packages: ["@aws-sdk/client-s3", "software.amazon.awssdk:s3", "minio"],
+      packages: [
+        "@aws-sdk/client-s3",
+        "software.amazon.awssdk:s3",
+        "awssdk.s3",
+        "aws-sdk-s3",
+        "github.com/aws/aws-sdk-go-v2/service/s3",
+        "minio"
+      ],
       images: ["minio/*", "bitnami/minio*"],
-      env: ["S3_BUCKET", "*_S3_BUCKET", "*_BUCKET_NAME"]
+      env: ["S3_BUCKET*", "*_S3_BUCKET*"]
+    },
+    {
+      id: "sqlserver",
+      name: "SQL Server",
+      kind: "datastore",
+      packages: [
+        "mssql",
+        "tedious",
+        "pymssql",
+        "github.com/microsoft/go-mssqldb",
+        "github.com/denisenkom/go-mssqldb",
+        "com.microsoft.sqlserver:mssql-jdbc",
+        "microsoft.data.sqlclient",
+        "microsoft.entityframeworkcore.sqlserver",
+        "aspire.microsoft.data.sqlclient",
+        "aspire.microsoft.entityframeworkcore.sqlserver"
+      ],
+      images: ["mcr.microsoft.com/mssql/*", "mcr.microsoft.com/azure-sql-edge*"],
+      schemes: ["sqlserver", "mssql", "jdbc:sqlserver"]
+    },
+    {
+      id: "clickhouse",
+      name: "ClickHouse",
+      kind: "datastore",
+      packages: [
+        "@clickhouse/client",
+        "clickhouse-driver",
+        "clickhouse-connect",
+        "clickhouse-client",
+        "github.com/clickhouse/clickhouse-go*",
+        "com.clickhouse:*"
+      ],
+      images: [
+        "clickhouse/clickhouse-server*",
+        "yandex/clickhouse-server*",
+        "altinity/clickhouse*"
+      ],
+      env: ["CLICKHOUSE_URL", "CLICKHOUSE_HOST", "*_CLICKHOUSE_URL", "*_CLICKHOUSE_HOST"],
+      schemes: ["clickhouse", "jdbc:clickhouse"]
+    },
+    {
+      id: "neo4j",
+      name: "Neo4j",
+      kind: "datastore",
+      packages: ["neo4j-driver", "neo4j", "github.com/neo4j/neo4j-go-driver*", "org.neo4j*"],
+      images: ["neo4j*"],
+      env: ["NEO4J_URI", "NEO4J_URL"],
+      schemes: ["neo4j", "bolt"]
+    },
+    {
+      id: "influxdb",
+      name: "InfluxDB",
+      kind: "datastore",
+      packages: [
+        "@influxdata/influxdb-client",
+        "influxdb-client",
+        "influxdb",
+        "github.com/influxdata/influxdb-client-go*"
+      ],
+      images: ["influxdb*"],
+      env: ["INFLUXDB_URL", "INFLUX_URL"]
+    },
+    {
+      id: "etcd",
+      name: "etcd",
+      kind: "datastore",
+      packages: ["etcd3", "go.etcd.io/etcd/client*", "io.etcd:jetcd-core"],
+      images: ["quay.io/coreos/etcd*", "gcr.io/etcd-development/etcd*", "bitnami/etcd*"],
+      env: ["ETCD_ENDPOINTS", "ETCD_URL"]
+    },
+    {
+      id: "qdrant",
+      name: "Qdrant",
+      kind: "datastore",
+      packages: ["@qdrant/js-client-rest", "qdrant-client", "github.com/qdrant/go-client"],
+      images: ["qdrant/qdrant*"],
+      env: ["QDRANT_URL", "QDRANT_HOST"]
+    },
+    {
+      id: "bigquery",
+      name: "BigQuery",
+      kind: "datastore",
+      packages: [
+        "@google-cloud/bigquery",
+        "google-cloud-bigquery",
+        "cloud.google.com/go/bigquery",
+        "com.google.cloud:google-cloud-bigquery"
+      ]
+    },
+    {
+      id: "snowflake",
+      name: "Snowflake",
+      kind: "datastore",
+      packages: [
+        "snowflake-sdk",
+        "snowflake-connector-python",
+        "github.com/snowflakedb/gosnowflake",
+        "net.snowflake:snowflake-jdbc"
+      ]
+    },
+    {
+      id: "temporal",
+      name: "Temporal",
+      kind: "external",
+      packages: ["@temporalio/client", "@temporalio/worker", "temporalio", "go.temporal.io/sdk"],
+      images: ["temporalio/auto-setup*", "temporalio/server*"],
+      env: ["TEMPORAL_ADDRESS", "TEMPORAL_HOST"]
     },
     {
       id: "stripe",
       name: "Stripe",
       kind: "external",
-      packages: ["stripe", "github.com/stripe/stripe-go*", "com.stripe:stripe-java"]
+      packages: [
+        "stripe",
+        "github.com/stripe/stripe-go*",
+        "com.stripe:stripe-java",
+        "stripe.net",
+        "stripe/stripe-php"
+      ]
     },
     {
       id: "anthropic",
       name: "Anthropic API",
       kind: "external",
-      packages: ["@anthropic-ai/sdk", "@ai-sdk/anthropic", "anthropic"]
+      packages: [
+        "@anthropic-ai/sdk",
+        "@ai-sdk/anthropic",
+        "anthropic",
+        "langchain-anthropic",
+        "@langchain/anthropic",
+        "github.com/anthropics/anthropic-sdk-go"
+      ]
     },
     {
       id: "openai",
       name: "OpenAI API",
       kind: "external",
-      packages: ["openai", "@ai-sdk/openai"]
+      packages: [
+        "openai",
+        "@ai-sdk/openai",
+        "langchain-openai",
+        "@langchain/openai",
+        "azure.ai.openai*",
+        "aspire.azure.ai.openai*",
+        "github.com/openai/openai-go*",
+        "github.com/sashabaranov/go-openai",
+        "ruby-openai"
+      ]
     },
-    { id: "github", name: "GitHub API", kind: "external", packages: ["@octokit/*", "octokit"] },
+    {
+      id: "gemini",
+      name: "Google Gemini",
+      kind: "external",
+      packages: [
+        "@google/genai",
+        "@google/generative-ai",
+        "@ai-sdk/google",
+        "google-genai",
+        "google-generativeai",
+        "langchain-google-genai",
+        "google.golang.org/genai"
+      ]
+    },
+    {
+      id: "slack",
+      name: "Slack",
+      kind: "external",
+      packages: [
+        "@slack/web-api",
+        "@slack/bolt",
+        "slack-sdk",
+        "slack-bolt",
+        "github.com/slack-go/slack"
+      ]
+    },
+    {
+      id: "github",
+      name: "GitHub API",
+      kind: "external",
+      packages: ["@octokit/*", "octokit", "pygithub"]
+    },
     {
       id: "sendgrid",
       name: "SendGrid",
       kind: "external",
-      packages: ["@sendgrid/mail", "sendgrid"]
+      packages: ["@sendgrid/mail", "sendgrid", "sendgrid-ruby"]
     },
     { id: "twilio", name: "Twilio", kind: "external", packages: ["twilio"] },
-    { id: "sentry", name: "Sentry", kind: "external", packages: ["@sentry/*", "sentry-sdk"] },
+    {
+      id: "sentry",
+      name: "Sentry",
+      kind: "external",
+      packages: ["@sentry/*", "sentry-sdk", "sentry-ruby"]
+    },
     { id: "supabase", name: "Supabase", kind: "external", packages: ["@supabase/supabase-js"] },
     {
       id: "firebase",
@@ -7731,7 +7965,11 @@ function parseRules(text2) {
   const rules = { technologies: [], components: [], ignore: [] };
   let doc;
   try {
-    doc = (0, import_yaml.parse)(text2, { maxAliasCount: 20, prettyErrors: false });
+    doc = (0, import_yaml.parse)(text2, {
+      maxAliasCount: 20,
+      prettyErrors: false,
+      logLevel: "error"
+    });
   } catch (err) {
     return { rules, problems: [`${RULES_FILE} isn't valid YAML: ${err.message}`] };
   }
@@ -7807,7 +8045,7 @@ var isIgnored = (rules, path) => matchesAny(rules.ignore, path);
 var MAX_LINE = 4e3;
 var linesOf = (text2) => text2.split("\n").filter((l) => l.length <= MAX_LINE);
 function isDependencyFile(base) {
-  return /^requirements([-_.][\w.-]+)?\.txt$/.test(base) || base === "pyproject.toml" || base === "go.mod" || base === "pom.xml" || base === "build.gradle" || base === "build.gradle.kts" || base === "Cargo.toml" || base.endsWith(".csproj");
+  return /^requirements([-_.][\w.-]+)?\.txt$/.test(base) || base === "pyproject.toml" || base === "setup.py" || base === "Pipfile" || base === "go.mod" || base === "pom.xml" || base === "build.gradle" || base === "build.gradle.kts" || base === "Cargo.toml" || base === "Gemfile" || base === "composer.json" || base === "mix.exs" || base.endsWith(".csproj");
 }
 function dependenciesIn(base, text2) {
   if (base === "package.json") return packageJsonDeps(text2);
@@ -7818,7 +8056,46 @@ function dependenciesIn(base, text2) {
   if (base.startsWith("build.gradle")) return gradleDeps(text2);
   if (base === "Cargo.toml") return cargoDeps(text2);
   if (base.endsWith(".csproj")) return csprojDeps(text2);
+  if (base === "Gemfile") return named(text2, /^\s*gem\s*\(?\s*["']([\w.-]+)["']/);
+  if (base === "mix.exs") return named(text2, /^\s*\{:(\w+),/);
+  if (base === "setup.py") return setupPyDeps(text2);
+  if (base === "Pipfile") return pipfileDeps(text2);
+  if (base === "composer.json") return composerDeps(text2);
   return [];
+}
+function named(text2, line) {
+  return linesOf(text2).flatMap((l) => line.exec(l)?.[1].toLowerCase() ?? []);
+}
+function setupPyDeps(text2) {
+  const at2 = text2.indexOf("install_requires");
+  if (at2 < 0) return [];
+  const open = text2.indexOf("[", at2);
+  const close = open < 0 ? -1 : text2.indexOf("]", open);
+  if (close < 0) return [];
+  const list2 = text2.slice(open, Math.min(close, open + 2e4));
+  return Array.from(list2.matchAll(/["']([A-Za-z0-9][\w.-]*)/g), (m) => m[1].toLowerCase());
+}
+function pipfileDeps(text2) {
+  const out = [];
+  let inPackages = false;
+  for (const raw of linesOf(text2)) {
+    const line = raw.trim();
+    if (line.startsWith("[")) {
+      inPackages = line === "[packages]";
+      continue;
+    }
+    const m = inPackages && /^"?([A-Za-z0-9][\w.-]*)"?\s*=/.exec(line);
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+function composerDeps(text2) {
+  try {
+    const { require: require2 } = JSON.parse(text2);
+    return Object.keys(require2 ?? {}).filter((name) => name.includes("/")).map((name) => name.toLowerCase());
+  } catch {
+    return [];
+  }
 }
 function packageJsonDeps(text2) {
   try {
@@ -7872,6 +8149,7 @@ function goModDeps(text2) {
   let inBlock = false;
   for (const raw of linesOf(text2)) {
     const line = raw.trim();
+    if (line.endsWith("// indirect")) continue;
     if (/^require\s*\($/.test(line)) {
       inBlock = true;
       continue;
@@ -7947,6 +8225,15 @@ function nameIn(base, text2) {
     return /<artifactId>\s*([\w.-]+)\s*<\/artifactId>/.exec(withoutParent)?.[1];
   }
   if (base.endsWith(".csproj")) return base.replace(/\.csproj$/, "");
+  if (base === "mix.exs") return /\bapp:\s*:(\w+)/.exec(text2)?.[1];
+  if (base === "composer.json") {
+    try {
+      const { name } = JSON.parse(text2);
+      return typeof name === "string" ? name.split("/").pop() : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   return void 0;
 }
 
@@ -8399,7 +8686,7 @@ function insideOf(text2, open) {
   return null;
 }
 var NAMED = /^(?:['"]?)([A-Za-z_]\w*)(?:['"]?)\s*(?::(?!:)|=(?![=>]))\s*/;
-function named(args, keys, depth = 0) {
+function named2(args, keys, depth = 0) {
   const here = [];
   for (const key of keys) {
     for (const arg of args) {
@@ -8420,7 +8707,7 @@ function named(args, keys, depth = 0) {
     const open = /^[&*]?[\w.]*\s*(?=[[{])/.exec(value);
     if (!open) continue;
     const inner = insideOf(value, open[0].length);
-    if (inner) deeper.push(...named(inner, keys, depth + 1));
+    if (inner) deeper.push(...named2(inner, keys, depth + 1));
   }
   return deeper;
 }
@@ -8549,7 +8836,7 @@ function channelsOf(call, args, lang) {
   const empty = (e) => "is" in e && e.is === "";
   if (call.keys) {
     for (const key of call.keys) {
-      const found = named(args, [key]).flatMap((v) => expressions(v, lang));
+      const found = named2(args, [key]).flatMap((v) => expressions(v, lang));
       const names = found.filter((e) => !empty(e));
       if (names.length > 0) return names;
     }
@@ -8653,6 +8940,176 @@ function channelsIn(files, settings, isOwn = () => true) {
     }
   }
   return out;
+}
+
+// src/repo/modules.ts
+var MAX_LINE2 = 4e3;
+var linesOf2 = (text2) => text2.split("\n").filter((l) => l.length <= MAX_LINE2);
+function normalizePath(base, rel) {
+  const parts = (base === "." ? [] : base.split("/")).concat(rel.split("/"));
+  const out = [];
+  for (const p of parts) {
+    if (!p || p === ".") continue;
+    if (p === "..") out.pop();
+    else out.push(p);
+  }
+  return out.length ? out.join("/") : ".";
+}
+var isGradleSettings = (path) => /(^|\/)settings\.gradle(\.kts)?$/.test(path);
+var withoutComment = (line) => line.replace(/(^|[^:])\/\/.*$/, "$1");
+function gradleModules(text2) {
+  const modules = /* @__PURE__ */ new Map();
+  let including = false;
+  let brackets = 0;
+  for (const raw of linesOf2(text2)) {
+    const line = withoutComment(raw).trim();
+    const moved = /project\s*\(\s*["']:?([^"']+)["']\s*\)\.projectDir\s*=\s*.*?["']([^"']+)["']/.exec(line);
+    if (moved) {
+      modules.set(`:${moved[1]}`, normalizePath(".", moved[2]));
+      continue;
+    }
+    if (/^include\b/.test(line)) {
+      including = true;
+      brackets = 0;
+    }
+    if (!including) continue;
+    for (const [, name] of line.matchAll(/["']:?([\w.:/-]+)["']/g)) {
+      if (modules.size < 2e3) modules.set(`:${name}`, normalizePath(".", name.replace(/:/g, "/")));
+    }
+    for (const c of line) brackets += c === "(" ? 1 : c === ")" ? -1 : 0;
+    including = brackets > 0 || line.endsWith(",") || line === "include";
+  }
+  return modules;
+}
+var GRADLE_TEST = /^\s*(test|androidTest|jmh|integrationTest|functionalTest|benchmark)\w*\b/i;
+function gradleProjectsIn(line) {
+  if (GRADLE_TEST.test(line)) return [];
+  const out = Array.from(
+    line.matchAll(/\bproject\s*\(\s*(?:path\s*[:=]\s*)?["']:?([\w.:/-]+)["']/g),
+    (m) => `:${m[1]}`
+  );
+  for (const [, path] of line.matchAll(/\(\s*projects\.([A-Za-z][\w.]*)/g)) {
+    out.push(
+      `:${path.split(".").filter((part) => part !== "dependencyProject").map((part) => part.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()).join(":")}`
+    );
+  }
+  return out;
+}
+function gradleProjectDeps(text2) {
+  return linesOf2(text2).flatMap((line) => gradleProjectsIn(withoutComment(line)));
+}
+function gradleProjectBlocks(text2) {
+  const blocks2 = /* @__PURE__ */ new Map();
+  let name = null;
+  let body = [];
+  let depth = 0;
+  for (const raw of linesOf2(text2)) {
+    const line = withoutComment(raw);
+    if (name === null) {
+      const start = /^\s*project\s*\(\s*["']:?([^"']+)["']\s*\)\s*\{/.exec(line);
+      if (!start) continue;
+      name = `:${start[1]}`;
+      body = [];
+      depth = 0;
+    } else {
+      body.push(line);
+    }
+    for (const c of line) {
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+    }
+    if (depth <= 0) {
+      blocks2.set(name, `${blocks2.get(name) ?? ""}
+${body.join("\n")}`);
+      name = null;
+    }
+  }
+  return blocks2;
+}
+function projectReferences(text2) {
+  return linesOf2(text2).flatMap(
+    (line) => Array.from(
+      line.matchAll(/<ProjectReference\s+Include="([^"]+)"/g),
+      (m) => m[1].replace(/\\/g, "/")
+    )
+  );
+}
+var runsOnDotnet = (text2) => /\bSdk="Microsoft\.NET\.Sdk\.(Web|Worker|BlazorWebAssembly)"/.test(text2) || /<OutputType>\s*(Exe|WinExe)\s*<\/OutputType>/i.test(text2);
+var isAspireHostProject = (text2) => /Aspire\.AppHost\.Sdk|<IsAspireHost>\s*true|"Aspire\.Hosting\.AppHost"/i.test(text2);
+var isAspireHost = (path) => /(^|\/)(AppHost\.cs|[^/]*AppHost\/(Program|AppHost)\.cs)$/.test(path);
+var ASPIRE = [
+  [/^(Azure)?Postgres|^AzurePostgresFlexible/, "postgres"],
+  [/^(Azure)?SqlServer|^AzureSql/, "sqlserver"],
+  [/^MySql/, "mysql"],
+  [/^MongoDB/, "mongodb"],
+  [/^(AzureManaged)?(Redis|Valkey|Garnet)|^AzureRedis/, "redis"],
+  [/^RabbitMQ/, "rabbitmq"],
+  [/^Kafka/, "kafka"],
+  [/^Nats/, "nats"],
+  [/^AzureServiceBus/, "servicebus"],
+  [/^Elasticsearch/, "elasticsearch"],
+  [/^AzureOpenAI|^OpenAI/, "openai"]
+];
+var MAX_STATEMENTS = 2e3;
+function aspireParts(text2) {
+  const parts = /* @__PURE__ */ new Map();
+  const unnamed = [];
+  const statements = text2.replace(/(^|[^:])\/\/[^\n]*/g, "$1").split(";").slice(0, MAX_STATEMENTS);
+  for (const raw of statements) {
+    if (raw.length > 2e4) continue;
+    const statement = raw.replace(/\s+/g, " ").trim();
+    const variable = /(?:var|\w+(?:<[^>]*>)?) (\w+) = /.exec(statement)?.[1];
+    const given = Array.from(statement.matchAll(/[(,] ?(\w+)(?=[,)])/g), (m) => m[1]);
+    const added = /(\w+)\s*\.Add(\w+?)(?:<([^>]*)>)?\(\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?/.exec(
+      statement
+    );
+    if (added) {
+      const [, on, what, generic, name, second] = added;
+      const part2 = { name, references: given };
+      const project = /Projects\.(\w+)/.exec(generic ?? "")?.[1];
+      if (project) part2.project = project;
+      else if (second && /[/\\]/.test(second)) {
+        part2.folder = second.replace(/\\/g, "/").replace(/\/[^/]+\.csproj$/, "");
+      } else if (what === "Database") {
+        const server = parts.get(on);
+        if (server?.technology) part2.technology = server.technology;
+        part2.database = second ?? name;
+      } else {
+        const technology = ASPIRE.find(([type]) => type.test(what))?.[1];
+        if (technology) part2.technology = technology;
+        else if (/^(Yarp|Container|NpmApp|NodeApp|ViteApp|PythonApp|Executable)$/.test(what))
+          part2.runs = true;
+      }
+      if (variable) parts.set(variable, part2);
+      else unnamed.push(part2);
+      continue;
+    }
+    const later = /^(?:.*? = )?(\w+)\s*\./.exec(statement)?.[1];
+    const part = later ? parts.get(later) : void 0;
+    if (!part) continue;
+    if (variable && /\.GetEndpoint\(/.test(statement)) parts.set(variable, part);
+    else if (/^\w+\s*\.With(Reference|Environment)\(/.test(statement))
+      part.references.push(...given);
+  }
+  const nameOf = (variable) => parts.get(variable)?.name;
+  return Array.from(/* @__PURE__ */ new Set([...parts.values(), ...unnamed]), (part) => ({
+    ...part,
+    references: Array.from(
+      new Set(part.references.map(nameOf).filter((n) => !!n && n !== part.name))
+    )
+  }));
+}
+var GO_TOOL = /^(gen|gen[-_].*|gen(?!eral)[a-z]+|.*[-_]gen|.*(check|checker|verifier|lint|linter)|import[-_].*|tools?|hack|migrate[-_].*|dev|debug|go?template|prune[-_].*|.*imports)$/;
+function goPrograms(files, module) {
+  const prefix = module === "." ? "" : `${module}/`;
+  const found = /* @__PURE__ */ new Set();
+  for (const f of files) {
+    if (!f.startsWith(prefix) || !f.endsWith(".go") || f.endsWith("_test.go")) continue;
+    const [top, name, ...rest] = f.slice(prefix.length).split("/");
+    const program = top === "cmd" ? rest.length === 1 : /^services?$/.test(top) && rest.length > 0;
+    if (program && name && !GO_TOOL.test(name)) found.add(`${prefix}${top}/${name}`);
+  }
+  return found.size > 1 ? Array.from(found).sort() : [];
 }
 
 // src/repo/helm.ts
@@ -9118,7 +9575,11 @@ var yamlOf = (v) => (0, import_yaml2.stringify)(spelledOut(v), { lineWidth: 0, a
 var jsonOf = (v) => JSON.stringify(spelledOut(v));
 function fromYaml(v) {
   try {
-    const parsed = (0, import_yaml2.parse)(toText(v), { maxAliasCount: 20, prettyErrors: false });
+    const parsed = (0, import_yaml2.parse)(toText(v), {
+      maxAliasCount: 20,
+      prettyErrors: false,
+      logLevel: "error"
+    });
     return toData(parsed, { left: 2e4 }) ?? dict();
   } catch {
     return dict();
@@ -9341,47 +9802,80 @@ for (const name of ["toYaml", "toJson", "fromYaml", "fromJson", "merge", "mergeO
 var import_yaml3 = __toESM(require_dist(), 1);
 var MAX_ENTRIES = 500;
 var MAX_VALUE = 2e3;
-var yamlOptions = { maxAliasCount: 20, prettyErrors: false };
+var yamlOptions = { maxAliasCount: 20, prettyErrors: false, logLevel: "error" };
 var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
 var list = (v) => Array.isArray(v) ? v.slice(0, MAX_ENTRIES) : [];
 var scalar = (v) => typeof v === "string" ? v.slice(0, MAX_VALUE) : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
+var withDefaults = (value) => value.replace(/\$\{\w{1,100}:?-([^${}]{0,500})\}/g, (_, fallback) => fallback);
 function composeEnv(v) {
   const out = [];
   const map2 = record(v);
   if (map2) {
     for (const [name, value] of Object.entries(map2).slice(0, MAX_ENTRIES)) {
-      const s = scalar(value);
-      if (s !== null) out.push({ name, value: s });
+      const s = value === null ? "" : scalar(value);
+      if (s !== null) out.push({ name, value: withDefaults(s) });
     }
     return out;
   }
   for (const item of list(v)) {
     const s = scalar(item);
     const eq = s?.indexOf("=") ?? -1;
-    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: s.slice(eq + 1) });
+    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: withDefaults(s.slice(eq + 1)) });
+    else if (s && /^\w+$/.test(s)) out.push({ name: s, value: "" });
   }
   return out;
+}
+var MAX_MERGED = 2e5;
+function mergeReader() {
+  const done = /* @__PURE__ */ new Map();
+  let left = MAX_MERGED;
+  const read = (v) => {
+    const map2 = record(v);
+    if (!map2 || !("<<" in map2)) return map2;
+    const known = done.get(map2);
+    if (known) return known;
+    const { "<<": from, ...own } = map2;
+    done.set(map2, own);
+    const all = {};
+    for (const source of (Array.isArray(from) ? from : [from]).slice(0, 100).reverse()) {
+      const settings = read(source) ?? {};
+      left -= Object.keys(settings).length;
+      if (left > 0) Object.assign(all, settings);
+    }
+    Object.assign(all, own);
+    done.set(map2, all);
+    return all;
+  };
+  return read;
 }
 function composeWorkloads(text2, file) {
   let doc;
   try {
-    doc = (0, import_yaml3.parse)(text2, yamlOptions);
+    doc = (0, import_yaml3.parse)(text2, { ...yamlOptions, maxAliasCount: 2e4 });
   } catch {
     return [];
   }
-  const services = record(record(doc)?.services);
+  const merged = mergeReader();
+  const services = merged(record(doc)?.services);
   if (!services) return [];
   const out = [];
   for (const [name, raw] of Object.entries(services).slice(0, MAX_ENTRIES)) {
-    const s = record(raw) ?? {};
-    const build = record(s.build);
-    const dependsOn = record(s.depends_on) ? Object.keys(record(s.depends_on)) : list(s.depends_on).map(scalar).filter((d) => !!d);
+    const s = merged(raw) ?? {};
+    const build = merged(s.build);
+    const needs = merged(s.depends_on);
+    const dependsOn = needs ? Object.keys(needs) : list(s.depends_on).map(scalar).filter((d) => !!d);
+    const image = scalar(s.image);
+    const dockerfile = scalar(build?.dockerfile);
+    const base = merged(s.extends);
+    const from = scalar(base?.service);
     out.push({
       name,
       aliases: [],
-      image: scalar(s.image),
+      image: image && withDefaults(image),
       build: scalar(s.build) ?? (build ? scalar(build.context) ?? "." : null),
-      env: composeEnv(s.environment),
+      ...from ? { extends: { file: scalar(base?.file), service: from } } : {},
+      ...dockerfile && !dockerfile.includes("$") ? { dockerfile } : {},
+      env: composeEnv(merged(s.environment) ?? s.environment),
       dependsOn,
       file
     });
@@ -9589,7 +10083,11 @@ function helmWorkloads(files, read, isTechnology) {
     try {
       const text2 = path && read(path);
       if (!text2) return dict();
-      const parsed = (0, import_yaml4.parse)(text2, { maxAliasCount: 20, prettyErrors: false });
+      const parsed = (0, import_yaml4.parse)(text2, {
+        maxAliasCount: 20,
+        prettyErrors: false,
+        logLevel: "error"
+      });
       const v = toData(parsed, budget);
       return isDict(v) ? v : dict();
     } catch (err) {
@@ -11194,7 +11692,7 @@ function apisIn(path, text2) {
 function openApi(path, text2) {
   let doc;
   try {
-    doc = (0, import_yaml5.parse)(text2, { maxAliasCount: 100 });
+    doc = (0, import_yaml5.parse)(text2, { maxAliasCount: 100, logLevel: "error" });
   } catch {
     return [];
   }
@@ -11312,6 +11810,25 @@ function tablesIn(files) {
   }
   return Array.from(tables).sort();
 }
+var EVERY_SERVER = /* @__PURE__ */ new Set(["Health", "ServerReflection", "Channelz"]);
+var bareName = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(service|svc|server|api|grpc)+$/, "");
+function grpcOwners(held, names) {
+  const services = /* @__PURE__ */ new Map();
+  for (const h of held) {
+    if (EVERY_SERVER.has(h.api.name)) continue;
+    services.set(h.api.name, [...services.get(h.api.name) ?? [], h]);
+  }
+  const owned = /* @__PURE__ */ new Map();
+  for (const [name, holders] of services) {
+    const alone = holders.length === 1 && holders[0].by !== null;
+    const bare = bareName(name);
+    const owner = alone ? holders[0].by : Array.from(names).find(([, called]) => called.some((n) => bareName(n) === bare))?.[0] ?? null;
+    if (owner === null) continue;
+    const { api } = holders.find((h) => h.by === owner) ?? holders[0];
+    owned.set(owner, [...owned.get(owner) ?? [], api]);
+  }
+  return owned;
+}
 var FRAMEWORKS = [
   ["next", "Next.js"],
   ["@nestjs/core", "NestJS"],
@@ -11344,11 +11861,17 @@ var FRAMEWORKS = [
   ["actix-web", "Actix Web"],
   ["axum", "Axum"],
   ["rocket", "Rocket"],
-  ["microsoft.aspnetcore.app", "ASP.NET Core"]
+  ["microsoft.aspnetcore.app", "ASP.NET Core"],
+  ["rails", "Ruby on Rails"],
+  ["sinatra", "Sinatra"],
+  ["laravel/framework", "Laravel"],
+  ["symfony/framework-bundle", "Symfony"],
+  ["slim/slim", "Slim"],
+  ["phoenix", "Phoenix"]
 ];
 function frameworkOf(dependencies) {
   const have = new Set(dependencies.map((d) => d.toLowerCase()));
-  const matches = (lib) => have.has(lib) || Array.from(have).some((d) => d.startsWith(`${lib}/`));
+  const matches = (lib) => have.has(lib) || /[/:]/.test(lib) && Array.from(have).some((d) => d.startsWith(`${lib}/`));
   for (const [lib, name] of FRAMEWORKS) if (matches(lib)) return name;
   return null;
 }
@@ -11362,16 +11885,22 @@ var isKubernetes = (path) => KUBERNETES_DIR.test(path) && /\.ya?ml$/.test(path) 
 var isSpringConfig = (path) => SPRING_CONFIG.test(path);
 function isManifest(path) {
   const base = path.split("/").pop() ?? "";
-  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isHelmFile(path) || isTerraformFile(path) || isSpringConfig(path) || isRulesFile(path);
+  return base === "package.json" || base === "pnpm-workspace.yaml" || isDependencyFile(base) || isGradleSettings(path) || isAspireHost(path) || isCompose(path) || DOTENV_EXAMPLE.test(base) || isKubernetes(path) || isHelmFile(path) || isTerraformFile(path) || isSpringConfig(path) || isRulesFile(path);
 }
 var IGNORED_DIR = /(^|\/)(node_modules|\.git|dist|build|out|coverage|vendor|target|\.next|\.turbo|__pycache__|\.venv)(\/|$)/;
-var TEST_DIR = /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|fixtures|examples?|docs?)(\/|$)/;
+var TEST_DIR = /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|testdata|test-data|fixtures|examples?|samples?|docs?)(\/|$)/;
+var NOT_A_PART = /(^|\/)(\.[^/]+|third[-_]party|cookiecutter[^/]*|[^/]*(\{\{|<%)[^/]*|(templates?|boilerplates?|testing|__\w+__)(?=\/)|[^/]*[-_](tests?|e2e|testdata|fixtures|examples|samples|benchmarks)([-_]?\d+)*)(\/|$)/;
 function isRelevantPath(path) {
   return !IGNORED_DIR.test(path);
 }
 var dirOf3 = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
 var inTests = (path) => path.includes("/") && TEST_DIR.test(`${dirOf3(path)}/`);
 var baseName = (path) => path === "." ? "" : path.split("/").pop();
+var MAX_DEPTH3 = 5;
+var couldBePart = (dir) => dir === "." || dir.split("/").length <= MAX_DEPTH3 && !NOT_A_PART.test(dir);
+var CODE = /\.(tsx?|jsx?|mjs|cjs|vue|svelte|py|rb|php|go|rs|java|kt|kts|scala|cs|fs|ex|exs|swift|c|cc|cpp|h|hpp|clj|erl|dart)$/;
+var HELPERS = /^(\.[^/]+|tools?|scripts?|hack|contrib|dev|ci|build[-_]?tools|config|etc|misc)\//;
+var ROOT_CODE_FILES = 15;
 function parseJson(text2) {
   if (!text2) return null;
   try {
@@ -11395,15 +11924,12 @@ function cargoPackageName(text2) {
   }
   return void 0;
 }
-function modulesOf(files, root) {
+function modulesOf(inside2, root) {
   const prefix = root === "." ? "" : `${root}/`;
-  const inside2 = files.filter(
-    (f) => f.startsWith(prefix) && !TEST_DIR.test(f.slice(prefix.length))
-  );
-  const hasSrc = inside2.some((f) => f.startsWith(`${prefix}src/`));
-  const base = hasSrc ? `${prefix}src/` : prefix;
+  const own = inside2.filter((f) => !TEST_DIR.test(f.slice(prefix.length)));
+  const base = own.some((f) => f.startsWith(`${prefix}src/`)) ? `${prefix}src/` : prefix;
   const counts = /* @__PURE__ */ new Map();
-  for (const f of inside2) {
+  for (const f of own) {
     if (!f.startsWith(base)) continue;
     const rest = f.slice(base.length);
     const slash = rest.indexOf("/");
@@ -11414,17 +11940,55 @@ function modulesOf(files, root) {
   }
   return Array.from(counts, ([name, n]) => ({ name, files: n })).sort((a, b) => b.files - a.files || a.name.localeCompare(b.name)).slice(0, 8);
 }
+function filesByFolder(files) {
+  const sorted = [...files].sort();
+  const from = (key) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = lo + hi >> 1;
+      if (sorted[mid] < key) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return (folder) => folder === "." ? sorted : sorted.slice(from(`${folder}/`), from(`${folder}0`));
+}
 function displayName(pkgName, path, repoName) {
-  if (pkgName) return pkgName.replace(/^@[^/]+\//, "");
+  const name = pkgName?.replace(/^@[^/]+\//, "");
+  if (/^(root|main|app|monorepo|workspace)$/.test(name ?? "")) {
+    if (path === ".") return repoName;
+    if (name === "root" || name === "monorepo" || name === "workspace") return baseName(path);
+  }
+  return name || (path === "." ? repoName : baseName(path));
+}
+var UNTELLING = /* @__PURE__ */ new Set(["internal", "main", "src", "app", "server", "core", "module", "root"]);
+function goModuleName(module, path, repoName) {
+  const name = module.split("/").filter((part) => !/^v\d+$/.test(part)).pop();
+  if (!name || !UNTELLING.has(name)) return name;
   return path === "." ? repoName : baseName(path);
 }
-function kindOf2(path, pkg, files) {
+var RUNS = [
+  [/(^|\/)pom\.xml$/, /spring-boot-maven-plugin|quarkus-maven-plugin/],
+  [
+    /(^|\/)build\.gradle(\.kts)?$/,
+    /org\.springframework\.boot["'`]|com\.android\.application|\bid\s*\(?\s*["']application["']|^\s*application\s*$/m
+  ]
+];
+var MAINS = ["Dockerfile", "src/main.rs", "main.go", "manage.py", "config.ru", "artisan"];
+function kindOf2(path, pkg, files, buildFiles) {
   if (/^(packages|libs?|shared|modules)\//.test(path)) return "library";
-  if (/^(apps|services|servers?|web|api|cmd)\b/.test(path)) return "app";
+  if (/^(apps|services|servers?|web|api|cmd)(\/|$)/.test(path)) return "app";
   const prefix = path === "." ? "" : `${path}/`;
-  if (files.has(`${prefix}Dockerfile`)) return "app";
+  if (MAINS.some((file) => files.has(prefix + file))) return "app";
+  if (buildFiles.some(
+    (f) => f.path.endsWith(".csproj") && runsOnDotnet(f.text) || RUNS.some(([file, says]) => file.test(f.path) && says.test(f.text))
+  )) {
+    return "app";
+  }
+  const published = pkg && (pkg.publishConfig || pkg.exports || pkg.types || pkg.files || pkg.module);
   const scripts = pkg?.scripts ?? {};
-  if (scripts.start || scripts.dev || scripts.serve) return "app";
+  if (!published && (scripts.start || scripts.dev || scripts.serve)) return "app";
   return "library";
 }
 var MAX_MANIFEST_CHARS = 256 * 1024;
@@ -11477,7 +12041,7 @@ function directionOf(setting) {
   if (words2.some((w) => CONSUMING.has(w))) return "consumes";
   return "uses";
 }
-var isChannelName = (value) => /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes("://");
+var isChannelName = (value) => /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes("://") && !/^(true|false|null|none|yes|no|on|off|enabled|disabled)$/i.test(value);
 function rulesProblems(snapshot) {
   const rulesPath = snapshot.files.find(isRulesFile);
   if (!rulesPath) return [];
@@ -11490,6 +12054,73 @@ var MAX_TABLES = 200;
 var MAX_LEADS = 60;
 var LEAD_ORDER = ["library", "address", "image", "unconnected"];
 var isLocalOrIp = (host) => host === "localhost" || host === "0.0.0.0" || /^[\d.]+$/.test(host) || host.includes(":");
+var MAX_RUNS = 60;
+var DEV_COMPOSE = /[.-](dev|devel|development|test|tests|ci|e2e|local|override|debug)[.-]/;
+var forReal = (file) => !isCompose(file) || file.split("/").length <= 3 && !/(^|\/)\./.test(file) && !DEV_COMPOSE.test(file);
+var INFRASTRUCTURE = new Map(
+  Object.entries({
+    postgres: ["postgresql", "pg"],
+    mysql: ["mariadb"],
+    mongodb: ["mongo"],
+    redis: ["valkey", "keydb"],
+    memcached: [],
+    kafka: ["redpanda"],
+    rabbitmq: [],
+    nats: [],
+    elasticsearch: ["opensearch"],
+    clickhouse: [],
+    cassandra: ["scylla", "scylladb"],
+    neo4j: [],
+    influxdb: [],
+    etcd: [],
+    s3: ["minio"],
+    qdrant: []
+  }).flatMap(([id, also]) => [id, ...also].map((name) => [name, id]))
+);
+var ONE_OFF = /(^|[-_])(init|setup|wait|waiter|migrate|migrations?|seed|bootstrap|start[-_]dependencies)([-_]|$)/i;
+var ASIDE_IMAGE = /(^|\/)(adminer|pgadmin4?|phpmyadmin|mailhog|mailpit|mailcatcher|maildev|smtp4dev|busybox|alpine|ubuntu|debian|curl|wait-for[\w-]*|dockerize|kafka-ui|akhq|redis-commander|redisinsight|mongo-express|cadvisor|watchtower|ofelia|autoheal|node|python|ruby|golang|php|openjdk|maven|gradle)(?=[:@]|$)/;
+function othersThatMatter(others, owned) {
+  const mine = others.filter((w) => !ONE_OFF.test(w.name) && !ASIDE_IMAGE.test(w.image));
+  if (mine.length === 0) return [];
+  const running = [...owned.keys(), ...mine];
+  const names = new Set(running.map((w) => w.name.toLowerCase()));
+  const joined = /* @__PURE__ */ new Set();
+  for (const w of running) {
+    const to = [
+      ...w.dependsOn,
+      ...w.env.flatMap(({ name, value }) => [...hostsIn(value), ...hostsNamed(name)])
+    ];
+    for (const raw of to) {
+      const other = raw.toLowerCase();
+      if (other === w.name.toLowerCase() || !names.has(other)) continue;
+      joined.add(other);
+      joined.add(w.name.toLowerCase());
+    }
+  }
+  const byImage = /* @__PURE__ */ new Map();
+  for (const w of mine) {
+    if (!joined.has(w.name.toLowerCase())) continue;
+    const key = w.image;
+    byImage.set(key, [...byImage.get(key) ?? [], w]);
+  }
+  return Array.from(byImage.values(), (all) => [all, all[0].image]);
+}
+function commonName(names, image) {
+  const words2 = names.map((n) => n.split(/[-_]/));
+  const shared = words2[0].filter((word, i) => words2.every((w) => w[i] === word));
+  const start = words2[0].slice(0, shared.length);
+  if (start.length > 0 && start.every((word, i) => word === shared[i])) return start.join("-");
+  const name = image.replace(/[:@].*$/, "").split("/").pop();
+  const variable = /^\$\{?(\w+?)(_IMAGE)?\}?$/.exec(name);
+  return variable ? variable[1].toLowerCase().replace(/_/g, "-") : name;
+}
+var ADDRESS = /^(?:NEXT_PUBLIC_|VITE_|REACT_APP_)?([A-Z][A-Z0-9_]*?)_(?:(?:SERVICE|SERVER|API|GRPC|HTTP|BASE)_)*(?:ADDR|ADDRESS|HOST|HOSTNAME|URL|URI|ENDPOINT)$/;
+function hostsNamed(setting) {
+  const name = ADDRESS.exec(setting)?.[1].toLowerCase().replace(/_/g, "-");
+  if (!name) return [];
+  const plain = name.replace(/-/g, "");
+  return Array.from(/* @__PURE__ */ new Set([name, plain, `${name}-service`, `${plain}service`]));
+}
 function sourcesToRead(snapshot) {
   return analyzeRepoWithLeads(snapshot).sources;
 }
@@ -11503,7 +12134,7 @@ function analyzeRepoWithLeads(snapshot) {
   const entry = (dir) => {
     let f = found.get(dir);
     if (!f) {
-      f = { path: dir, pkg: null, buildFiles: [] };
+      f = { path: dir, pkg: null, buildFiles: [], folders: /* @__PURE__ */ new Set() };
       found.set(dir, f);
     }
     return f;
@@ -11511,8 +12142,7 @@ function analyzeRepoWithLeads(snapshot) {
   for (const f of files) {
     const base = f.split("/").pop();
     const dir = dirOf3(f);
-    if (inTests(f)) continue;
-    if (dir.split("/").length > 4) continue;
+    if (inTests(f) || !couldBePart(dir)) continue;
     if (base === "package.json") {
       const c = entry(dir);
       c.pkg = parseJson(readManifest(snapshot, f));
@@ -11537,22 +12167,83 @@ function analyzeRepoWithLeads(snapshot) {
       if (name && !c.pkg) c.pkg = { name };
       c.buildFiles.push(f);
     } else if (isDependencyFile(base)) {
+      const text2 = readManifest(snapshot, f) ?? "";
+      if (base.endsWith(".csproj") && isAspireHostProject(text2)) continue;
       const c = entry(dir);
-      c.buildName ??= nameIn(base, readManifest(snapshot, f) ?? "");
+      c.buildName ??= nameIn(base, text2);
       c.buildFiles.push(f);
+      for (const other of projectReferences(text2)) c.folders.add(dirOf3(normalizePath(dir, other)));
     }
+  }
+  for (const settings of files.filter((f) => isGradleSettings(f) && !inTests(f))) {
+    const top = dirOf3(settings);
+    const modules = gradleModules(readManifest(snapshot, settings) ?? "");
+    const folderOf = (module) => {
+      const dir = modules.get(module);
+      return dir === void 0 ? void 0 : normalizePath(top, dir);
+    };
+    const withFiles = /* @__PURE__ */ new Set();
+    for (const f of files) {
+      for (let dir = dirOf3(f); dir !== "."; dir = dirOf3(dir)) {
+        if (withFiles.has(dir)) break;
+        withFiles.add(dir);
+      }
+    }
+    const rootBuild = ["build.gradle", "build.gradle.kts"].map((name) => normalizePath(top, name)).find((f) => fileSet.has(f));
+    const blocks2 = gradleProjectBlocks(rootBuild && readManifest(snapshot, rootBuild) || "");
+    for (const module of modules.keys()) {
+      const dir = folderOf(module);
+      if (dir === top || !withFiles.has(dir) || !couldBePart(dir) || inTests(`${dir}/x`)) continue;
+      const c = entry(dir);
+      const own = ["build.gradle", "build.gradle.kts"].map((name) => `${dir}/${name}`).find((f) => fileSet.has(f));
+      const said = `${blocks2.get(module) ?? ""}
+${own && readManifest(snapshot, own) || ""}`;
+      for (const other of gradleProjectDeps(said)) {
+        const target = folderOf(other);
+        if (target && target !== dir) c.folders.add(target);
+      }
+    }
+  }
+  for (const c of Array.from(found.values())) {
+    if (!c.goModule) continue;
+    for (const program of goPrograms(files, c.path)) {
+      if (inTests(`${program}/x`) || !couldBePart(program)) continue;
+      const own = entry(program);
+      if (own.buildFiles.length > 0) continue;
+      own.programOf = c.path;
+      own.folders.add(c.path);
+    }
+  }
+  for (const c of Array.from(found.values())) {
+    if (/\{\{|<%|\$\{/.test(c.pkg?.name ?? c.buildName ?? "")) found.delete(c.path);
   }
   for (const declared of rules.components) {
     entry(declared.path).declared = { name: declared.name, kind: declared.kind };
   }
   const root = found.get(".");
-  const rootIsWorkspace = !!root?.pkg?.workspaces || fileSet.has("pnpm-workspace.yaml") || found.size > 1 && !!root;
-  if (root && rootIsWorkspace && found.size > 1 && !root.declared) found.delete(".");
+  if (root && found.size > 1 && !root.declared) {
+    let own = 0;
+    for (const f of files) {
+      if (!CODE.test(f) || !f.includes("/") || inTests(f) || HELPERS.test(f)) continue;
+      let dir = dirOf3(f);
+      while (dir !== "." && !(found.has(dir) && !found.get(dir).programOf)) dir = dirOf3(dir);
+      if (dir === "." && couldBePart(dirOf3(f)) && ++own >= ROOT_CODE_FILES) break;
+    }
+    if (own < ROOT_CODE_FILES) {
+      found.delete(".");
+      for (const c of found.values()) c.folders.delete(".");
+    }
+  }
   const byPackageName = /* @__PURE__ */ new Map();
   for (const c of found.values()) {
     if (c.pkg?.name) byPackageName.set(c.pkg.name, c.path);
     if (c.goModule) byPackageName.set(c.goModule, c.path);
     if (c.cargoName) byPackageName.set(c.cargoName, c.path);
+    for (const file of c.buildFiles.filter((f) => f.endsWith("pom.xml"))) {
+      const text2 = readManifest(snapshot, file) ?? "";
+      const [group, artifact] = [groupIn(text2), nameIn("pom.xml", text2)];
+      if (group && artifact) byPackageName.set(`${group}:${artifact}`.toLowerCase(), c.path);
+    }
   }
   const leads = /* @__PURE__ */ new Map();
   const lead = (l) => {
@@ -11609,6 +12300,7 @@ function analyzeRepoWithLeads(snapshot) {
       mine.set(key, { to, how, evidence: [evidence] });
     }
   };
+  const isItself = (t) => t.id === snapshot.name.toLowerCase();
   const technology = (t) => {
     if (!resources.has(t.id)) resources.set(t.id, { id: t.id, name: t.name, kind: t.kind });
     return t.id;
@@ -11627,6 +12319,7 @@ function analyzeRepoWithLeads(snapshot) {
     }
     return id;
   };
+  const filesIn = filesByFolder(files);
   const components = [];
   const provides = { packages: [], hosts: [], images: [] };
   const libraries = /* @__PURE__ */ new Map();
@@ -11647,11 +12340,13 @@ function analyzeRepoWithLeads(snapshot) {
           continue;
         }
         const t = technologyForPackage(rules, dep);
+        if (t && isItself(t)) continue;
         if (t) link(c.path, technology(t), DEFAULT_HOW[t.kind], `${file}: ${dep}`);
         else if (inHouse(dep))
           lead({ kind: "library", component: c.path, subject: dep, where: file });
       }
     }
+    for (const dir of c.folders) if (dir !== c.path && found.has(dir)) internal.add(dir);
     if (c.goModule) {
       const text2 = readManifest(snapshot, c.path === "." ? "go.mod" : `${c.path}/go.mod`) ?? "";
       for (const [mod, path] of byPackageName) {
@@ -11671,27 +12366,50 @@ function analyzeRepoWithLeads(snapshot) {
     components.push({
       id: c.path,
       name: c.declared?.name ?? displayName(
-        pkg?.name ?? c.cargoName ?? c.buildName ?? c.goModule?.split("/").pop(),
+        pkg?.name ?? c.cargoName ?? c.buildName ?? (c.goModule && goModuleName(c.goModule, c.path, snapshot.name)),
         c.path,
         snapshot.name
       ),
       path: c.path,
-      kind: c.declared?.kind ?? kindOf2(c.path, pkg, fileSet),
+      kind: c.declared?.kind ?? (c.programOf !== void 0 ? "app" : kindOf2(
+        c.path,
+        pkg,
+        fileSet,
+        c.buildFiles.map((f) => ({ path: f, text: readManifest(snapshot, f) ?? "" }))
+      )),
       description: pkg?.description?.trim() || null,
-      modules: modulesOf(files, c.path),
+      modules: modulesOf(filesIn(c.path), c.path),
       dependsOn: [],
       uses: []
     });
   }
   const workloads = [];
+  const extended = (w) => {
+    if (!w.extends) return w;
+    const from = w.extends.file ? normalizePath(dirOf3(w.file), w.extends.file) : w.file;
+    const base = composeWorkloads(readManifest(snapshot, from) ?? "", from).find(
+      (b) => b.name === w.extends.service
+    );
+    if (!base) return w;
+    return {
+      ...w,
+      image: w.image ?? base.image,
+      build: w.build ?? base.build,
+      env: [...w.env, ...base.env],
+      dependsOn: [...w.dependsOn, ...base.dependsOn]
+    };
+  };
   const manifestsIn = /* @__PURE__ */ new Map();
   const chartDirs = files.filter(isChartFile).map(dirOf3);
   const inChart = (f) => chartDirs.some((d) => d === "." || f.startsWith(`${d}/`));
   for (const f of files) {
     if (inTests(f)) continue;
     if (isCompose(f)) {
-      for (const w of composeWorkloads(readManifest(snapshot, f) ?? "", f)) {
-        workloads.push({ ...w, build: w.build ? normalizePath(dirOf3(f), w.build) : null });
+      for (const own of composeWorkloads(readManifest(snapshot, f) ?? "", f)) {
+        const w = extended(own);
+        const build = w.build ? normalizePath(dirOf3(f), w.build) : null;
+        const at2 = build && w.dockerfile ? normalizePath(build, w.dockerfile) : void 0;
+        workloads.push({ ...w, build, ...at2 ? { dockerfile: at2 } : {} });
       }
     } else if (isKubernetes(f) && !inChart(f)) {
       const text2 = readManifest(snapshot, f) ?? "";
@@ -11705,6 +12423,43 @@ function analyzeRepoWithLeads(snapshot) {
     (image) => technologyForImage(rules, image) !== null
   );
   workloads.push(...helm.workloads);
+  const projectDir = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    if (f.endsWith(".csproj"))
+      projectDir.set(
+        f.split("/").pop().replace(/\.csproj$/, "").replace(/\W/g, "_"),
+        dirOf3(f)
+      );
+  }
+  for (const f of files) {
+    if (!isAspireHost(f) || inTests(f)) continue;
+    const parts = aspireParts(readManifest(snapshot, f) ?? "");
+    const byName2 = new Map(parts.map((part) => [part.name, part]));
+    for (const part of parts) {
+      const source = part.project && projectDir.get(part.project) || part.folder && normalizePath(dirOf3(f), part.folder);
+      if (!source && !part.runs) continue;
+      const given = part.references.map((name) => byName2.get(name));
+      workloads.push({
+        name: part.name,
+        aliases: [],
+        image: null,
+        build: null,
+        env: [],
+        dependsOn: given.filter((g) => !g.technology).map((g) => g.name),
+        file: f,
+        ...source ? { source } : { deployed: true },
+        uses: given.flatMap(
+          (g) => g.technology ? [
+            {
+              technology: g.technology,
+              ...g.database ? { name: g.database } : {},
+              setting: g.name
+            }
+          ] : []
+        )
+      });
+    }
+  }
   const terraform = terraformWorkloads(
     files.filter((f) => isTerraformFile(f) && !inTests(f)),
     (f) => readManifest(snapshot, f)
@@ -11714,31 +12469,91 @@ function analyzeRepoWithLeads(snapshot) {
     const t = rules.technologies.find((r) => r.id === id);
     if (t) technology(t);
   }
-  const componentOf = (w) => {
+  const holding = (path) => components.filter((c) => c.path !== "." && (c.path === path || path.startsWith(`${c.path}/`))).sort((a, b) => b.path.length - a.path.length)[0];
+  const dockerDirs = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const dir = dirOf3(f);
+    if (dir === "." || !/^Dockerfile(\.[\w-]+)?$/.test(f.split("/").pop())) continue;
+    if (!inTests(f) && couldBePart(dir) && !dockerDirs.has(baseName(dir).toLowerCase()))
+      dockerDirs.set(baseName(dir).toLowerCase(), dir);
+  }
+  const fromDocker = (dir) => {
+    const comp = {
+      id: dir,
+      name: baseName(dir),
+      path: dir,
+      kind: "app",
+      description: null,
+      modules: modulesOf(filesIn(dir), dir),
+      dependsOn: [],
+      uses: []
+    };
+    components.push(comp);
+    deps.set(dir, /* @__PURE__ */ new Set());
+    entry(dir);
+    return comp;
+  };
+  const componentOf = (w, fresh = true) => {
     const { source } = w;
-    const home = source && components.filter((c) => c.path === source || source.startsWith(`${c.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
+    const home = source && (holding(source) ?? components.find((c) => c.path === source || c.path === "."));
     if (home) return home;
-    if (w.build) {
+    const dockerDir = w.dockerfile ? dirOf3(w.dockerfile) : ".";
+    if (dockerDir !== "." && dockerDir !== w.build) {
+      const here = holding(dockerDir) ?? components.find((c) => c.path.startsWith(`${dockerDir}/`));
+      if (here) return here;
+    }
+    if (w.build && w.build !== ".") {
       const ctx = w.build;
-      return components.find((c) => c.path === ctx) ?? components.find(
-        (c) => ctx !== "." && (c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`))
-      );
+      const here = components.find((c) => c.path === ctx) ?? components.find((c) => c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`));
+      if (here) return here;
+      const dir2 = dockerDirs.get(baseName(ctx).toLowerCase());
+      return dir2 === ctx && fresh ? fromDocker(ctx) : void 0;
     }
     const imageName = w.image?.replace(/[:@].*$/, "").split("/").pop()?.toLowerCase();
-    const names = [w.name, ...w.names ?? [], imageName].map((n) => n?.toLowerCase());
-    return components.find(
+    const names = [w.name, ...w.names ?? [], imageName].flatMap(
+      (n) => n ? [n.toLowerCase()] : []
+    );
+    const named3 = components.find(
       (c) => names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase())
-    ) ?? // Its chart is in the component's own folder
-    components.find((c) => w.chart && c.path !== "." && w.chart.startsWith(`${c.path}/`));
+    );
+    if (named3) return named3;
+    const dir = names.map((n) => dockerDirs.get(n)).find((d) => d !== void 0);
+    if (dir && !holding(dir)) return fresh ? fromDocker(dir) : void 0;
+    return (
+      // Its chart is in the component's own folder
+      components.find((c) => w.chart && c.path !== "." && w.chart.startsWith(`${c.path}/`)) ?? // Built from the whole repository, or its own image: the program at its root
+      (w.build === "." || imageName === snapshot.name.toLowerCase() ? components.find((c) => c.path === ".") : void 0)
+    );
   };
   const hostToComponent = /* @__PURE__ */ new Map();
   const hostToTech = /* @__PURE__ */ new Map();
   const hostImage = /* @__PURE__ */ new Map();
   const workloadOwner = /* @__PURE__ */ new Map();
+  const runsAs = /* @__PURE__ */ new Map();
+  const runs = (w, comp) => {
+    comp.kind = "app";
+    workloadOwner.set(w, comp);
+    if (forReal(w.file)) runsAs.set(comp, (runsAs.get(comp) ?? /* @__PURE__ */ new Set()).add(w.name));
+    for (const h of [w.name, ...w.aliases]) {
+      if (!hostToComponent.has(h.toLowerCase())) hostToComponent.set(h.toLowerCase(), comp.id);
+    }
+  };
+  const others = [];
+  const technologyRun = (w) => {
+    const called = (name) => {
+      const id = INFRASTRUCTURE.get(name.toLowerCase());
+      return rules.technologies.find((t) => t.id === id) ?? null;
+    };
+    if (!w.build) {
+      const variable = /^\$\{?([A-Z][A-Z0-9]*)[A-Z0-9_]*_IMAGE\}?$/.exec(w.image ?? "")?.[1];
+      return w.image && technologyForImage(rules, w.image) || (variable ? called(variable) : null);
+    }
+    return componentOf(w, false) ? null : called(w.name);
+  };
   for (const w of workloads) {
-    const tech = w.image ? technologyForImage(rules, w.image) : null;
+    const tech = technologyRun(w);
     const hosts = [w.name, ...w.aliases].map((h) => h.toLowerCase());
-    if (tech && !w.build) {
+    if (tech) {
       technology(tech);
       for (const h of hosts) hostToTech.set(h, tech);
       continue;
@@ -11765,16 +12580,51 @@ function analyzeRepoWithLeads(snapshot) {
       lead({ kind: "image", component: comp?.id ?? null, subject: w.image, where: w.file });
       for (const h of hosts) hostImage.set(h, w.image);
     }
-    if (!comp) continue;
-    comp.kind = "app";
-    workloadOwner.set(w, comp);
-    for (const h of hosts) hostToComponent.set(h, comp.id);
+    if (!comp) {
+      if (w.image && !w.build && isCompose(w.file) && forReal(w.file)) others.push(w);
+      continue;
+    }
+    runs(w, comp);
     if (w.build && w.image) {
       provides.images.push({
         name: w.image.replace(/[:@].*$/, "").toLowerCase(),
         component: comp.id
       });
     }
+  }
+  for (const [comps, image] of othersThatMatter(others, workloadOwner)) {
+    const name = comps.length > 1 ? commonName(
+      comps.map((w) => w.name),
+      image
+    ) : comps[0].name;
+    const id = `${comps[0].file}#${name}`;
+    const same2 = components.find(
+      (c) => c.name.toLowerCase() === name.toLowerCase() && c.id.includes("#")
+    );
+    if (same2) {
+      for (const w of comps) runs(w, same2);
+      continue;
+    }
+    const shown = image.includes("$") ? null : image;
+    const comp = {
+      id,
+      name,
+      path: comps[0].file,
+      kind: "app",
+      description: shown ? `Runs ${shown}` : null,
+      modules: [],
+      dependsOn: [],
+      uses: []
+    };
+    components.push(comp);
+    deps.set(id, /* @__PURE__ */ new Set());
+    for (const w of comps) runs(w, comp);
+  }
+  for (const [comp, names] of runsAs) {
+    if (names.size > 1) comp.runs = Array.from(names).sort().slice(0, MAX_RUNS);
+    const [only] = names;
+    if (names.size === 1 && only === baseName(comp.path) && !found.get(comp.path)?.declared)
+      comp.name = only;
   }
   for (const [name, component] of hostToComponent) provides.hosts.push({ name, component });
   const queueTechsOf = (compId) => rules.technologies.filter(
@@ -11796,7 +12646,15 @@ function analyzeRepoWithLeads(snapshot) {
         deps.get(comp.id)?.add(target);
       }
     }
-    const tech = technologyForScheme(rules, value) ?? hosts.map((h) => hostToTech.get(h)).find((t) => !!t) ?? technologyForEnv(rules, name);
+    const unsaid = hosts.length === 0 && (!value.trim() || value.includes("$"));
+    const meant = unsaid ? hostsNamed(name) : [];
+    const callee = meant.map((h) => hostToComponent.get(h)).find((id) => id !== void 0);
+    if (callee && callee !== comp.id) {
+      link(comp.id, callee, "calls", evidence);
+      deps.get(comp.id)?.add(callee);
+      return;
+    }
+    const tech = technologyForScheme(rules, value) ?? [...hosts, ...meant].map((h) => hostToTech.get(h)).find((t) => !!t) ?? technologyForEnv(rules, name);
     const guess = !value.trim() && tech?.kind === "datastore";
     const hasDatabase = () => Array.from(links.get(comp.id)?.values() ?? []).some(
       (l) => resources.get(l.to)?.kind === "datastore"
@@ -11804,7 +12662,8 @@ function analyzeRepoWithLeads(snapshot) {
     if (tech && guess && hasDatabase()) return;
     if (tech) {
       const db = tech.kind === "datastore" ? databaseIn(value) : null;
-      if (db) link(comp.id, channel(tech, db, "database"), "reads-writes", evidence);
+      if (db && !/(^|[-_])tests?(ing|db)?$|^test[-_]/i.test(db))
+        link(comp.id, channel(tech, db, "database"), "reads-writes", evidence);
       else link(comp.id, technology(tech), DEFAULT_HOW[tech.kind], evidence);
     } else {
       for (const h of hosts) {
@@ -11867,7 +12726,13 @@ function analyzeRepoWithLeads(snapshot) {
     if (owner2) applyAll(owner2, settings, f);
   }
   const bySpecificity = components.filter((c) => found.has(c.path)).sort((a, b) => b.path.length - a.path.length);
-  const ownerOf = (file) => bySpecificity.find((c) => c.path === "." || file.startsWith(`${c.path}/`));
+  const atPath = new Map(bySpecificity.map((c) => [c.path, c]));
+  const ownerOf = (file) => {
+    for (let dir = dirOf3(file); ; dir = dirOf3(dir)) {
+      const here = atPath.get(dir);
+      if (here || dir === ".") return here;
+    }
+  };
   const brokersOf = /* @__PURE__ */ new Map();
   for (const c of bySpecificity) {
     const uses = Array.from(
@@ -11949,21 +12814,66 @@ function analyzeRepoWithLeads(snapshot) {
     comp.dependsOn = Array.from(deps.get(comp.id) ?? []).filter((d) => d !== comp.id).sort();
   }
   const described = /* @__PURE__ */ new Map();
+  const grpc = [];
   for (const f of files) {
     if (!isSchemaFile(f) || inTests(f)) continue;
-    const owner2 = ownerOf(f);
-    const text2 = owner2 ? snapshot.read(f) : void 0;
-    if (!owner2 || text2 === void 0) continue;
-    described.set(owner2, [...described.get(owner2) ?? [], { path: f, text: text2 }]);
+    const owner2 = ownerOf(f) ?? null;
+    const proto = /\.proto$/i.test(f);
+    const text2 = owner2 || proto ? snapshot.read(f) : void 0;
+    if (text2 === void 0) continue;
+    if (proto) for (const api of apisIn(f, text2)) grpc.push({ by: owner2, api });
+    else if (owner2) described.set(owner2, [...described.get(owner2) ?? [], { path: f, text: text2 }]);
   }
+  const grpcOf = grpcOwners(
+    grpc,
+    new Map(components.map((c) => [c, [c.name, baseName(c.path), ...c.runs ?? []]]))
+  );
   for (const comp of components) {
     const framework = frameworkOf(libraries.get(comp.path) ?? []);
     if (framework) comp.framework = framework;
     const mine = described.get(comp) ?? [];
-    const apis = mine.flatMap((d) => apisIn(d.path, d.text)).slice(0, MAX_APIS);
+    const apis = [
+      ...mine.flatMap((d) => apisIn(d.path, d.text)),
+      ...grpcOf.get(comp) ?? []
+    ].slice(0, MAX_APIS);
     if (apis.length > 0) comp.apis = apis;
     const tables = tablesIn(mine).slice(0, MAX_TABLES);
     if (tables.length > 0) comp.tables = tables;
+  }
+  const siblings = /* @__PURE__ */ new Map();
+  for (const c of components) {
+    if (c.path === "." || c.id.includes("#")) continue;
+    const parent = dirOf3(c.path);
+    siblings.set(parent, [...siblings.get(parent) ?? [], c]);
+  }
+  const plain = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  for (const [parent, side] of siblings) {
+    if (parent === ".") continue;
+    const longer = side.filter(
+      (c) => c.name.length > baseName(c.path).length + 1 && plain(c.name).endsWith(plain(baseName(c.path))) && !found.get(c.path)?.declared?.name
+    );
+    if (longer.length < 4 || longer.length < side.length * 0.7) continue;
+    for (const c of longer) c.name = baseName(c.path);
+    for (const c of components) {
+      const inside2 = c.path.startsWith(`${parent}/`) ? c.path.slice(parent.length + 1) : "";
+      if (inside2.includes("/") && !c.id.includes("#") && plain(c.name).endsWith(plain(inside2)))
+        c.name = inside2.replace(/\//g, "-");
+    }
+  }
+  const byName = /* @__PURE__ */ new Map();
+  for (const c of components)
+    byName.set(c.name.toLowerCase(), [...byName.get(c.name.toLowerCase()) ?? [], c]);
+  for (const alike of byName.values()) {
+    if (alike.length < 2) continue;
+    const apps = alike.filter((c) => c.kind === "app");
+    for (const c of alike) {
+      if (found.get(c.path)?.declared?.name || c.id.includes("#")) continue;
+      if (apps.length === 1 && c === apps[0]) continue;
+      const parent = baseName(dirOf3(c.path));
+      if (parent) c.name = `${parent}/${c.name}`;
+    }
+    const still = alike.filter((c) => alike.some((o) => o !== c && o.name === c.name));
+    for (const c of still) if (!c.id.includes("#")) c.name = c.path;
   }
   components.sort(
     (a, b) => a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === "app" ? -1 : 1
@@ -12020,16 +12930,6 @@ function analyzeRepoWithLeads(snapshot) {
     leads: Array.from(leads.values()).sort((a, b) => LEAD_ORDER.indexOf(a.kind) - LEAD_ORDER.indexOf(b.kind)).slice(0, MAX_LEADS),
     sources: Array.from(sources)
   };
-}
-function normalizePath(base, rel) {
-  const parts = (base === "." ? [] : base.split("/")).concat(rel.split("/"));
-  const out = [];
-  for (const p of parts) {
-    if (!p || p === ".") continue;
-    if (p === "..") out.pop();
-    else out.push(p);
-  }
-  return out.length ? out.join("/") : ".";
 }
 
 // src/repo/local.ts

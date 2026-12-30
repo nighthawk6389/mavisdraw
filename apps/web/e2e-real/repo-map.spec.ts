@@ -12,6 +12,7 @@ import {
   openProject,
   registerUser,
   screenCenterOf,
+  waitForSaved,
 } from './helpers';
 import { fromMore } from '../e2e/helpers/topBar';
 
@@ -28,6 +29,29 @@ const labels = (els: El[]) => {
     .map((e) => (e.type === 'portal' ? `⧉ ${e.label}` : text.get(e.id)))
     .sort();
 };
+
+/** The zoom into or out of a level is over. */
+async function viewIsStill(page: Page) {
+  const view = () =>
+    page.evaluate(() =>
+      JSON.stringify(
+        (
+          window as unknown as { __MAVISDRAW__: { getViewport: () => unknown } }
+        ).__MAVISDRAW__.getViewport(),
+      ),
+    );
+  let last = '';
+  await expect
+    .poll(
+      async () => {
+        const [was, now] = [last, await view()];
+        last = now;
+        return now === was;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+}
 
 async function openCodeDialog(page: Page) {
   await fromMore(page, 'Map a repository…');
@@ -67,6 +91,46 @@ test('a generated map is saved at once: a quick reload finds nothing to recover'
   await expect(page.getByTestId('toast').filter({ hasText: 'Recovered' })).toHaveCount(0);
 });
 
+test('looking round a new map leaves it as it was: nobody else changed it, and it’s the same reloaded', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Looker Round');
+  await apiCreateProject(context.request, user, 'Looked At');
+  await openProject(page, 'Looked At');
+  await openCodeDialog(page);
+  await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v1'));
+  await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toBeVisible();
+  const drawn = async () =>
+    (await getActiveElements(page))
+      .map((e) => [e.id, e.type, e.x, e.y, e.elbowTurns ?? null, e.version])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const before = await drawn();
+  expect(before.some(([, type]) => type === 'arrow')).toBe(true);
+
+  // Into two of its levels and back, while it's still being saved
+  for (const label of ['api', 'storefront']) {
+    await viewIsStill(page);
+    const card = (await getActiveElements(page)).find((e) => e.label === label)!;
+    const at = await screenCenterOf(page, card);
+    await page.mouse.dblclick(at.x, at.y);
+    await expect
+      .poll(async () => (await getActiveElements(page)).some((e) => e.id === before[0][0]))
+      .toBe(false);
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect
+      .poll(async () => (await getActiveElements(page)).some((e) => e.id === before[0][0]))
+      .toBe(true);
+  }
+  expect(await drawn()).toEqual(before);
+  await waitForSaved(page);
+  await expect(page.getByTestId('toast').filter({ hasText: 'Teammates changed' })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect.poll(drawn).toEqual(before);
+});
+
 test('a repository becomes a nested map, and the map is kept in line with the code', async ({
   page,
   context,
@@ -79,7 +143,7 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   await openCodeDialog(page);
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('shop-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped shop-v1' })).toContainText(
-    '5 components, 3 databases, caches, queues and services',
+    '5 components, 3 data stores and services',
   );
 
   const top = await getActiveElements(page);
@@ -112,7 +176,7 @@ test('a repository becomes a nested map, and the map is kept in line with the co
   const arrowLabels = top
     .filter((e) => e.type === 'text' && top.find((a) => a.id === e.containerId)?.type === 'arrow')
     .map((e) => e.text);
-  expect(arrowLabels).toEqual(expect.arrayContaining(['reads/writes', 'caches', 'calls', 'uses']));
+  expect(arrowLabels).toEqual(expect.arrayContaining(['reads/writes', 'caches', 'calls']));
 
   // Each component is a level of its own: drill into the API. It shows the API in
   // context: what it offers (its OpenAPI spec), what it uses (as above), its tables,
@@ -124,15 +188,16 @@ test('a repository becomes a nested map, and the map is kept in line with the co
     .toEqual([
       'PostgreSQL',
       'Redis',
-      'Shop API (4 endpoints)\n/orders, /payments',
+      'Shop API\n4 endpoints: /orders, /payments',
       'Stripe',
       'api',
       'core',
     ]);
   const inside = await getActiveElements(page);
+  // (a long line is wrapped)
   const notes = inside
     .filter((e) => e.type === 'text' && !e.containerId)
-    .map((e) => e.text as string);
+    .map((e) => (e.text as string).replace(/,\n/g, ', '));
   expect(notes).toEqual(
     expect.arrayContaining([
       'Orders and payments API\nFastify · apps/api\nCode: routes (2 files), db (1 file), services (1 file)',
@@ -251,7 +316,7 @@ test('services are drawn with the databases, caches, topics and queues they use'
   );
   await page.getByTestId('repo-folder-input').setInputFiles(fixture('services-v1'));
   await expect(page.getByTestId('toast').filter({ hasText: 'Mapped services-v1' })).toContainText(
-    '3 components, 6 databases, caches, queues and services',
+    '3 components, 6 data stores and services',
   );
 
   const top = await getActiveElements(page);

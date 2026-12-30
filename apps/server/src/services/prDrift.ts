@@ -260,6 +260,29 @@ function codeLevel(components: ComponentInfo[], fallback: string): string {
   return best;
 }
 
+const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
+
+/**
+ * The level the changes are on, in a map nested by folder: where most of
+ * what they're about is (a new component: with those in its folder). Null
+ * when none of it's on the map.
+ */
+function changedLevel(
+  drift: DriftChange[],
+  find: (c: { path: string; name: string; repo?: string }) => ComponentInfo | undefined,
+  components: ComponentInfo[],
+): string | null {
+  const about = drift.flatMap((d): ComponentInfo[] => {
+    if (d.kind !== 'component-added')
+      return [find(d.kind === 'component-removed' ? d.component : d.from)].filter((c) => !!c);
+    const folder = codeKey(folderOf(d.component.path));
+    return folder
+      ? components.filter((c) => c.code && codeKey(folderOf(c.code.path)) === folder)
+      : [];
+  });
+  return about.length > 0 ? codeLevel(about, about[0].diagramId) : null;
+}
+
 /** Where a change comes from: a pull request. */
 export const prSource = (pr: { repo: string; number: number; title: string }) => ({
   repo: pr.repo,
@@ -313,10 +336,9 @@ export function impactOnProject(input: {
 
   // ── Architecture changes, against the map
   // The level the PR's repository's code is drawn on
-  const level = codeLevel(
-    components.filter((c) => !c.code?.repo || c.code.repo.toLowerCase() === prRepo),
-    input.scene.rootDiagramId,
-  );
+  const itsOwn = components.filter((c) => !c.code?.repo || c.code.repo.toLowerCase() === prRepo);
+  const level =
+    changedLevel(input.drift, find, itsOwn) ?? codeLevel(itsOwn, input.scene.rootDiagramId);
   const onLevel = (c: ComponentInfo | undefined) => !!c && c.diagramId === level;
   // The model component a shape shows, and the relationships it knows
   const componentOf = new Map<string, string>();
@@ -400,9 +422,8 @@ export function impactOnProject(input: {
         const source = nameOnLevel(d.from);
         const target =
           nameOnLevel(d.to) ?? (recordable(to) ? componentOf.get(to!.elementId)! : null);
-        // "calls" is worth saying; that one uses the other, the arrow says itself
-        const how = dependencyLabel(d.from, d.to);
-        if (!onMap && source && target) connect(source, target, how === 'uses' ? undefined : how);
+        const how = dependencyLabel(d.from, d.to) ?? undefined;
+        if (!onMap && source && target) connect(source, target, how);
         return { text, removal, onMap };
       }
       case 'resource-added': {

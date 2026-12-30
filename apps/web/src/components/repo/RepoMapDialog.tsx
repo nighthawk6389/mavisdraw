@@ -18,6 +18,7 @@ import {
   snapshotFromFolder,
   snapshotFromGitHub,
   useRepoStore,
+  type GenerateResult,
 } from '../../repo/repoMap';
 import { useGitHubStore } from '../../stores/githubStore';
 import { toast } from '../../stores/toastStore';
@@ -80,6 +81,18 @@ function FolderInput({ onPick, label }: { onPick: (files: FileList) => void; lab
   );
 }
 
+/** What a new map has in it, short enough not to cover it. */
+function mapped(name: string, r: GenerateResult, note = ''): string {
+  const some = (count: number, one: string, many: string) =>
+    count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
+  const parts = [
+    ...some(r.components, 'component', 'components'),
+    ...some(r.resources, 'data store or service', 'data stores and services'),
+    ...some(r.diagrams, 'level inside', 'levels inside'),
+  ];
+  return `Mapped ${name}: ${parts.join(', ')}${note}`;
+}
+
 /** Generate a map from a repository, and keep it in line with the code. */
 export default function RepoMapDialog() {
   const open = useRepoStore((s) => s.dialogOpen);
@@ -123,10 +136,7 @@ export default function RepoMapDialog() {
     run(async () => {
       const snapshot = await snapshotFromFolder(files);
       const r = await generateMapFromRepo(snapshot, { kind: 'folder', label: snapshot.name });
-      toast(
-        `Mapped ${snapshot.name}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels`,
-        'success',
-      );
+      toast(mapped(snapshot.name, r), 'success');
       warnAboutRules(snapshot);
       setOpen(false);
     });
@@ -148,10 +158,7 @@ export default function RepoMapDialog() {
         ref: resolved,
         connectionId: connection.id,
       });
-      toast(
-        `Mapped ${repoChoice}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${truncated ? ' (large repo: partly analysed)' : ''}`,
-        'success',
-      );
+      toast(mapped(repoChoice, r, truncated ? ' (large repo: partly analysed)' : ''), 'success');
       warnAboutRules(snapshot);
       setOpen(false);
     });
@@ -162,7 +169,7 @@ export default function RepoMapDialog() {
       try {
         const r = await generateMapFromRepos(connection.id, picked, label, reading);
         toast(
-          `Mapped ${label}: ${r.components} components, ${r.resources} databases, caches, queues and services, ${r.diagrams} levels${r.truncated ? ` (${r.truncated} large: partly analysed)` : ''}`,
+          mapped(label, r, r.truncated ? ` (${r.truncated} large: partly analysed)` : ''),
           'success',
         );
         setOpen(false);

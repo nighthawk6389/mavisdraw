@@ -32,7 +32,7 @@ import type {
 import { nameIn } from '@mavisdraw/llm';
 import { nanoid } from 'nanoid';
 import { resourceLook, stencilById } from '@mavisdraw/export/library';
-import { BOX_CORNER } from '@mavisdraw/math';
+import { BOX_CORNER, diagramLink } from '@mavisdraw/math';
 import {
   apiGetRepoSnapshot,
   apiSetProjectRepo,
@@ -44,7 +44,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useCommentsStore } from '../stores/commentsStore';
 import { useSelectionStore } from '../stores/selectionStore';
-import { importMermaidGraph } from '../import/mermaidImport';
+import { importMermaidGraph, type NodeExtras } from '../import/mermaidImport';
 import { connectElements, makeLabel } from '../editor/elementFactory';
 import { colourNewShape } from '../editor/patternStyle';
 import { spotBeside } from '../layout/placement';
@@ -171,6 +171,19 @@ function elementsFor(
   repoLink: (subgraphId: string) => string | null = () => null,
 ) {
   const ids = new Map<string, string>();
+  /** What a component is known by → the level that's its own. */
+  const levelOf = new Map<string, string>();
+  for (const id of repoGraph.components.keys()) {
+    const part = repoGraph.parts.get(id);
+    if (part) levelOf.set(part, id);
+  }
+  const partOn = (nodeId: string): Pick<NodeExtras, 'part' | 'opens'> => {
+    if (repoGraph.selves.has(nodeId)) return { part: 'self' };
+    if (repoGraph.offers.has(nodeId)) return { part: 'offer' };
+    if (!repoGraph.neighbours.has(nodeId)) return {};
+    const opens = levelOf.get(repoGraph.parts.get(nodeId) ?? '');
+    return { part: 'neighbour', ...(opens ? { opens } : {}) };
+  };
   const componentIdOf = (id: string) => {
     const part = repoGraph.parts.get(id);
     if (!part) return undefined;
@@ -194,8 +207,9 @@ function elementsFor(
       if (repoGraph.notes.has(nodeId)) return { type: 'text' as const };
       const r = repoGraph.resources.get(nodeId);
       const componentId = componentIdOf(nodeId);
-      if (!r && !componentId) return undefined;
-      return { ...(r ? resourceLook(r) : {}), ...(componentId ? { componentId } : {}) };
+      const on = partOn(nodeId);
+      if (!r && !componentId && !on.part) return undefined;
+      return { ...(r ? resourceLook(r) : on), ...(componentId ? { componentId } : {}) };
     },
   };
 }
@@ -401,16 +415,63 @@ export function portalForPath(path: string, repo?: string): PortalElement | unde
 /** The portal standing for a component (of its repository, in a map of several). */
 const portalOf = (c: { path: string; repo?: string }) => portalForPath(c.path, c.repo);
 
-/** The level a repository's components are drawn on, in a map of several. */
+/** The repository a component's portal is in, in lower case. */
+const repoOf = ({ githubLink: link }: PortalElement) =>
+  link ? `${link.owner}/${link.repo}`.toLowerCase() : null;
+
+/** The level a repository's map starts on, in a map of several. */
 function repoLevel(repo: string): string | undefined {
   const wanted = repo.toLowerCase();
-  return live().find(
-    (e): e is PortalElement =>
-      e.type === 'portal' &&
-      !!(e as PortalElement).githubLink &&
-      `${(e as PortalElement).githubLink!.owner}/${(e as PortalElement).githubLink!.repo}`.toLowerCase() ===
-        wanted,
-  )?.diagramId;
+  const inside = live().find(
+    (e): e is PortalElement => e.type === 'portal' && repoOf(e as PortalElement) === wanted,
+  );
+  if (!inside) return undefined;
+  // (its components may be further in, by folder: up to its own box, which
+  // stands for all of it, as no component does)
+  const up = levelsUp(inside);
+  const box = up.findIndex(
+    ({ shape }) => shape.link && !(shape as PortalElement).githubLink && isRepoLink(shape, wanted),
+  );
+  return box > 0 ? up[box - 1].level : inside.diagramId;
+}
+
+const isRepoLink = (shape: MavisElement, repo: string) => {
+  const path = shape.link!.replace(/^https?:\/\/[^/]+\//, '').toLowerCase();
+  return path === repo || path.startsWith(`${repo}/`);
+};
+
+/**
+ * Where a shape shows, from its own level up: itself, then on each level
+ * above the nested system that it's in.
+ */
+function levelsUp(shape: MavisElement): Array<{ level: string; shape: MavisElement }> {
+  const into = new Map<string, PortalElement>();
+  for (const e of live()) {
+    const target = e.type === 'portal' ? (e as PortalElement).targetDiagramId : null;
+    if (target && !into.has(target)) into.set(target, e as PortalElement);
+  }
+  const up = [{ level: shape.diagramId, shape }];
+  for (
+    let above = into.get(shape.diagramId);
+    above && !up.some((u) => u.level === above!.diagramId);
+    above = into.get(above.diagramId)
+  )
+    up.push({ level: above.diagramId, shape: above });
+  return up;
+}
+
+/**
+ * What an arrow between two shapes joins: themselves when they're on one
+ * level, else what they're in on the lowest level that shows both. Null when
+ * there's none, or when one is in the other.
+ */
+function endsBetween(from: MavisElement, to: MavisElement): [MavisElement, MavisElement] | null {
+  const above = new Map(levelsUp(to).map((u) => [u.level, u.shape]));
+  for (const { level, shape } of levelsUp(from)) {
+    const other = above.get(level);
+    if (other) return other.id === shape.id ? null : [shape, other];
+  }
+  return null;
 }
 
 /** The portal that opens a level (a repository's, in a map of several). */
@@ -443,13 +504,14 @@ function commit(elements: MavisElement[]): void {
   });
 }
 
-function connect(from: MavisElement, to: MavisElement, label: string, dotted = false): void {
+function connect(from: MavisElement, to: MavisElement, label: string | null, dotted = false): void {
   const a = { ...from, boundElements: [...from.boundElements] } as MavisElement;
   const b = { ...to, boundElements: [...to.boundElements] } as MavisElement;
   const arrow = connectElements(from.diagramId, a, b, {
     style: dotted ? 'dotted' : 'solid',
     arrowEnd: true,
   });
+  if (label === null) return commit([a, b, arrow]);
   const text = makeLabel(from.diagramId, arrow, label, 16);
   arrow.boundElements = [{ id: text.id, type: 'text' }];
   commit([a, b, arrow, text]);
@@ -505,9 +567,25 @@ function arrowBetween(fromId: string, toId: string): MavisElement | undefined {
   );
 }
 
-/** Where a component's portal goes: inside "Shared packages" for a library, if the map has it. */
+const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+/**
+ * Where a new component's portal goes: with most of those in its folder, or
+ * inside "Shared packages" for a library, if the map has that.
+ */
 function levelFor(c: RepoComponent): string {
   const root = useDiagramStore.getState().diagramPath[0];
+  const repo = c.repo?.toLowerCase();
+  const folder = folderOf(c.path);
+  const beside = new Map<string, number>();
+  for (const e of live()) {
+    const { codePath } = e as PortalElement;
+    if (e.type !== 'portal' || !codePath || codePath === '.' || !folder) continue;
+    if (folderOf(codePath) !== folder || (repo && repoOf(e as PortalElement) !== repo)) continue;
+    beside.set(e.diagramId, (beside.get(e.diagramId) ?? 0) + 1);
+  }
+  const [most] = [...beside].sort((a, b) => b[1] - a[1]);
+  if (most) return most[0];
   // In a map of several repositories: with its repository's other components
   if (c.repo) return repoLevel(c.repo) ?? root;
   if (c.kind !== 'library') return root;
@@ -561,8 +639,7 @@ export async function applyFinding(
 
 /**
  * Bring the map in line with one change in the code, and show what changed.
- * Returns a message when it can't (e.g. the two components are on different
- * levels).
+ * Returns a message when it can't (e.g. a component isn't on the map).
  */
 export async function applyDrift(change: DriftChange): Promise<string | null> {
   return withChangesShown(() => applyDriftChange(change));
@@ -611,9 +688,9 @@ async function applyFindingChange(
     const from = portalOf(comp);
     const to = portalForPath(f.target.component, inSet ? repo : undefined);
     if (!from || !to) return `Add ${!from ? comp.name : f.target.name} to the map first`;
-    if (from.diagramId !== to.diagramId)
-      return `${comp.name} and ${f.target.name} are on different levels`;
-    if (!arrowBetween(from.id, to.id)) connect(from, to, 'calls');
+    const ends = endsBetween(from, to);
+    if (!ends) return `${comp.name} and ${f.target.name} have no level in common`;
+    if (!arrowBetween(ends[0].id, ends[1].id)) connect(...ends, 'calls');
     return null;
   }
   const resource = findingResource(f);
@@ -640,7 +717,7 @@ function linkToRepository(from: RepoComponent, r: RepoResource, repository?: str
 
 /**
  * Bring the map in line with one change in the code. Returns a message when
- * it can't (e.g. the two components are on different levels).
+ * it can't (e.g. a component isn't on the map).
  */
 async function applyDriftChange(change: DriftChange): Promise<string | null> {
   const { source } = useRepoStore.getState();
@@ -691,32 +768,21 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
       if (change.from.repo && change.to.repo && change.from.repo !== change.to.repo) {
         return connectAcrossRepos(from, change.from, change.to, to);
       }
-      if (from.diagramId !== to.diagramId) {
-        // Draw it at the level where both are visible: to the group that holds the target
-        const holder = live().find(
-          (e): e is PortalElement =>
-            e.type === 'portal' && (e as PortalElement).targetDiagramId === to.diagramId,
-        );
-        if (!holder || holder.diagramId !== from.diagramId) {
-          return `${change.from.name} and ${change.to.name} are on different levels`;
-        }
-        if (!arrowBetween(from.id, holder.id)) connect(from, holder, how);
-        return null;
-      }
-      if (!arrowBetween(from.id, to.id)) connect(from, to, how);
+      // On the lowest level that shows both: between them, or what they're in
+      const ends = endsBetween(from, to);
+      if (!ends) return `${change.from.name} and ${change.to.name} have no level in common`;
+      if (!arrowBetween(ends[0].id, ends[1].id)) connect(...ends, how);
       // On each one's own level too: what it uses, and who uses it
       const fromSelf = selfOnLevel(from);
       if (fromSelf) {
         const other =
-          standInOn(fromSelf.diagramId, componentOf(to)) ??
-          addComponentStandIn(fromSelf, nameOf(to), componentOf(to));
+          standInOn(fromSelf.diagramId, componentOf(to)) ?? addComponentStandIn(fromSelf, to);
         if (!arrowBetween(fromSelf.id, other.id)) connect(fromSelf, other, how);
       }
       const toSelf = selfOnLevel(to);
       if (toSelf) {
         const user =
-          standInOn(toSelf.diagramId, componentOf(from)) ??
-          addComponentStandIn(toSelf, nameOf(from), componentOf(from));
+          standInOn(toSelf.diagramId, componentOf(from)) ?? addComponentStandIn(toSelf, from);
         if (!arrowBetween(user.id, toSelf.id)) connect(user, toSelf, how);
       }
       return null;
@@ -724,8 +790,11 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
     case 'dependency-removed': {
       const from = portalOf(change.from);
       const to = portalOf(change.to);
-      const arrow = from && to ? arrowBetween(from.id, to.id) : undefined;
-      if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
+      const ends = from && to ? endsBetween(from, to) : null;
+      const arrow = ends ? arrowBetween(ends[0].id, ends[1].id) : undefined;
+      if (arrow && !stillBetween(ends!, change)) {
+        useElementsStore.getState().deleteElements([arrow.id]);
+      }
       if (from && to) {
         const fromSelf = selfOnLevel(from);
         if (fromSelf) disconnectOnLevel(fromSelf, standInOn(fromSelf.diagramId, componentOf(to)));
@@ -737,11 +806,22 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
     case 'resource-added': {
       const from = portalOf(change.from);
       if (!from) return `Add ${change.from.name} to the map first`;
+      // On its level, or on one above, where others that use it are too
+      const up = withinRepository(from, change.from.repo);
+      const home =
+        up.find(({ level }) => resourceNode(level, change.resource)) ??
+        up.find(({ level }) => level === homeOf(change.resource)) ??
+        up[0];
+      const known = live().find(
+        (e) => RESOURCE_SHAPES.has(e.type) && labelOf(e) === resourceLabel(change.resource),
+      );
       const resource =
-        resourceNode(from.diagramId, change.resource) ?? addResourceNode(from, change.resource);
+        resourceNode(home.level, change.resource) ??
+        // (the same one as on any other level)
+        addResourceNode(home.shape, change.resource, known && componentOf(known));
       // "publishes", "reads/writes"...; a consumer's arrow comes from the topic
       const how = linkDrawing(change.from, change.resource);
-      connectOnce(from, resource, how);
+      connectOnce(home.shape, resource, how);
       // On the component's own level too, as the same database, topic or service
       const self = selfOnLevel(from);
       if (self) {
@@ -752,7 +832,7 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
       }
       // In a map of several repositories, where repositories meet shows at the top too
       if (change.from.repo && isShareable(change.resource)) {
-        const repoPortal = portalInto(from.diagramId);
+        const repoPortal = portalInto(up[up.length - 1].level);
         const shared =
           repoPortal &&
           (resourceNode(repoPortal.diagramId, change.resource) ??
@@ -765,12 +845,19 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
     }
     case 'resource-removed': {
       const from = portalOf(change.from);
-      const resource = from ? resourceNode(from.diagramId, change.resource) : undefined;
+      const home = from
+        ? withinRepository(from, change.from.repo).find(({ level }) =>
+            resourceNode(level, change.resource),
+          )
+        : undefined;
+      const resource = home && resourceNode(home.level, change.resource);
       const arrow =
-        from && resource
-          ? (arrowBetween(from.id, resource.id) ?? arrowBetween(resource.id, from.id))
+        home && resource
+          ? (arrowBetween(home.shape.id, resource.id) ?? arrowBetween(resource.id, home.shape.id))
           : undefined;
-      if (arrow) useElementsStore.getState().deleteElements([arrow.id]);
+      if (arrow && !stillUsing(home!.shape, change)) {
+        useElementsStore.getState().deleteElements([arrow.id]);
+      }
       const self = from && selfOnLevel(from);
       if (self && resource) {
         disconnectOnLevel(self, standInOn(self.diagramId, componentOf(resource)));
@@ -779,6 +866,63 @@ async function applyDriftChange(change: DriftChange): Promise<string | null> {
     }
   }
 }
+
+// ── Nested levels: an arrow there can stand for several in the code ───
+
+/** The code as it is now, as far as it's known. */
+const latestModel = (): RepoModel | undefined => {
+  const { latest, source } = useRepoStore.getState();
+  return latest ?? source?.model;
+};
+
+/** The levels a component shows on, up to its repository's, in a map of several. */
+function withinRepository(portal: PortalElement, repo?: string) {
+  const up = levelsUp(portal);
+  const top = repo ? up.findIndex(({ level }) => level === repoLevel(repo)) : -1;
+  return top >= 0 ? up.slice(0, top + 1) : up;
+}
+
+/** The lowest level that shows all that use a resource (their own, or what they're in). */
+function homeOf(r: RepoResource): string | undefined {
+  const users = (latestModel()?.components ?? []).filter((c) => c.uses.includes(r.id));
+  const [first, ...rest] = users.flatMap((c) => {
+    const portal = portalOf(c);
+    return portal ? [withinRepository(portal, c.repo).map((u) => u.level)] : [];
+  });
+  return first?.find((level) => rest.every((levels) => levels.includes(level)));
+}
+
+/** Whether another dependency in the code is drawn as the same arrow. */
+function stillBetween(
+  [from, to]: [MavisElement, MavisElement],
+  gone: { from: RepoComponent; to: RepoComponent },
+): boolean {
+  const model = latestModel();
+  if (!model || (!isGroup(from) && !isGroup(to))) return false;
+  const drawnAs = (c: RepoComponent, on: MavisElement) => {
+    const portal = portalOf(c);
+    return !!portal && levelsUp(portal).some((u) => u.shape.id === on.id);
+  };
+  const inTarget = new Set(model.components.filter((c) => drawnAs(c, to)).map((c) => c.id));
+  return model.components.some(
+    (c) =>
+      c.dependsOn.some((d) => inTarget.has(d) && !(c.id === gone.from.id && d === gone.to.id)) &&
+      drawnAs(c, from),
+  );
+}
+
+/** Whether something else in a nested system uses what one component in it no longer does. */
+function stillUsing(shape: MavisElement, gone: { from: RepoComponent; resource: RepoResource }) {
+  if (!isGroup(shape)) return false;
+  return (latestModel()?.components ?? []).some((c) => {
+    if (c.id === gone.from.id || !c.uses.includes(gone.resource.id)) return false;
+    const portal = portalOf(c);
+    return !!portal && levelsUp(portal).some((u) => u.shape.id === shape.id);
+  });
+}
+
+/** A nested system that holds components, rather than being one. */
+const isGroup = (e: MavisElement) => e.type === 'portal' && !(e as PortalElement).codePath;
 
 const RESOURCE_SHAPES = new Set(['rectangle', 'cylinder', 'queue']);
 
@@ -845,8 +989,9 @@ function standInOn(level: string, componentId: string): MavisElement | undefined
   );
 }
 
-/** Another component, stood in for beside `near` on its level (the same component). */
-function addComponentStandIn(near: MavisElement, label: string, componentId: string): MavisElement {
+/** Another component, stood in for beside `near` on its level (the same component), leading to its own. */
+function addComponentStandIn(near: MavisElement, other: PortalElement): MavisElement {
+  const label = nameOf(other);
   const store = useElementsStore.getState();
   const size = { width: 180, height: 70 };
   const onLevel = Array.from(store.elements.values()).filter((e) => e.diagramId === near.diagramId);
@@ -859,7 +1004,10 @@ function addComponentStandIn(near: MavisElement, label: string, componentId: str
     size.width,
     size.height,
   );
-  shape.componentId = componentId;
+  shape.componentId = componentOf(other);
+  if (other.targetDiagramId) shape.link = diagramLink(other.targetDiagramId);
+  colourNewShape(shape, { kind: 'external' });
+  (shape as RectangleElement).roundness = 20;
   const text = makeLabel(near.diagramId, shape, label, 20);
   shape.boundElements = [{ id: text.id, type: 'text' }];
   commit([shape, text]);

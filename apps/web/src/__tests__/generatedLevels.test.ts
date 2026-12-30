@@ -94,9 +94,9 @@ describe('a generated component’s level', () => {
     const labels = here
       .filter((e) => e.type === 'text' && (e as TextElement).containerId)
       .map((e) => (e as TextElement).text)
-      .filter((t) => !['reads/writes', 'uses'].includes(t))
+      .filter((t) => t !== 'reads/writes')
       .sort();
-    expect(labels).toEqual(['PostgreSQL', 'Shop API (2 endpoints)\n/orders', 'api', 'core']);
+    expect(labels).toEqual(['PostgreSQL', 'Shop API\n2 endpoints: /orders', 'api', 'core']);
     // Notes are free text: what it is, and its tables
     const notes = here
       .filter((e) => e.type === 'text' && !(e as TextElement).containerId)
@@ -149,11 +149,25 @@ describe('a generated component’s level', () => {
     expect(http.parents).toEqual([api.componentId]);
   });
 
-  it('its card lists what’s on its level, not itself', async () => {
+  it('its card lists what’s in it: not itself, nor what it works with', async () => {
     const { level } = await generate();
-    const names = portalContents(useElementsStore.getState().elements, level);
-    expect(names).not.toContain('api');
-    expect(names).toEqual(expect.arrayContaining(['PostgreSQL', 'core']));
+    const { elements } = useElementsStore.getState();
+    expect(portalContents(elements, level)).toEqual(['Shop API']);
+    // …and with nothing of its own, what it is
+    const core = live().find((e) => (e as PortalElement).label === 'core') as PortalElement;
+    expect(portalContents(elements, core.targetDiagramId)).toEqual(['packages/core']);
+  });
+
+  it('itself stands out there, and what it works with leads to its own level', async () => {
+    const { level } = await generate();
+    const core = live().find((e) => (e as PortalElement).label === 'core') as PortalElement;
+    const other = named(level, 'core')!;
+    expect(other.link).toBe(`diagram:${core.targetDiagramId}`);
+    expect(other.componentId).toBe(core.componentId);
+    const self = named(level, 'api')!;
+    expect(self.link ?? null).toBeNull();
+    expect(self.strokeWidth).toBeGreaterThan(other.strokeWidth);
+    expect(self.strokeColor).not.toBe(other.strokeColor);
   });
 });
 
@@ -256,5 +270,109 @@ describe('a drift fix keeps a component’s own level in step', () => {
     expect(
       connected(named(core.targetDiagramId, 'api')!, named(core.targetDiagramId, 'core')!),
     ).toBe(true);
+  });
+});
+
+describe('a drift fix on a map nested by folder', () => {
+  const lib = (path: string, dependencies: string[] = [], name = path.split('/').pop()!) => ({
+    [`${path}/package.json`]: pkg({
+      name: `@big/${name}`,
+      dependencies: Object.fromEntries(dependencies.map((d) => [d, d.startsWith('@') ? '*' : '1'])),
+    }),
+    [`${path}/src/index.ts`]: '',
+  });
+  const files = (more: Record<string, string> = {}): Record<string, string> => ({
+    'package.json': pkg({
+      name: 'big',
+      workspaces: ['apps/*', 'providers/google/*', 'providers/amazon/*', 'sdk/*'],
+    }),
+    ...['web', 'api', 'worker'].reduce(
+      (all, a) => ({
+        ...all,
+        [`apps/${a}/package.json`]: pkg({ name: `@big/${a}`, scripts: { start: 'node .' } }),
+      }),
+      {},
+    ),
+    ...Object.assign({}, ...Array.from({ length: 12 }, (_, i) => lib(`providers/google/g${i}`))),
+    ...Object.assign({}, ...Array.from({ length: 9 }, (_, i) => lib(`providers/amazon/a${i}`))),
+    ...Object.assign({}, ...Array.from({ length: 7 }, (_, i) => lib(`sdk/s${i}`))),
+    ...more,
+  });
+  const snapshotOf = (more?: Record<string, string>) => {
+    const all = files(more);
+    return { name: 'big', files: Object.keys(all), read: (p: string) => all[p] };
+  };
+  const modelOf = (more?: Record<string, string>) => analyzeRepo(snapshotOf(more));
+  const connected = (a: MavisElement, b: MavisElement) =>
+    live().some(
+      (e) =>
+        e.type === 'arrow' &&
+        (e as LinearElement).startBinding?.elementId === a.id &&
+        (e as LinearElement).endBinding?.elementId === b.id,
+    );
+  const portal = (label: string) =>
+    live().find(
+      (e): e is PortalElement => e.type === 'portal' && (e as PortalElement).label === label,
+    )!;
+  const apply = async (before?: Record<string, string>, after?: Record<string, string>) => {
+    const drift = diffModels(modelOf(before), modelOf(after));
+    useRepoStore.setState({
+      source: {
+        kind: 'folder',
+        label: 'big',
+        model: modelOf(after),
+        generatedAt: '2026-11-30T00:00:00.000Z',
+        generatedBy: 'u1',
+      },
+    } as Partial<ReturnType<typeof useRepoStore.getState>>);
+    expect(drift.length).toBeGreaterThan(0);
+    for (const change of drift) expect(await applyDrift(change)).toBeNull();
+    return drift.map((d) => d.kind);
+  };
+  const map = async (more?: Record<string, string>) => {
+    await generateMapFromRepo(snapshotOf(more), { kind: 'folder', label: 'big' });
+    expect(portal('g1').diagramId).not.toBe(portal('a1').diagramId);
+    expect(portal('s1').diagramId).not.toBe(portal('a1').diagramId);
+  };
+
+  it('a new part joins those in its folder, however deep', async () => {
+    await map();
+    expect(await apply({}, lib('providers/amazon/bedrock'))).toEqual(['component-added']);
+    expect(portal('bedrock').diagramId).toBe(portal('a1').diagramId);
+  });
+
+  it('a dependency across levels is drawn between what holds them, and stays while others need it', async () => {
+    await map();
+    const one = lib('providers/amazon/a1', ['@big/s1']);
+    const two = { ...one, ...lib('providers/amazon/a2', ['@big/s3']) };
+    expect(await apply({}, one)).toEqual(['dependency-added']);
+    const [providers, sdk] = [portal('providers'), portal('sdk')];
+    expect(providers.diagramId).toBe(sdk.diagramId);
+    expect(connected(providers, sdk)).toBe(true);
+    // …and on both parts' own levels, by name
+    expect(named(portal('a1').targetDiagramId, 's1')).toBeTruthy();
+    expect(named(portal('s1').targetDiagramId, 'a1')).toBeTruthy();
+
+    // Another needs it too: when one's gone the arrow stays, and goes with the last
+    await apply(one, two);
+    await apply(two, lib('providers/amazon/a2', ['@big/s3']));
+    expect(connected(portal('providers'), portal('sdk'))).toBe(true);
+    await apply(lib('providers/amazon/a2', ['@big/s3']), {});
+    expect(connected(portal('providers'), portal('sdk'))).toBe(false);
+  });
+
+  it('a database that parts of several levels use is found where it’s drawn', async () => {
+    const both = {
+      ...lib('providers/amazon/a1', ['ioredis']),
+      ...lib('sdk/s1', ['ioredis']),
+    };
+    await map(both);
+    const redis = () => live().filter((e) => labelOf(e)?.text === 'Redis');
+    const above = () => redis().filter((e) => e.diagramId === portal('providers').diagramId);
+    expect(above()).toHaveLength(1);
+    // Another of the providers uses it: nothing more to draw up there
+    await apply(both, { ...both, ...lib('providers/amazon/a3', ['ioredis']) });
+    expect(above()).toHaveLength(1);
+    expect(named(portal('a3').targetDiagramId, 'Redis')).toBeTruthy();
   });
 });

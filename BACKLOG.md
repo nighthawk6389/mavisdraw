@@ -183,6 +183,8 @@ The analyzer now draws what each service talks to — databases (by name, from c
 - **Gradle dependency lines are matched with a regex per line** (`packages/compat/src/repo/ecosystems.ts` `gradleDeps`): lines are capped at 4,000 characters and a hostile 4,000-character line stays fast in tests, but a linear scanner would remove the doubt.
 - ~~**A corner icon can touch a long label in a short shape**~~ — fixed (`labelBoxFor` in `apps/web/src/stores/elementBindings.ts`): a label that would run into its shape's icon starts below it (short ones stay in the middle), and the shape grows to hold it when the label is edited or the icon picked.
 - **Snapshots read at most 300 manifests and configuration files** (PR checks 200), what says which services there are first, then shallowest (`githubService.ts` `SNAPSHOT_MAX_MANIFESTS`): a large monorepo with many Kubernetes manifests deep in the tree can miss some on its map. A check says so and calls nothing gone that only they showed (`packages/compat/src/repo/unread.ts`).
+- **A shared folder of `.proto` files counts as offering its services** (`packages/compat/src/repo/describe.ts`): in PostHog the root component claims gRPC services that Rust services implement. Which service registers an implementation is only said in code.
+- **Dense levels still have crossing arrows** (`packages/export/src/channels.ts`): n8n's *Shared packages* (packages that need each other both ways) has the most of the 1,127 levels checked. Bundling arrows that go the same way, or fading all but the hovered shape's, would help more than another layout pass.
 
 ### Maps of several repositories (docs/topology.md) — what's still open
 

@@ -187,7 +187,7 @@ describe('the map of several repositories', () => {
       `${repoKey('acme/orders')} -calls-> ${repoKey('acme/payments')}`,
       `${repoKey('acme/orders')} -publishes-> shared_r_kafka_order_placed`,
       `${repoKey('acme/payments')} -calls-> shared_r_stripe`,
-      `${repoKey('acme/billing')} -uses-> ${repoKey('acme/ledger')}`,
+      `${repoKey('acme/billing')} -null-> ${repoKey('acme/ledger')}`,
       `shared_r_kafka_order_placed -consumed by-> ${repoKey('acme/billing')}`,
     ]);
   });

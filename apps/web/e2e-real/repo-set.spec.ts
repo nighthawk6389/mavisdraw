@@ -146,7 +146,7 @@ test('a map of several repositories: where they meet at the top, each one inside
   });
   expect(arrows(top)).toEqual([
     'order-placed (Kafka topic) -consumed by-> ⧉ billing',
-    '⧉ billing -uses-> ⧉ ledger',
+    '⧉ billing --> ⧉ ledger',
     '⧉ orders -calls-> ⧉ ledger',
     '⧉ orders -publishes-> order-placed (Kafka topic)',
   ]);

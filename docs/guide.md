@@ -48,8 +48,10 @@ services, calls between them), and each opens to its own map. For one repository
 service and package, linked to its folder, its main folders inside, and what each one talks to —
 the databases it reads and writes, the
 Redis it caches in, the Kafka topics and RabbitMQ queues it publishes to or consumes, the services
-it calls. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven, Gradle,
-Cargo, .NET), `docker-compose`, Kubernetes manifests, Helm charts, Terraform, example `.env` files and Spring config —
+it calls. A repository of hundreds of packages is nested by its folders, so no level holds more
+than can be read. Mapping reads build files in every major ecosystem (npm, Python, Go, Maven,
+Gradle, Cargo, .NET, Ruby, PHP, Elixir), `docker-compose`, Kubernetes manifests, Helm charts,
+Terraform, example `.env` files and Spring config —
 never a real `.env` — and, only in services that use a message broker, source code for the names of
 their topics and queues (`source: false` turns that off). In-house technology is taught in `.mavisdraw/topology.yml`; see
 [topology.md](topology.md). For what no rule knows — another team's service behind an

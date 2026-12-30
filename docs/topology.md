@@ -20,18 +20,18 @@ topics and queues ([more on that](#topics-and-queues-named-in-code), and how to 
 
 ## What is read
 
-| Where                                                                                                                      | What it says                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`, `requirements*.txt`, `pyproject.toml`, `go.mod`, `pom.xml`, `build.gradle(.kts)`, `Cargo.toml`, `*.csproj` | the services and packages, and the client libraries each one depends on (`kafkajs`, `github.com/jackc/pgx`, `org.springframework.kafka:spring-kafka`, `Confluent.Kafka`…) |
-| `docker-compose*.yml`                                                                                                      | which services run, their images (`postgres:16`, `bitnami/kafka`), `depends_on`, and their environment                                                                    |
-| Kubernetes manifests (YAML under `k8s/`, `kubernetes/`, `deploy/`, `manifests/`, `kustomize/`, `overlays/`, `base/`)       | Deployments, StatefulSets, Jobs and CronJobs, their `env` and `envFrom` ConfigMaps, and the Services that name them                                                       |
-| Helm charts (`Chart.yaml`, `values.yaml`, `templates/`)                                                                    | the same, once rendered ([how](#helm-charts)), and the databases and brokers a chart brings along (`postgresql`, `kafka`…)                                                |
-| Terraform (`*.tf`)                                                                                                         | functions and containers, and the queues, topics, databases and caches they're given ([how](#terraform)); never `.tfvars` or state                                        |
-| `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`                                               | settings a service expects; **never `.env` itself**, where secrets live                                                                                                   |
-| Spring `application*.yml` / `application*.properties`                                                                      | `spring.datasource.url`, `spring.kafka.bootstrap-servers`… (with `${VAR:default}` defaults)                                                                               |
-| `.mavisdraw/topology.yml`                                                                                                  | your own rules (below)                                                                                                                                                    |
-| OpenAPI/Swagger specs, `.proto` files, GraphQL schemas (`schema.graphql`, `*.graphqls`)                                    | what each component offers: its HTTP endpoints, gRPC services and GraphQL operations (shown on its level)                                                                 |
-| SQL migrations and schema dumps (`.sql` under `migrations/`, `db/`, `schema/`…), Prisma schemas, `db/schema.rb`            | the tables each component keeps (shown on its level)                                                                                                                      |
+| Where                                                                                                                                                                                                                                | What it says                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`, `requirements*.txt`, `pyproject.toml`, `setup.py`, `Pipfile`, `go.mod`, `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`, `Cargo.toml`, `*.csproj`, .NET Aspire hosts, `Gemfile`, `composer.json`, `mix.exs` | the services and packages, and the client libraries each one depends on (`kafkajs`, `github.com/jackc/pgx`, `org.springframework.kafka:spring-kafka`, `Confluent.Kafka`…) |
+| `docker-compose*.yml`                                                                                                                                                                                                                | which services run, their images (`postgres:16`, `bitnami/kafka`), `depends_on`, and their environment                                                                    |
+| Kubernetes manifests (YAML under `k8s/`, `kubernetes/`, `deploy/`, `manifests/`, `kustomize/`, `overlays/`, `base/`)                                                                                                                 | Deployments, StatefulSets, Jobs and CronJobs, their `env` and `envFrom` ConfigMaps, and the Services that name them                                                       |
+| Helm charts (`Chart.yaml`, `values.yaml`, `templates/`)                                                                                                                                                                              | the same, once rendered ([how](#helm-charts)), and the databases and brokers a chart brings along (`postgresql`, `kafka`…)                                                |
+| Terraform (`*.tf`)                                                                                                                                                                                                                   | functions and containers, and the queues, topics, databases and caches they're given ([how](#terraform)); never `.tfvars` or state                                        |
+| `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`                                                                                                                                                         | settings a service expects; **never `.env` itself**, where secrets live                                                                                                   |
+| Spring `application*.yml` / `application*.properties`                                                                                                                                                                                | `spring.datasource.url`, `spring.kafka.bootstrap-servers`… (with `${VAR:default}` defaults)                                                                               |
+| `.mavisdraw/topology.yml`                                                                                                                                                                                                            | your own rules (below)                                                                                                                                                    |
+| OpenAPI/Swagger specs, `.proto` files, GraphQL schemas (`schema.graphql`, `*.graphqls`)                                                                                                                                              | what each component offers: its HTTP endpoints, gRPC services and GraphQL operations (shown on its level)                                                                 |
+| SQL migrations and schema dumps (`.sql` under `migrations/`, `db/`, `schema/`…), Prisma schemas, `db/schema.rb`                                                                                                                      | the tables each component keeps (shown on its level)                                                                                                                      |
 
 From a service's settings:
 
@@ -144,10 +144,12 @@ resource "aws_lambda_event_source_mapping" "billing" {
 
 ## Built in
 
-PostgreSQL, MySQL, MongoDB, SQLite, Elasticsearch, Cassandra, DynamoDB, S3 · Redis, Memcached ·
-Kafka, RabbitMQ, SQS, SNS, NATS, Pulsar, BullMQ, Kinesis, Google Pub/Sub, Azure Service Bus · Stripe, Anthropic, OpenAI, GitHub, SendGrid,
-Twilio, Sentry, Supabase, Firebase — with their client libraries in npm, PyPI, Go, Maven, Cargo
-and NuGet, their images, settings and URL schemes.
+PostgreSQL, MySQL, SQL Server, MongoDB, SQLite, Elasticsearch, Cassandra, DynamoDB, ClickHouse,
+Neo4j, InfluxDB, etcd, Qdrant, BigQuery, Snowflake, S3, Google Cloud Storage · Redis, Memcached ·
+Kafka, RabbitMQ, SQS, SNS, NATS, Pulsar, BullMQ, Kinesis, Google Pub/Sub, Azure Service Bus ·
+Temporal · Stripe, Anthropic, OpenAI, Google Gemini, GitHub, Slack, SendGrid, Twilio, Sentry,
+Supabase, Firebase — with their client libraries in npm, PyPI, Go, Maven, Cargo, NuGet, RubyGems,
+Composer and Hex, their images, settings and URL schemes.
 
 ## Your own technology: `.mavisdraw/topology.yml`
 
@@ -198,12 +200,28 @@ read them from the pull request's branch. Rules that don't fit are skipped, and 
 which (a warning when you map or check a repository). Limits: 200 technologies or components, 50
 patterns each.
 
+## Large repositories
+
+A repository of a few services and packages is one level. A bigger one is nested, so that no level
+holds more than can be read:
+
+- its **services** stay side by side at the top; its **libraries** go behind them, in _Shared
+  packages_, and where there are many, by the folders they're in (`providers › google`), or by how
+  they're named when one folder holds dozens (`plugins › auth`);
+- a repository that _is_ libraries, like Kafka or Backstage, shows those at the top;
+- an arrow that spans levels is drawn on the lowest one that shows both ends, between the groups
+  they're in; a database is on the lowest level that holds everything that uses it;
+- where there would be more arrows than can be followed, those that follow from others aren't
+  drawn (if `web` uses `api` and `api` uses `core`, not `web` → `core`), and what nearly
+  everything uses gets a note, "Used by 14 others here: …", instead of 14 arrows. The map says when
+  it has left some out, and each component's own level always shows everything it uses.
+
 ## A component's level
 
 Each service and package opens into a level of its own that shows it in context:
 
 - **it**, the same component as its box on the level above (renaming one renames both);
-- **what it offers**: an HTTP API from an OpenAPI spec in its folder ("Shop API (12 endpoints):
+- **what it offers**: an HTTP API from an OpenAPI spec in its folder ("Shop API, 12 endpoints:
   /orders, /payments…"), gRPC services from `.proto` files, a GraphQL API from its schema;
 - **who uses it** and **what it uses**: the other services and packages, databases, caches,
   topics, queues and outside services, connected as on the level above. They're the same

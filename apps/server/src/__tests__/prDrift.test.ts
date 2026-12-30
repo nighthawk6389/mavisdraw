@@ -244,6 +244,31 @@ describe('what it means for the map', () => {
     );
   });
 
+  it('on a map nested by folder: a new package goes with the others in its folder', () => {
+    // The packages are a level down, in “Shared packages”; the apps at the top
+    const scene = mapScene();
+    scene.diagrams.push(diagram('shared', 'Shared packages', 'root'));
+    scene.elements.push(portal('group', 'Shared packages', 'shared', null));
+    for (const el of scene.elements) {
+      if (['core', 'ui', 'client'].includes(el.id)) el.diagramId = 'shared';
+    }
+    const added = drift().filter(
+      (d) => d.kind === 'component-added' && d.component.name === 'billing',
+    );
+    expect(added).toHaveLength(1);
+    const { proposal } = impactOnProject({
+      project: { id: 'p1', name: 'Shop Map' },
+      scene,
+      changes,
+      drift: added,
+      source: prSource(pr),
+    });
+    expect(proposal?.diagramId).toBe('shared');
+    expect(proposal?.built.changes).toContainEqual(
+      expect.objectContaining({ action: 'add', label: 'billing' }),
+    );
+  });
+
   it('with the model: records a dependency on something drawn on another level', () => {
     // Anthropic API is already drawn, inside api's own diagram
     const scene = mapScene();
