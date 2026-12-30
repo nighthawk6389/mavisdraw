@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import type { LinearElement, RectangleElement, EllipseElement, DiamondElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  RectangleElement,
+  EllipseElement,
+  DiamondElement,
+  MavisElement,
+} from '@mavisdraw/types';
 import {
   getAnchorPoints,
   hitTestAnchorPoint,
@@ -9,6 +15,7 @@ import {
   getSegmentMidpoints,
   hitTestMidpointHandle,
   hitTestWaypoint,
+  getQuickAddPoints,
   hitTestQuickAdd,
   offersQuickAdd,
 } from '../../components/canvas/HitTesting';
@@ -513,5 +520,40 @@ describe('hover arrows beside a shape (add the next one)', () => {
     expect(offersQuickAdd(makeRectangle({ type: 'image' } as never), 1)).toBe(false);
     expect(hitTestQuickAdd({ x: 325, y: 150 }, makeRectangle({ isLocked: true }), 1)).toBeNull();
   });
-});
 
+  it('step aside for a connector, its label and a shape next door', () => {
+    const rect = makeRectangle();
+    const spot = (others: MavisElement[], side: string) =>
+      getQuickAddPoints(rect, 1, [rect, ...others]).find((s) => s.position === side);
+    // One leaving the right side's middle: past it, along the side
+    const across = makeLinearElement({
+      id: 'out',
+      x: 304,
+      y: 150,
+      points: [
+        [0, 0],
+        [80, 0],
+      ],
+    });
+    const right = spot([across], 'right')!;
+    expect(right.x).toBe(325);
+    expect(Math.abs(right.y - 150)).toBeGreaterThan(20);
+    expect(spot([across], 'left')).toMatchObject({ x: 75, y: 150 });
+    // (Pressing the line there is pressing the line)
+    const spots = getQuickAddPoints(rect, 1, [rect, across]);
+    expect(hitTestQuickAdd({ x: 330, y: 150 }, rect, 1, spots)).toBeNull();
+    // Its words are below the line: to the other side of it
+    const words = {
+      ...makeRectangle({ id: 'w', x: 310, y: 158, width: 60, height: 24 }),
+      type: 'text',
+      containerId: 'out',
+    } as unknown as MavisElement;
+    expect(spot([across, words], 'right')!.y).toBeLessThan(150);
+    // No room at all: none on that side
+    const nextDoor = makeRectangle({ id: 'n', x: 316, y: 60, width: 100, height: 200 });
+    expect(spot([nextDoor], 'right')).toBeUndefined();
+    // What it's drawn on is no neighbour
+    const under = makeRectangle({ id: 'u', x: 0, y: 0, width: 600, height: 500 });
+    expect(spot([under], 'right')).toMatchObject({ x: 325, y: 150 });
+  });
+});

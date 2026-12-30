@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { addNextArrow } from './helpers/canvas';
 import { keepStylePanelOpen } from './helpers/stylePanel';
 
 type El = {
@@ -722,11 +723,14 @@ test.describe('Connectors', () => {
     expect(arrow.x + end[0]).toBeCloseTo(second.x, 0);
     await expect(page.getByTestId('shape-offer')).toHaveCount(0);
 
-    // With Ctrl held, the same drag stays where it's let go
+    // With Ctrl held, the same drag stays where it's let go (from the arrow
+    // that side has now, beside the connector)
     await page.keyboard.press('Escape');
     await page.mouse.move(b.x + 160, b.y + 130);
-    await page.mouse.move(b.x + 245, b.y + 130, { steps: 6 });
-    await page.mouse.move(b.x + 258, b.y + 130, { steps: 4 });
+    const [ax, ay] = await addNextArrow(page, 'right');
+    expect(Math.abs(ay - (b.y + 130))).toBeGreaterThan(20);
+    await page.mouse.move(b.x + 215, ay, { steps: 6 });
+    await page.mouse.move(ax, ay, { steps: 4 });
     await page.mouse.down();
     await page.keyboard.down('Control');
     await page.mouse.move(b.x + 400, b.y + 100, { steps: 8 });
@@ -876,29 +880,26 @@ test.describe('Connectors', () => {
     expect(await state()).toMatchObject({ routing: 'straight', auto: false, through: true });
   });
 
-  test('a request dragged out of one box’s dot and its reply out of the other’s run side by side', async ({
+  test('a request dragged out of one box and its reply out of the other run side by side', async ({
     page,
   }) => {
     await page.keyboard.press('r');
-    await drag(page, [100, 100], [220, 160]); // A: right dot at (234, 130)
+    await drag(page, [100, 100], [220, 160]); // A
     await page.keyboard.press('r');
-    await drag(page, [500, 100], [620, 160]); // B: left dot at (486, 130)
+    await drag(page, [500, 100], [620, 160]); // B
     await page.keyboard.press('Escape');
     const b = await canvasBox(page);
-    const fromDot = async (
-      hover: [number, number],
-      dot: [number, number],
-      to: [number, number],
-    ) => {
+    const fromSide = async (hover: [number, number], side: string, to: [number, number]) => {
       await page.mouse.move(b.x + hover[0], b.y + hover[1]);
-      await page.mouse.move(b.x + dot[0], b.y + dot[1], { steps: 4 });
+      const [x, y] = await addNextArrow(page, side);
+      await page.mouse.move(x, y, { steps: 4 });
       await page.mouse.down();
       await page.mouse.move(b.x + to[0], b.y + to[1], { steps: 10 });
       await page.mouse.up();
       await page.keyboard.press('Escape');
     };
-    await fromDot([200, 130], [234, 130], [560, 130]); // request, onto B
-    await fromDot([520, 130], [486, 130], [160, 130]); // reply, onto A
+    await fromSide([200, 130], 'right', [560, 130]); // request, onto B
+    await fromSide([520, 130], 'left', [160, 130]); // reply, onto A
     const arrows = (await elements(page)).filter((e) => e.type === 'arrow');
     expect(arrows).toHaveLength(2);
     const [request, reply] = arrows;

@@ -47,7 +47,6 @@ import {
   ROTATION_HANDLE_RADIUS_PX,
   SELECTION_PADDING_PX,
   getAnchorDots,
-  getQuickAddPoints,
   isBindable,
   ANCHOR_DOT_OFFSET_PX,
   computeElbowPoints,
@@ -57,6 +56,7 @@ import {
   shownResizeHandles,
   rotationHandleCenter,
   selectionFrame,
+  type AnchorSpot,
 } from './HitTesting';
 import type { SnapGuide } from './gestures/snapping';
 import { baselineInLine, cssFont } from '../../utils/fonts';
@@ -198,6 +198,7 @@ export interface RenderState {
   anchorNear?: Point | null;
   /** The shape showing add-next arrows beyond its dots, and the one under the pointer. */
   quickAddTarget?: MavisElement | null;
+  quickAddSpots?: readonly AnchorSpot[];
   hoveredQuickAdd?: AnchorPosition | null;
   rebindingPreview?: { element: LinearElement; endpoint: 'start' | 'end' } | null;
   snapTarget?: SnapTarget | null;
@@ -508,6 +509,7 @@ export class CanvasRenderer {
         state.hoveredAnchor,
         state.anchorNear,
         state.quickAddTarget,
+        state.quickAddSpots,
         state.hoveredQuickAdd,
         state.snapTarget,
         state.selectionLook?.outline,
@@ -995,7 +997,7 @@ export class CanvasRenderer {
       );
     }
     if (state.quickAddTarget && !state.quickAddTarget.isDeleted) {
-      this.renderQuickAdd(ctx, state.quickAddTarget, state.hoveredQuickAdd ?? null);
+      this.renderQuickAdd(ctx, state.quickAddSpots ?? [], state.hoveredQuickAdd ?? null);
     }
 
     // Endpoint handles for selected linear elements (Phase 4)
@@ -2656,7 +2658,7 @@ export class CanvasRenderer {
    */
   private renderQuickAdd(
     ctx: CanvasRenderingContext2D,
-    element: MavisElement,
+    spots: readonly AnchorSpot[],
     hovered: AnchorPosition | null,
   ): void {
     const zoom = this.viewport.getViewport().zoom;
@@ -2666,7 +2668,7 @@ export class CanvasRenderer {
       bottom: [0, 1],
       left: [-1, 0],
     };
-    for (const p of getQuickAddPoints(element, zoom)) {
+    for (const p of spots) {
       const isHovered = hovered === p.position;
       // Big and solid enough to read as something to grab (Miro), larger under the pointer
       const size = (isHovered ? 11 : 9) / zoom;

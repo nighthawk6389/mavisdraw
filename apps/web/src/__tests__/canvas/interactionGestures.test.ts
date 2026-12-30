@@ -1046,3 +1046,40 @@ describe('connection dots fix the side', () => {
     expect(h.callbacks.bindArrow).toHaveBeenCalledWith(expect.any(String), 'end', 'b', 0);
   });
 });
+
+describe('pressing the end of a selected connector', () => {
+  const joined = () => ({
+    ...arrow('c', [200, 130], [240, 130]),
+    startBinding: { elementId: 'a', focus: 0, gap: 0 },
+    endBinding: { elementId: 'b', focus: 0, gap: 0 },
+  });
+  const boxes = [rect('a', 100, 100, 100, 60), rect('b', 240, 100, 100, 60)];
+  const press = (h: ReturnType<typeof harness>, x: number, y: number) => {
+    h.mgr.onPointerDown(x, y, { button: 0, shiftKey: false });
+    h.mgr.onPointerUp(x, y);
+  };
+
+  it('a click leaves it joined, and adds nothing to undo', () => {
+    const h = harness([...boxes, joined()], { selected: ['c'] });
+    press(h, 239, 130);
+    expect(h.callbacks.unbindArrow).not.toHaveBeenCalled();
+    expect(h.callbacks.pushHistory).not.toHaveBeenCalled();
+  });
+
+  it('a double-click writes its label: a short one is all ends', () => {
+    const h = harness([...boxes, joined()], { selected: ['c'] });
+    press(h, 239, 130);
+    press(h, 239, 130);
+    expect(h.callbacks.startTextEditing).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'c' }),
+      false,
+    );
+    expect(h.callbacks.unbindArrow).not.toHaveBeenCalled();
+  });
+
+  it('a drag takes it off', () => {
+    const h = harness([...boxes, joined()], { selected: ['c'] });
+    h.drag([239, 130], [300, 400]);
+    expect(h.callbacks.unbindArrow).toHaveBeenCalledWith('c', 'end');
+  });
+});

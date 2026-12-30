@@ -26,6 +26,8 @@ export interface MavisDrawTestHooks {
   isRenderLoopAwake: () => boolean;
   /** The shape whose add-next arrows or connection dots show, and where it is (null: none). */
   getConnectionDots: () => { id: string; x: number; y: number } | null;
+  /** Where the add-next arrows of the shape under the pointer are (canvas coordinates). */
+  getQuickAddSpots: () => { position: string; x: number; y: number }[];
   /** What a connector's end would attach to, and the spot (null: as a whole). */
   getSnapTarget: () => { id: string; pin: { x: number; y: number } | null } | null;
   /** Who else is here, and what each is typing into (null: nothing). */

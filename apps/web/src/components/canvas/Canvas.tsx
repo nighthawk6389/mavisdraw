@@ -368,6 +368,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     hoveredAnchor: interactionMgr?.getHoveredAnchor() ?? null,
     anchorNear: interactionMgr?.getAnchorNear() ?? null,
     quickAddTarget: interactionMgr?.getQuickAddTarget() ?? null,
+    quickAddSpots: interactionMgr?.getQuickAddSpots(),
     hoveredQuickAdd: interactionMgr?.getHoveredQuickAdd() ?? null,
     snapTarget: interactionMgr?.getSnapTarget() ?? null,
     selectionLook: interactionMgr?.getSelectionLook(),
@@ -988,6 +989,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const target = mgr?.getQuickAddTarget() ?? mgr?.getAnchorTarget();
         return target ? { id: target.id, x: target.x, y: target.y } : null;
       },
+      getQuickAddSpots: () => [...(interactionRef.current?.getQuickAddSpots() ?? [])],
       getSnapTarget: () => {
         const target = interactionRef.current?.getSnapTarget();
         return target ? { id: target.element.id, pin: target.pin } : null;
@@ -1032,6 +1034,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.hoveredAnchor = mgr?.getHoveredAnchor() ?? null;
         state.anchorNear = mgr?.getAnchorNear() ?? null;
         state.quickAddTarget = mgr?.getQuickAddTarget() ?? null;
+        state.quickAddSpots = mgr?.getQuickAddSpots();
         state.hoveredQuickAdd = mgr?.getHoveredQuickAdd() ?? null;
         state.snapTarget = mgr?.getSnapTarget() ?? null;
         state.selectionLook = mgr?.getSelectionLook();

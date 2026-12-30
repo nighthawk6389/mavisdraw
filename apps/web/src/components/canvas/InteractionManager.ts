@@ -50,6 +50,7 @@ import {
   hitTestEraser,
   hitTestLasso,
   hitTestAnchorPoint,
+  getQuickAddPoints,
   hitTestQuickAdd,
   offersQuickAdd,
   isBindable,
@@ -70,6 +71,7 @@ import {
   frameContainsPoint,
   unionVisualBounds,
   type AnchorPosition,
+  type AnchorSpot,
   type ResizeHandle,
   type SelectionFrame,
 } from './HitTesting';
@@ -140,6 +142,8 @@ export type InteractionMode =
   | 'polyline';
 
 /** Keyboard modifiers held during a pointer gesture. */
+const NO_SPOTS: readonly AnchorSpot[] = [];
+
 export interface PointerModifiers {
   shiftKey: boolean;
   altKey?: boolean;
@@ -469,6 +473,13 @@ export class InteractionManager {
   /** The add-next arrow under the pointer, and the one pressed (a click on it adds a shape). */
   private hoveredQuickAdd: AnchorPosition | null = null;
   private quickAddPressed: AnchorPosition | null = null;
+  /** Worked out once for a view of the diagram as it is (asked for every frame). */
+  private quickAddSpots: {
+    target: MavisElement;
+    zoom: number;
+    elements: MavisElement[];
+    spots: AnchorSpot[];
+  } | null = null;
   /** The frame under what's being dragged, and the one it was in when the drag began. */
   private frameTarget: MavisElement | null = null;
   private frameLeft: MavisElement | null = null;
@@ -659,6 +670,21 @@ export class InteractionManager {
     if (target && selected.has(target.id) && isTable(target)) return null;
     const zoom = this.callbacks.getViewport().getViewport().zoom;
     return target && offersQuickAdd(target, zoom) ? target : null;
+  }
+
+  /** Where its add-next arrows are, off the connectors and shapes round it. */
+  getQuickAddSpots(): readonly AnchorSpot[] {
+    const target = this.getQuickAddTarget();
+    if (!target) return NO_SPOTS;
+    const { zoom } = this.callbacks.getViewport().getViewport();
+    const elements = this.callbacks.getElements();
+    const last = this.quickAddSpots;
+    if (last?.target !== target || last.zoom !== zoom || last.elements !== elements) {
+      const spots = getQuickAddPoints(target, zoom, elements);
+      this.quickAddSpots = { target, zoom, elements, spots };
+      return spots;
+    }
+    return last.spots;
   }
 
   getHoveredQuickAdd(): AnchorPosition | null {
@@ -915,12 +941,16 @@ export class InteractionManager {
           // Phase 4: Endpoint handle hit
           const endpointHit = hitTestEndpointHandle(canvasPoint, linear, handleRadius);
           if (endpointHit) {
+            // (A short connector is all ends: a double-click is for its label)
+            if (this.clickedAgain(linear.id, screenX, screenY)) {
+              this.handleDoubleClick(linear, canvasPoint);
+              return;
+            }
             this.mode = 'rebinding-endpoint';
             this.rebindingEnd = endpointHit;
             this.rebindingArrowId = linear.id;
             this.rebindingOriginal = linear;
             this.startCanvasPoint = canvasPoint;
-            this.callbacks.pushHistory();
             return;
           }
 
@@ -967,16 +997,7 @@ export class InteractionManager {
           if (linear.routingMode !== 'elbow') {
             const midpointHit = hitTestMidpointHandle(canvasPoint, linear, handleRadius);
             if (midpointHit >= 0) {
-              const now = Date.now();
-              const isDoubleClick =
-                now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-                this.lastClickId === linear.id &&
-                Math.hypot(screenX - this.lastClickPoint.x, screenY - this.lastClickPoint.y) <=
-                  InteractionManager.DOUBLE_CLICK_SLOP_PX;
-              this.lastClickTime = now;
-              this.lastClickId = linear.id;
-              this.lastClickPoint = { x: screenX, y: screenY };
-              if (isDoubleClick) {
+              if (this.clickedAgain(linear.id, screenX, screenY)) {
                 this.handleDoubleClick(linear, canvasPoint);
                 return;
               }
@@ -996,20 +1017,11 @@ export class InteractionManager {
             const segmentHit = hitTestElbowSegment(canvasPoint, linear, elementsMap);
             if (segmentHit) {
               // A double-click on it edits its label, as on a straight connector
-              const now = Date.now();
-              if (
-                now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-                this.lastClickId === linear.id &&
-                Math.hypot(screenX - this.lastClickPoint.x, screenY - this.lastClickPoint.y) <=
-                  InteractionManager.DOUBLE_CLICK_SLOP_PX
-              ) {
+              if (this.clickedAgain(linear.id, screenX, screenY)) {
                 this.resetClickTracking();
                 this.editLabelOf(linear, elements);
                 return;
               }
-              this.lastClickTime = now;
-              this.lastClickId = linear.id;
-              this.lastClickPoint = { x: screenX, y: screenY };
               this.startElbowSegmentDrag(linear, segmentHit, elementsMap, canvasPoint);
               return;
             }
@@ -1021,7 +1033,12 @@ export class InteractionManager {
       // a drag draws a connector out of that side (as from its dot)
       const offering = tool === 'select' ? this.getQuickAddTarget() : null;
       const quickHit = offering
-        ? hitTestQuickAdd(canvasPoint, offering, this.callbacks.getViewport().getViewport().zoom)
+        ? hitTestQuickAdd(
+            canvasPoint,
+            offering,
+            this.callbacks.getViewport().getViewport().zoom,
+            this.getQuickAddSpots(),
+          )
         : null;
       const quickAnchor =
         offering && quickHit
@@ -1107,17 +1124,8 @@ export class InteractionManager {
       if (hitElement) {
         this.lastWaypointClick = null;
         // Check for double-click
-        const now = Date.now();
-        // A Ctrl/Cmd+click picks inside a group: never half of a double-click
-        const isDoubleClick =
-          !deep &&
-          now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-          this.lastClickId === hitElement.id &&
-          Math.hypot(screenX - this.lastClickPoint.x, screenY - this.lastClickPoint.y) <=
-            InteractionManager.DOUBLE_CLICK_SLOP_PX;
-        this.lastClickTime = now;
-        this.lastClickId = hitElement.id;
-        this.lastClickPoint = { x: screenX, y: screenY };
+        // (A Ctrl/Cmd+click picks inside a group: never half of a double-click)
+        const isDoubleClick = this.clickedAgain(hitElement.id, screenX, screenY) && !deep;
 
         if (!deep && this.pressTable(hitElement, canvasPoint, zoom, isDoubleClick)) return;
         if (isDoubleClick) {
@@ -1164,16 +1172,7 @@ export class InteractionManager {
 
       this.lastWaypointClick = null;
       // Check for double-click on empty area
-      const now = Date.now();
-      const emptyDoubleClick =
-        now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-        this.lastClickId === null &&
-        Math.hypot(screenX - this.lastClickPoint.x, screenY - this.lastClickPoint.y) <=
-          InteractionManager.DOUBLE_CLICK_SLOP_PX;
-      this.lastClickTime = now;
-      this.lastClickId = null;
-      this.lastClickPoint = { x: screenX, y: screenY };
-      if (emptyDoubleClick) {
+      if (this.clickedAgain(null, screenX, screenY)) {
         if (this.enteredGroupIds.size > 0) {
           // Leave the groups entered with a double-click
           this.enteredGroupIds.clear();
@@ -1263,7 +1262,12 @@ export class InteractionManager {
         // Over one of a shape's add-next arrows: it keeps showing them
         const offering = tool === 'select' ? this.getQuickAddTarget() : null;
         this.hoveredQuickAdd = offering
-          ? hitTestQuickAdd(canvasPoint, offering, this.callbacks.getViewport().getViewport().zoom)
+          ? hitTestQuickAdd(
+              canvasPoint,
+              offering,
+              this.callbacks.getViewport().getViewport().zoom,
+              this.getQuickAddSpots(),
+            )
           : null;
         if (this.hoveredQuickAdd) {
           this.hoveredAnchor = null;
@@ -1503,6 +1507,13 @@ export class InteractionManager {
       }
 
       case 'rebinding-endpoint': {
+        if (!this.dragActive) {
+          // A click on an end leaves it where it is
+          const from = this.startScreenPoint;
+          if (!exceedsDragThreshold(from, { x: screenX, y: screenY }, this.pointerType)) break;
+          this.dragActive = true;
+          this.callbacks.pushHistory();
+        }
         const elements = this.callbacks.getElements();
         const arrow = elements.find((e) => e.id === this.rebindingArrowId) as LinearElement | undefined;
         if (!arrow) break;
@@ -1850,7 +1861,7 @@ export class InteractionManager {
         const elements = this.callbacks.getElements();
         const arrow = elements.find((e) => e.id === this.rebindingArrowId) as LinearElement | undefined;
         const original = this.rebindingOriginal;
-        if (arrow && original && this.rebindingEnd) {
+        if (this.dragActive && arrow && original && this.rebindingEnd) {
           const target = this.draftEnd;
           // Off the shape it was on (which forgets it), onto the new one
           this.callbacks.updateElementSilent(arrow.id, {
@@ -1924,15 +1935,7 @@ export class InteractionManager {
       this.resetClickTracking();
       return;
     }
-    const now = Date.now();
-    const isDoubleClick =
-      now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-      this.lastClickId === hit.id &&
-      Math.hypot(screenX - this.lastClickPoint.x, screenY - this.lastClickPoint.y) <=
-        InteractionManager.DOUBLE_CLICK_SLOP_PX;
-    this.lastClickTime = now;
-    this.lastClickId = hit.id;
-    this.lastClickPoint = { x: screenX, y: screenY };
+    const isDoubleClick = this.clickedAgain(hit.id, screenX, screenY);
     if (isDoubleClick && hit.type === 'portal') {
       this.callbacks.onPortalDrillDown?.(hit);
       return;
@@ -2647,6 +2650,20 @@ export class InteractionManager {
     }
   }
 
+  /** A press on an element (null: on nothing) soon after another there: a double-click. */
+  private clickedAgain(id: string | null, x: number, y: number): boolean {
+    const now = Date.now();
+    const again =
+      now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
+      this.lastClickId === id &&
+      Math.hypot(x - this.lastClickPoint.x, y - this.lastClickPoint.y) <=
+        InteractionManager.DOUBLE_CLICK_SLOP_PX;
+    this.lastClickTime = now;
+    this.lastClickId = id;
+    this.lastClickPoint = { x, y };
+    return again;
+  }
+
   // ─── Connectors pressed on their own ─────────────────────────
 
   /**
@@ -2678,21 +2695,10 @@ export class InteractionManager {
     ) {
       return false;
     }
-    if (click) {
-      const now = Date.now();
-      const isDoubleClick =
-        now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
-        this.lastClickId === linear.id &&
-        Math.hypot(click.x - this.lastClickPoint.x, click.y - this.lastClickPoint.y) <=
-          InteractionManager.DOUBLE_CLICK_SLOP_PX;
-      if (isDoubleClick) {
-        this.resetClickTracking();
-        this.editLabelOf(linear, elements);
-        return true;
-      }
-      this.lastClickTime = now;
-      this.lastClickId = linear.id;
-      this.lastClickPoint = { ...click };
+    if (click && this.clickedAgain(linear.id, click.x, click.y)) {
+      this.resetClickTracking();
+      this.editLabelOf(linear, elements);
+      return true;
     }
     this.mode = 'sliding-label';
     this.slidingLabelArrowId = linear.id;

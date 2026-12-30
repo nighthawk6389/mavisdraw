@@ -1576,7 +1576,10 @@ const QUICK_ADD_TYPES = new Set([
   'triangle',
   'cylinder',
   'queue',
+  'portal',
 ]);
+/** How far along its side one of them steps, off what's there already (screen px). */
+const QUICK_ADD_STEP_PX = 26;
 
 /**
  * Whether a hovered shape shows add-next arrows beside it, to click or drag a
@@ -1593,20 +1596,86 @@ export function offersQuickAdd(element: MavisElement, zoom: number): boolean {
   );
 }
 
-/** Where a shape's add-next arrows are (canvas coordinates), one beside each side. */
-export function getQuickAddPoints(element: MavisElement, zoom: number): AnchorSpot[] {
-  return getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom);
+const isNear = (p: Point, b: Bounds, room: number): boolean =>
+  p.x > b.x - room && p.x < b.x + b.width + room && p.y > b.y - room && p.y < b.y + b.height + room;
+
+const containerOf = (e: MavisElement): string | null =>
+  e.type === 'text' ? ((e as { containerId?: string | null }).containerId ?? null) : null;
+
+/**
+ * Where a shape's add-next arrows are (canvas coordinates), one beside each
+ * side. With `elements`, the others on its diagram: one steps along its side
+ * off a connector or label that's there (those are to be clicked), and there
+ * is none where another shape is.
+ */
+export function getQuickAddPoints(
+  element: MavisElement,
+  zoom: number,
+  elements: readonly MavisElement[] = [],
+): AnchorSpot[] {
+  const spots = getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom);
+  const reach = (QUICK_ADD_OFFSET_PX + QUICK_ADD_HIT_PX) / zoom;
+  const own = getVisualBounds(element);
+  const round = {
+    x: own.x - reach,
+    y: own.y - reach,
+    width: own.width + 2 * reach,
+    height: own.height + 2 * reach,
+  };
+  const near = elements.filter(
+    (e) => e.id !== element.id && !e.isDeleted && boundsOverlap(getVisualBounds(e), round),
+  );
+  if (near.length === 0) return spots;
+  const map = new Map(elements.map((e) => [e.id, e]));
+  const isLine = (e?: MavisElement) => e?.type === 'arrow' || e?.type === 'line';
+  const middle = { x: element.x + element.width / 2, y: element.y + element.height / 2 };
+  const taken = near.filter(
+    (e) =>
+      e.type !== 'freedraw' &&
+      e.type !== 'frame' &&
+      !containerOf(e) &&
+      // (What it's drawn on isn't in the way)
+      (isLine(e) || !containsPoint(middle, e)),
+  );
+  const labels = near.filter((e) => {
+    const holder = containerOf(e);
+    return !!holder && isLine(map.get(holder));
+  });
+  const room = QUICK_ADD_HIT_PX / zoom;
+  const free = (p: Point) =>
+    !taken.some((e) =>
+      isLine(e)
+        ? hitTestPolyline(p, e, map, room - HIT_TOLERANCE)
+        : isNear(p, getVisualBounds(e), room / 2),
+    ) &&
+    !labels.some((e) => isNear(p, e, room));
+  return spots.flatMap((spot) => {
+    const out = wayOut(element, spot.position);
+    const side = out.x === 0 ? element.width : element.height;
+    for (const steps of [0, 1, -1, 2, -2]) {
+      const along = (steps * QUICK_ADD_STEP_PX) / zoom;
+      if (Math.abs(along) > side / 2 + room) continue;
+      const at = {
+        ...spot,
+        x: spot.x + Math.abs(out.y) * along,
+        y: spot.y + Math.abs(out.x) * along,
+      };
+      if (free(at)) return [at];
+    }
+    return [];
+  });
 }
 
-/** Which of a shape's add-next arrows is under the point, if it shows them. */
+/** Which of a shape's add-next arrows (`spots`) is under the point, if it shows them. */
 export function hitTestQuickAdd(
   canvasPoint: Point,
   element: MavisElement,
   zoom: number,
+  spots: readonly AnchorSpot[] = getQuickAddPoints(element, zoom),
 ): AnchorPosition | null {
   if (!offersQuickAdd(element, zoom)) return null;
   const reach = QUICK_ADD_HIT_PX / zoom;
-  for (const p of getQuickAddPoints(element, zoom)) {
+  for (const p of spots) {
     if (Math.hypot(canvasPoint.x - p.x, canvasPoint.y - p.y) <= reach) return p.position;
   }
   return null;

@@ -1,4 +1,10 @@
-import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import type {
+  LinearElement,
+  MavisElement,
+  Point,
+  PortalElement,
+  TextElement,
+} from '@mavisdraw/types';
 import {
   useElementsStore,
   type AlignmentType,
@@ -47,6 +53,7 @@ import {
 import { copiedCells, readCells } from './cellClipboard';
 import { pastedText } from './pastedText';
 import { deleteWithContents } from './frames';
+import { giveLevel } from './levels';
 import { settle } from './settle';
 
 export { deleteWithContents, frameSelection } from './frames';
@@ -307,7 +314,9 @@ export function addConnectedShape(
   const given = sourceId ? useElementsStore.getState().elements.get(sourceId) : undefined;
   const [source] = sourceId ? (given && !given.isDeleted ? [given] : []) : selectedElements();
   if (!sourceId && selectedIds().length !== 1) return false;
-  if (!source || source.isLocked || !FLOW_SHAPES.has(source.type)) return false;
+  if (!source || source.isLocked) return false;
+  // (From a nested system: another one, with a diagram of its own)
+  if (!FLOW_SHAPES.has(source.type) && source.type !== 'portal') return false;
   // From a sticky note: another note, on its own
   if (isNote(source)) return addNoteBeside(source.id, direction) !== null;
   const store = useElementsStore.getState();
@@ -351,6 +360,7 @@ export function addConnectedShape(
     opacity: source.opacity,
     ...('roundness' in source ? { roundness: (source as { roundness?: number }).roundness } : {}),
     ...('stencil' in source ? { stencil: (source as { stencil?: string }).stencil } : {}),
+    ...(source.type === 'portal' ? { portalStyle: (source as PortalElement).portalStyle } : {}),
   });
   const from = { x: source.x + width / 2, y: source.y + height / 2 };
   const to = { x: at.x + width / 2, y: at.y + height / 2 };
@@ -363,6 +373,7 @@ export function addConnectedShape(
   store.beginHistoryBatch();
   try {
     store.addElement(shape);
+    if (shape.type === 'portal') giveLevel(shape as PortalElement);
     store.addElement(arrow);
     // Bound, its ends go onto the outlines facing each other
     store.bindArrow(arrow.id, 'start', source.id, 4);
