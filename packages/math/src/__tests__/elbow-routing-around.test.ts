@@ -189,6 +189,52 @@ describe('elbow connectors go around other shapes in the way', () => {
   });
 });
 
+describe('elbow connectors take the plain way when it passes others by', () => {
+  const box = (x: number, y: number, width: number, height: number): ElbowBox => ({
+    x,
+    y,
+    width,
+    height,
+  });
+
+  it('turns halfway between rows with little tags on them, rather than round each', () => {
+    // 40 between the rows, a tag of 10 on each: 10 left on either side
+    const [above, below] = [box(0, 0, 50, 30), box(140, 70, 50, 30)];
+    const tags = [box(20, 30, 10, 10), box(90, 60, 10, 10), box(160, 60, 10, 10)];
+    const others = [box(70, 70, 50, 30), box(70, 0, 50, 30), ...tags];
+    const route = routeElbow([165, 70], [25, 30], below, above, others);
+    expect(route).toEqual([
+      [165, 70],
+      [165, 50],
+      [25, 50],
+      [25, 30],
+    ]);
+  });
+
+  it('goes straight to what it is level with, close by another', () => {
+    const [a, b] = [box(0, 0, 100, 60), box(300, 0, 100, 60)];
+    const near = box(150, 38, 60, 60);
+    expect(routeElbow([100, 30], [300, 30], a, b, [near])).toEqual([
+      [100, 30],
+      [300, 30],
+    ]);
+    // …but not on it
+    const across = routeElbow([100, 30], [300, 30], a, b, [box(150, 33, 60, 60)]);
+    expect(across.length).toBeGreaterThan(2);
+  });
+
+  it('goes between two shapes rather than a long way round them both', () => {
+    const [a, b] = [box(0, 0, 100, 60), box(600, 300, 100, 60)];
+    // A gap of 34 between them: less than a full margin on both sides
+    const walls = [box(300, -400, 60, 560), box(300, 194, 60, 700)];
+    const route = routeElbow([100, 30], [600, 330], a, b, walls);
+    expect(walls.some((w) => goesThrough(route, w))).toBe(false);
+    const ys = route.map(([, y]) => y);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(30);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(330);
+  });
+});
+
 describe('where an elbow connector’s label sits by default', () => {
   // Hub at the left, three targets stacked on the right: right, down, right
   const route: [number, number][] = [

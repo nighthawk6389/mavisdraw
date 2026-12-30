@@ -199,6 +199,8 @@ export function sideMidpoint(box: ElbowBox, side: ConnectionSide, gap = 0): [num
 const MARGIN = 20;
 /** …or this, where the shapes are too close together for that. */
 const CLOSE = 9;
+/** …and this rather than go a long way round: an arrowhead still fits. */
+const NEARER = 14;
 const ALIGN_THRESHOLD = 5;
 
 /**
@@ -378,7 +380,9 @@ export function routeElbow(
     if (room && !isVertical(side) && side === sideOf(end, endBox)) {
       const [from, to] = [start, end].map(([x, y]): [number, number] => [x + by, y]);
       const route = routeElbow(from, to, boxes[0], boxes[1], obstacles, lane);
-      return [start, ...route.slice(1, -1), end];
+      // (Unless something further out has it go round that)
+      const out = Math.max(...route.map(([x]) => Math.abs(x - from[0])));
+      if (out <= Math.abs(to[0] - from[0]) + MARGIN + 1) return [start, ...route.slice(1, -1), end];
     }
   }
   if (lane && startBox && endBox) return laneRoute(start, end, startBox, endBox, obstacles, lane);
@@ -400,10 +404,70 @@ export function routeElbow(
   };
   const route =
     around(usual, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
-  if (!runsThrough(route, joined, obstacles)) return route;
-  // The shapes leave no way that wide: closer to them, rather than through one
+  const blocked = runsThrough(route, joined, obstacles);
+  /** (One that an end is on, or all but, is nothing to keep away from.) */
+  const isClear = (way: [number, number][], by: number) => {
+    const near = obstacles.map((b) => padded(b, by));
+    const others = near.filter((b) => !holds(b, start) && !holds(b, end));
+    return !runsThrough(way, joined, others);
+  };
+  // Straight there's best, a shape near it or not
+  if (route.length > 2 && isLevel(start, end, startDir, endDir)) {
+    if (isClear([start, end], PASSING)) return [start, end];
+  }
+  // So is turning once halfway between two shapes: better near another than round it
+  if (route.length > 4 && room !== null) {
+    const halfway = halfwayAcross(start, end, startDir!);
+    if (isClear(halfway, CLOSE)) return halfway;
+  }
+  if (!blocked && routeCost(route) <= routeCost([start, end]) + DETOUR) return route;
+  // The shapes leave no way that wide: closer to them, rather than all the
+  // way round the lot, or through one
+  if (!blocked) {
+    // (Between two shapes it turns halfway, with room for an arrowhead however near others are)
+    const margin = room === null ? NEARER : CLOSE;
+    const nearer = usual > margin ? around(margin, MAX_OBSTACLES) : null;
+    const shorter = nearer && routeCost(nearer) + DETOUR < routeCost(route);
+    return shorter && !runsThrough(nearer, joined, obstacles) ? nearer : route;
+  }
   const close = around(Math.min(CLOSE, usual), MAX_OBSTACLES * 2);
   return close && !runsThrough(close, joined, obstacles) ? close : route;
+}
+
+/** Whether a line straight from one end to the other leaves and arrives the way it should. */
+function isLevel(
+  start: [number, number],
+  end: [number, number],
+  leaves: ConnectionSide | null,
+  arrives: ConnectionSide | null,
+): boolean {
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  if (Math.min(Math.abs(dx), Math.abs(dy)) > 0.5) return false;
+  const along = ([x, y]: [number, number]) => x * dx + y * dy;
+  return (!leaves || along(OUTWARD[leaves]) > 0) && (!arrives || along(OUTWARD[arrives]) < 0);
+}
+
+const holds = (b: ElbowBox, [x, y]: [number, number]) =>
+  x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height;
+
+/** A shape and `by` round it: too near, a line looks as if it's on it. */
+const padded = ({ x, y, width, height }: ElbowBox, by: number): ElbowBox => ({
+  x: x - by,
+  y: y - by,
+  width: width + 2 * by,
+  height: height + 2 * by,
+});
+
+/** What keeping a full margin from other shapes is worth going out of the way. */
+const DETOUR = 80;
+
+/** How long a route is, by what's across and down, and its bends beyond the first two. */
+function routeCost(route: readonly [number, number][]): number {
+  let length = Math.max(0, route.length - 4) * BEND_COST;
+  for (let i = 1; i < route.length; i++) {
+    length += Math.abs(route[i][0] - route[i - 1][0]) + Math.abs(route[i][1] - route[i - 1][1]);
+  }
+  return length;
 }
 
 /** Past another shape as a layout leaves room for: nearer than a route finds for itself. */
@@ -616,7 +680,7 @@ function obstaclesInTheWay(
   const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
   const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
-  const holds = (b: ElbowBox, x: number, y: number) =>
+  const byEnd = (b: ElbowBox, x: number, y: number) =>
     x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
@@ -625,7 +689,7 @@ function obstaclesInTheWay(
     if (b.width <= 0 || b.height <= 0) continue;
     if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0) continue;
     if (joined.some((j) => j === b || overlaps(j, b))) continue;
-    if (holds(b, from[0], from[1]) || holds(b, to[0], to[1])) continue;
+    if (byEnd(b, from[0], from[1]) || byEnd(b, to[0], to[1])) continue;
     const d =
       Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) +
       Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
@@ -874,6 +938,17 @@ function isVertical(dir: ConnectionSide): boolean {
   return dir === 'top' || dir === 'bottom';
 }
 
+/** Out, across halfway between the two ends, and in. */
+function halfwayAcross(
+  start: [number, number],
+  end: [number, number],
+  leaves: ConnectionSide,
+): [number, number][] {
+  const turn = ([x, y]: [number, number]): [number, number] =>
+    isVertical(leaves) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
+  return [start, turn(start), turn(end), end];
+}
+
 function routeBothDirections(
   start: [number, number],
   end: [number, number],
@@ -883,11 +958,7 @@ function routeBothDirections(
   // Facing each other with less room than two margins: it turns halfway
   // across (going out as far as usual, it would come back on itself)
   const room = roomBetween(start, startDir, end, endDir);
-  if (room !== null && room < 2 * MARGIN) {
-    const turn = ([x, y]: [number, number]): [number, number] =>
-      isVertical(startDir) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
-    return [start, turn(start), turn(end), end];
-  }
+  if (room !== null && room < 2 * MARGIN) return halfwayAcross(start, end, startDir);
   const depart = departPoint(start, startDir);
   const approach = departPoint(end, endDir);
 
