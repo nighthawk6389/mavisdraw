@@ -139,6 +139,11 @@ describe('renderSvgMarkup', () => {
     // Slid along it: a quarter of the way from 120 to 200
     const slid = { ...onArrow, labelPosition: 0.25 } as MavisElement;
     expect(renderSvgMarkup([slid, arrowLabel])).toContain('<tspan x="140"');
+    // Put off it: as far as it was dragged, and the line is whole
+    const off = { ...onArrow, labelOffset: [10, -40] } as MavisElement;
+    const beside = renderSvgMarkup([off, arrowLabel], { theme: 'dark' });
+    expect(beside).toContain('<tspan x="170"');
+    expect(beside).not.toMatch(/<rect [^>]*rx="4" fill="#0d1117"/);
     // A long one wraps, as in the editor
     const long = { ...arrowLabel, text: 'publishes order events to the fulfilment service' };
     expect(renderSvgMarkup([onArrow, long]).match(/<tspan /g)!.length).toBeGreaterThan(1);

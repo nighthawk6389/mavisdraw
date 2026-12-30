@@ -79,6 +79,7 @@ export interface BaseElement {
 
   // Organization
   layerId: string;
+  /** The groups it's in, the outermost first. */
   groupIds: string[];
   isLocked: boolean;
   isDeleted: boolean;
@@ -285,6 +286,11 @@ export interface LinearElement extends BaseElement {
    * (0 the start, 1 the end). Absent: the middle. Set by sliding the label.
    */
   labelPosition?: number;
+  /**
+   * How far its label's middle is from that spot on it, for one that was
+   * dragged off the line. Absent: on the line (or beside a short one).
+   */
+  labelOffset?: [number, number];
 }
 
 /** A stretch of text in one format. */

@@ -126,7 +126,7 @@ describe('how templates look', () => {
         }
         // Nor on a step of its line too small for it, which would show as slivers
         const back = connectorLabelBackdrop(arrow, label, at, map);
-        expect(back.height, `“${label.text}” on a small step`).toBeCloseTo(label.height + 4);
+        expect(back?.height, `“${label.text}” on a small step`).toBeCloseTo(label.height + 4);
       }
     });
   }

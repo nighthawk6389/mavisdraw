@@ -587,8 +587,9 @@ function linearToMxCell(
   );
 }
 
-/** How far off its line a label goes: beside a straight one too short to hold it, as here. */
+/** How far off its line a label goes: where it was dragged, or beside one too short to hold it. */
 function labelOffset(el: LinearElement, label: TextElement): [number, number] | null {
+  if (el.labelOffset) return [Math.round(el.labelOffset[0]), Math.round(el.labelOffset[1])];
   if (el.routingMode !== 'straight' || el.points.length < 2) return null;
   const on = pointAlongPolyline(el.points, el.labelPosition ?? 0.5);
   const [x, y] = labelBesideShort(el.points, on, label);

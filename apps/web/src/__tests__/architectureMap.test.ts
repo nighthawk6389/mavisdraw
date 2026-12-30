@@ -229,6 +229,22 @@ describe('auto-layout', () => {
     expect(ids.map((id) => store().elements.get(id)!.x)).toEqual(before.map((b) => b.x));
   });
 
+  it('tidy up puts a label that was dragged off its line back on it', async () => {
+    const ids = [0, 1].map((i) => {
+      const el = store().createElement('rectangle', ROOT, 400 * i, 200 * i, 120, 80);
+      store().addElement(el);
+      return el.id;
+    });
+    const arrow = store().createElement('arrow', ROOT, 0, 0, 10, 10);
+    store().addElement(arrow);
+    store().bindArrow(arrow.id, 'start', ids[0], 0);
+    store().bindArrow(arrow.id, 'end', ids[1], 0);
+    store().createBoundText(arrow.id, 'calls');
+    store().updateElement(arrow.id, { labelOffset: [0, -90] } as Partial<MavisElement>);
+    expect(await tidyUpDiagram(ROOT)).toBe(true);
+    expect((store().elements.get(arrow.id) as LinearElement).labelOffset).toBeUndefined();
+  });
+
   it('tidy up leaves room for the names below icons', async () => {
     const [from, ...others] = ['Gateway', 'Object storage', 'Search index'].map((name) => {
       const el = store().createElement('rectangle', ROOT, 0, 0, 64, 64);

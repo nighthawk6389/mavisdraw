@@ -1949,10 +1949,12 @@ export class CanvasRenderer {
     const height = lines.length * lineHeightPx;
 
     const back = connectorLabelBackdrop(connector, { width, height }, mid, this.elementsMap);
-    ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
-    ctx.beginPath();
-    ctx.roundRect(back.x, back.y, back.width, back.height, 4);
-    ctx.fill();
+    if (back) {
+      ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
+      ctx.beginPath();
+      ctx.roundRect(back.x, back.y, back.width, back.height, 4);
+      ctx.fill();
+    }
 
     ctx.fillStyle = label.strokeColor;
     ctx.textBaseline = 'alphabetic';

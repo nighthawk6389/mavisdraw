@@ -835,12 +835,14 @@ describe('connectors attach where people expect', () => {
     expect(h.callbacks.unbindArrow).toHaveBeenCalledWith('c', 'start', false);
   });
 
-  it('a connector’s label slides along it when dragged, keeping it attached', () => {
+  /** Two boxes with 200 between them, an arrow across with its label in the middle. */
+  const labelled = (more: Partial<LinearElement> = {}, options = {}) => {
     const bound = {
       ...arrow('c', [200, 130], [400, 130]),
       startBinding: { elementId: 'a', gap: 0 },
       endBinding: { elementId: 'b', gap: 0 },
       boundElements: [{ id: 'lbl', type: 'text' }],
+      ...more,
     } as LinearElement;
     const label = {
       ...rect('lbl', 280, 120, 40, 20),
@@ -848,7 +850,12 @@ describe('connectors attach where people expect', () => {
       text: 'HTTP',
       containerId: 'c',
     } as unknown as MavisElement;
-    const h = harness([rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60), bound, label]);
+    const boxes = [rect('a', 100, 100, 100, 60), rect('b', 400, 100, 100, 60)];
+    return harness([...boxes, bound, label], options);
+  };
+
+  it('a connector’s label slides along it when dragged, keeping it attached', () => {
+    const h = labelled();
     // Pressed on the label (drawn halfway along), dragged well off the line
     h.drag([300, 130], [350, 200]);
     expect(h.callbacks.unbindArrow).not.toHaveBeenCalled();
@@ -859,6 +866,43 @@ describe('connectors attach where people expect', () => {
     ]);
     // Three quarters of the way along: across from where it was let go
     expect(c.labelPosition).toBeCloseTo(0.75);
+    // …and as far off it as that was
+    expect(c.labelOffset).toEqual([0, 70]);
+  });
+
+  it('a label dragged off its line keeps to right beside it, and goes back on it', () => {
+    const offsetAt = (y: number, from: Partial<LinearElement> = {}) => {
+      const h = labelled(from);
+      const [, dy] = from.labelOffset ?? [0, 0];
+      h.drag([300, 130 + dy], [300, y]);
+      return (h.el('c') as LinearElement).labelOffset;
+    };
+    // Its foot 5 above the line: where it goes from a little nearer or further
+    expect(offsetAt(112)).toEqual([0, -15]);
+    expect(offsetAt(117)).toEqual([0, -15]);
+    expect(offsetAt(90)).toEqual([0, -40]);
+    // All but on the line is on it
+    expect(offsetAt(139)).toBeUndefined();
+    expect(offsetAt(133, { labelOffset: [0, -40] })).toBeUndefined();
+  });
+
+  it('…goes from where it was grabbed, and back there on Escape', () => {
+    const h = labelled({ labelOffset: [0, -40] });
+    // Pressed on a corner of it: it doesn't jump to the pointer
+    h.mgr.onPointerDown(315, 97, { button: 0, shiftKey: false });
+    h.mgr.onPointerMove(315, 87);
+    h.mgr.onPointerMove(315, 77);
+    expect((h.el('c') as LinearElement).labelOffset).toEqual([0, -60]);
+    h.mgr.cancelGesture();
+    expect(h.el('c')).toMatchObject({ labelOffset: [0, -40], labelPosition: undefined });
+  });
+
+  it('…and keeps its share of the way off it when resized with its shapes', () => {
+    const h = labelled({ labelOffset: [0, -40] }, { selected: ['a', 'b', 'c'] });
+    h.drag([504, 164], [904, 224]);
+    const { labelOffset, points } = h.el('c') as LinearElement;
+    expect(points[1][0]).toBeGreaterThan(300);
+    expect(labelOffset![1]).toBeLessThan(-70);
   });
 
   it('dragged with one of its shapes, a connector stays attached and stretches', () => {

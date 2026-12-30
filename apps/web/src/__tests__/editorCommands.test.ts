@@ -5,6 +5,7 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useUIStore } from '../stores/uiStore';
 import { flipChanges } from '../editor/flip';
+import { turnedAbout } from '../components/canvas/gestures/transform';
 import * as actions from '../editor/actions';
 
 const store = () => useElementsStore.getState();
@@ -60,6 +61,17 @@ describe('flipping', () => {
       [100, -40],
     ]);
     expect(t.changes.angle).toBeCloseTo(Math.PI * 2 - 0.5);
+  });
+
+  it('a label dragged off its line goes to the other side with it, and round with it', () => {
+    const line = store().createElement('arrow', D, 0, 0, 100, 0) as LinearElement;
+    const drawn: LinearElement = { ...line, labelOffset: [20, -40] };
+    const offset = (changes: Partial<MavisElement>) =>
+      (changes as Partial<LinearElement>).labelOffset;
+    expect(offset(flipChanges([drawn], 'vertical')[0].changes)).toEqual([20, 40]);
+    expect(offset(flipChanges([drawn], 'horizontal')[0].changes)).toEqual([-20, -40]);
+    const [x, y] = offset(turnedAbout(drawn, { x: 50, y: 0 }, Math.PI / 2))!;
+    expect([x, y].map(Math.round)).toEqual([40, 20]);
   });
 
   it('a triangle flipped top to bottom points the other way; side to side it stays as it is', () => {

@@ -464,17 +464,19 @@ export async function tidyUpDiagram(
   // glued facing where the other was, which may have moved after it
   useElementsStore.getState().updateElementsSilent(arrows.map((a) => ({ id: a.id, changes: {} })));
   // …then the labels, each where it can be read (one someone had moved along
-  // its old route goes back to the middle first)
+  // its old route, or off it, goes back to its middle first)
   const now = useElementsStore.getState().elements;
   const placed = arrows.map((a) => {
-    const { labelPosition: _moved, ...rest } = now.get(a.id) as LinearElement;
-    void _moved;
+    const { labelPosition: _at, labelOffset: _off, ...rest } = now.get(a.id) as LinearElement;
+    void [_at, _off];
     return rest as LinearElement;
   });
   const spots = labelSpots(placed, now);
   const moves = arrows.flatMap((a) => {
     const at = spots.get(a.id) ?? (a.labelPosition === undefined ? undefined : 0.5);
-    return at === undefined ? [] : [{ id: a.id, changes: { labelPosition: at } }];
+    const back = a.labelOffset ? { labelOffset: undefined } : {};
+    if (at === undefined) return a.labelOffset ? [{ id: a.id, changes: back }] : [];
+    return [{ id: a.id, changes: { labelPosition: at, ...back } }];
   });
   if (moves.length > 0) useElementsStore.getState().updateElementsSilent(moves);
   return true;

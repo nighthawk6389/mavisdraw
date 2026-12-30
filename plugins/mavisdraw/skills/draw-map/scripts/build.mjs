@@ -3659,6 +3659,7 @@ function sideMidpoint(box, side, gap = 0) {
 }
 var MARGIN = 20;
 var CLOSE = 9;
+var NEARER = 14;
 var ALIGN_THRESHOLD = 5;
 function calculateElbowRoute(start, end, startDir, endDir) {
   const dx = end[0] - start[0];
@@ -3732,7 +3733,9 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
     if (room2 && !isVertical(side) && side === sideOf(end, endBox)) {
       const [from, to] = [start, end].map(([x, y]) => [x + by, y]);
       const route2 = routeElbow(from, to, boxes[0], boxes[1], obstacles, lane);
-      return [start, ...route2.slice(1, -1), end];
+      const out = Math.max(...route2.map(([x]) => Math.abs(x - from[0])));
+      if (out <= Math.abs(to[0] - from[0]) + MARGIN + 1)
+        return [start, ...route2.slice(1, -1), end];
     }
   }
   if (lane && startBox && endBox)
@@ -3752,10 +3755,53 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
     return (others.length > 0 ? route2(others) : null) ?? (margin === usual2 ? route2([]) : null);
   };
   const route = around(usual2, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
-  if (!runsThrough(route, joined2, obstacles))
+  const blocked = runsThrough(route, joined2, obstacles);
+  const isClear = (way, by) => {
+    const near = obstacles.map((b) => padded(b, by));
+    const others = near.filter((b) => !holds(b, start) && !holds(b, end));
+    return !runsThrough(way, joined2, others);
+  };
+  if (route.length > 2 && isLevel(start, end, startDir, endDir)) {
+    if (isClear([start, end], PASSING))
+      return [start, end];
+  }
+  if (route.length > 4 && room !== null) {
+    const halfway = halfwayAcross(start, end, startDir);
+    if (isClear(halfway, CLOSE))
+      return halfway;
+  }
+  if (!blocked && routeCost(route) <= routeCost([start, end]) + DETOUR)
     return route;
+  if (!blocked) {
+    const margin = room === null ? NEARER : CLOSE;
+    const nearer = usual2 > margin ? around(margin, MAX_OBSTACLES) : null;
+    const shorter = nearer && routeCost(nearer) + DETOUR < routeCost(route);
+    return shorter && !runsThrough(nearer, joined2, obstacles) ? nearer : route;
+  }
   const close = around(Math.min(CLOSE, usual2), MAX_OBSTACLES * 2);
   return close && !runsThrough(close, joined2, obstacles) ? close : route;
+}
+function isLevel(start, end, leaves, arrives) {
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  if (Math.min(Math.abs(dx), Math.abs(dy)) > 0.5)
+    return false;
+  const along = ([x, y]) => x * dx + y * dy;
+  return (!leaves || along(OUTWARD[leaves]) > 0) && (!arrives || along(OUTWARD[arrives]) < 0);
+}
+var holds = (b, [x, y]) => x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height;
+var padded = ({ x, y, width: width2, height }, by) => ({
+  x: x - by,
+  y: y - by,
+  width: width2 + 2 * by,
+  height: height + 2 * by
+});
+var DETOUR = 80;
+function routeCost(route) {
+  let length = Math.max(0, route.length - 4) * BEND_COST;
+  for (let i = 1; i < route.length; i++) {
+    length += Math.abs(route[i][0] - route[i - 1][0]) + Math.abs(route[i][1] - route[i - 1][1]);
+  }
+  return length;
 }
 var PASSING = 6;
 function runsThrough(route, joined2, obstacles) {
@@ -3857,7 +3903,7 @@ function obstaclesInTheWay(from, to, joined2, obstacles, pad, most) {
   const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
   const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
-  const holds = (b, x, y) => x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
+  const byEnd = (b, x, y) => x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near = [];
@@ -3868,7 +3914,7 @@ function obstaclesInTheWay(from, to, joined2, obstacles, pad, most) {
       continue;
     if (joined2.some((j) => j === b || overlaps(j, b)))
       continue;
-    if (holds(b, from[0], from[1]) || holds(b, to[0], to[1]))
+    if (byEnd(b, from[0], from[1]) || byEnd(b, to[0], to[1]))
       continue;
     const d = Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) + Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
     near.push({ box: b, d });
@@ -4070,12 +4116,14 @@ function roomBetween(start, startDir, end, endDir) {
 function isVertical(dir) {
   return dir === "top" || dir === "bottom";
 }
+function halfwayAcross(start, end, leaves) {
+  const turn = ([x, y]) => isVertical(leaves) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
+  return [start, turn(start), turn(end), end];
+}
 function routeBothDirections(start, end, startDir, endDir) {
   const room = roomBetween(start, startDir, end, endDir);
-  if (room !== null && room < 2 * MARGIN) {
-    const turn = ([x, y]) => isVertical(startDir) ? [x, (start[1] + end[1]) / 2] : [(start[0] + end[0]) / 2, y];
-    return [start, turn(start), turn(end), end];
-  }
+  if (room !== null && room < 2 * MARGIN)
+    return halfwayAcross(start, end, startDir);
   const depart = departPoint(start, startDir);
   const approach = departPoint(end, endDir);
   if (isVertical(startDir) && isVertical(endDir)) {
@@ -4510,7 +4558,7 @@ function contentsOf(holder, elements) {
   }
   const contains = (x, y) => x >= outer.x0 && x <= outer.x1 && y >= outer.y0 && y <= outer.y1;
   const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
-  const holds = (box) => contains((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2) && area(box) < area(outer);
+  const holds2 = (box) => contains((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2) && area(box) < area(outer);
   const inside = [];
   const ids = /* @__PURE__ */ new Set();
   const take = (el) => {
@@ -4519,13 +4567,13 @@ function contentsOf(holder, elements) {
   };
   const groupIn = (el) => {
     const all = el.groupIds?.[0] ? groups.get(el.groupIds[0]) : void 0;
-    return all && holds(all);
+    return all && holds2(all);
   };
   for (const el of rest) {
     const own = on(el);
     const box = groups.get(el.groupIds?.[0] ?? "") ?? own;
     const whole = contains(own.x0, own.y0) && contains(own.x1, own.y1);
-    if (holds(box) && (!isFrame(el) || whole))
+    if (holds2(box) && (!isFrame(el) || whole))
       take(el);
   }
   for (const el of connectors) {
@@ -7847,6 +7895,15 @@ function titleCorner(w, h) {
   const height = clamp(h * 0.25, 12, 28);
   return { width: clamp(w * 0.4, 24, 130), height, cut: Math.min(10, height * 0.45) };
 }
+function braceLine(w, h) {
+  const r = Math.min(w / 2, h / 4);
+  const [m, x] = [h / 2, w / 2];
+  const turn = (sweep, tx, ty) => `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
+  return [
+    `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)} ${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
+    `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)} ${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`
+  ];
+}
 var SHAPES = [
   shape({
     id: "pill",
@@ -8366,12 +8423,16 @@ var SHAPES = [
         [t.width, t.height - t.cut],
         [t.width, 0]
       ];
-      return {
-        body: roundRect(0, 0, w, h, 0),
-        details: [poly(corner)],
-        shade: [poly([[0, 0], ...corner], true)]
-      };
+      const rest = [
+        [t.width, 0],
+        [w, 0],
+        [w, h],
+        [0, h],
+        [0, t.height]
+      ];
+      return { body: poly([[0, 0], ...corner], true), open: poly(rest), details: [] };
     },
+    outline: (w, h) => roundRect(0, 0, w, h, 0),
     insets: (w, h) => {
       const t = titleCorner(w, h);
       return { ...NO_INSETS, right: w - t.width, bottom: h - t.height };
@@ -8383,20 +8444,9 @@ var SHAPES = [
     description: "A curly bracket: takes things beside it together, for a word about all of them.",
     size: { width: 28, height: 180 },
     keywords: "brace curly bracket group together accolade",
-    paths: (w, h) => {
-      const r = Math.min(w / 2, h / 4);
-      const [m, x] = [h / 2, w / 2];
-      const turn = (sweep, tx, ty) => `A ${f(w / 2)} ${f(r)} 0 0 ${sweep} ${f(tx)} ${f(ty)}`;
-      return {
-        body: [
-          `M ${f(w)} 0 ${turn(0, x, r)} L ${f(x)} ${f(m - r)} ${turn(1, 0, m)}`,
-          `${turn(1, x, m + r)} L ${f(x)} ${f(h - r)} ${turn(0, w, h)}`,
-          `${turn(1, x, h - r)} L ${f(x)} ${f(m + r)} ${turn(0, 0, m)}`,
-          `${turn(0, x, m - r)} L ${f(x)} ${f(r)} ${turn(1, w, 0)}`
-        ].join(" "),
-        details: []
-      };
-    },
+    paths: (w, h) => ({ body: "", open: braceLine(w, h)[0], details: [] }),
+    // There and back along it: what's between it and its ends isn't on it
+    outline: (w, h) => braceLine(w, h).join(" "),
     // (Its words are beside its point)
     insets: (w) => ({ ...NO_INSETS, left: -150, right: w })
   })

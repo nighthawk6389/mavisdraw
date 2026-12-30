@@ -117,7 +117,10 @@ export function labelSpots(
     if (!label) return;
     const heads = headsOf(connector, routes[i]);
     const boxAt = (labelPosition: number | undefined): Box => {
-      const at = connectorLabelPoint({ ...connector, labelPosition }, elements);
+      const at = connectorLabelPoint(
+        { ...connector, labelPosition, labelOffset: undefined },
+        elements,
+      );
       const { width, height } = label;
       return { x: at.x - width / 2, y: at.y - height / 2, width, height };
     };
@@ -136,6 +139,7 @@ export function labelSpots(
       // Its own line running along its edge: hidden there, so better elsewhere
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const back = connectorLabelBackdrop(connector, box, at, elements);
+      if (!back) return total;
       if (back.width > box.width + 13 || back.height > box.height + 5) total += 5;
       return total;
     };

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import {
   elbowLabelPoint,
+  hiddenByLabel,
   isElbowObstacle,
   labelBackdrop,
   labelBesideShort,
@@ -351,6 +352,38 @@ describe('what a connector’s label hides of its line', () => {
       ),
     ).toEqual(box);
     expect(labelBackdrop(box, [], 2)).toEqual(box);
+  });
+});
+
+describe('what is hidden behind a label', () => {
+  const across: [number, number][] = [
+    [0, 0],
+    [200, 0],
+  ];
+  const size = { width: 60, height: 20 };
+  const behind = (at: [number, number], putOff = true) =>
+    hiddenByLabel({ route: across, bends: across, strokeWidth: 2 }, at, size, putOff);
+
+  it('is a box round the words on their line, with room either side', () => {
+    const box = { x: 64, y: -12, width: 72, height: 24 };
+    expect(behind([100, 0])).toEqual(box);
+    expect(behind([100, 0], false)).toEqual(box);
+  });
+
+  it('is nothing for words put off their line, up to where they touch it', () => {
+    expect(behind([100, -40])).toBeNull();
+    expect(behind([100, -10])).toBeNull();
+    expect(behind([100, -6])).not.toBeNull();
+  });
+
+  it('is no more than the words for one that is beside its line by itself', () => {
+    // (Any more would hide the short line it's next to)
+    const down: [number, number][] = [
+      [0, 0],
+      [0, 40],
+    ];
+    const line = { route: down, bends: down, strokeWidth: 2 };
+    expect(hiddenByLabel(line, [35, 20], size, false)).toEqual({ x: 5, y: 10, ...size });
   });
 });
 

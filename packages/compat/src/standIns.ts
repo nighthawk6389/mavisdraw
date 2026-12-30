@@ -140,9 +140,7 @@ export const withoutTriangles = (elements: readonly MavisElement[]): MavisElemen
  */
 export function withoutLabelsBeside(elements: readonly MavisElement[]): MavisElement[] {
   const beside = new Set(
-    elements
-      .filter((el) => !el.isDeleted && labelSideOf({ ...el, stencil: stencilOf(el) }))
-      .map((el) => el.id),
+    elements.filter((el) => !el.isDeleted && standsApart(el)).map((el) => el.id),
   );
   if (beside.size === 0) return [...elements];
   const grouped = (el: MavisElement, shape: string) => [...el.groupIds, `${shape}-labelled`];
@@ -162,5 +160,11 @@ export function withoutLabelsBeside(elements: readonly MavisElement[]): MavisEle
       : el,
   );
 }
+
+/** Whether an element's label isn't in it, or on it: beside a shape, or dragged off its line. */
+const standsApart = (el: MavisElement) =>
+  el.type === 'arrow' || el.type === 'line'
+    ? !!el.labelOffset?.some((by) => by !== 0)
+    : !!labelSideOf({ ...el, stencil: stencilOf(el) });
 
 const stencilOf = (el: MavisElement) => (el.type === 'rectangle' ? el.stencil : undefined);

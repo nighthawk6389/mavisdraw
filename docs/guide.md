@@ -239,4 +239,5 @@ and a README image that stays current, with a dark-theme variant. See [embeds.md
 | `Alt+1` | Diagram tree (it opens by itself for projects with several diagrams) |
 | `M` / `Shift+Alt+D` | Overview map / dark mode (both also in the toolbar's View menu) |
 | Double-click a connector | Add or edit its label ("REST", "publishes"...) |
+| Drag a connector's label | Slide it along the line, or put it beside it; close to the line, it goes back on |
 | `Shift+Alt+T` | Tidy up: auto-layout the diagram (or the selection) along its connections |

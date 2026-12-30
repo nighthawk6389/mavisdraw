@@ -18,6 +18,13 @@ function turnsFlipped(el: LinearElement, horizontal: boolean): Partial<LinearEle
   return { elbowTurns: turns.map((t, i) => (i % 2 === 0 ? t : -t)) };
 }
 
+/** A label dragged off its line, on the other side of it now. */
+function labelFlipped({ labelOffset }: LinearElement, horizontal: boolean): Partial<LinearElement> {
+  if (!labelOffset) return {};
+  const [x, y] = labelOffset;
+  return { labelOffset: horizontal ? [-x, y] : [x, -y] };
+}
+
 /**
  * Mirror a selection about the middle of what it covers: horizontally swaps
  * left and right, vertically top and bottom (Excalidraw's Shift+H, Shift+V).
@@ -53,6 +60,7 @@ export function flipChanges(
         points,
         angle,
         ...turnsFlipped(el as LinearElement, horizontal),
+        ...labelFlipped(el as LinearElement, horizontal),
       };
       return { id: el.id, changes: changes as Partial<MavisElement> };
     }

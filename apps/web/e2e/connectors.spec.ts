@@ -394,7 +394,7 @@ test.describe('Connectors', () => {
     expect(await state()).toEqual({ bends: 0, routing: 'straight', through: false });
   });
 
-  test('dragging a connector’s label slides it along; dragging its line bends it; it stays attached', async ({
+  test('dragging a connector’s label moves it along its line and off it; dragging the line bends it', async ({
     page,
   }) => {
     await page.keyboard.press('r');
@@ -417,7 +417,7 @@ test.describe('Connectors', () => {
         ).__MAVISDRAW__
           .getActiveElements()
           .find((e) => e.type === 'arrow'),
-      )) as El & { labelPosition?: number };
+      )) as El & { labelPosition?: number; labelOffset?: [number, number] };
     const before = await arrow();
     expect(before.startBinding).toBeTruthy();
     expect(before.endBinding).toBeTruthy();
@@ -429,6 +429,16 @@ test.describe('Connectors', () => {
     expect(slid.endBinding?.elementId).toBe(before.endBinding?.elementId);
     expect(slid.points).toEqual(before.points);
     expect(slid.labelPosition).toBeGreaterThan(0.6);
+    expect(slid.labelOffset![1]).toBeCloseTo(70, 0);
+    // It's edited where it is now, and dragged from there back onto its line
+    const canvas = await canvasBox(page);
+    await page.mouse.dblclick(canvas.x + 460, canvas.y + 200);
+    const editor = await page.locator('div[contenteditable]').boundingBox();
+    expect(Math.abs(editor!.y + editor!.height / 2 - canvas.y - 200)).toBeLessThan(6);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    await drag(page, [460, 200], [440, 134]);
+    expect((await arrow()).labelOffset).toBeUndefined();
 
     // Its line dragged: a bend where it was pressed, still on both boxes
     await page.keyboard.press('Escape');
@@ -445,7 +455,10 @@ test.describe('Connectors', () => {
     await page.keyboard.press('Control+z');
     expect((await arrow()).points).toHaveLength(2);
     await page.keyboard.press('Control+z');
+    expect((await arrow()).labelOffset![1]).toBeCloseTo(70, 0);
+    await page.keyboard.press('Control+z');
     expect((await arrow()).labelPosition ?? 0.5).toBeCloseTo(0.5);
+    expect((await arrow()).labelOffset).toBeUndefined();
   });
 
   test('a long connector label wraps instead of running across the diagram', async ({ page }) => {

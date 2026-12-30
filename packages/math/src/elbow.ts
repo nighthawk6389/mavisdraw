@@ -1083,7 +1083,7 @@ export function labelBackdrop(
 /** How much of its line has to show around a label for it to read as an arrow still. */
 const LINE_SHOWS = 34;
 /** Between a label and the line it's beside. */
-const BESIDE = 5;
+export const LABEL_BESIDE = 5;
 
 /** How far a line is from a point, which way it goes there, and how long it is. */
 function nearestOn(route: readonly [number, number][], [x, y]: readonly [number, number]) {
@@ -1104,7 +1104,7 @@ function nearestOn(route: readonly [number, number][], [x, y]: readonly [number,
 }
 
 /** How much of a line is inside a box. */
-function lengthInside(route: readonly [number, number][], box: ElbowBox): number {
+export function lengthInside(route: readonly [number, number][], box: ElbowBox): number {
   let inside = 0;
   for (let i = 1; i < route.length; i++) {
     const [ax, ay] = route[i - 1];
@@ -1124,6 +1124,45 @@ function lengthInside(route: readonly [number, number][], box: ElbowBox): number
     if (to > from) inside += (to - from) * Math.hypot(dx, dy);
   }
   return inside;
+}
+
+/** Round a connector's label, between its words and where its line starts again. */
+const AROUND_LABEL = { x: 6, y: 2 };
+
+/**
+ * What's hidden behind a connector's label: a box round its words, or for one
+ * that's beside its line only the words' own, or the line would go too; and
+ * nothing for one that was put off it. `at`: its middle; `route`: its line as
+ * drawn, `bends`: that too, where it's in straight stretches.
+ */
+export function hiddenByLabel(
+  { route, bends, strokeWidth }: { route: Route; bends: Route; strokeWidth: number },
+  [x, y]: readonly [number, number],
+  { width, height }: { width: number; height: number },
+  putOff: boolean,
+): ElbowBox | null {
+  const words = { x: x - width / 2, y: y - height / 2, width, height };
+  if (clearOfLine(route, [x, y], { width, height })) return putOff ? null : words;
+  const box = {
+    x: words.x - AROUND_LABEL.x,
+    y: words.y - AROUND_LABEL.y,
+    width: width + 2 * AROUND_LABEL.x,
+    height: height + 2 * AROUND_LABEL.y,
+  };
+  return labelBackdrop(box, bends, strokeWidth);
+}
+
+type Route = readonly [number, number][];
+
+/** Whether a label with its middle at `at` leaves its line to be seen: at most they touch. */
+function clearOfLine(
+  route: readonly [number, number][],
+  [x, y]: readonly [number, number],
+  { width, height }: { width: number; height: number },
+): boolean {
+  // (Its words don't fill its box to the edges)
+  const words = { x: x - width / 2 + 3, y: y - height / 2 + 2, width: width - 6, height: height - 4 };
+  return lengthInside(route, words) === 0;
 }
 
 /**
@@ -1152,7 +1191,7 @@ export function labelBesideShort(
   // Square to the line: up, or right of one that's nearer to upright
   let [nx, ny] = [dy, -dx];
   if (Math.abs(dx) >= Math.abs(dy) ? ny > 0 : nx < 0) [nx, ny] = [-nx, -ny];
-  const off = (Math.abs(nx) * label.width) / 2 + (Math.abs(ny) * label.height) / 2 + BESIDE;
+  const off = (Math.abs(nx) * label.width) / 2 + (Math.abs(ny) * label.height) / 2 + LABEL_BESIDE;
   return [x + nx * off, y + ny * off];
 }
 

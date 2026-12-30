@@ -22,8 +22,9 @@ import {
   elbowLane,
   labelWidth,
   elbowLabelPoint,
-  labelBackdrop,
+  hiddenByLabel,
   labelBesideShort,
+  LABEL_BESIDE,
   fractionAlongPolyline,
   curveSegments,
   type CurveSegment,
@@ -401,7 +402,8 @@ export function drawnRoute(el: LinearElement, elementsMap?: Map<string, MavisEle
  * Where a connector's label is drawn: `labelPosition` (the middle when
  * unset) of the way along it as drawn: an elbow connector's route, a
  * two-point curve's arc, otherwise through its points. Beside it, when it's
- * too short to hold the label and still look like an arrow.
+ * too short to hold the label and still look like an arrow; as far off it as
+ * it was dragged, when it was (`labelOffset`).
  */
 export function connectorLabelPoint(
   el: LinearElement,
@@ -409,7 +411,9 @@ export function connectorLabelPoint(
 ): Point {
   const t = el.labelPosition ?? 0.5;
   if (el.points.length === 0) return { x: el.x, y: el.y };
+  const off = el.labelOffset;
   const placed = (route: [number, number][], on: readonly [number, number]): Point => {
+    if (off) return { x: el.x + on[0] + off[0], y: el.y + on[1] + off[1] };
     const label = elementsMap ? labelOf(el, elementsMap) : null;
     const [x, y] = labelBesideShort(route, on, label);
     return { x: el.x + x, y: el.y + y };
@@ -425,7 +429,7 @@ export function connectorLabelPoint(
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
   // An elbow one in a fan-out or fan-in: on its own leg, not the shared trunk
-  if (el.routingMode === 'elbow' && el.labelPosition === undefined && elementsMap) {
+  if (el.routingMode === 'elbow' && el.labelPosition === undefined && !off && elementsMap) {
     const own = elbowLabelPoint(
       route,
       connectorsOn(elementsMap, el.startBinding?.elementId),
@@ -437,26 +441,20 @@ export function connectorLabelPoint(
   return placed(route, pointAlongPolyline(route, t));
 }
 
-/** A connector's label as large as its words are drawn, and what it hides of its line. */
+/**
+ * A connector's label as large as its words are drawn, and what it hides of
+ * its line. Null for one that was dragged off it: it hides nothing.
+ */
 export function connectorLabelBackdrop(
   el: LinearElement,
   size: { width: number; height: number },
   at: Point,
   elementsMap?: Map<string, MavisElement>,
-): ElbowBox {
-  const box = {
-    x: at.x - size.width / 2 - 6,
-    y: at.y - size.height / 2 - 2,
-    width: size.width + 12,
-    height: size.height + 4,
-  };
-  if (el.routingMode === 'curved') return box;
-  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
-  return labelBackdrop(
-    box,
-    route.map(([x, y]) => [el.x + x, el.y + y]),
-    el.strokeWidth,
-  );
+): ElbowBox | null {
+  const route = drawnRoute(el, elementsMap).map(({ x, y }): [number, number] => [x, y]);
+  const bends = el.routingMode === 'curved' ? [] : route;
+  const line = { route, bends, strokeWidth: el.strokeWidth };
+  return hiddenByLabel(line, [at.x, at.y], size, !!el.labelOffset);
 }
 
 /** A connector's label, for its size. */
@@ -508,6 +506,37 @@ export function connectorFractionNear(
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
   return fractionAlongPolyline(route, local);
+}
+
+/** A label dragged this near its line (on screen) is on it. */
+const LABEL_STICKS = 12;
+/** …and one dragged this near to right beside it is right beside it. */
+const LABEL_SNAPS = 8;
+
+/**
+ * Where a connector's label is once its middle is dragged to `p`: that far
+ * along it, and off it unless it's all but on it. Beside the line it stops
+ * where it just clears it.
+ */
+export function labelDraggedTo(
+  el: LinearElement,
+  p: Point,
+  zoom: number,
+  elementsMap: Map<string, MavisElement>,
+): Pick<LinearElement, 'labelPosition' | 'labelOffset'> {
+  // Kept clear of the ends, where the arrowheads are
+  const labelPosition = Math.min(0.95, Math.max(0.05, connectorFractionNear(el, p, elementsMap)));
+  const on = connectorLabelPoint({ ...el, labelPosition, labelOffset: [0, 0] }, elementsMap);
+  const [dx, dy] = [p.x - on.x, p.y - on.y];
+  const away = Math.hypot(dx, dy);
+  if (away * zoom <= LABEL_STICKS) return { labelPosition, labelOffset: undefined };
+  const label = labelOf(el, elementsMap);
+  const clear = label
+    ? (Math.abs(dx / away) * label.width + Math.abs(dy / away) * label.height) / 2 + LABEL_BESIDE
+    : away;
+  const by = Math.abs(away - clear) * zoom <= LABEL_SNAPS ? clear / away : 1;
+  const tenth = (n: number) => Math.round(n * 10) / 10;
+  return { labelPosition, labelOffset: [tenth(dx * by), tenth(dy * by)] };
 }
 
 /**
@@ -639,8 +668,15 @@ export function hitTestElement(canvasPoint: Point, element: MavisElement, elemen
     case 'diamond':
     case 'triangle':
       return hitTestDiamond(local, element);
-    case 'text':
-      return hitTestText(local, element);
+    case 'text': {
+      // (A connector's label is where its connector puts it)
+      const on = element.containerId ? elementsMap?.get(element.containerId) : undefined;
+      if (on?.type !== 'arrow' && on?.type !== 'line') return hitTestText(local, element);
+      const { x, y } = connectorLabelPoint(on, elementsMap);
+      const { width, height } = element;
+      const at = { x: canvasPoint.x - x + width / 2, y: canvasPoint.y - y + height / 2 };
+      return hitTestText(at, element);
+    }
     default:
       return hitTestRectangle(local, element);
   }

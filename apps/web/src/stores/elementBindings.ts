@@ -79,7 +79,8 @@ export function linearMidpoint(el: LinearElement): Point {
   if (pts.length === 0) return { x: el.x, y: el.y };
   // Where its label sits: the middle unless it was slid along
   const [x, y] = pointAlongPolyline(pts, el.labelPosition ?? 0.5);
-  return { x: el.x + x, y: el.y + y };
+  const [dx, dy] = el.labelOffset ?? [0, 0];
+  return { x: el.x + x + dx, y: el.y + y + dy };
 }
 
 /** The box a bound label should occupy inside its container. */

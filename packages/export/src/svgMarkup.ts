@@ -23,7 +23,7 @@ import {
   LINK_BADGE,
   compareFrames,
   elbowLabelPoint,
-  labelBackdrop,
+  hiddenByLabel,
   labelBesideShort,
   formatOf,
   frameLinkRoom,
@@ -859,7 +859,9 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   const t = Math.min(1, Math.max(0, el.labelPosition === undefined ? 0.5 : num(el.labelPosition)));
   const label = el.boundElements?.map((b) => ctx.byId.get(b.id)).find((l) => l?.type === 'text');
   // (Beside a line too short to hold it, as in the editor)
+  const off = el.labelOffset;
   const placed = (route: [number, number][], on: [number, number]): [number, number] => {
+    if (off) return [ox + on[0] + num(off[0]), oy + on[1] + num(off[1])];
     const size = label && { width: num(label.width), height: num(label.height) };
     const [x, y] = labelBesideShort(route, on, size);
     return [ox + x, oy + y];
@@ -881,7 +883,7 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   }
   const route = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   // An elbow one in a fan-out or fan-in: on its own leg, as the editor puts it
-  if (el.routingMode === 'elbow' && el.labelPosition === undefined) {
+  if (el.routingMode === 'elbow' && el.labelPosition === undefined && !off) {
     const connectors = (id: string | undefined) =>
       (ctx.byId.get(id ?? '')?.boundElements ?? []).filter(
         (b) => (b.type === 'arrow' || b.type === 'line') && ctx.byId.has(b.id),
@@ -928,21 +930,39 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
     stored: safeColor(label.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, label.fontFamily),
   };
-  // (Its own line running along its edge is hidden too, as in the editor)
-  const back = labelBackdrop(
-    { x: mx - width / 2 - 6, y: my - height / 2 - 2, width: width + 12, height: height + 4 },
-    connector.routingMode === 'curved'
-      ? []
-      : routeOf(connector, ctx).map(([x, y]) => [
-          num(connector.x) + num(x),
-          num(connector.y) + num(y),
-        ]),
-    num(connector.strokeWidth),
+  const route = routeOnPage(connector, ctx);
+  const bends = connector.routingMode === 'curved' ? [] : route;
+  const back = hiddenByLabel(
+    { route, bends, strokeWidth: num(connector.strokeWidth) },
+    [mx, my],
+    { width, height },
+    !!connector.labelOffset,
   );
   return (
-    `<rect x="${num(back.x)}" y="${num(back.y)}" width="${num(back.width)}" height="${num(back.height)}" rx="4" fill="${ctx.pal.background}" />` +
-    written(laid, place, ink, ctx)
+    (back
+      ? `<rect x="${num(back.x)}" y="${num(back.y)}" width="${num(back.width)}" height="${num(back.height)}" rx="4" fill="${ctx.pal.background}" />`
+      : '') + written(laid, place, ink, ctx)
   );
+}
+
+/** The way a connector goes as drawn, on the page (a curve in short stretches). */
+function routeOnPage(el: LinearElement, ctx: Ctx): [number, number][] {
+  const at = (x: number, y: number): [number, number] => [num(el.x) + num(x), num(el.y) + num(y)];
+  if (el.routingMode !== 'curved' || el.points.length < 2) {
+    return routeOf(el, ctx).map(([x, y]) => at(x, y));
+  }
+  let from = { x: num(el.points[0][0]), y: num(el.points[0][1]) };
+  const route = [at(from.x, from.y)];
+  for (const { cp1, cp2, end } of curveOf(el, ctx)) {
+    for (let i = 1; i <= 12; i++) {
+      const [v, u] = [i / 12, 1 - i / 12];
+      const along = (k: 'x' | 'y') =>
+        u * u * u * from[k] + 3 * u * u * v * cp1[k] + 3 * u * v * v * cp2[k] + v * v * v * end[k];
+      route.push(at(along('x'), along('y')));
+    }
+    from = end;
+  }
+  return route;
 }
 
 function text(el: TextElement, ctx: Ctx, behind?: string): string {

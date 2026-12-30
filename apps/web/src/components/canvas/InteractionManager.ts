@@ -64,7 +64,7 @@ import {
   setHitTestZoom,
   hitTestElbowSegment,
   computeElbowPoints,
-  connectorFractionNear,
+  labelDraggedTo,
   connectorLabelPoint,
   distanceToSegment,
   getVisualBounds,
@@ -516,7 +516,10 @@ export class InteractionManager {
   private movingWaypointArrowId: string = '';
   /** The connector whose label is being slid along it, and where it sat before. */
   private slidingLabelArrowId = '';
-  private slidingLabelFrom: number | undefined;
+  /** Where it was along its connector and off it, for Escape. */
+  private slidingLabelFrom: Pick<LinearElement, 'labelPosition' | 'labelOffset'> = {};
+  /** The middle of the label from where it was pressed. */
+  private slidingLabelGrab: Point = { x: 0, y: 0 };
   private waypointOriginalPoints: [number, number][] = [];
 
   /** Segment whose "+" handle was pressed; a bend is inserted once the pointer moves. */
@@ -1545,9 +1548,10 @@ export class InteractionManager {
         const map = new Map(elements.map((e) => [e.id, e] as const));
         const arrow = map.get(this.slidingLabelArrowId) as LinearElement | undefined;
         if (!arrow) break;
-        // Kept clear of the ends, where the arrowheads are
-        const t = Math.min(0.95, Math.max(0.05, connectorFractionNear(arrow, canvasPoint, map)));
-        this.callbacks.updateElementSilent(arrow.id, { labelPosition: t } as Partial<LinearElement>);
+        const { x, y } = this.slidingLabelGrab;
+        const at = { x: canvasPoint.x + x, y: canvasPoint.y + y };
+        const { zoom } = this.callbacks.getViewport().getViewport();
+        this.callbacks.updateElementSilent(arrow.id, labelDraggedTo(arrow, at, zoom, map));
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1922,7 +1926,7 @@ export class InteractionManager {
 
       case 'sliding-label':
         this.slidingLabelArrowId = '';
-        this.slidingLabelFrom = undefined;
+        this.slidingLabelFrom = {};
         this.callbacks.invalidateStatic();
         break;
 
@@ -2121,9 +2125,7 @@ export class InteractionManager {
       restorePoints(this.elbowSegmentArrowId, this.elbowSegmentOriginalPoints);
     }
     if (mode === 'sliding-label' && this.slidingLabelArrowId && this.dragActive) {
-      this.callbacks.updateElementSilent(this.slidingLabelArrowId, {
-        labelPosition: this.slidingLabelFrom,
-      } as Partial<LinearElement>);
+      this.callbacks.updateElementSilent(this.slidingLabelArrowId, this.slidingLabelFrom);
       this.slidingLabelArrowId = '';
     }
     if (mode === 'selecting' || mode === 'lasso') {
@@ -2684,9 +2686,9 @@ export class InteractionManager {
   // ─── Connectors pressed on their own ─────────────────────────
 
   /**
-   * A press on a connector's label as drawn starts sliding it along the
-   * connector (tldraw, Lucidchart, draw.io). A second press there soon after
-   * is a double-click: it edits the label.
+   * A press on a connector's label as drawn starts moving it: along the
+   * connector, or off it (Lucidchart, draw.io). A second press there soon
+   * after is a double-click: it edits the label.
    */
   private startLabelSlide(
     linear: LinearElement,
@@ -2719,7 +2721,9 @@ export class InteractionManager {
     }
     this.mode = 'sliding-label';
     this.slidingLabelArrowId = linear.id;
-    this.slidingLabelFrom = linear.labelPosition;
+    const { labelPosition, labelOffset } = linear;
+    this.slidingLabelFrom = { labelPosition, labelOffset };
+    this.slidingLabelGrab = { x: at.x - canvasPoint.x, y: at.y - canvasPoint.y };
     this.startCanvasPoint = canvasPoint;
     return true;
   }
@@ -3562,6 +3566,13 @@ export class InteractionManager {
         const x = !together && handle.includes('left') ? next.x + next.width - width : next.x;
         const y = !together && handle.includes('top') ? next.y + next.height - height : next.y;
         updates.push({ id, changes: { x, y, rows, columns } as Partial<MavisElement> });
+        continue;
+      }
+      const off = original && 'labelOffset' in original && original.labelOffset;
+      if (off) {
+        // A label dragged off its line stays that share of the way off it
+        const labelOffset = [off[0] * result.scaleX, off[1] * result.scaleY];
+        updates.push({ id, changes: { ...next, labelOffset } as Partial<MavisElement> });
         continue;
       }
       if (original && labels.has(id) && !together) {

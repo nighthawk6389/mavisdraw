@@ -205,6 +205,24 @@ describe('a label beside its shape', () => {
     expect(box.groupIds).toHaveLength(1);
   });
 
+  it('…a connector’s that was dragged off its line too, not one on it', () => {
+    const connector = (labelOffset: [number, number] | undefined) =>
+      exportToExcalidraw([
+        el('call', 'arrow', {
+          points: [
+            [0, 0],
+            [200, 0],
+          ],
+          labelOffset,
+          boundElements: [{ id: 'words', type: 'text' }],
+        }),
+        { ...shapes('bottom')[1], containerId: 'call' } as TextElement,
+      ]).elements.map((e) => (e as unknown as Record<string, unknown>).containerId ?? null);
+    expect(connector([0, -40])).toEqual([null, null]);
+    expect(connector([0, 0])).toEqual([null, 'call']);
+    expect(connector(undefined)).toEqual([null, 'call']);
+  });
+
   it('…and in Miro, whose shapes keep theirs inside', () => {
     const { items } = exportToMiro(shapes('bottom'));
     expect(items.map((item) => item.type)).toEqual(['shape', 'text']);

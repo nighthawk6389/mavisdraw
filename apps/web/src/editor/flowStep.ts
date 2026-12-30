@@ -283,6 +283,7 @@ export function insertStep(shapeId: string, connectorId?: string): boolean {
       elbowManualRoute: false,
       elbowTurns: undefined,
       labelPosition: undefined,
+      labelOffset: undefined,
       link: undefined,
     };
     store.addElement(onward);

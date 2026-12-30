@@ -104,7 +104,14 @@ export function turnedAbout(el: MavisElement, centre: Point, by: number): Partia
   const from = (x: number, y: number) => points.map((p) => [p.x - x, p.y - y] as [number, number]);
   if (el.type !== 'freedraw') {
     const [{ x, y }] = points;
-    return { x, y, points: from(x, y) } as Partial<LinearElement>;
+    const off = (el as LinearElement).labelOffset;
+    const label = off && rotatePoint({ x: off[0], y: off[1] }, { x: 0, y: 0 }, by);
+    return {
+      x,
+      y,
+      points: from(x, y),
+      ...(label ? { labelOffset: [label.x, label.y] } : {}),
+    } as Partial<LinearElement>;
   }
   // Ink keeps its origin at the top-left of its points
   const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
