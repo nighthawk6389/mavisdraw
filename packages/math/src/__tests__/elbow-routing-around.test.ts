@@ -4,6 +4,7 @@ import {
   elbowLabelPoint,
   isElbowObstacle,
   labelBackdrop,
+  labelBesideShort,
   routeElbow,
   type ElbowBox,
 } from '../elbow';
@@ -278,5 +279,39 @@ describe('what a connector’s label hides of its line', () => {
       ),
     ).toEqual(box);
     expect(labelBackdrop(box, [], 2)).toEqual(box);
+  });
+});
+
+describe('labelBesideShort', () => {
+  const label = { width: 60, height: 20 };
+  const line = (...route: [number, number][]) => route;
+
+  it('leaves a label on a line with room for both', () => {
+    expect(labelBesideShort(line([0, 0], [200, 0]), [100, 0], label)).toEqual([100, 0]);
+    // Down, it only takes its height of the line
+    expect(labelBesideShort(line([0, 0], [0, 70]), [0, 35], label)).toEqual([0, 35]);
+    expect(labelBesideShort(line([0, 0], [80, 0]), [40, 0], null)).toEqual([40, 0]);
+  });
+
+  it('goes above a short line across, and right of a short one down, whichever way it runs', () => {
+    const above = [40, -(10 + 5)];
+    expect(labelBesideShort(line([0, 0], [80, 0]), [40, 0], label)).toEqual(above);
+    expect(labelBesideShort(line([80, 0], [0, 0]), [40, 0], label)).toEqual(above);
+    const right = [30 + 5, 20];
+    expect(labelBesideShort(line([0, 0], [0, 40]), [0, 20], label)).toEqual(right);
+    expect(labelBesideShort(line([0, 40], [0, 0]), [0, 20], label)).toEqual(right);
+  });
+
+  it('follows the stretch it is on where the line turns', () => {
+    const route = line([0, 0], [0, 30], [20, 30]);
+    const [x, y] = labelBesideShort(route, [0, 15], label);
+    expect([x, y]).toEqual([35, 15]);
+  });
+
+  it('hides none of the line it is beside', () => {
+    const route = line([0, 0], [80, 0]);
+    const [x, y] = labelBesideShort(route, [40, 0], label);
+    const box = { x: x - 36, y: y - 12, width: 72, height: 24 };
+    expect(labelBackdrop(box, route, 4)).toEqual(box);
   });
 });

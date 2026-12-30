@@ -170,4 +170,26 @@ describe('to draw.io and back', () => {
     const [x, y] = pointAlongPolyline(arrow.points, 1);
     expect([arrow.x + x, arrow.y + y]).toEqual([400, 200]);
   });
+
+  it('writes how far off a short line its label is drawn', () => {
+    const page = { id: 'p', title: 'P' } as Diagram;
+    const xmlOf = (gap: number) => {
+      const els = read(box('a', 0) + box('b', 100 + gap) + edge(`value="writes" ${A_TO_B}`));
+      const straight = els.map((e) => ({
+        ...e,
+        diagramId: 'p',
+        ...(e.type === 'arrow' ? { routingMode: 'straight' } : {}),
+      })) as MavisElement[];
+      return exportToDrawio([page], new Map([['p', straight]]));
+    };
+    const offset = /<mxPoint x="(-?\d+)" y="(-?\d+)" as="offset" \/>/;
+    const [, x, y] = offset.exec(xmlOf(40))!;
+    expect(Number(x)).toBe(0);
+    expect(Number(y)).toBeLessThan(-8);
+    expect(xmlOf(300)).not.toMatch(offset);
+    // Read back, it's the arrow's label still, where arrows' labels go
+    const back = importFromDrawio(xmlOf(40)).elements;
+    expect(labelOf(back)?.text).toBe('writes');
+    expect(arrowIn(back).labelPosition).toBeUndefined();
+  });
 });

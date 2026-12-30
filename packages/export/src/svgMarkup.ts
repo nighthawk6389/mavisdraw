@@ -24,6 +24,7 @@ import {
   compareFrames,
   elbowLabelPoint,
   labelBackdrop,
+  labelBesideShort,
   formatOf,
   frameLinkRoom,
   isFrame,
@@ -850,14 +851,27 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
   const oy = num(el.y);
   if (el.points.length < 2) return [ox, oy];
   const t = Math.min(1, Math.max(0, el.labelPosition === undefined ? 0.5 : num(el.labelPosition)));
+  const label = el.boundElements?.map((b) => ctx.byId.get(b.id)).find((l) => l?.type === 'text');
+  // (Beside a line too short to hold it, as in the editor)
+  const placed = (route: [number, number][], on: [number, number]): [number, number] => {
+    const size = label && { width: num(label.width), height: num(label.height) };
+    const [x, y] = labelBesideShort(route, on, size);
+    return [ox + x, oy + y];
+  };
   if (el.routingMode === 'curved' && el.points.length === 2) {
     const [sx, sy] = [num(el.points[0][0]), num(el.points[0][1])];
     const [{ cp1: c1, cp2: c2, end }] = curveOf(el, ctx);
     // On the Bézier it's drawn as
-    const u = 1 - t;
-    const at = (a: number, b: number, c: number, d: number) =>
-      u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
-    return [ox + at(sx, c1.x, c2.x, end.x), oy + at(sy, c1.y, c2.y, end.y)];
+    const at = (v: number): [number, number] => {
+      const u = 1 - v;
+      const along = (a: number, b: number, c: number, d: number) =>
+        u * u * u * a + 3 * u * u * v * b + 3 * u * v * v * c + v * v * v * d;
+      return [along(sx, c1.x, c2.x, end.x), along(sy, c1.y, c2.y, end.y)];
+    };
+    return placed(
+      Array.from({ length: 13 }, (_, i) => at(i / 12)),
+      at(t),
+    );
   }
   const route = routeOf(el, ctx).map(([x, y]) => [num(x), num(y)] as [number, number]);
   // An elbow one in a fan-out or fan-in: on its own leg, as the editor puts it
@@ -870,12 +884,11 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
       route,
       connectors(el.startBinding?.elementId),
       connectors(el.endBinding?.elementId),
-      el.boundElements?.map((b) => ctx.byId.get(b.id)).find((l) => l?.type === 'text'),
+      label,
     );
     if (own) return [ox + own[0], oy + own[1]];
   }
-  const [x, y] = pointAlongPolyline(route, t);
-  return [ox + x, oy + y];
+  return placed(route, pointAlongPolyline(route, t));
 }
 
 /** How much room a connector's label takes, with its backdrop; null when it says nothing. */

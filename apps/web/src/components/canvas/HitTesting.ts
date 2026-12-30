@@ -18,6 +18,7 @@ import {
   labelWidth,
   elbowLabelPoint,
   labelBackdrop,
+  labelBesideShort,
   fractionAlongPolyline,
   curveSegments,
   type CurveSegment,
@@ -360,7 +361,8 @@ export function connectorPath(el: LinearElement, elementsMap?: Map<string, Mavis
 /**
  * Where a connector's label is drawn: `labelPosition` (the middle when
  * unset) of the way along it as drawn: an elbow connector's route, a
- * two-point curve's arc, otherwise through its points.
+ * two-point curve's arc, otherwise through its points. Beside it, when it's
+ * too short to hold the label and still look like an arrow.
  */
 export function connectorLabelPoint(
   el: LinearElement,
@@ -368,9 +370,19 @@ export function connectorLabelPoint(
 ): Point {
   const t = el.labelPosition ?? 0.5;
   if (el.points.length === 0) return { x: el.x, y: el.y };
+  const placed = (route: [number, number][], on: readonly [number, number]): Point => {
+    const label = elementsMap ? labelOf(el, elementsMap) : null;
+    const [x, y] = labelBesideShort(route, on, label);
+    return { x: el.x + x, y: el.y + y };
+  };
   if (el.routingMode === 'curved' && el.points.length === 2) {
-    const at = onArc(el, elementsMap)(t);
-    return { x: el.x + at.x, y: el.y + at.y };
+    const arc = onArc(el, elementsMap);
+    const at = arc(t);
+    const drawn = Array.from({ length: 13 }, (_, i): [number, number] => {
+      const p = arc(i / 12);
+      return [p.x, p.y];
+    });
+    return placed(drawn, [at.x, at.y]);
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
   // An elbow one in a fan-out or fan-in: on its own leg, not the shared trunk
@@ -383,8 +395,7 @@ export function connectorLabelPoint(
     );
     if (own) return { x: el.x + own[0], y: el.y + own[1] };
   }
-  const [x, y] = pointAlongPolyline(route, t);
-  return { x: el.x + x, y: el.y + y };
+  return placed(route, pointAlongPolyline(route, t));
 }
 
 /** A connector's label as large as its words are drawn, and what it hides of its line. */

@@ -6,6 +6,8 @@ import {
   formatted,
   frameOfEach,
   hasEdge,
+  labelBesideShort,
+  pointAlongPolyline,
   isTable,
   nameText,
   parseLink,
@@ -546,6 +548,8 @@ function linearToMxCell(
     const pointsXml = bends.map((p) => `              <mxPoint ${at(p)} />`).join('\n');
     inside.push(`<Array as="points">\n${pointsXml}\n            </Array>`);
   }
+  const beside = boundText && labelOffset(el, boundText);
+  if (beside) inside.push(`<mxPoint x="${beside[0]}" y="${beside[1]}" as="offset" />`);
   const geometry =
     inside.length > 0 ? `\n            ${inside.join('\n            ')}\n          ` : '';
   // Where its label is along it: -1 the start, 1 the end
@@ -560,6 +564,15 @@ function linearToMxCell(
     `          <mxGeometry${slid} relative="1" as="geometry">${geometry}</mxGeometry>\n` +
     `        </mxCell>`
   );
+}
+
+/** How far off its line a label goes: beside a straight one too short to hold it, as here. */
+function labelOffset(el: LinearElement, label: TextElement): [number, number] | null {
+  if (el.routingMode !== 'straight' || el.points.length < 2) return null;
+  const on = pointAlongPolyline(el.points, el.labelPosition ?? 0.5);
+  const [x, y] = labelBesideShort(el.points, on, label);
+  const off: [number, number] = [Math.round(x - on[0]), Math.round(y - on[1])];
+  return off[0] || off[1] ? off : null;
 }
 
 /** A label's value: draw.io reads it as HTML (`html=1`), so that's how it's written. */

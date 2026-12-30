@@ -274,7 +274,8 @@ export function containerHeightForLabel(container: MavisElement, labelHeight: nu
 const LONG_WORD = 240;
 
 /**
- * The size a shape grows to so its label fits inside: a box grows taller;
+ * The size a shape grows to so its label fits inside: a box grows taller, and
+ * wider only for a word that would be broken ("AdmissionRevie/w");
  * an ellipse or a diamond, whose middle holds less, grows both ways and
  * keeps its proportions rather than turning into a tall sliver (tldraw).
  * Never smaller than it is.
@@ -288,14 +289,19 @@ export function sizeToFitLabel(
     const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
     return size.height + reach;
   };
+  // Its words whole, too (but for one that goes on and on, an address say:
+  // that's broken anyway)
+  const widest = widestWord(label);
+  const word = widest > LONG_WORD ? 0 : widest;
   if (labelShare(shape.type) === 1) {
+    // (On a sticky note they get smaller instead)
+    const lacks = isNote(shape) ? 0 : word - boundTextBox(shape).width;
+    const width = lacks > 0 ? Math.ceil(shape.width + lacks) : shape.width;
     return {
-      width: shape.width,
-      height: containerHeightForLabel(shape, needed(shape.width, shape.height)),
+      width,
+      height: containerHeightForLabel({ ...shape, width }, needed(width, shape.height)),
     };
   }
-  // Its words whole, too (but for one that goes on and on, an address say)
-  const word = Math.min(widestWord(label), LONG_WORD);
   let k = 1;
   for (let i = 0; i < 60; i++) {
     const width = shape.width * k;

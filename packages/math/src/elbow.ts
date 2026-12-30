@@ -944,13 +944,16 @@ const GRAZE = 5;
  * words: `box` (the label and its padding), grown over the stretches of its
  * own route that run along an edge of it. On a small step of an elbow the
  * line before and after would otherwise show as slivers above and below the
- * words. `route` is where the line is drawn, in the box's coordinates.
+ * words. A label beside its line (see `labelBesideShort`) hides none of it.
+ * `route` is where the line is drawn, in the box's coordinates.
  */
 export function labelBackdrop(
   box: ElbowBox,
   route: readonly [number, number][],
   strokeWidth: number,
 ): ElbowBox {
+  const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  if (nearestOn(route, middle).away > 2) return box;
   const half = strokeWidth / 2;
   let [left, top] = [box.x, box.y];
   let [right, bottom] = [box.x + box.width, box.y + box.height];
@@ -970,6 +973,82 @@ export function labelBackdrop(
     }
   }
   return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** How much of its line has to show around a label for it to read as an arrow still. */
+const LINE_SHOWS = 34;
+/** Between a label and the line it's beside. */
+const BESIDE = 5;
+
+/** How far a line is from a point, which way it goes there, and how long it is. */
+function nearestOn(route: readonly [number, number][], [x, y]: readonly [number, number]) {
+  let length = 0;
+  let away = Infinity;
+  let way: [number, number] = [1, 0];
+  for (let i = 1; i < route.length; i++) {
+    const [ax, ay] = route[i - 1];
+    const [ex, ey] = [route[i][0] - ax, route[i][1] - ay];
+    const long = Math.hypot(ex, ey);
+    if (long === 0) continue;
+    length += long;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (long * long)));
+    const d = Math.hypot(ax + ex * t - x, ay + ey * t - y);
+    if (d < away - 0.01) [away, way] = [d, [ex / long, ey / long]];
+  }
+  return { length, away, way };
+}
+
+/** How much of a line is inside a box. */
+function lengthInside(route: readonly [number, number][], box: ElbowBox): number {
+  let inside = 0;
+  for (let i = 1; i < route.length; i++) {
+    const [ax, ay] = route[i - 1];
+    const [dx, dy] = [route[i][0] - ax, route[i][1] - ay];
+    let [from, to] = [0, 1];
+    for (const [d, low, high] of [
+      [dx, box.x - ax, box.x + box.width - ax],
+      [dy, box.y - ay, box.y + box.height - ay],
+    ]) {
+      if (d === 0) {
+        if (low > 0 || high < 0) to = 0;
+        continue;
+      }
+      from = Math.max(from, Math.min(low / d, high / d));
+      to = Math.min(to, Math.max(low / d, high / d));
+    }
+    if (to > from) inside += (to - from) * Math.hypot(dx, dy);
+  }
+  return inside;
+}
+
+/**
+ * A connector's label sits on its line, which stops for it. On a short one
+ * that would leave next to nothing of the arrow, so there the label goes
+ * beside it instead: above a line that goes across, to the right of one that
+ * goes down. `at`: where the label's middle would be, on `route` (the line as
+ * drawn, in the same coordinates). Returns where it goes.
+ */
+export function labelBesideShort(
+  route: readonly [number, number][],
+  at: readonly [number, number],
+  label: { width: number; height: number } | null | undefined,
+): [number, number] {
+  const [x, y] = at;
+  if (!label || !(label.width > 0) || !(label.height > 0) || route.length < 2) return [x, y];
+  const box = {
+    x: x - label.width / 2 - 6,
+    y: y - label.height / 2 - 2,
+    width: label.width + 12,
+    height: label.height + 4,
+  };
+  const { length, way } = nearestOn(route, at);
+  if (length === 0 || length - lengthInside(route, box) >= LINE_SHOWS) return [x, y];
+  const [dx, dy] = way;
+  // Square to the line: up, or right of one that's nearer to upright
+  let [nx, ny] = [dy, -dx];
+  if (Math.abs(dx) >= Math.abs(dy) ? ny > 0 : nx < 0) [nx, ny] = [-nx, -ny];
+  const off = (Math.abs(nx) * label.width) / 2 + (Math.abs(ny) * label.height) / 2 + BESIDE;
+  return [x + nx * off, y + ny * off];
 }
 
 // ── Segment manipulation helpers ─────────────────────────────────

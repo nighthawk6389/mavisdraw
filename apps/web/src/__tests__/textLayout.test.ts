@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
 import { wrapLines } from '../utils/textLayout';
+import { measureText } from '../utils/fonts';
 import { boundTextBox, containerHeightForLabel, sizeToFitLabel } from '../stores/elementBindings';
 
 /** Every character 10 units wide. */
@@ -106,6 +107,20 @@ describe('a shape growing to fit its label', () => {
     const size = sizeToFitLabel(shape('rectangle', 140, 60), label);
     expect(size.width).toBe(140);
     expect(size.height).toBeGreaterThan(60);
+  });
+
+  it('a box grows just wide enough for a word that would be broken by a letter', () => {
+    const long = { ...label, text: 'POST AdmissionReview' };
+    const box = shape('rectangle', 140, 60);
+    const size = sizeToFitLabel(box, long);
+    expect(size.width).toBeGreaterThan(140);
+    const grown = boundTextBox({ ...box, ...size } as typeof box);
+    const word = measureText('AdmissionReview', 20, 'sans-serif', 1.25).width;
+    expect(grown.width).toBeGreaterThanOrEqual(word);
+    expect(grown.width).toBeLessThan(word + 3);
+    // An address isn't one: that's broken over lines
+    const address = { ...label, text: 'https://example.com/' + 'a'.repeat(200) };
+    expect(sizeToFitLabel(box, address).width).toBe(140);
   });
 
   it('a diamond grows both ways, keeping its proportions, not into a sliver', () => {
