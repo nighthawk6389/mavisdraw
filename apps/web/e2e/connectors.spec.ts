@@ -325,6 +325,74 @@ test.describe('Connectors', () => {
     await expect.poll(async () => (await route()).length).toBe(2);
   });
 
+  test('a right-angled connector bent by hand stays square as its boxes and its end are dragged', async ({
+    page,
+  }) => {
+    await page.keyboard.press('r');
+    await drag(page, [100, 100], [220, 160]); // A
+    await page.keyboard.press('r');
+    await drag(page, [500, 300], [620, 360]); // B
+    await page.keyboard.press('a');
+    await drag(page, [160, 130], [560, 330]);
+    await page.keyboard.press('Escape');
+    const b = await canvasBox(page);
+    await page.mouse.click(b.x + 260, b.y + 180, { button: 'right' });
+    await page.getByRole('menuitemcheckbox', { name: /Elbow connector/ }).click();
+    // Its middle leg, put further left
+    await drag(page, [360, 230], [300, 230]);
+    await page.keyboard.press('Escape');
+
+    const route = async () => {
+      const arrow = (await elements(page)).find((e) => e.type === 'arrow')!;
+      return arrow.points!.map(([x, y]) => [Math.round(arrow.x + x), Math.round(arrow.y + y)]);
+    };
+    const square = (points: number[][]) =>
+      points.slice(1).every(([x, y], i) => x === points[i][0] || y === points[i][1]);
+    const bent = await route();
+    expect(bent).toHaveLength(4);
+    const leg = bent[1][0];
+
+    // B dragged down and right: the leg stays, its last stretch follows
+    await drag(page, [520, 350], [560, 440]);
+    const moved = await route();
+    expect(square(moved)).toBe(true);
+    expect(moved[1]).toEqual(bent[1]);
+    expect(moved[2][0]).toBe(leg);
+    expect(moved[3][1] - bent[3][1]).toBe(moved[2][1] - bent[2][1]);
+    expect(moved[3][1]).toBeGreaterThan(bent[3][1] + 50);
+
+    // Both of them: all of it goes along
+    await page.keyboard.press('Escape');
+    await drag(page, [60, 60], [760, 520]);
+    await drag(page, [120, 150], [170, 130]);
+    const along = await route();
+    const [dx, dy] = [along[0][0] - moved[0][0], along[0][1] - moved[0][1]];
+    expect(dx).toBeGreaterThan(20);
+    expect(along).toEqual(moved.map(([x, y]) => [x + dx, y + dy]));
+
+    // Its end pulled off B, over empty canvas
+    await page.keyboard.press('Escape');
+    const view = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __MAVISDRAW__: { getViewport: () => { scrollX: number; scrollY: number; zoom: number } };
+        }
+      ).__MAVISDRAW__.getViewport(),
+    );
+    const onScreen = ([x, y]: number[]): [number, number] => [
+      x * view.zoom + view.scrollX,
+      y * view.zoom + view.scrollY,
+    ];
+    const [cornerX, cornerY] = onScreen(along[1]);
+    await page.mouse.click(b.x + cornerX, b.y + cornerY + 40);
+    const [endX, endY] = onScreen(along[3]);
+    await drag(page, [endX, endY], [endX - 60, endY + 120]);
+    const pulled = await route();
+    expect(square(pulled)).toBe(true);
+    expect(pulled[1]).toEqual(along[1]);
+    expect(pulled[3][1]).toBeGreaterThan(along[3][1] + 80);
+  });
+
   test('a connector the app placed goes around a shape when its end is dragged past it', async ({
     page,
   }) => {

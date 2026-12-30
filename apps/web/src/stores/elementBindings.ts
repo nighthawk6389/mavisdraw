@@ -9,8 +9,10 @@ import type {
 import {
   anchorPoint,
   anchorSide,
+  endLeg,
   getConnectionSide,
   isElbowObstacle,
+  moveSquareEnd,
   OUTWARD,
   openSides,
   pointAlongPolyline,
@@ -821,6 +823,102 @@ function pinHolds(
   return !!fixed || !moves || anchorHolds(shape, anchor, toward, straight);
 }
 
+/** A right-angled connector with legs someone put where they are. */
+function isHandShaped(l: LinearElement): boolean {
+  return l.routingMode === 'elbow' && !!l.elbowManualRoute && l.points.length > 2;
+}
+
+const samePoints = (a: [number, number][], b: [number, number][]) =>
+  a.length === b.length && a.every(([x, y], i) => x === b[i][0] && y === b[i][1]);
+
+/**
+ * A right-angled route shaped by hand, with its ends on the shapes they're
+ * bound to: at the spot they're pinned to, or else where the leg at that end
+ * meets the side that faces it. Its corners stay square.
+ */
+function squareEnds(next: Map<string, MavisElement>, arrow: LinearElement): [number, number][] {
+  let route = arrow.points.map(([x, y]) => [arrow.x + x, arrow.y + y] as [number, number]);
+  for (const end of ['start', 'end'] as const) {
+    const binding = end === 'start' ? arrow.startBinding : arrow.endBinding;
+    const shape = binding && next.get(binding.elementId);
+    if (!shape || shape.isDeleted || shape.type === 'text') continue;
+    const [, near] = end === 'start' ? route : [...route].reverse();
+    const toward = { x: near[0], y: near[1] };
+    if (binding.anchor && pinHolds(shape, binding, toward, false)) {
+      const { x, y } = anchoredPoint(shape, binding.anchor, binding.gap);
+      // (At a spot inside it, like a lifeline's line, it goes either way)
+      const [ax, ay] = binding.anchor;
+      const onEdge = (ax === 0 || ax === 1) !== (ay === 0 || ay === 1);
+      const side = onEdge && !shape.angle ? anchorSide(binding.anchor) : null;
+      route = moveSquareEnd(route, end, [x, y], side);
+      continue;
+    }
+    const runs = shape.angle ? null : endLeg(route, end);
+    if (!runs) {
+      const { x, y } = getBindingEdgePoint(shape, toward.x, toward.y, binding.gap);
+      route = moveSquareEnd(route, end, [x, y]);
+      continue;
+    }
+    const [dx, dy] = [
+      toward.x - (shape.x + shape.width / 2),
+      toward.y - (shape.y + shape.height / 2),
+    ];
+    const [side, beside] =
+      runs === 'across'
+        ? ([dx < 0 ? 'left' : 'right', dy] as const)
+        : ([dy < 0 ? 'top' : 'bottom', dx] as const);
+    route = moveSquareEnd(route, end, laneEdgePoint(shape, side, beside, binding.gap), side);
+  }
+  return route.map(([x, y]) => [x - arrow.x, y - arrow.y]);
+}
+
+/**
+ * Connectors with bends go along with the shapes that `changed` by moving: the
+ * whole of one whose ends both moved the same way (two shapes moved together,
+ * or one it goes out of and back to), and of a right-angled one shaped by hand
+ * the leg at the end that moved, for it to stay at its spot on the shape.
+ * `before`: everything as it was. The ends are glued after.
+ */
+export function carryBends(
+  before: ReadonlyMap<string, MavisElement>,
+  next: Map<string, MavisElement>,
+  changed: Iterable<string>,
+): void {
+  const ids = new Set(changed);
+  /** How far a shape moved, if that's all that changed about where it is. */
+  const movedBy = (binding: ConnectorBinding | null | undefined): [number, number] | null => {
+    if (!binding || !ids.has(binding.elementId)) return null;
+    const [was, now] = [before.get(binding.elementId), next.get(binding.elementId)];
+    if (!was || !now || now.isDeleted) return null;
+    if (was.width !== now.width || was.height !== now.height || was.angle !== now.angle) return null;
+    const by: [number, number] = [now.x - was.x, now.y - was.y];
+    return by[0] || by[1] ? by : null;
+  };
+  const seen = new Set<string>();
+  for (const id of ids) {
+    const shape = next.get(id);
+    if (!shape || isLinear(shape)) continue;
+    for (const bound of shape.boundElements) {
+      const el = next.get(bound.id);
+      if (!el || el.isDeleted || !isLinear(el) || ids.has(el.id) || seen.has(el.id)) continue;
+      seen.add(el.id);
+      if (el.points.length < 3 || el.autoRoute) continue;
+      const byHand = isHandShaped(el);
+      if (el.routingMode === 'elbow' && !byHand) continue;
+      const [start, end] = [movedBy(el.startBinding), movedBy(el.endBinding)];
+      if (start && end && start[0] === end[0] && start[1] === end[1]) {
+        next.set(el.id, bump(el, { x: el.x + start[0], y: el.y + start[1] }));
+      } else if (byHand && (start || end)) {
+        let points = el.points;
+        const [[sx, sy], [ex, ey]] = [points[0], points[points.length - 1]];
+        if (start) points = moveSquareEnd(points, 'start', [sx + start[0], sy + start[1]]);
+        if (end) points = moveSquareEnd(points, 'end', [ex + end[0], ey + end[1]]);
+        next.set(el.id, bump(el, { points }));
+      }
+    }
+  }
+}
+
 /**
  * Put an arrow's bound endpoints back on the outline of the shapes they're
  * bound to. `targetFor` picks which bindings to honour. With `always`, the
@@ -871,8 +969,17 @@ function glueEndpoints(
   if (arrow.autoRoute && (start || end) && rerouteAround(next, arrow, always || moved)) return;
   // An auto-routed elbow connector leaves and arrives through the sides that
   // face each other, so its route runs between the shapes, not through them
-  const autoElbow =
-    arrow.routingMode === 'elbow' && !(arrow.elbowManualRoute && points.length > 2);
+  const autoElbow = arrow.routingMode === 'elbow' && !isHandShaped(arrow);
+  if (isHandShaped(arrow) && (start || end)) {
+    // Shaped by hand: its corners stay square, whichever of its shapes moved
+    const route = squareEnds(next, arrow);
+    if (always || moved || !samePoints(route, arrow.points)) {
+      const updated = bump(arrow, { points: route });
+      next.set(arrow.id, updated);
+      syncConnectorLabels(next, updated);
+    }
+    return;
+  }
   // Which sides face depends on both shapes, and either end can change side
   // when one of them moves: both are looked up, whichever one moved
   const shapeOf = (binding: LinearElement['startBinding']) => {

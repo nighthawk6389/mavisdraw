@@ -102,8 +102,12 @@ describe('the part of the canvas a diagram takes', () => {
   it('keeps corners put in by hand', () => {
     const next = mapOf(box('a', 0, 0), box('b', 200, 0), arrow({ elbowManualRoute: true }));
     syncBoundElements(next, 'b');
-    expect((next.get('arrow') as LinearElement).points).toHaveLength(4);
-    expect(contentBounds([...next.values()], next).height).toBe(430);
+    const { x, points } = next.get('arrow') as LinearElement;
+    expect(points).toHaveLength(4);
+    // The leg that was put at 454 is still there, out past b; the corners at its ends came along
+    expect(points.slice(1, 3).map(([px]) => x + px)).toEqual([454, 454]);
+    const { width, height } = contentBounds([...next.values()], next);
+    expect([width, height]).toEqual([454, 60]);
   });
 });
 

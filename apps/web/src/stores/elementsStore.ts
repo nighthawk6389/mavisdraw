@@ -37,6 +37,7 @@ import { componentKeyOf } from '@mavisdraw/llm';
 import {
   boundTextBox,
   isLinear,
+  carryBends,
   cascadeDelete,
   attachEnd,
   reglueArrowEndpoints,
@@ -428,6 +429,7 @@ function applyElementUpdate(
     // (A new picture of what's inside a card moves nothing joined to it)
     if (Object.keys(updates).every((key) => key === 'thumbnailDataUrl')) return { elements: next };
     const along = cells.move(next, new Set([id]));
+    carryBends(prev.elements, next, [id, ...along]);
     for (const changed of [id, ...along]) syncBoundElements(next, changed);
     if (containerToSync) syncBoundElements(next, containerToSync);
     // A connector switched to elbow (or back) attaches by the new rules, and
@@ -484,7 +486,9 @@ function moveUnits(
         } as MavisElement);
       }
     });
-    for (const unit of units) for (const id of unit.ids) syncBoundElements(next, id);
+    const moved = units.flatMap((unit) => unit.ids);
+    carryBends(prev.elements, next, moved);
+    for (const id of moved) syncBoundElements(next, id);
     return { elements: next };
   });
 }
@@ -585,6 +589,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           }
         }
       }
+      carryBends(prev.elements, next, changed);
       for (const id of changed) syncBoundElements(next, id);
       for (const id of connectorsWithLabels) syncBoundElements(next, id);
       for (const id of changed) reglueArrowEndpoints(next, id);
@@ -623,6 +628,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       }
       const changed = updates.map((u) => u.id);
       changed.push(...cells.move(next, new Set(changed)));
+      carryBends(prev.elements, next, changed);
       for (const id of changed) syncBoundElements(next, id);
       rerouteAroundChanged(prev.elements, next, changed);
       return { elements: next };

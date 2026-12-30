@@ -30,6 +30,7 @@ import {
   isFrame,
   isHolder,
   isTable,
+  moveSquareEnd,
   resizeTracks,
   roomNeeded,
   scaleTable,
@@ -3153,8 +3154,11 @@ export class InteractionManager {
     if (target) this.currentSmartGuides = [];
     this.draftEnd = target;
 
-    const points = original.points.map((p) => [...p] as [number, number]);
-    points[index] = [at.x - original.x, at.y - original.y];
+    const to: [number, number] = [at.x - original.x, at.y - original.y];
+    let points = original.points.map((p) => [...p] as [number, number]);
+    if (original.routingMode === 'elbow' && original.elbowManualRoute) {
+      points = moveSquareEnd(points, atStart ? 'start' : 'end', to);
+    } else points[index] = to;
     const moved = { ...original, points };
     const settled = atStart
       ? settledConnector(moved, target, other, elements)

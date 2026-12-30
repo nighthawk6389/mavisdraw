@@ -7,6 +7,7 @@ export * from './transform.js';
 export * from './bezier.js';
 export { curvePath, curveSegments, type CurveSegment } from './curves.js';
 export * from './elbow.js';
+export * from './squareRoute.js';
 export * from './text.js';
 export * from './richText.js';
 export * from './frames.js';
