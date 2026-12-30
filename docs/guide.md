@@ -192,7 +192,8 @@ database tables as an `erDiagram`, and any other as a flowchart.
 A `sequenceDiagram` becomes lifelines with everything that happens between them: messages of every
 kind (numbered, too), bars where someone is busy, notes, `loop`, `alt`, `par` and the other blocks,
 groups of participants, and people who come and go. It's all ordinary shapes: move a lifeline and its
-bars and messages come along.
+bars and messages come along. **Export → Mermaid** writes a diagram of lifelines, imported or drawn by
+hand, as a `sequenceDiagram`.
 
 ## Embeds
 

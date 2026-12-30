@@ -12,6 +12,7 @@ export {
   parseMermaidEr,
   isMermaidEr,
   isMermaidSequence,
+  KIND_ICONS,
   parseMermaidSequence,
   MermaidParseError,
   exportToMermaid,

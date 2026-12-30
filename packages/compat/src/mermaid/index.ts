@@ -11,7 +11,7 @@ export type {
 } from './parse';
 export { isMermaidEr, parseMermaidEr } from './er';
 export { parseMermaid } from './read';
-export { isMermaidSequence, parseMermaidSequence } from './sequence';
+export { isMermaidSequence, KIND_ICONS, parseMermaidSequence } from './sequence';
 export type {
   FragmentKind,
   MermaidSequence,

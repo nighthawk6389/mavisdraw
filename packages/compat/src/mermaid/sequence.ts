@@ -22,6 +22,17 @@ export type ParticipantKind =
   | 'collections'
   | 'queue';
 
+/** The icon each kind of participant has beside its name. */
+export const KIND_ICONS: Partial<Record<ParticipantKind, string>> = {
+  actor: 'user',
+  database: 'database',
+  boundary: 'app-window',
+  control: 'cog',
+  entity: 'file-text',
+  collections: 'boxes',
+  queue: 'list-ordered',
+};
+
 export interface SequenceParticipant {
   id: string;
   name: FormattedText;
@@ -301,7 +312,11 @@ export function parseMermaidSequence(text: string): MermaidSequence {
   };
 
   const lines = unfence(text).split('\n');
+  /** Said in a comment (`%% DB is a database`), for versions that don't know kinds. */
+  const kinds = new Map<string, ParticipantKind>();
   lines.forEach((raw, index) => {
+    const [, who, what] = /^\s*%% (\S+) is an? ([a-z]+)\s*$/.exec(raw) ?? [];
+    if (who && KINDS.has(what)) kinds.set(who, what as ParticipantKind);
     let line = raw.replace(/%%.*$/, '').trim();
     if (describing) {
       describing = !line.includes('}');
@@ -318,6 +333,9 @@ export function parseMermaidSequence(text: string): MermaidSequence {
   if (!sawHeader) throw new MermaidParseError('Empty diagram', 1);
   if (open.length > 0) {
     throw new MermaidParseError(`"${open.at(-1)}" isn't closed with "end"`, lines.length);
+  }
+  for (const who of participants.values()) {
+    if (who.kind === 'participant') who.kind = kinds.get(who.id) ?? who.kind;
   }
   const title = sequence.title ?? titleAbove(text);
   return { ...sequence, ...(title ? { title } : {}) };

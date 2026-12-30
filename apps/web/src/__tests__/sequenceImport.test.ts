@@ -8,12 +8,12 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import type { FormattedText } from '@mavisdraw/math';
-import { parseMermaidSequence } from '@mavisdraw/compat';
+import { exportToMermaid, parseMermaidSequence } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { layoutSequence } from '../import/sequenceLayout';
-import { importMermaidSequence } from '../import/sequenceImport';
+import { buildSequence, importMermaidSequence } from '../import/sequenceImport';
 import { looksLikeMermaid } from '../import/diagramAsCode';
 
 vi.mock('../services/diagramSync', () => ({ registerNewDiagram: vi.fn() }));
@@ -260,6 +260,47 @@ describe('what a sequence diagram is drawn as', () => {
     expect(route('done')[1][0]).toBeCloseTo(done[1][0], -1);
     // Its message to itself keeps its shape
     expect(route('think')).toEqual(think.map(([x, y]) => [x + 50, y]));
+  });
+
+  it('exports as the sequence diagram it was', () => {
+    const written = `sequenceDiagram
+  title Buying a book
+  autonumber 10 5
+  box rgb(200, 220, 240) Shop
+    actor Reader
+    participant Web_app as Web app
+  end
+  participant Orders
+  participant A_1_b as A<br>1#59; #35;b
+  %% Orders is a database
+  Reader->>Web_app: order: 2 books
+  activate Web_app
+  Web_app->>Web_app: check
+  loop until paid
+    Web_app-xOrders: hold
+    alt in stock
+      Orders-->>Web_app: held
+    else sold out
+      Note right of Orders: sorry
+      Orders--)Web_app: none
+    end
+  end
+  Note over Reader,Orders: a while<br><br>later
+  rect rgb(255, 243, 191)
+    Web_app->Orders: ship
+    activate Orders
+    Orders<<-->>A_1_b:${' '}
+    deactivate Orders
+  end
+  create participant Post
+  Orders->>Post: hand over
+  destroy Post
+  Post-->>Reader: here you are
+  Web_app-->>Reader: bye
+  deactivate Web_app
+`;
+    const made = buildSequence(parseMermaidSequence(written), ROOT, { x: 0, y: 0 });
+    expect(exportToMermaid(ROOT, new Map([[ROOT, made]]))).toBe(written);
   });
 
   it('is known for one when pasted', () => {

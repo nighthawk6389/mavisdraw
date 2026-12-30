@@ -7,7 +7,7 @@ import type {
   StencilId,
   TextElement,
 } from '@mavisdraw/types';
-import type { MermaidSequence, ParticipantKind } from '@mavisdraw/compat';
+import { KIND_ICONS, type MermaidSequence, type ParticipantKind } from '@mavisdraw/compat';
 import { connectorLabelRoom, type FormattedText, type LineRoom } from '@mavisdraw/math';
 import { LABEL_PADDING } from '@mavisdraw/export/library';
 import { useDiagramStore } from '../stores/diagramStore';
@@ -39,17 +39,8 @@ const WORDS: Record<SequenceWords, { size: number; wide: LineRoom }> = {
   title: { size: 20, wide: 600 },
 };
 
-const ICONS: Partial<Record<ParticipantKind, string>> = {
-  actor: 'user',
-  database: 'database',
-  boundary: 'app-window',
-  control: 'cog',
-  entity: 'file-text',
-  collections: 'boxes',
-  queue: 'list-ordered',
-};
-/** …and the room it takes beside its name. */
-const iconBeside = (kind: ParticipantKind) => (ICONS[kind] ? HEAD * 0.75 + LABEL_PADDING : 0);
+/** The room an icon takes beside its name. */
+const iconBeside = (kind: ParticipantKind) => (KIND_ICONS[kind] ? HEAD * 0.75 + LABEL_PADDING : 0);
 
 /** What's behind a note, and a block's word. */
 const NOTE = { fill: '#fff9db', stroke: '#e8c547' };
@@ -153,7 +144,7 @@ export function buildSequence(
   for (const { id, name, kind } of sequence.participants.values()) {
     const { gone, ...round } = layout.lines.get(id)!;
     const line = add(box(round, {}, 'lifeline'));
-    const icon = ICONS[kind];
+    const icon = KIND_ICONS[kind];
     if (icon) line.icon = icon;
     colourNewShape(line, { type: 'rectangle', stencil: 'lifeline' });
     label(line, { ...name, runs: name.runs ?? [{ text: name.text, bold: true }] }, 'name');

@@ -25,6 +25,7 @@ import { hexColour, labelHtml } from '../html';
 import { exportEr } from './erExport';
 import { ICON_CLASS } from './flow';
 import { withRows, type JoinedRows } from './joins';
+import { exportSequence } from './sequenceExport';
 
 export interface MermaidExportOptions {
   /** Flow direction; by default, the way the top level's connectors mostly run. */
@@ -267,8 +268,9 @@ const isPart = (el: MavisElement) => (SHAPES.has(el.type) && !isNote(el)) || el.
  * shapes as nodes, its connectors as edges, and each nested system a
  * subgraph holding its own level (and theirs, all the way down), in their
  * colours. Pasted back into MavisDraw, it's the same map. Free text, drawings
- * and images aren't part of it. One of nothing but a database's tables is what Mermaid has
- * for those (`exportEr`).
+ * and images aren't part of it. One of nothing but a database's tables, or of
+ * lifelines and what passes between them, is what Mermaid has for those
+ * (`exportEr`, `exportSequence`).
  */
 export function exportToMermaid(
   rootDiagramId: string,
@@ -278,6 +280,8 @@ export function exportToMermaid(
   const live = (diagramId: string) =>
     (elementsByDiagram.get(diagramId) ?? []).filter((el) => !el.isDeleted);
 
+  const sequence = exportSequence(live(rootDiagramId));
+  if (sequence) return sequence;
   const direction = options.direction ?? directionOf(live(rootDiagramId));
   const er = exportEr(rootDiagramId, live, isPart, direction);
   if (er) return er;
