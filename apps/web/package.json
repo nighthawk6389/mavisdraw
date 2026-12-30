@@ -12,8 +12,10 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src e2e e2e-real --ignore-pattern 'e2e-real/.single-site/**'",
-    "test:e2e:real": "playwright test -c playwright.real.config.ts"
+    "lint": "eslint src e2e e2e-real media --ignore-pattern 'e2e-real/.single-site/**'",
+    "test:e2e:real": "playwright test -c playwright.real.config.ts",
+    "media:capture": "playwright test -c playwright.media.config.ts --fully-parallel",
+    "media:compose": "node media/compose.ts"
   },
   "dependencies": {
     "@ai-sdk/react": "^3.0.118",
@@ -41,6 +43,7 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "^1.56.1",
     "@types/react": "^19.0.0",
