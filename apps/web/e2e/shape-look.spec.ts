@@ -141,3 +141,51 @@ test.describe('How shapes look', () => {
       .toBeGreaterThan(8);
   });
 });
+
+test.describe('A label beside its shape', () => {
+  test('goes below it from the Style panel, is typed there, and comes back with undo', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await mockAuthAndOpenEditor(page);
+    await draw(page, 'r', 420, 220, 90, 90);
+    await page.keyboard.type('Files');
+    await page.keyboard.press('Escape');
+    const found = async () => {
+      const all = await elements(page);
+      const box = all.find((e) => e.type === 'rectangle')!;
+      return { box, label: all.find((e) => e.containerId === box.id)! };
+    };
+    const { box } = await found();
+
+    const bar = page.getByRole('toolbar', { name: 'Selection' });
+    await bar.getByRole('button', { name: 'All styles' }).click();
+    const below = page.getByTestId('style-panel').getByRole('button', { name: 'Label below' });
+    await below.click();
+    await expect(below).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await found()).label.y).toBeGreaterThan(box.y + box.height);
+
+    // Typed where it is, and the shape stays the size it was
+    await page.mouse.dblclick(465, 265);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Customer uploads');
+    const field = page.locator('[contenteditable="true"], textarea').first();
+    const at = (await field.boundingBox())!;
+    expect(at.y).toBeGreaterThan(305);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await found()).label.text).toBe('Customer uploads');
+    const after = await found();
+    expect(after.box).toMatchObject({ width: box.width, height: box.height });
+    expect(after.label.width).toBeGreaterThan(box.width);
+    const middle = (e: El) => e.x + e.width / 2;
+    expect(middle(after.label)).toBeCloseTo(middle(box), 0);
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect
+      .poll(async () => (await found()).label)
+      .toMatchObject({ text: 'Files', y: expect.any(Number) });
+    expect((await found()).label.y).toBeLessThan(box.y + box.height);
+    expect(errors).toEqual([]);
+  });
+});

@@ -494,6 +494,7 @@ function icon(el: MavisElement, ctx: Ctx): string {
         height: num(el.height),
         stencil: (el as RectangleElement).stencil,
         icon: el.icon,
+        labelSide: el.labelSide,
       },
       wordsIn(el, ctx),
     );

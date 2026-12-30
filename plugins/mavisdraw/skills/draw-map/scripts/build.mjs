@@ -9171,8 +9171,14 @@ function labelRoom(shape2) {
     ...room
   };
 }
+var INSIDE = /* @__PURE__ */ new Set(["portal", "frame", "table", "arrow", "line", "freedraw", "text"]);
+function labelSideOf(shape2) {
+  const { labelSide: side, type } = shape2;
+  if (side !== "top" && side !== "right" && side !== "bottom" && side !== "left") return null;
+  return INSIDE.has(type) || type === "rectangle" && shape2.stencil === "sticky-note" ? null : side;
+}
 function roomBesideIcon(shape2) {
-  const tile = iconOf(shape2) ? sideTile(shape2) : null;
+  const tile = iconOf(shape2) && !labelSideOf(shape2) ? sideTile(shape2) : null;
   if (!tile) return null;
   const room = labelRoom(shape2);
   const left = Math.max(room.x, shape2.x + tile.x + tile.size + 2 + LABEL_PADDING);

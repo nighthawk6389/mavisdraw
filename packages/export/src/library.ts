@@ -92,11 +92,14 @@ export function iconPlacement(
     height: number;
     icon?: string | null;
     stencil?: string | null;
+    labelSide?: unknown;
   },
   words?: Box | null,
 ): IconPlacement | null {
   const w = Math.abs(el.width);
   const h = Math.abs(el.height);
+  // With its name beside it, a shape is there for its icon
+  if (labelSideOf(el)) return inMiddleOf(el);
   if (w < 24 || h < 24) return null;
   const size = Math.round(Math.max(14, Math.min(28, Math.min(w, h) * 0.28)));
   const pad = Math.round(Math.max(6, size * 0.35));
@@ -147,6 +150,23 @@ export function iconPlacement(
     default:
       return { x: pad, y: pad, size };
   }
+}
+
+/** An icon by itself in a shape: in the middle of what holds a label in others, and large. */
+function inMiddleOf(el: Parameters<typeof iconPlacement>[0]): IconPlacement | null {
+  const [w, h] = [Math.abs(el.width), Math.abs(el.height)];
+  const k = labelShare(el.type);
+  const caps = labelInsets(el.type, w, h, el.stencil);
+  const wide = w * k - caps.left - caps.right;
+  const high = h * k - caps.top - caps.bottom;
+  const size = Math.min(120, Math.min(wide, high) * (k < 1 ? 0.85 : 0.62));
+  if (!(size >= 8)) return null;
+  const above = h * (1 - k) * (el.type === 'triangle' ? 1 : 0.5);
+  return {
+    x: (w * (1 - k)) / 2 + caps.left + (wide - size) / 2,
+    y: above + caps.top + (high - size) / 2,
+    size,
+  };
 }
 
 /** A tile level with the words beside it: in the middle, or up at a title at the top. */
@@ -220,7 +240,7 @@ export function labelRoom(shape: {
   width: number;
   height: number;
   stencil?: string | null;
-}): { x: number; y: number; width: number; height: number } {
+}): Box {
   const { type, width, height } = shape;
   const k = labelShare(type);
   const caps = labelInsets(type, width, height, shape.stencil);
@@ -236,6 +256,59 @@ export function labelRoom(shape: {
     y: shape.y + above + caps.top + (high - room.height) / 2,
     ...room,
   };
+}
+
+/** How far from its shape a label beside it is, and how wide it gets at least before it wraps. */
+const BESIDE = { gap: 4, across: 8, width: 160 };
+/** What has its label inside it, whatever it says: its name, its rows, a note's words. */
+const INSIDE = new Set(['portal', 'frame', 'table', 'arrow', 'line', 'freedraw', 'text']);
+
+type Labelled = Parameters<typeof labelRoom>[0] & { angle?: number; labelSide?: unknown };
+
+/** Which side of a shape its label is beside; null for one that's inside it. */
+export function labelSideOf(shape: Pick<Labelled, 'type' | 'stencil' | 'labelSide'>) {
+  const { labelSide: side, type } = shape;
+  if (side !== 'top' && side !== 'right' && side !== 'bottom' && side !== 'left') return null;
+  return INSIDE.has(type) || (type === 'rectangle' && shape.stencil === 'sticky-note')
+    ? null
+    : side;
+}
+
+/** How a label beside its shape is set: against it, level however its shape is turned. */
+export const BESIDE_LOOK = {
+  top: { textAlign: 'center', verticalAlign: 'bottom' },
+  bottom: { textAlign: 'center', verticalAlign: 'top' },
+  left: { textAlign: 'right', verticalAlign: 'middle' },
+  right: { textAlign: 'left', verticalAlign: 'middle' },
+} as const;
+
+/** How wide a label beside a shape is before it wraps: as wide as a wide shape, or a few words. */
+export const besideWidth = (shape: { width: number }): number =>
+  Math.max(BESIDE.width, Math.abs(shape.width));
+
+/** Where a label that large goes beside its shape (beside all of it, if it's turned). */
+export function labelBeside(
+  shape: Labelled,
+  side: NonNullable<ReturnType<typeof labelSideOf>>,
+  size: { width: number; height: number },
+): Box {
+  const { width: w, height: h, angle = 0 } = shape;
+  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const reach = { x: (w * cos + h * sin) / 2, y: (w * sin + h * cos) / 2 };
+  const [cx, cy] = [shape.x + w / 2, shape.y + h / 2];
+  const x = {
+    left: cx - reach.x - BESIDE.across - size.width,
+    right: cx + reach.x + BESIDE.across,
+    top: cx - size.width / 2,
+    bottom: cx - size.width / 2,
+  }[side];
+  const y = {
+    left: cy - size.height / 2,
+    right: cy - size.height / 2,
+    top: cy - reach.y - BESIDE.gap - size.height,
+    bottom: cy + reach.y + BESIDE.gap,
+  }[side];
+  return { x, y, ...size };
 }
 
 /** Where a label's words are, `drawn` that large, in its shape's own coordinates. */
@@ -268,8 +341,9 @@ export function roomBesideIcon(shape: {
   height: number;
   icon?: string | null;
   stencil?: string | null;
+  labelSide?: unknown;
 }): Box | null {
-  const tile = iconOf(shape) ? sideTile(shape) : null;
+  const tile = iconOf(shape) && !labelSideOf(shape) ? sideTile(shape) : null;
   if (!tile) return null;
   const room = labelRoom(shape);
   const left = Math.max(room.x, shape.x + tile.x + tile.size + 2 + LABEL_PADDING);

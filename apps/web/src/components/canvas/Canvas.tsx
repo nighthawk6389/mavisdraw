@@ -64,7 +64,8 @@ import {
   type CellRef,
   type Named,
 } from '@mavisdraw/math';
-import { isLinear } from '../../stores/elementBindings';
+import { boundTextBox, isLinear } from '../../stores/elementBindings';
+import { labelSideIn } from '../../editor/labelSide';
 import { toast } from '../../stores/toastStore';
 import { dropFromLibrary, LIBRARY_DRAG_TYPE } from '../../editor/insertFromLibrary';
 import ShapeOffer from './ShapeOffer';
@@ -2234,10 +2235,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     if (!renderer) return null;
 
     const zoom = renderer.getViewport().getViewport().zoom;
-    const screenPos = renderer.getViewport().canvasToScreen(textEl.x, textEl.y);
     const container = textEl.containerId
       ? useElementsStore.getState().elements.get(textEl.containerId)
       : undefined;
+    // Beside its shape, it's as wide as it gets while it's written
+    const beside = !!container && labelSideIn(container) !== null;
+    const box = beside ? boundTextBox(container, textEl) : textEl;
+    const screenPos = renderer.getViewport().canvasToScreen(box.x, box.y);
     if (hasName(container)) return nameEditorStyles(container, textEl, zoom, screenPos);
     // Free text with a width of its own wraps at it, as in a shape
     const inShape =
@@ -2253,8 +2257,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         position: 'absolute',
         left: `${screenPos.x}px`,
         top: `${screenPos.y}px`,
-        width: inShape || onConnector ? `${textEl.width * zoom}px` : undefined,
-        height: inShape ? `${textEl.height * zoom}px` : undefined,
+        width: inShape || onConnector ? `${box.width * zoom}px` : undefined,
+        height: inShape ? `${box.height * zoom}px` : undefined,
         display: 'flex',
         flexDirection: 'column',
         justifyContent: !inShape
@@ -2269,7 +2273,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         ...(textEl.angle &&
           !onConnector && {
             transform: `rotate(${textEl.angle}rad)`,
-            transformOrigin: `${(textEl.width / 2) * zoom}px ${(textEl.height / 2) * zoom}px`,
+            transformOrigin: `${(box.width / 2) * zoom}px ${(box.height / 2) * zoom}px`,
           }),
         pointerEvents: 'none',
         zIndex: 100,

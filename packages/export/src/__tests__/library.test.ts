@@ -194,3 +194,22 @@ describe('a label’s room', () => {
     }
   });
 });
+
+describe('an icon with its name beside it', () => {
+  const s3 = { type: 'rectangle', width: 80, height: 80, icon: 'bucket', labelSide: 'bottom' };
+
+  it('is large, in the middle of its shape', () => {
+    const at = iconPlacement(s3)!;
+    expect(at.tile).toBeUndefined();
+    expect(at.size).toBeGreaterThan(45);
+    expect(at.x + at.size / 2).toBeCloseTo(40);
+    expect(at.y + at.size / 2).toBeCloseTo(40);
+    // Clear of a database's lid
+    const drum = iconPlacement({ ...s3, type: 'cylinder' })!;
+    expect(drum.y).toBeGreaterThan(cylinderPaths(80, 80).ry * 2 - 1);
+  });
+
+  it('…and has no room taken beside it', () => {
+    expect(roomBesideIcon({ ...s3, x: 0, y: 0, width: 200 })).toBeNull();
+  });
+});

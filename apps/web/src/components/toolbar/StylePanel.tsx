@@ -19,6 +19,7 @@ import IconPicker from './IconPicker';
 import PatternPicker from './PatternPicker';
 import TableLook from './TableLook';
 import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { canLabelBeside, commonLabelSide, setLabelSide } from '../../editor/labelSide';
 import { commonShape } from '../../editor/shapeChoice';
 import { cellTargets, pickedIn, pickedTexts } from '../../editor/cells';
 import { titlesOffered, toggleHeader } from '../../editor/tableEdits';
@@ -38,6 +39,7 @@ import {
   ArrangeButtons,
   Arrowheads,
   FONT_FAMILIES,
+  LabelSides,
   ROUTING_MODES,
   StrokeStyles,
   StrokeWidths,
@@ -437,6 +439,12 @@ export default function StylePanel({
     (el) => el.type !== 'text' && el.type !== 'image' && !isNote(el),
   );
   const onlyNotes = targets.length > 0 && targets.every(isNote);
+  // Shapes whose labels can go beside them (their labels are targets too)
+  const labelled =
+    preview || targets.some((el) => el.type !== 'text' && !canLabelBeside(el))
+      ? []
+      : targets.filter(canLabelBeside);
+  const labelSide = commonLabelSide(labelled);
   // A sticky note's words are as large as they fit
   const sizesItself = onlyNotes;
   const onlyText = targets.every((el) => el.type === 'text');
@@ -837,8 +845,18 @@ export default function StylePanel({
             </Section>
           )}
 
+          {/* Where a shape's label is. Beside it, that's how it's lined up too */}
+          {labelled.length > 0 && (
+            <Section label="Label">
+              <LabelSides
+                value={labelSide}
+                onPick={(side) => setLabelSide(labelled, side, `label-side:${selectionKey}`)}
+              />
+            </Section>
+          )}
+
           {/* Text Alignment */}
-          {hasTextSelected && (
+          {hasTextSelected && !labelSide && (
           <Section label="Alignment">
             <div className="text-xs text-ui-subtle mb-0.5">Horizontal</div>
             <TextAligns

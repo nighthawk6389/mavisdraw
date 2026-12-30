@@ -57,6 +57,7 @@ import {
   rotationHandleCenter,
   selectionFrame,
   type AnchorSpot,
+  type SelectionFrame,
 } from './HitTesting';
 import type { SnapGuide } from './gestures/snapping';
 import { baselineInLine, cssFont } from '../../utils/fonts';
@@ -919,7 +920,7 @@ export class CanvasRenderer {
           this.renderLockBadge(ctx, bounds);
         } else if (look.handles) {
           this.renderResizeHandles(ctx, bounds);
-          if (!frame.upright) this.renderRotationHandle(ctx, bounds);
+          if (!frame.upright) this.renderRotationHandle(ctx, { ...frame, angle: 0 });
         }
         ctx.restore();
         // Of several, each one's own edge: what's in the selection, and what only sits in its box
@@ -2372,9 +2373,9 @@ export class CanvasRenderer {
    * The rotation handle: a turning arrow on a small white disc, off the
    * frame's bottom-left corner. Hit-tested by `hitTestTransformHandle`.
    */
-  renderRotationHandle(ctx: CanvasRenderingContext2D, bounds: Bounds): void {
+  renderRotationHandle(ctx: CanvasRenderingContext2D, frame: SelectionFrame): void {
     const { zoom } = this.viewport.getViewport();
-    const { x, y } = rotationHandleCenter({ bounds, angle: 0 }, zoom);
+    const { x, y } = rotationHandleCenter(frame, zoom);
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1 / zoom, 1 / zoom);

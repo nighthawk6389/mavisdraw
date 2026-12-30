@@ -39,7 +39,8 @@ the project's.
 
 ## Drawing
 
-Draw a shape and type: what you type is its label. Its details open once you click it.
+Draw a shape and type: what you type is its label. Its details open once you click it. The label can stand
+below, above or beside its shape instead of in it (**All styles** → *Label*), as under an icon.
 
 Hover a shape and arrows appear beside it: click one for the next step, already connected, or drag it to
 another shape. From a box that opens, the next one has a level of its own too. To put a step into a flow,

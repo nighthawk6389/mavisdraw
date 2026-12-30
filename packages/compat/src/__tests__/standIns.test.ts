@@ -179,3 +179,35 @@ describe('a picture in Excalidraw', () => {
     expect(exportToExcalidraw([{ ...picture, imageUrl: '' } as ImageElement]).elements).toEqual([]);
   });
 });
+
+describe('a label beside its shape', () => {
+  const shapes = (labelSide: string) => [
+    el('s3', 'rectangle', { labelSide, boundElements: [{ id: 'words', type: 'text' }] }),
+    el('words', 'text', {
+      y: 164,
+      height: 20,
+      text: 'Uploads',
+      fontSize: 16,
+      fontFamily: 'sans-serif',
+      textAlign: 'center',
+      verticalAlign: 'top',
+      lineHeight: 1.25,
+      containerId: 's3',
+    }),
+  ];
+
+  it('is words of their own in one group with it, in Excalidraw', () => {
+    const { elements } = exportToExcalidraw(shapes('bottom'));
+    const [box, words] = elements as unknown as Array<Record<string, unknown>>;
+    expect(words).toMatchObject({ containerId: null, y: 164, text: 'Uploads' });
+    expect(box.boundElements).toBeNull();
+    expect(words.groupIds).toEqual(box.groupIds);
+    expect(box.groupIds).toHaveLength(1);
+  });
+
+  it('…and in Miro, whose shapes keep theirs inside', () => {
+    const { items } = exportToMiro(shapes('bottom'));
+    expect(items.map((item) => item.type)).toEqual(['shape', 'text']);
+    expect(exportToMiro(shapes('inside')).items.map((item) => item.type)).toEqual(['shape']);
+  });
+});

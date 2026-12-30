@@ -70,7 +70,7 @@ import LinkPicker from '../links/LinkPicker';
 import { connectorSpot, setLink } from '../../editor/links';
 import { shortcut } from '../../utils/platform';
 import { getCanvasController } from '../canvas/canvasController';
-import { getVisualBounds, unionVisualBounds } from '../canvas/HitTesting';
+import { getVisualBounds, labelsBeside, unionVisualBounds } from '../canvas/HitTesting';
 import IconButton from '../ui/IconButton';
 import Select from '../ui/Select';
 import ColorPicker, { Swatches } from './ColorPicker';
@@ -85,6 +85,7 @@ import {
   Arrowheads,
   Choice,
   FONT_FAMILIES,
+  LabelSides,
   ROUTING_MODES,
   StrokeStyles,
   StrokeWidths,
@@ -93,6 +94,7 @@ import {
   VerticalAligns,
 } from './styleControls';
 import { drawAs, PATTERN_SHAPES } from '../../editor/drawnAs';
+import { canLabelBeside, commonLabelSide, setLabelSide } from '../../editor/labelSide';
 import { commonShape } from '../../editor/shapeChoice';
 import { parseFontSize } from '../../utils/styleInput';
 
@@ -243,7 +245,7 @@ export default function SelectionToolbar({
       const live = Array.from(useSelectionStore.getState().selectedIds)
         .map((id) => elements.get(id))
         .filter((el): el is MavisElement => !!el && !el.isDeleted);
-      const bounds = unionVisualBounds(live);
+      const bounds = unionVisualBounds([...live, ...labelsBeside(live, (id) => elements.get(id))]);
       const { zoom, scrollX, scrollY } = useViewportStore.getState();
       const onScreen = (b: { x: number; y: number; width: number; height: number }) => ({
         x: b.x * zoom + scrollX,
@@ -368,6 +370,7 @@ export default function SelectionToolbar({
   const route = common(connectors, (el) => (el.autoRoute ? 'auto' : el.routingMode));
   const size = common(texts, (t) => t.fontSize);
   const shapeable = selected.every((el) => PATTERN_SHAPES.has(el.type) && !isNote(el));
+  const labelSide = shapeable ? commonLabelSide(selected) : null;
   // Lines with a width and a style: outlines and connectors, not words
   const lined = inked.filter((el) => el.type !== 'text');
   const heads = connectors.filter((el) => el.type === 'arrow');
@@ -711,7 +714,15 @@ export default function SelectionToolbar({
               onPick={(format) => formatTexts(format, written)}
             />
           )}
-          {styled.length > 0 && (
+          {shapeable && selected.every(canLabelBeside) && (
+            <div className="mt-1.5">
+              <LabelSides
+                value={labelSide}
+                onPick={(side) => setLabelSide(selected, side, undoKey('labelSide'))}
+              />
+            </div>
+          )}
+          {styled.length > 0 && !labelSide && (
             <div className="mt-1.5 flex flex-wrap gap-2">
               <TextAligns
                 value={common(styled, (t) => t.textAlign)}

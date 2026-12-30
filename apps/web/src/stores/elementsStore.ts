@@ -42,6 +42,7 @@ import {
   reglueArrowEndpoints,
   reglueParallels,
   rerouteAroundChanged,
+  labelAngleIn,
   labelBoxFor,
   labelSizeIn,
   syncBoundElements,
@@ -409,8 +410,8 @@ function applyElementUpdate(
       if (container && !container.isDeleted) {
         if (isLinear(container)) {
           containerToSync = container.id;
-        } else if (container.icon) {
-          // Clear of the shape's icon, for the words it has now
+        } else if (container.icon || container.labelSide) {
+          // Clear of the shape's icon (or beside it), for the words it has now
           Object.assign(merged, labelBoxFor(container, merged as TextElement));
         } else {
           Object.assign(
@@ -568,8 +569,12 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           const container = next.get(el.containerId);
           if (container && !container.isDeleted && isLinear(container)) {
             connectorsWithLabels.add(container.id);
-          } else if (container && !container.isDeleted && container.icon) {
-            // Clear of the shape's icon, for the words it has now
+          } else if (
+            container &&
+            !container.isDeleted &&
+            (container.icon || container.labelSide)
+          ) {
+            // Clear of the shape's icon (or beside it), for the words it has now
             next.set(id, { ...el, ...labelBoxFor(container, el as TextElement) } as MavisElement);
           } else if (container && !container.isDeleted) {
             next.set(id, {
@@ -1067,7 +1072,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       // Keep bound text inside its container when moving the text itself
       if (current.type === 'text' && current.containerId) {
         const container = next.get(current.containerId);
-        if (container && !container.isDeleted) {
+        if (container?.labelSide && !container.isDeleted) {
+          ({ x: finalX, y: finalY } = labelBoxFor(container, current));
+        } else if (container && !container.isDeleted) {
           const clamped = clampBoundTextToContainer(
             newX,
             newY,
@@ -1115,7 +1122,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       lineHeight: 1.25,
       ...DEFAULT_STYLE,
       // Turned with its shape from the start (a connector's stays level)
-      angle: connector ? 0 : (container.angle ?? 0),
+      angle: labelAngleIn(container),
       seed: newSeed(),
       layerId: container.layerId,
       zIndex: container.zIndex,

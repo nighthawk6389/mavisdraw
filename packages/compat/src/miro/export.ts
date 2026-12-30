@@ -6,7 +6,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { compareFrames } from '@mavisdraw/math';
-import { withoutSystems, type ContentsOf } from '../standIns';
+import { withoutLabelsBeside, withoutSystems, type ContentsOf } from '../standIns';
 import { withoutTables } from '../tables';
 import type {
   MiroBoardExport,
@@ -42,7 +42,7 @@ import {
  * box with its name and those of what's inside (`contentsOf`).
  */
 export function exportToMiro(given: MavisElement[], contentsOf?: ContentsOf): MiroBoardExport {
-  const elements = withoutSystems(withoutTables(given, false), contentsOf);
+  const elements = withoutLabelsBeside(withoutSystems(withoutTables(given, false), contentsOf));
   const items: MiroItem[] = [];
   // A shape's label is part of the shape in Miro
   const labels = new Map<string, TextElement>();

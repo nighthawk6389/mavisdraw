@@ -7,7 +7,12 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { frameOfEach, webLink } from '@mavisdraw/math';
-import { withoutSystems, withoutTriangles, type ContentsOf } from '../standIns';
+import {
+  withoutLabelsBeside,
+  withoutSystems,
+  withoutTriangles,
+  type ContentsOf,
+} from '../standIns';
 import { withoutTables, wrappedText } from '../tables';
 import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
@@ -31,7 +36,9 @@ export function exportToExcalidraw(
 ): ExcalidrawFile {
   const excElements: ExcalidrawElement[] = [];
   const files: NonNullable<ExcalidrawFile['files']> = {};
-  const elements = withoutTriangles(withoutSystems(withoutTables(given), contentsOf));
+  const elements = withoutTriangles(
+    withoutLabelsBeside(withoutSystems(withoutTables(given), contentsOf)),
+  );
   // (Excalidraw draws a text's lines as they're written, until it's edited)
   const isWrapped = (el: MavisElement) =>
     el.type === 'text' && !!el.containerId && el.id === `${el.containerId}-text`;

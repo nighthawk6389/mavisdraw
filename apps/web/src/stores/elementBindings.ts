@@ -18,12 +18,16 @@ import {
   sideMidpoint,
 } from '@mavisdraw/math';
 import {
+  BESIDE_LOOK,
+  besideWidth,
   iconOf,
   iconPlacement,
   isStickyNote,
+  labelBeside,
   labelInsets,
   labelRoom,
   labelShare,
+  labelSideOf,
   outlineExit,
   pointInOutline,
   roomBesideIcon,
@@ -98,7 +102,12 @@ export function boundTextBox(
       height: size.height,
     };
   }
-  return labelRoom({ ...container, stencil: stencilOf(container) });
+  const shape = { ...container, stencil: stencilOf(container) };
+  const side = labelSideOf(shape);
+  // (Beside it, before it's written: as wide as it gets)
+  return side
+    ? labelBeside(shape, side, { width: besideWidth(shape), height: size.height })
+    : labelRoom(shape);
 }
 
 /** Room kept between a label and its shape's icon. */
@@ -186,9 +195,39 @@ export function noteFontSize(note: MavisElement, label: LabelLayout): number {
 
 const isNote = (el: MavisElement) => isStickyNote(el as RectangleElement);
 
-/** What the shape a label is in decides of its look: on a sticky note, how large it is. */
-export function labelSizeIn(shape: MavisElement, label: LabelLayout): { fontSize?: number } {
-  return isNote(shape) ? { fontSize: noteFontSize(shape, label) } : {};
+/**
+ * What the shape a label is in decides of its look: on a sticky note, how
+ * large it is; beside its shape, which way it's set.
+ */
+export function labelSizeIn(
+  shape: MavisElement,
+  label: LabelLayout,
+): Partial<Pick<TextElement, 'fontSize' | 'textAlign' | 'verticalAlign'>> {
+  if (isNote(shape)) return { fontSize: noteFontSize(shape, label) };
+  const side = sideOf(shape);
+  return side ? BESIDE_LOOK[side] : {};
+}
+
+const sideOf = (shape: MavisElement) => labelSideOf({ ...shape, stencil: stencilOf(shape) });
+
+/** How far round a shape's label is: with its shape, or level when it's beside it. */
+export const labelAngleIn = (shape: MavisElement): number =>
+  isLinear(shape) || sideOf(shape) ? 0 : (shape.angle ?? 0);
+
+/** A label beside its shape: as large as its words are. */
+function besideBox(
+  shape: MavisElement,
+  side: NonNullable<ReturnType<typeof labelSideOf>>,
+  label: LabelLayout,
+) {
+  const { text, runs, fontSize, fontFamily, lineHeight } = label;
+  const wide = besideWidth(shape);
+  const size = wrappedTextSize(text, wide, fontSize, fontFamily, lineHeight, runs);
+  return labelBeside(shape, side, {
+    // (A little over, for it to wrap where it was measured to)
+    width: text.trim() ? Math.min(wide, Math.ceil(size.width) + 2) : wide,
+    height: Math.max(size.height, fontSize * lineHeight),
+  });
 }
 
 /** A label's lines once wrapped in its box, and how far its shape's icon reaches into them. */
@@ -217,6 +256,8 @@ export function labelBoxFor(
   shape: MavisElement,
   label: LabelLayout,
 ): { x: number; y: number; width: number; height: number } {
+  const side = sideOf(shape);
+  if (side) return besideBox(shape, side, label);
   if (isLinear(shape) || !iconOf({ ...shape, stencil: stencilOf(shape) })) {
     return boundTextBox(shape);
   }
@@ -244,6 +285,7 @@ const stencilOf = (el: MavisElement) =>
  * than letting them spill out (Excalidraw, tldraw).
  */
 export function containerHeightForLabel(container: MavisElement, labelHeight: number): number {
+  if (sideOf(container)) return container.height;
   const inside = withPadding(container.type, labelHeight) / labelShare(container.type);
   // A taller cylinder has a deeper lid (up to a limit): size for the one it will have
   const caps = labelInsets(
@@ -267,6 +309,7 @@ export function sizeToFitLabel(
   shape: MavisElement,
   label: LabelLayout,
 ): { width: number; height: number } {
+  if (sideOf(shape)) return { width: shape.width, height: shape.height };
   // The label's lines, below the shape's icon if they'd run into it
   const needed = (width: number, height: number) => {
     const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
@@ -313,7 +356,7 @@ export function labelledShapeMinHeight(
   width: number,
   label: TextElement,
 ): number {
-  if (!label.text) return 0;
+  if (!label.text || sideOf(shape)) return 0;
   // A note's words shrink before the note has to stay taller for them
   const height = isNote(shape) ? 0 : shape.height;
   const { size, reach } = labelFit({ ...shape, width, height } as MavisElement, label);
@@ -450,10 +493,10 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
       if (text.containerId !== id) continue;
       const box = labelBoxFor(shape, text);
       // The label shares the shape's centre, so turning it by the same angle keeps it inside
-      const angle = shape.angle ?? 0;
+      const angle = labelAngleIn(shape);
       const sized = labelSizeIn(shape, text);
       if (
-        (sized.fontSize !== undefined && sized.fontSize !== text.fontSize) ||
+        Object.entries(sized).some(([key, value]) => text[key as keyof typeof sized] !== value) ||
         text.x !== box.x ||
         text.y !== box.y ||
         text.width !== box.width ||

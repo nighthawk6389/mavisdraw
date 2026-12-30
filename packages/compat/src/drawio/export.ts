@@ -29,7 +29,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
-import { PORTAL_PAPER } from '@mavisdraw/export/library';
+import { labelSideOf, PORTAL_PAPER } from '@mavisdraw/export/library';
 import { patternStyles } from './pattern';
 import { heldInCells, partAt, tableParts } from './tables';
 
@@ -339,6 +339,14 @@ function turned(styles: Map<string, string>, el: MavisElement): void {
   if (degrees) styles.set('rotation', String(degrees));
 }
 
+/** A label beside its shape, as draw.io says it: by its shape's side, and against that. */
+const LABEL_BESIDE = {
+  top: { verticalLabelPosition: 'top', verticalAlign: 'bottom', align: 'center' },
+  bottom: { verticalLabelPosition: 'bottom', verticalAlign: 'top', align: 'center' },
+  left: { labelPosition: 'left', align: 'right', verticalAlign: 'middle' },
+  right: { labelPosition: 'right', align: 'left', verticalAlign: 'middle' },
+} as const;
+
 function shapeToMxCell(
   el: MavisElement,
   boundTextMap: Map<string, TextElement>,
@@ -395,7 +403,12 @@ function shapeToMxCell(
   const boundText = boundTextMap.get(el.id);
   const value = boundText ? htmlValue(boundText) : '';
   labelLook(styles, boundText);
-  if (boundText) {
+  const side = boundText && labelSideOf({ ...el, stencil: (el as RectangleElement).stencil });
+  if (side) {
+    for (const [key, set] of Object.entries(LABEL_BESIDE[side])) styles.set(key, set);
+    // (A few words wide, whatever the shape is)
+    if (boundText.width > el.width) styles.delete('whiteSpace');
+  } else if (boundText) {
     // (Some patterns put their label in a place of its own)
     if (!styles.has('align')) styles.set('align', boundText.textAlign);
     if (!styles.has('verticalAlign')) styles.set('verticalAlign', boundText.verticalAlign);

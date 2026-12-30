@@ -8,7 +8,7 @@ import type {
 } from '@mavisdraw/types';
 import { formatted, nameText, placedOn, textRuns } from '@mavisdraw/math';
 import { wrapWords } from '@mavisdraw/export/layout';
-import { PORTAL_PAPER } from '@mavisdraw/export/library';
+import { labelSideOf, PORTAL_PAPER } from '@mavisdraw/export/library';
 
 /**
  * What stands in for a shape in the files of an app that has nothing like it:
@@ -133,3 +133,34 @@ export function triangleAsLine(el: TriangleElement): MavisElement[] {
 
 export const withoutTriangles = (elements: readonly MavisElement[]): MavisElement[] =>
   elements.flatMap((el) => (el.type === 'triangle' && !el.isDeleted ? triangleAsLine(el) : [el]));
+
+/**
+ * A label beside its shape, for apps whose labels are only ever inside
+ * theirs: words of its own, in one group with the shape.
+ */
+export function withoutLabelsBeside(elements: readonly MavisElement[]): MavisElement[] {
+  const beside = new Set(
+    elements
+      .filter((el) => !el.isDeleted && labelSideOf({ ...el, stencil: stencilOf(el) }))
+      .map((el) => el.id),
+  );
+  if (beside.size === 0) return [...elements];
+  const grouped = (el: MavisElement, shape: string) => [`${shape}-labelled`, ...el.groupIds];
+  const words = new Set<string>();
+  const freed = elements.map((el): MavisElement => {
+    if (el.type !== 'text' || !el.containerId || !beside.has(el.containerId)) return el;
+    words.add(el.id);
+    return { ...el, containerId: null, groupIds: grouped(el, el.containerId) };
+  });
+  return freed.map((el) =>
+    el.boundElements.some(({ id }) => words.has(id))
+      ? {
+          ...el,
+          boundElements: el.boundElements.filter(({ id }) => !words.has(id)),
+          groupIds: grouped(el, el.id),
+        }
+      : el,
+  );
+}
+
+const stencilOf = (el: MavisElement) => (el.type === 'rectangle' ? el.stencil : undefined);

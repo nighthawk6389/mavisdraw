@@ -4,6 +4,7 @@ import { arrowheadParts } from '@mavisdraw/math';
 import type {
   Arrowhead,
   FontFamily,
+  LabelSide,
   RoutingMode,
   StrokeStyle,
   TextAlign,
@@ -26,6 +27,12 @@ const ICON_PATHS: Record<string, string> = {
   'text-top': 'M2 2h12v12H2zM5 5h6',
   'text-middle': 'M2 2h12v12H2zM5 8h6',
   'text-bottom': 'M2 2h12v12H2zM5 11h6',
+  // A shape's label: in it, or beside one of its sides
+  'label-inside': 'M2 3h12v10H2zM5 8h6',
+  'label-top': 'M4 6h8v8H4zM3 2h10',
+  'label-bottom': 'M4 2h8v8H4zM3 14h10',
+  'label-left': 'M8 4h7v8H8zM1 6h4M1 10h4',
+  'label-right': 'M1 4h7v8H1zM11 6h4M11 10h4',
   // Lining shapes up: an edge, and two shapes against it
   left: 'M2 1v14M4 4h9M4 11h5',
   'center-horizontal': 'M8 1v14M3 4h10M5 11h6',
@@ -45,7 +52,7 @@ export function StyleIcon({ name }: { name: string }) {
         d={ICON_PATHS[name]}
         fill="none"
         stroke="currentColor"
-        strokeWidth={name.startsWith('text-') ? 1.5 : 2}
+        strokeWidth={/^(text|label)-/.test(name) ? 1.5 : 2}
         strokeLinecap="round"
       />
     </svg>
@@ -220,6 +227,39 @@ export function VerticalAligns({
           onClick={() => onPick(a.value)}
         >
           <StyleIcon name={`text-${a.value}`} />
+        </Choice>
+      ))}
+    </div>
+  );
+}
+
+const LABEL_SIDES: { value: LabelSide | null; label: string }[] = [
+  { value: null, label: 'Label inside' },
+  { value: 'bottom', label: 'Label below' },
+  { value: 'top', label: 'Label above' },
+  { value: 'left', label: 'Label to the left' },
+  { value: 'right', label: 'Label to the right' },
+];
+
+/** Where a shape's label goes; `value` is undefined when the shapes differ. */
+export function LabelSides({
+  value,
+  onPick,
+}: {
+  value: LabelSide | null | undefined;
+  onPick: (side: LabelSide | null) => void;
+}) {
+  return (
+    <div className="flex gap-1">
+      {LABEL_SIDES.map((s) => (
+        <Choice
+          key={s.label}
+          label={s.label}
+          pressed={value === s.value}
+          onClick={() => onPick(s.value)}
+          className="px-2"
+        >
+          <StyleIcon name={`label-${s.value ?? 'inside'}`} />
         </Choice>
       ))}
     </div>

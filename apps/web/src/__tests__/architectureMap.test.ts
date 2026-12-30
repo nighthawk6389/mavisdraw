@@ -228,6 +228,26 @@ describe('auto-layout', () => {
     store().undo();
     expect(ids.map((id) => store().elements.get(id)!.x)).toEqual(before.map((b) => b.x));
   });
+
+  it('tidy up leaves room for the names below icons', async () => {
+    const [from, ...others] = ['Gateway', 'Object storage', 'Search index'].map((name) => {
+      const el = store().createElement('rectangle', ROOT, 0, 0, 64, 64);
+      store().addElement({ ...el, icon: 'bucket', labelSide: 'bottom' } as MavisElement);
+      return { id: el.id, label: store().createBoundText(el.id, name).id };
+    });
+    for (const { id } of others) {
+      const arrow = store().createElement('arrow', ROOT, 0, 0, 10, 10);
+      store().addElement(arrow);
+      store().bindArrow(arrow.id, 'start', from.id, 0);
+      store().bindArrow(arrow.id, 'end', id, 0);
+    }
+    expect(await tidyUpDiagram(ROOT)).toBe(true);
+    const at = (id: string) => store().elements.get(id)!;
+    const [upper, lower] = others.sort((a, b) => at(a.id).y - at(b.id).y);
+    const label = at(upper.label);
+    expect(label.y).toBeGreaterThan(at(upper.id).y + 64);
+    expect(at(lower.id).y).toBeGreaterThan(label.y + label.height + 20);
+  });
 });
 
 describe('Mermaid import', () => {

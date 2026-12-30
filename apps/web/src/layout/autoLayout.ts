@@ -6,6 +6,7 @@ import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
 import { isNote } from '../editor/notes';
+import { labelsBeside, unionVisualBounds } from '../components/canvas/HitTesting';
 
 export type LayoutDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -138,6 +139,20 @@ function labelSize(
   return undefined;
 }
 
+/**
+ * How far a shape's label sticks out of it, across and down, when it's beside
+ * it: the same room is kept on both sides, so the shape stays in line.
+ */
+function overhang(shape: MavisElement, elements: Map<string, MavisElement>): [number, number] {
+  const words = labelsBeside([shape], (id) => elements.get(id));
+  if (words.length === 0) return [0, 0];
+  const all = unionVisualBounds([shape, ...words])!;
+  return [
+    Math.max(shape.x - all.x, all.x + all.width - shape.x - shape.width),
+    Math.max(shape.y - all.y, all.y + all.height - shape.y - shape.height),
+  ];
+}
+
 /** The sticky notes and tables no connector is attached to (nor to what's in their cells). */
 function looseOnes(
   nodes: Map<string, MavisElement>,
@@ -225,7 +240,8 @@ async function layoutInFrames(
     for (const [id, n] of nodes) {
       if (parentOf.get(id) !== parent) continue;
       placed.set(id, { id, x: 0, y: 0, width: n.width, height: n.height });
-      items.push({ id, width: n.width, height: n.height });
+      const [across, down] = overhang(n, all);
+      items.push({ id, width: n.width + 2 * across, height: n.height + 2 * down });
     }
     for (const id of frames.keys()) {
       if (parentOf.get(id) !== parent) continue;
@@ -238,7 +254,10 @@ async function layoutInFrames(
       const to = itemIn(a.endBinding!.elementId, parent);
       return from && to && from !== to ? [{ from, to, label: labelSize(a, all) }] : [];
     });
-    for (const [id, at] of await computeLayout(items, edges, direction)) shift(id, at.x, at.y);
+    for (const [id, at] of await computeLayout(items, edges, direction)) {
+      const [across, down] = nodes.has(id) ? overhang(nodes.get(id)!, all) : [0, 0];
+      shift(id, at.x + across, at.y + down);
+    }
 
     const frame = parent === undefined ? undefined : frames.get(parent);
     if (!frame) return;

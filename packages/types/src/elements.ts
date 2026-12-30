@@ -53,6 +53,9 @@ export interface Bounds {
   height: number;
 }
 
+/** A side of a shape that its label can be beside. */
+export type LabelSide = 'top' | 'right' | 'bottom' | 'left';
+
 export interface BaseElement {
   id: string;
   type: ElementType;
@@ -98,6 +101,12 @@ export interface BaseElement {
    * Unknown ids draw nothing.
    */
   icon?: string;
+
+  /**
+   * Beside which side of the shape its label is (an icon with its name below
+   * it). Absent: inside it. See `labelOutside` (@mavisdraw/export/library).
+   */
+  labelSide?: LabelSide | null;
 
   /**
    * Where the shape's link goes: a web address, or `diagram:<id>` for

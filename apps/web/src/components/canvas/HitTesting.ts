@@ -10,7 +10,12 @@ import type {
 } from '@mavisdraw/types';
 import { turnAbout } from '../../stores/shapeOutline';
 import { frameTitleBox } from './frameTitle';
-import { outlineExit, pointInOutline, stencilOutline } from '@mavisdraw/export/library';
+import {
+  labelSideOf,
+  outlineExit,
+  pointInOutline,
+  stencilOutline,
+} from '@mavisdraw/export/library';
 import {
   FRAME_TITLE,
   ELBOW_OBSTACLE_REACH,
@@ -958,6 +963,8 @@ export interface SelectionFrame {
   angle: number;
   /** Can't be turned (a frame is among it): no rotation handle. */
   upright?: boolean;
+  /** A label is below it: the rotation handle is off its top corner instead. */
+  labelBelow?: boolean;
 }
 
 /**
@@ -966,14 +973,34 @@ export interface SelectionFrame {
  */
 export function selectionFrame(selected: MavisElement[]): SelectionFrame | null {
   const live = selected.filter((e) => !e.isDeleted);
+  const below = live.some((el) => sideOfLabel(el) === 'bottom') && { labelBelow: true };
   if (live.length === 1 && live[0].angle && !isPointBased(live[0])) {
-    return { bounds: getElementBounds(live[0]), angle: live[0].angle };
+    return { bounds: getElementBounds(live[0]), angle: live[0].angle, ...below };
   }
   const bounds = selectionFrameBounds(live);
   if (!bounds) return null;
   return live.some((el) => el.type === 'frame')
     ? { bounds, angle: 0, upright: true }
-    : { bounds, angle: 0 };
+    : { bounds, angle: 0, ...below };
+}
+
+/** Which side of a shape its label is beside it on, if it isn't inside. */
+const sideOfLabel = (el: MavisElement) =>
+  labelSideOf({ ...el, stencil: el.type === 'rectangle' ? el.stencil : undefined });
+
+/** The labels of `shapes` that are beside them: part of how one looks, though not of its box. */
+export function labelsBeside(
+  shapes: readonly MavisElement[],
+  get: (id: string) => MavisElement | undefined,
+): MavisElement[] {
+  return shapes.flatMap((el) =>
+    sideOfLabel(el)
+      ? el.boundElements.flatMap(({ id, type }) => {
+          const label = type === 'text' ? get(id) : undefined;
+          return label && !label.isDeleted ? [label] : [];
+        })
+      : [],
+  );
 }
 
 function isPointBased(element: MavisElement): boolean {
@@ -1120,7 +1147,7 @@ export function rotationHandleCenter(frame: SelectionFrame, zoom = 1): Point {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   const out = (SELECTION_PADDING_PX + ROTATION_HANDLE_OFFSET_PX) / zoom;
-  const local = { x: b.x - out, y: b.y + b.height + out };
+  const local = { x: b.x - out, y: frame.labelBelow ? b.y - out : b.y + b.height + out };
   if (!frame.angle) return local;
   const cos = Math.cos(frame.angle);
   const sin = Math.sin(frame.angle);
@@ -1639,17 +1666,24 @@ const containerOf = (e: MavisElement): string | null =>
 /**
  * Where a shape's add-next arrows are (canvas coordinates), one beside each
  * side. With `elements`, the others on its diagram: one steps along its side
- * off a connector or label that's there (those are to be clicked), and there
- * is none where another shape is.
+ * off a connector or label that's there (those are to be clicked), one is past
+ * the shape's own label beside it, and there is none where another shape is.
  */
 export function getQuickAddPoints(
   element: MavisElement,
   zoom: number,
   elements: readonly MavisElement[] = [],
 ): AnchorSpot[] {
-  const spots = getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom);
-  const reach = (QUICK_ADD_OFFSET_PX + QUICK_ADD_HIT_PX) / zoom;
   const own = getVisualBounds(element);
+  const words = labelsBeside([element], (id) => elements.find((e) => e.id === id));
+  const spots = getAnchorDots(element, QUICK_ADD_OFFSET_PX / zoom).map((spot) => {
+    if (words.length === 0 || spot.position !== sideOfLabel(element)) return spot;
+    const [out, all] = [wayOut(element, spot.position), unionVisualBounds([element, ...words])!];
+    const past = out.x * (out.x > 0 ? all.x + all.width - own.x - own.width : all.x - own.x);
+    const over = out.y * (out.y > 0 ? all.y + all.height - own.y - own.height : all.y - own.y);
+    return { ...spot, x: spot.x + out.x * past, y: spot.y + out.y * over };
+  });
+  const reach = (QUICK_ADD_OFFSET_PX + QUICK_ADD_HIT_PX) / zoom;
   const round = {
     x: own.x - reach,
     y: own.y - reach,
@@ -1755,6 +1789,9 @@ export function findNearbyShapeForAnchors(
     if (dist <= proximity) {
       return el;
     }
+    // (Its label beside it is part of it, and an add-next arrow is past that)
+    const words = labelsBeside([el], (id) => elements.find((e) => e.id === id));
+    if (words.some((label) => isNear(point, label, proximity))) return el;
   }
   return null;
 }
