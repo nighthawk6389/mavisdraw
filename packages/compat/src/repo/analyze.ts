@@ -39,10 +39,30 @@ import {
   SOURCE_BROKERS,
   type SourceFacts,
 } from './sources.js';
+import {
+  aspireParts,
+  goPrograms,
+  gradleModules,
+  gradleProjectBlocks,
+  gradleProjectDeps,
+  isAspireHost,
+  isAspireHostProject,
+  isGradleSettings,
+  normalizePath,
+  projectReferences,
+  runsOnDotnet,
+} from './modules.js';
 import { helmWorkloads, isChartFile, isHelmFile } from './helm.js';
 import { EVERYTHING, shortened } from './unread.js';
 import { isTerraformFile, terraformWorkloads } from './terraform.js';
-import { apisIn, frameworkOf, isSchemaFile, tablesIn, type RepoApi } from './describe.js';
+import {
+  apisIn,
+  frameworkOf,
+  grpcOwners,
+  isSchemaFile,
+  tablesIn,
+  type RepoApi,
+} from './describe.js';
 import {
   composeWorkloads,
   databaseIn,
@@ -126,6 +146,8 @@ export interface RepoComponent {
   apis?: RepoApi[];
   /** Its tables, from migrations, schema dumps, Prisma and schema.rb in its folder. */
   tables?: string[];
+  /** The services it's run as, when there are several ("web", "worker"). */
+  runs?: string[];
   /**
    * Some of its code that could name topics or queues wasn't read (too many
    * files, one GitHub didn't give, or the repository asks for none to be):
@@ -204,6 +226,8 @@ export function isManifest(path: string): boolean {
     base === 'package.json' ||
     base === 'pnpm-workspace.yaml' ||
     isDependencyFile(base) ||
+    isGradleSettings(path) ||
+    isAspireHost(path) ||
     isCompose(path) ||
     DOTENV_EXAMPLE.test(base) ||
     isKubernetes(path) ||
@@ -233,7 +257,16 @@ export function manifestsInOrder(paths: string[]): string[] {
 
 const IGNORED_DIR =
   /(^|\/)(node_modules|\.git|dist|build|out|coverage|vendor|target|\.next|\.turbo|__pycache__|\.venv)(\/|$)/;
-const TEST_DIR = /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|fixtures|examples?|docs?)(\/|$)/;
+const TEST_DIR =
+  /(^|\/)(e2e|e2e-[\w-]+|__tests__|tests?|testdata|test-data|fixtures|examples?|samples?|docs?)(\/|$)/;
+/**
+ * Folders whose build files aren't parts of the system: hidden ones (CI
+ * actions, editor settings), other people's code, what new projects are made
+ * from, and suites of tests, examples and benchmarks with a name of their own
+ * ("kubernetes-tests", "docker-examples").
+ */
+const NOT_A_PART =
+  /(^|\/)(\.[^/]+|third[-_]party|cookiecutter[^/]*|[^/]*(\{\{|<%)[^/]*|(templates?|boilerplates?|testing|__\w+__)(?=\/)|[^/]*[-_](tests?|e2e|testdata|fixtures|examples|samples|benchmarks)([-_]?\d+)*)(\/|$)/;
 
 /** Paths worth looking at (no dependencies, build output or test fixtures). */
 export function isRelevantPath(path: string): boolean {
@@ -244,6 +277,18 @@ const dirOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastInd
 /** In a folder of tests, fixtures or examples (its name aside): not part of what runs. */
 const inTests = (path: string) => path.includes('/') && TEST_DIR.test(`${dirOf(path)}/`);
 const baseName = (path: string) => (path === '.' ? '' : path.split('/').pop()!);
+/** How deep in a repository its parts' build files are looked for. */
+const MAX_DEPTH = 5;
+/** A folder that could be one of the repository's parts. */
+const couldBePart = (dir: string) =>
+  dir === '.' || (dir.split('/').length <= MAX_DEPTH && !NOT_A_PART.test(dir));
+
+const CODE =
+  /\.(tsx?|jsx?|mjs|cjs|vue|svelte|py|rb|php|go|rs|java|kt|kts|scala|cs|fs|ex|exs|swift|c|cc|cpp|h|hpp|clj|erl|dart)$/;
+/** Folders at the top that help with the work: code there says nothing of what the root is. */
+const HELPERS = /^(\.[^/]+|tools?|scripts?|hack|contrib|dev|ci|build[-_]?tools|config|etc|misc)\//;
+/** With this much code of its own, a repository's root is one of its parts, not just what holds them. */
+const ROOT_CODE_FILES = 15;
 
 // ── Manifest readers ───────────────────────────────────────────────────
 
@@ -253,6 +298,12 @@ interface PackageJson {
   private?: boolean;
   workspaces?: string[] | { packages?: string[] };
   scripts?: Record<string, string>;
+  /** Said by packages others install: what they get. */
+  publishConfig?: unknown;
+  exports?: unknown;
+  types?: unknown;
+  files?: unknown;
+  module?: unknown;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -297,15 +348,12 @@ export function parseCompose(
 }
 
 /** Directories (relative to `root`) that hold source, with their file counts. */
-function modulesOf(files: string[], root: string): Array<{ name: string; files: number }> {
+function modulesOf(inside: string[], root: string): Array<{ name: string; files: number }> {
   const prefix = root === '.' ? '' : `${root}/`;
-  const inside = files.filter(
-    (f) => f.startsWith(prefix) && !TEST_DIR.test(f.slice(prefix.length)),
-  );
-  const hasSrc = inside.some((f) => f.startsWith(`${prefix}src/`));
-  const base = hasSrc ? `${prefix}src/` : prefix;
+  const own = inside.filter((f) => !TEST_DIR.test(f.slice(prefix.length)));
+  const base = own.some((f) => f.startsWith(`${prefix}src/`)) ? `${prefix}src/` : prefix;
   const counts = new Map<string, number>();
-  for (const f of inside) {
+  for (const f of own) {
     if (!f.startsWith(base)) continue;
     const rest = f.slice(base.length);
     const slash = rest.indexOf('/');
@@ -319,18 +367,82 @@ function modulesOf(files: string[], root: string): Array<{ name: string; files: 
     .slice(0, 8);
 }
 
+/** The files inside each folder, looked up without going through them all. */
+function filesByFolder(files: string[]): (folder: string) => string[] {
+  const sorted = [...files].sort();
+  const from = (key: string) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] < key) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // ("0" comes right after "/")
+  return (folder) =>
+    folder === '.' ? sorted : sorted.slice(from(`${folder}/`), from(`${folder}0`));
+}
+
 function displayName(pkgName: string | undefined, path: string, repoName: string): string {
-  if (pkgName) return pkgName.replace(/^@[^/]+\//, '');
+  const name = pkgName?.replace(/^@[^/]+\//, '');
+  if (/^(root|main|app|monorepo|workspace)$/.test(name ?? '')) {
+    if (path === '.') return repoName;
+    if (name === 'root' || name === 'monorepo' || name === 'workspace') return baseName(path);
+  }
+  return name || (path === '.' ? repoName : baseName(path));
+}
+
+/** Names that say nothing outside the folder they're in. */
+const UNTELLING = new Set(['internal', 'main', 'src', 'app', 'server', 'core', 'module', 'root']);
+
+/** A Go module's name: "github.com/acme/orders/v2" → "orders". */
+function goModuleName(module: string, path: string, repoName: string): string | undefined {
+  const name = module
+    .split('/')
+    .filter((part) => !/^v\d+$/.test(part))
+    .pop();
+  if (!name || !UNTELLING.has(name)) return name;
+  // (at the top it's the repository; elsewhere, its folder)
   return path === '.' ? repoName : baseName(path);
 }
 
-function kindOf(path: string, pkg: PackageJson | null, files: Set<string>): ComponentKind {
+/** What a build file says about whether its folder is something that runs. */
+const RUNS: Array<[RegExp, RegExp]> = [
+  [/(^|\/)pom\.xml$/, /spring-boot-maven-plugin|quarkus-maven-plugin/],
+  [
+    /(^|\/)build\.gradle(\.kts)?$/,
+    /org\.springframework\.boot["'`]|com\.android\.application|\bid\s*\(?\s*["']application["']|^\s*application\s*$/m,
+  ],
+];
+/** A file only something that runs has, by its place in the folder. */
+const MAINS = ['Dockerfile', 'src/main.rs', 'main.go', 'manage.py', 'config.ru', 'artisan'];
+
+function kindOf(
+  path: string,
+  pkg: PackageJson | null,
+  files: Set<string>,
+  buildFiles: Array<{ path: string; text: string }>,
+): ComponentKind {
   if (/^(packages|libs?|shared|modules)\//.test(path)) return 'library';
-  if (/^(apps|services|servers?|web|api|cmd)\b/.test(path)) return 'app';
+  if (/^(apps|services|servers?|web|api|cmd)(\/|$)/.test(path)) return 'app';
   const prefix = path === '.' ? '' : `${path}/`;
-  if (files.has(`${prefix}Dockerfile`)) return 'app';
+  if (MAINS.some((file) => files.has(prefix + file))) return 'app';
+  if (
+    buildFiles.some(
+      (f) =>
+        (f.path.endsWith('.csproj') && runsOnDotnet(f.text)) ||
+        RUNS.some(([file, says]) => file.test(f.path) && says.test(f.text)),
+    )
+  ) {
+    return 'app';
+  }
+  // (a library can have a script that starts something too, to work on it)
+  const published =
+    pkg && (pkg.publishConfig || pkg.exports || pkg.types || pkg.files || pkg.module);
   const scripts = pkg?.scripts ?? {};
-  if (scripts.start || scripts.dev || scripts.serve) return 'app';
+  if (!published && (scripts.start || scripts.dev || scripts.serve)) return 'app';
   return 'library';
 }
 
@@ -400,7 +512,9 @@ function directionOf(setting: string): LinkHow {
 
 /** A plausible topic or queue name (not a URL, a number or a sentence). */
 const isChannelName = (value: string) =>
-  /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes('://');
+  /^[A-Za-z][A-Za-z0-9._:/-]{0,119}$/.test(value) &&
+  !value.includes('://') &&
+  !/^(true|false|null|none|yes|no|on|off|enabled|disabled)$/i.test(value);
 
 /**
  * What's wrong with a repository's `.mavisdraw/topology.yml` (rules it had
@@ -425,6 +539,104 @@ const LEAD_ORDER: RepoLead['kind'][] = ['library', 'address', 'image', 'unconnec
 /** Hosts that are never another service: this machine, an IP address. */
 const isLocalOrIp = (host: string) =>
   host === 'localhost' || host === '0.0.0.0' || /^[\d.]+$/.test(host) || host.includes(':');
+
+/** Services kept per component, of those it's run as. */
+const MAX_RUNS = 60;
+/** Compose files for working on the system, not for running it. */
+const DEV_COMPOSE = /[.-](dev|devel|development|test|tests|ci|e2e|local|override|debug)[.-]/;
+/** A file that runs the system itself: not one part's, nor for trying something out. */
+const forReal = (file: string) =>
+  !isCompose(file) ||
+  (file.split('/').length <= 3 && !/(^|\/)\./.test(file) && !DEV_COMPOSE.test(file));
+/** What people call the service that runs a database, cache or broker → the rule it is. */
+const INFRASTRUCTURE = new Map(
+  Object.entries({
+    postgres: ['postgresql', 'pg'],
+    mysql: ['mariadb'],
+    mongodb: ['mongo'],
+    redis: ['valkey', 'keydb'],
+    memcached: [],
+    kafka: ['redpanda'],
+    rabbitmq: [],
+    nats: [],
+    elasticsearch: ['opensearch'],
+    clickhouse: [],
+    cassandra: ['scylla', 'scylladb'],
+    neo4j: [],
+    influxdb: [],
+    etcd: [],
+    s3: ['minio'],
+    qdrant: [],
+  }).flatMap(([id, also]) => [id, ...also].map((name) => [name, id] as const)),
+);
+/** Steps that come before a system runs, not parts of it. */
+const ONE_OFF =
+  /(^|[-_])(init|setup|wait|waiter|migrate|migrations?|seed|bootstrap|start[-_]dependencies)([-_]|$)/i;
+/** Programs beside a system rather than in it: consoles, test mailboxes, one-off steps. */
+const ASIDE_IMAGE =
+  /(^|\/)(adminer|pgadmin4?|phpmyadmin|mailhog|mailpit|mailcatcher|maildev|smtp4dev|busybox|alpine|ubuntu|debian|curl|wait-for[\w-]*|dockerize|kafka-ui|akhq|redis-commander|redisinsight|mongo-express|cadvisor|watchtower|ofelia|autoheal|node|python|ruby|golang|php|openjdk|maven|gradle)(?=[:@]|$)/;
+
+/**
+ * Of what a compose file runs from other people's images, the programs that
+ * are part of the system: joined to its services, or to each other. Those of
+ * one image together.
+ */
+function othersThatMatter(
+  others: Workload[],
+  owned: ReadonlyMap<Workload, RepoComponent>,
+): Array<[Workload[], string]> {
+  const mine = others.filter((w) => !ONE_OFF.test(w.name) && !ASIDE_IMAGE.test(w.image!));
+  if (mine.length === 0) return [];
+  const running = [...owned.keys(), ...mine];
+  const names = new Set(running.map((w) => w.name.toLowerCase()));
+  const joined = new Set<string>();
+  for (const w of running) {
+    const to = [
+      ...w.dependsOn,
+      ...w.env.flatMap(({ name, value }) => [...hostsIn(value), ...hostsNamed(name)]),
+    ];
+    for (const raw of to) {
+      const other = raw.toLowerCase();
+      if (other === w.name.toLowerCase() || !names.has(other)) continue;
+      joined.add(other);
+      joined.add(w.name.toLowerCase());
+    }
+  }
+  const byImage = new Map<string, Workload[]>();
+  for (const w of mine) {
+    if (!joined.has(w.name.toLowerCase())) continue;
+    // (the same service in files used together, or one instead of the other)
+    const key = w.image!;
+    byImage.set(key, [...(byImage.get(key) ?? []), w]);
+  }
+  return Array.from(byImage.values(), (all) => [all, all[0].image!]);
+}
+
+/** What several services of one image are called together: what their names start with, or the image's. */
+function commonName(names: string[], image: string): string {
+  const words = names.map((n) => n.split(/[-_]/));
+  const shared = words[0].filter((word, i) => words.every((w) => w[i] === word));
+  const start = words[0].slice(0, shared.length);
+  if (start.length > 0 && start.every((word, i) => word === shared[i])) return start.join('-');
+  const name = image
+    .replace(/[:@].*$/, '')
+    .split('/')
+    .pop()!;
+  const variable = /^\$\{?(\w+?)(_IMAGE)?\}?$/.exec(name);
+  return variable ? variable[1].toLowerCase().replace(/_/g, '-') : name;
+}
+
+/** Settings that say where another service is. */
+const ADDRESS =
+  /^(?:NEXT_PUBLIC_|VITE_|REACT_APP_)?([A-Z][A-Z0-9_]*?)_(?:(?:SERVICE|SERVER|API|GRPC|HTTP|BASE)_)*(?:ADDR|ADDRESS|HOST|HOSTNAME|URL|URI|ENDPOINT)$/;
+
+/** The hosts a setting's name says it's for: `PRODUCT_CATALOG_SERVICE_ADDR` → "product-catalog"… */
+function hostsNamed(setting: string): string[] {
+  const name = ADDRESS.exec(setting)?.[1].toLowerCase().replace(/_/g, '-');
+  if (!name) return [];
+  const plain = name.replace(/-/g, '');
+  return Array.from(new Set([name, plain, `${name}-service`, `${plain}service`]));
+}
 
 /** Build the architecture model of a repository. */
 export function analyzeRepo(snapshot: RepoSnapshot): RepoModel {
@@ -477,15 +689,19 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     goModule?: string;
     cargoName?: string;
     buildName?: string;
+    /** One of a Go module's programs: the module's folder. */
+    programOf?: string;
     declared?: { name?: string; kind?: ComponentKind };
     /** Its build files (for its dependencies). */
     buildFiles: string[];
+    /** Folders it depends on, where a build file says so by path rather than by name. */
+    folders: Set<string>;
   };
   const found = new Map<string, Found>();
   const entry = (dir: string): Found => {
     let f = found.get(dir);
     if (!f) {
-      f = { path: dir, pkg: null, buildFiles: [] };
+      f = { path: dir, pkg: null, buildFiles: [], folders: new Set() };
       found.set(dir, f);
     }
     return f;
@@ -493,8 +709,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   for (const f of files) {
     const base = f.split('/').pop()!;
     const dir = dirOf(f);
-    if (inTests(f)) continue;
-    if (dir.split('/').length > 4) continue;
+    if (inTests(f) || !couldBePart(dir)) continue;
     if (base === 'package.json') {
       const c = entry(dir);
       c.pkg = parseJson<PackageJson>(readManifest(snapshot, f));
@@ -520,27 +735,96 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       c.buildFiles.push(f);
     } else if (isDependencyFile(base)) {
       // requirements.txt, pom.xml, build.gradle, *.csproj
+      const text = readManifest(snapshot, f) ?? '';
+      // (a .NET Aspire host starts the others: it's read below, like a compose file)
+      if (base.endsWith('.csproj') && isAspireHostProject(text)) continue;
       const c = entry(dir);
-      c.buildName ??= nameIn(base, readManifest(snapshot, f) ?? '');
+      c.buildName ??= nameIn(base, text);
       c.buildFiles.push(f);
+      for (const other of projectReferences(text)) c.folders.add(dirOf(normalizePath(dir, other)));
     }
+  }
+  // Gradle: the modules a build includes, and which each depends on (said in
+  // the module's own build file, or for all of them in the root's)
+  for (const settings of files.filter((f) => isGradleSettings(f) && !inTests(f))) {
+    const top = dirOf(settings);
+    const modules = gradleModules(readManifest(snapshot, settings) ?? '');
+    const folderOf = (module: string) => {
+      const dir = modules.get(module);
+      return dir === undefined ? undefined : normalizePath(top, dir);
+    };
+    const withFiles = new Set<string>();
+    for (const f of files) {
+      for (let dir = dirOf(f); dir !== '.'; dir = dirOf(dir)) {
+        if (withFiles.has(dir)) break;
+        withFiles.add(dir);
+      }
+    }
+    const rootBuild = ['build.gradle', 'build.gradle.kts']
+      .map((name) => normalizePath(top, name))
+      .find((f) => fileSet.has(f));
+    const blocks = gradleProjectBlocks((rootBuild && readManifest(snapshot, rootBuild)) || '');
+    for (const module of modules.keys()) {
+      const dir = folderOf(module)!;
+      if (dir === top || !withFiles.has(dir) || !couldBePart(dir) || inTests(`${dir}/x`)) continue;
+      const c = entry(dir);
+      const own = ['build.gradle', 'build.gradle.kts']
+        .map((name) => `${dir}/${name}`)
+        .find((f) => fileSet.has(f));
+      const said = `${blocks.get(module) ?? ''}\n${(own && readManifest(snapshot, own)) || ''}`;
+      for (const other of gradleProjectDeps(said)) {
+        const target = folderOf(other);
+        if (target && target !== dir) c.folders.add(target);
+      }
+    }
+  }
+  // Go: a module of several programs is a part for each, all on its code
+  for (const c of Array.from(found.values())) {
+    if (!c.goModule) continue;
+    for (const program of goPrograms(files, c.path)) {
+      if (inTests(`${program}/x`) || !couldBePart(program)) continue;
+      const own = entry(program);
+      if (own.buildFiles.length > 0) continue;
+      own.programOf = c.path;
+      own.folders.add(c.path);
+    }
+  }
+  // What new projects are made from: a name still to be filled in
+  for (const c of Array.from(found.values())) {
+    if (/\{\{|<%|\$\{/.test(c.pkg?.name ?? c.buildName ?? '')) found.delete(c.path);
   }
   // Components the repository declares (no manifest the analyzer reads)
   for (const declared of rules.components) {
     entry(declared.path).declared = { name: declared.name, kind: declared.kind };
   }
 
-  // A workspace root (npm/yarn/pnpm workspaces, a parent pom) is a container, not a component
+  // A workspace root (npm/yarn/pnpm workspaces, a parent pom) is a container, not a component,
+  // unless there's a program there too: code that's in none of the others
   const root = found.get('.');
-  const rootIsWorkspace =
-    !!root?.pkg?.workspaces || fileSet.has('pnpm-workspace.yaml') || (found.size > 1 && !!root);
-  if (root && rootIsWorkspace && found.size > 1 && !root.declared) found.delete('.');
+  if (root && found.size > 1 && !root.declared) {
+    let own = 0;
+    for (const f of files) {
+      if (!CODE.test(f) || !f.includes('/') || inTests(f) || HELPERS.test(f)) continue;
+      let dir = dirOf(f);
+      while (dir !== '.' && !(found.has(dir) && !found.get(dir)!.programOf)) dir = dirOf(dir);
+      if (dir === '.' && couldBePart(dirOf(f)) && ++own >= ROOT_CODE_FILES) break;
+    }
+    if (own < ROOT_CODE_FILES) {
+      found.delete('.');
+      for (const c of found.values()) c.folders.delete('.');
+    }
+  }
 
   const byPackageName = new Map<string, string>();
   for (const c of found.values()) {
     if (c.pkg?.name) byPackageName.set(c.pkg.name, c.path);
     if (c.goModule) byPackageName.set(c.goModule, c.path);
     if (c.cargoName) byPackageName.set(c.cargoName, c.path);
+    for (const file of c.buildFiles.filter((f) => f.endsWith('pom.xml'))) {
+      const text = readManifest(snapshot, file) ?? '';
+      const [group, artifact] = [groupIn(text), nameIn('pom.xml', text)];
+      if (group && artifact) byPackageName.set(`${group}:${artifact}`.toLowerCase(), c.path);
+    }
   }
 
   // ── Leads: what the analyzer sees but can't explain
@@ -615,6 +899,8 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       mine.set(key, { to, how, evidence: [evidence] });
     }
   };
+  /** (Temporal's own code uses Temporal's libraries: it isn't a service outside it) */
+  const isItself = (t: TechnologyRule) => t.id === snapshot.name.toLowerCase();
   const technology = (t: TechnologyRule): string => {
     if (!resources.has(t.id)) resources.set(t.id, { id: t.id, name: t.name, kind: t.kind });
     return t.id;
@@ -634,6 +920,7 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     return id;
   };
 
+  const filesIn = filesByFolder(files);
   const components: RepoComponent[] = [];
   const provides: RepoInterface = { packages: [], hosts: [], images: [] };
   /** Every library each component depends on (for its framework). */
@@ -657,11 +944,13 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
           continue;
         }
         const t = technologyForPackage(rules, dep);
+        if (t && isItself(t)) continue;
         if (t) link(c.path, technology(t), DEFAULT_HOW[t.kind], `${file}: ${dep}`);
         else if (inHouse(dep))
           lead({ kind: 'library', component: c.path, subject: dep, where: file });
       }
     }
+    for (const dir of c.folders) if (dir !== c.path && found.has(dir)) internal.add(dir);
     // Go: internal modules this one requires
     if (c.goModule) {
       const text = readManifest(snapshot, c.path === '.' ? 'go.mod' : `${c.path}/go.mod`) ?? '';
@@ -688,14 +977,26 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       name:
         c.declared?.name ??
         displayName(
-          pkg?.name ?? c.cargoName ?? c.buildName ?? c.goModule?.split('/').pop(),
+          pkg?.name ??
+            c.cargoName ??
+            c.buildName ??
+            (c.goModule && goModuleName(c.goModule, c.path, snapshot.name)),
           c.path,
           snapshot.name,
         ),
       path: c.path,
-      kind: c.declared?.kind ?? kindOf(c.path, pkg, fileSet),
+      kind:
+        c.declared?.kind ??
+        (c.programOf !== undefined
+          ? 'app'
+          : kindOf(
+              c.path,
+              pkg,
+              fileSet,
+              c.buildFiles.map((f) => ({ path: f, text: readManifest(snapshot, f) ?? '' })),
+            )),
       description: pkg?.description?.trim() || null,
-      modules: modulesOf(files, c.path),
+      modules: modulesOf(filesIn(c.path), c.path),
       dependsOn: [],
       uses: [],
     });
@@ -703,6 +1004,22 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
 
   // ── Running services: docker-compose and Kubernetes, and which component each is
   const workloads: Workload[] = [];
+  /** A compose service with what the one it starts from says. */
+  const extended = (w: Workload): Workload => {
+    if (!w.extends) return w;
+    const from = w.extends.file ? normalizePath(dirOf(w.file), w.extends.file) : w.file;
+    const base = composeWorkloads(readManifest(snapshot, from) ?? '', from).find(
+      (b) => b.name === w.extends!.service,
+    );
+    if (!base) return w;
+    return {
+      ...w,
+      image: w.image ?? base.image,
+      build: w.build ?? base.build,
+      env: [...w.env, ...base.env],
+      dependsOn: [...w.dependsOn, ...base.dependsOn],
+    };
+  };
   /** Kubernetes manifests by folder: they're applied together. */
   const manifestsIn = new Map<string, Array<{ text: string; file: string }>>();
   const chartDirs = files.filter(isChartFile).map(dirOf);
@@ -710,8 +1027,11 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   for (const f of files) {
     if (inTests(f)) continue;
     if (isCompose(f)) {
-      for (const w of composeWorkloads(readManifest(snapshot, f) ?? '', f)) {
-        workloads.push({ ...w, build: w.build ? normalizePath(dirOf(f), w.build) : null });
+      for (const own of composeWorkloads(readManifest(snapshot, f) ?? '', f)) {
+        const w = extended(own);
+        const build = w.build ? normalizePath(dirOf(f), w.build) : null;
+        const at = build && w.dockerfile ? normalizePath(build, w.dockerfile) : undefined;
+        workloads.push({ ...w, build, ...(at ? { dockerfile: at } : {}) });
       }
     } else if (isKubernetes(f) && !inChart(f)) {
       const text = readManifest(snapshot, f) ?? '';
@@ -725,6 +1045,52 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     (image) => technologyForImage(rules, image) !== null,
   );
   workloads.push(...helm.workloads);
+  // .NET Aspire: a host that starts the repository's projects and what they use
+  const projectDir = new Map<string, string>();
+  for (const f of files) {
+    if (f.endsWith('.csproj'))
+      projectDir.set(
+        f
+          .split('/')
+          .pop()!
+          .replace(/\.csproj$/, '')
+          .replace(/\W/g, '_'),
+        dirOf(f),
+      );
+  }
+  for (const f of files) {
+    if (!isAspireHost(f) || inTests(f)) continue;
+    const parts = aspireParts(readManifest(snapshot, f) ?? '');
+    const byName = new Map(parts.map((part) => [part.name, part]));
+    for (const part of parts) {
+      const source =
+        (part.project && projectDir.get(part.project)) ||
+        (part.folder && normalizePath(dirOf(f), part.folder));
+      if (!source && !part.runs) continue;
+      const given = part.references.map((name) => byName.get(name)!);
+      workloads.push({
+        name: part.name,
+        aliases: [],
+        image: null,
+        build: null,
+        env: [],
+        dependsOn: given.filter((g) => !g.technology).map((g) => g.name),
+        file: f,
+        ...(source ? { source } : { deployed: true }),
+        uses: given.flatMap((g) =>
+          g.technology
+            ? [
+                {
+                  technology: g.technology,
+                  ...(g.database ? { name: g.database } : {}),
+                  setting: g.name,
+                },
+              ]
+            : [],
+        ),
+      });
+    }
+  }
   const terraform = terraformWorkloads(
     files.filter((f) => isTerraformFile(f) && !inTests(f)),
     (f) => readManifest(snapshot, f),
@@ -734,23 +1100,57 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     const t = rules.technologies.find((r) => r.id === id);
     if (t) technology(t);
   }
-  const componentOf = (w: Workload): RepoComponent | undefined => {
+  /** The component whose folder this is in, the deepest. */
+  const holding = (path: string) =>
+    components
+      .filter((c) => c.path !== '.' && (c.path === path || path.startsWith(`${c.path}/`)))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+  // Folders with a Dockerfile and no build file that's known (a C++ service, a
+  // proxy's settings): parts when something that runs is made from them
+  const dockerDirs = new Map<string, string>();
+  for (const f of files) {
+    const dir = dirOf(f);
+    if (dir === '.' || !/^Dockerfile(\.[\w-]+)?$/.test(f.split('/').pop()!)) continue;
+    if (!inTests(f) && couldBePart(dir) && !dockerDirs.has(baseName(dir).toLowerCase()))
+      dockerDirs.set(baseName(dir).toLowerCase(), dir);
+  }
+  const fromDocker = (dir: string): RepoComponent => {
+    const comp: RepoComponent = {
+      id: dir,
+      name: baseName(dir),
+      path: dir,
+      kind: 'app',
+      description: null,
+      modules: modulesOf(filesIn(dir), dir),
+      dependsOn: [],
+      uses: [],
+    };
+    components.push(comp);
+    deps.set(dir, new Set());
+    entry(dir);
+    return comp;
+  };
+  /** Which component a workload is (`fresh`: a folder with only a Dockerfile becomes one). */
+  const componentOf = (w: Workload, fresh = true): RepoComponent | undefined => {
     // The deepest folder its code is in
     const { source } = w;
     const home =
-      source &&
-      components
-        .filter((c) => c.path === source || source.startsWith(`${c.path}/`))
-        .sort((a, b) => b.path.length - a.path.length)[0];
+      source && (holding(source) ?? components.find((c) => c.path === source || c.path === '.'));
     if (home) return home;
-    if (w.build) {
+    // Where its Dockerfile is, when that's in a folder of its own
+    const dockerDir = w.dockerfile ? dirOf(w.dockerfile) : '.';
+    if (dockerDir !== '.' && dockerDir !== w.build) {
+      const here = holding(dockerDir) ?? components.find((c) => c.path.startsWith(`${dockerDir}/`));
+      if (here) return here;
+    }
+    if (w.build && w.build !== '.') {
       const ctx = w.build;
-      return (
+      const here =
         components.find((c) => c.path === ctx) ??
-        components.find(
-          (c) => ctx !== '.' && (c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`)),
-        )
-      );
+        components.find((c) => c.path.startsWith(`${ctx}/`) || ctx.startsWith(`${c.path}/`));
+      if (here) return here;
+      const dir = dockerDirs.get(baseName(ctx).toLowerCase());
+      return dir === ctx && fresh ? fromDocker(ctx) : undefined;
     }
     // By name: the workload, or its image's last segment ("acme/orders:1.2" → "orders")
     const imageName = w.image
@@ -758,14 +1158,22 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       .split('/')
       .pop()
       ?.toLowerCase();
-    const names = [w.name, ...(w.names ?? []), imageName].map((n) => n?.toLowerCase());
+    const names = [w.name, ...(w.names ?? []), imageName].flatMap((n) =>
+      n ? [n.toLowerCase()] : [],
+    );
+    const named = components.find(
+      (c) => names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase()),
+    );
+    if (named) return named;
+    const dir = names.map((n) => dockerDirs.get(n)).find((d) => d !== undefined);
+    if (dir && !holding(dir)) return fresh ? fromDocker(dir) : undefined;
     return (
-      components.find(
-        (c) =>
-          names.includes(c.name.toLowerCase()) || names.includes(baseName(c.path).toLowerCase()),
-      ) ??
       // Its chart is in the component's own folder
-      components.find((c) => w.chart && c.path !== '.' && w.chart.startsWith(`${c.path}/`))
+      components.find((c) => w.chart && c.path !== '.' && w.chart.startsWith(`${c.path}/`)) ??
+      // Built from the whole repository, or its own image: the program at its root
+      (w.build === '.' || imageName === snapshot.name.toLowerCase()
+        ? components.find((c) => c.path === '.')
+        : undefined)
     );
   };
   const hostToComponent = new Map<string, string>();
@@ -773,10 +1181,40 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   /** Hosts running an image nothing explains. */
   const hostImage = new Map<string, string>();
   const workloadOwner = new Map<Workload, RepoComponent>();
+  /** What each component is run as, by its names there ("web", "worker"). */
+  const runsAs = new Map<RepoComponent, Set<string>>();
+  const runs = (w: Workload, comp: RepoComponent) => {
+    comp.kind = 'app';
+    workloadOwner.set(w, comp);
+    if (forReal(w.file)) runsAs.set(comp, (runsAs.get(comp) ?? new Set()).add(w.name));
+    for (const h of [w.name, ...w.aliases]) {
+      if (!hostToComponent.has(h.toLowerCase())) hostToComponent.set(h.toLowerCase(), comp.id);
+    }
+  };
+  /** Things a compose file runs that nothing here explains: other people's programs. */
+  const others: Workload[] = [];
+  /**
+   * The database, cache or broker something runs, by its image; or, when
+   * there's no code of its own here, by the name it goes by: an image named
+   * in a setting (`$POSTGRES_IMAGE`), or a folder that only sets one up.
+   */
+  const technologyRun = (w: Workload): TechnologyRule | null => {
+    const called = (name: string) => {
+      const id = INFRASTRUCTURE.get(name.toLowerCase());
+      return rules.technologies.find((t) => t.id === id) ?? null;
+    };
+    if (!w.build) {
+      const variable = /^\$\{?([A-Z][A-Z0-9]*)[A-Z0-9_]*_IMAGE\}?$/.exec(w.image ?? '')?.[1];
+      return (
+        (w.image && technologyForImage(rules, w.image)) || (variable ? called(variable) : null)
+      );
+    }
+    return componentOf(w, false) ? null : called(w.name);
+  };
   for (const w of workloads) {
-    const tech = w.image ? technologyForImage(rules, w.image) : null;
+    const tech = technologyRun(w);
     const hosts = [w.name, ...w.aliases].map((h) => h.toLowerCase());
-    if (tech && !w.build) {
+    if (tech) {
       technology(tech);
       for (const h of hosts) hostToTech.set(h, tech);
       continue;
@@ -806,16 +1244,56 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       lead({ kind: 'image', component: comp?.id ?? null, subject: w.image!, where: w.file });
       for (const h of hosts) hostImage.set(h, w.image!);
     }
-    if (!comp) continue;
-    comp.kind = 'app';
-    workloadOwner.set(w, comp);
-    for (const h of hosts) hostToComponent.set(h, comp.id);
+    if (!comp) {
+      if (w.image && !w.build && isCompose(w.file) && forReal(w.file)) others.push(w);
+      continue;
+    }
+    runs(w, comp);
     if (w.build && w.image) {
       provides.images.push({
         name: w.image.replace(/[:@].*$/, '').toLowerCase(),
         component: comp.id,
       });
     }
+  }
+  for (const [comps, image] of othersThatMatter(others, workloadOwner)) {
+    // One for each program, however many services run it ("snuba-api", "snuba-consumer"…)
+    const name =
+      comps.length > 1
+        ? commonName(
+            comps.map((w) => w.name),
+            image,
+          )
+        : comps[0].name;
+    const id = `${comps[0].file}#${name}`;
+    const same = components.find(
+      (c) => c.name.toLowerCase() === name.toLowerCase() && c.id.includes('#'),
+    );
+    if (same) {
+      for (const w of comps) runs(w, same);
+      continue;
+    }
+    const shown = image.includes('$') ? null : image;
+    const comp: RepoComponent = {
+      id,
+      name,
+      path: comps[0].file,
+      kind: 'app',
+      description: shown ? `Runs ${shown}` : null,
+      modules: [],
+      dependsOn: [],
+      uses: [],
+    };
+    components.push(comp);
+    deps.set(id, new Set());
+    for (const w of comps) runs(w, comp);
+  }
+  for (const [comp, names] of runsAs) {
+    if (names.size > 1) comp.runs = Array.from(names).sort().slice(0, MAX_RUNS);
+    // Known by what it's deployed as, when that's its folder's name too
+    const [only] = names;
+    if (names.size === 1 && only === baseName(comp.path) && !found.get(comp.path)?.declared)
+      comp.name = only;
   }
   for (const [name, component] of hostToComponent) provides.hosts.push({ name, component });
 
@@ -844,10 +1322,19 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
         deps.get(comp.id)?.add(target);
       }
     }
+    // One whose value isn't here (`CART_ADDR`, set wherever it's run) still names the service
+    const unsaid = hosts.length === 0 && (!value.trim() || value.includes('$'));
+    const meant = unsaid ? hostsNamed(name) : [];
+    const callee = meant.map((h) => hostToComponent.get(h)).find((id) => id !== undefined);
+    if (callee && callee !== comp.id) {
+      link(comp.id, callee, 'calls', evidence);
+      deps.get(comp.id)?.add(callee);
+      return;
+    }
     // A technology: by its URL scheme, the host running it, or the setting's name
     const tech =
       technologyForScheme(rules, value) ??
-      hosts.map((h) => hostToTech.get(h)).find((t): t is TechnologyRule => !!t) ??
+      [...hosts, ...meant].map((h) => hostToTech.get(h)).find((t): t is TechnologyRule => !!t) ??
       technologyForEnv(rules, name);
     // DATABASE_URL with no value could be any database: not a second one
     const guess = !value.trim() && tech?.kind === 'datastore';
@@ -858,7 +1345,9 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
     if (tech && guess && hasDatabase()) return;
     if (tech) {
       const db = tech.kind === 'datastore' ? databaseIn(value) : null;
-      if (db) link(comp.id, channel(tech, db, 'database'), 'reads-writes', evidence);
+      // (one for tests says only what they run on)
+      if (db && !/(^|[-_])tests?(ing|db)?$|^test[-_]/i.test(db))
+        link(comp.id, channel(tech, db, 'database'), 'reads-writes', evidence);
       else link(comp.id, technology(tech), DEFAULT_HOW[tech.kind], evidence);
     } else {
       // A host that's none of ours and no known technology: what is it?
@@ -937,8 +1426,13 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   const bySpecificity = components
     .filter((c) => found.has(c.path))
     .sort((a, b) => b.path.length - a.path.length);
-  const ownerOf = (file: string) =>
-    bySpecificity.find((c) => c.path === '.' || file.startsWith(`${c.path}/`));
+  const atPath = new Map(bySpecificity.map((c) => [c.path, c]));
+  const ownerOf = (file: string): RepoComponent | undefined => {
+    for (let dir = dirOf(file); ; dir = dirOf(dir)) {
+      const here = atPath.get(dir);
+      if (here || dir === '.') return here;
+    }
+  };
   const brokersOf = new Map<RepoComponent, Set<string>>();
   for (const c of bySpecificity) {
     const uses = Array.from(
@@ -1041,21 +1535,76 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
   // the files in its folder that describe them (the innermost component owns
   // a file), and the framework it's built on
   const described = new Map<RepoComponent, Array<{ path: string; text: string }>>();
+  const grpc: Array<{ by: RepoComponent | null; api: RepoApi }> = [];
   for (const f of files) {
     if (!isSchemaFile(f) || inTests(f)) continue;
-    const owner = ownerOf(f);
-    const text = owner ? snapshot.read(f) : undefined;
-    if (!owner || text === undefined) continue;
-    described.set(owner, [...(described.get(owner) ?? []), { path: f, text }]);
+    const owner = ownerOf(f) ?? null;
+    const proto = /\.proto$/i.test(f);
+    const text = owner || proto ? snapshot.read(f) : undefined;
+    if (text === undefined) continue;
+    if (proto) for (const api of apisIn(f, text)) grpc.push({ by: owner, api });
+    else if (owner) described.set(owner, [...(described.get(owner) ?? []), { path: f, text }]);
   }
+  const grpcOf = grpcOwners(
+    grpc,
+    new Map(components.map((c) => [c, [c.name, baseName(c.path), ...(c.runs ?? [])]])),
+  );
   for (const comp of components) {
     const framework = frameworkOf(libraries.get(comp.path) ?? []);
     if (framework) comp.framework = framework;
     const mine = described.get(comp) ?? [];
-    const apis = mine.flatMap((d) => apisIn(d.path, d.text)).slice(0, MAX_APIS);
+    const apis = [
+      ...mine.flatMap((d) => apisIn(d.path, d.text)),
+      ...(grpcOf.get(comp) ?? []),
+    ].slice(0, MAX_APIS);
     if (apis.length > 0) comp.apis = apis;
     const tables = tablesIn(mine).slice(0, MAX_TABLES);
     if (tables.length > 0) comp.tables = tables;
+  }
+
+  // Many side by side that say again where they are ("apache-airflow-providers-amazon",
+  // in providers/amazon) go by their folder's name
+  const siblings = new Map<string, RepoComponent[]>();
+  for (const c of components) {
+    if (c.path === '.' || c.id.includes('#')) continue;
+    const parent = dirOf(c.path);
+    siblings.set(parent, [...(siblings.get(parent) ?? []), c]);
+  }
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const [parent, side] of siblings) {
+    if (parent === '.') continue;
+    const longer = side.filter(
+      (c) =>
+        c.name.length > baseName(c.path).length + 1 &&
+        plain(c.name).endsWith(plain(baseName(c.path))) &&
+        !found.get(c.path)?.declared?.name,
+    );
+    if (longer.length < 4 || longer.length < side.length * 0.7) continue;
+    for (const c of longer) c.name = baseName(c.path);
+    // (…and those further in: "apache-airflow-providers-dbt-cloud", in providers/dbt/cloud)
+    for (const c of components) {
+      const inside = c.path.startsWith(`${parent}/`) ? c.path.slice(parent.length + 1) : '';
+      if (inside.includes('/') && !c.id.includes('#') && plain(c.name).endsWith(plain(inside)))
+        c.name = inside.replace(/\//g, '-');
+    }
+  }
+  // Two of one name are told apart by the folder they're in ("connect/api", "storage/api")
+  const byName = new Map<string, RepoComponent[]>();
+  for (const c of components)
+    byName.set(c.name.toLowerCase(), [...(byName.get(c.name.toLowerCase()) ?? []), c]);
+  for (const alike of byName.values()) {
+    if (alike.length < 2) continue;
+    const apps = alike.filter((c) => c.kind === 'app');
+    for (const c of alike) {
+      if (found.get(c.path)?.declared?.name || c.id.includes('#')) continue;
+      // (what runs keeps the name, when only one of them does)
+      if (apps.length === 1 && c === apps[0]) continue;
+      const parent = baseName(dirOf(c.path));
+      if (parent) c.name = `${parent}/${c.name}`;
+    }
+    // (still alike: the same folder's, by their own)
+    const still = alike.filter((c) => alike.some((o) => o !== c && o.name === c.name));
+    for (const c of still) if (!c.id.includes('#')) c.name = c.path;
   }
 
   components.sort((a, b) =>
@@ -1127,15 +1676,4 @@ export function analyzeRepoWithLeads(snapshot: RepoSnapshot): {
       .slice(0, MAX_LEADS),
     sources: Array.from(sources),
   };
-}
-
-function normalizePath(base: string, rel: string): string {
-  const parts = (base === '.' ? [] : base.split('/')).concat(rel.split('/'));
-  const out: string[] = [];
-  for (const p of parts) {
-    if (!p || p === '.') continue;
-    if (p === '..') out.pop();
-    else out.push(p);
-  }
-  return out.length ? out.join('/') : '.';
 }

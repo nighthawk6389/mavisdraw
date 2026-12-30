@@ -1,10 +1,10 @@
 /**
  * The libraries a component depends on, from whichever build files it has:
- * package.json, requirements*.txt, pyproject.toml, go.mod, pom.xml,
- * build.gradle(.kts), Cargo.toml, *.csproj. Names are as the topology rules
- * write them: npm/PyPI/crate/NuGet names, Go module paths, Maven
- * "group:artifact". Line-based and linear in the input (these files come
- * from pull requests too).
+ * package.json, requirements*.txt, pyproject.toml, setup.py, Pipfile, go.mod,
+ * pom.xml, build.gradle(.kts), Cargo.toml, *.csproj, Gemfile, composer.json,
+ * mix.exs. Names are as the topology rules write them: npm/PyPI/crate/NuGet/gem
+ * names, Go module paths, Maven "group:artifact". Line-based and linear in the
+ * input (these files come from pull requests too).
  */
 
 const MAX_LINE = 4000;
@@ -17,11 +17,16 @@ export function isDependencyFile(base: string): boolean {
   return (
     /^requirements([-_.][\w.-]+)?\.txt$/.test(base) ||
     base === 'pyproject.toml' ||
+    base === 'setup.py' ||
+    base === 'Pipfile' ||
     base === 'go.mod' ||
     base === 'pom.xml' ||
     base === 'build.gradle' ||
     base === 'build.gradle.kts' ||
     base === 'Cargo.toml' ||
+    base === 'Gemfile' ||
+    base === 'composer.json' ||
+    base === 'mix.exs' ||
     base.endsWith('.csproj')
   );
 }
@@ -36,7 +41,57 @@ export function dependenciesIn(base: string, text: string): string[] {
   if (base.startsWith('build.gradle')) return gradleDeps(text);
   if (base === 'Cargo.toml') return cargoDeps(text);
   if (base.endsWith('.csproj')) return csprojDeps(text);
+  if (base === 'Gemfile') return named(text, /^\s*gem\s*\(?\s*["']([\w.-]+)["']/);
+  if (base === 'mix.exs') return named(text, /^\s*\{:(\w+),/);
+  if (base === 'setup.py') return setupPyDeps(text);
+  if (base === 'Pipfile') return pipfileDeps(text);
+  if (base === 'composer.json') return composerDeps(text);
   return [];
+}
+
+/** What `line` matches, one a line at most (`gem 'pg'`, `{:postgrex, "~> 0.17"}`). */
+function named(text: string, line: RegExp): string[] {
+  return linesOf(text).flatMap((l) => line.exec(l)?.[1].toLowerCase() ?? []);
+}
+
+/** `install_requires=["celery>=5", 'psycopg2']`. */
+function setupPyDeps(text: string): string[] {
+  const at = text.indexOf('install_requires');
+  if (at < 0) return [];
+  const open = text.indexOf('[', at);
+  const close = open < 0 ? -1 : text.indexOf(']', open);
+  // (extras in names, "psycopg[binary]", end the list early: what's before still counts)
+  if (close < 0) return [];
+  const list = text.slice(open, Math.min(close, open + 20_000));
+  return Array.from(list.matchAll(/["']([A-Za-z0-9][\w.-]*)/g), (m) => m[1].toLowerCase());
+}
+
+/** Keys of `[packages]`. */
+function pipfileDeps(text: string): string[] {
+  const out: string[] = [];
+  let inPackages = false;
+  for (const raw of linesOf(text)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) {
+      inPackages = line === '[packages]';
+      continue;
+    }
+    const m = inPackages && /^"?([A-Za-z0-9][\w.-]*)"?\s*=/.exec(line);
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+
+/** `"require": {"predis/predis": "^2.0"}` (not PHP itself or its extensions). */
+function composerDeps(text: string): string[] {
+  try {
+    const { require } = JSON.parse(text) as { require?: Record<string, string> };
+    return Object.keys(require ?? {})
+      .filter((name) => name.includes('/'))
+      .map((name) => name.toLowerCase());
+  } catch {
+    return [];
+  }
 }
 
 function packageJsonDeps(text: string): string[] {
@@ -91,12 +146,13 @@ function pyprojectDeps(text: string): string[] {
   return out;
 }
 
-/** `require ( github.com/x/y v1 )` and single-line `require x v1`. */
+/** `require ( github.com/x/y v1 )` and single-line `require x v1`; not what others need (`// indirect`). */
 function goModDeps(text: string): string[] {
   const out: string[] = [];
   let inBlock = false;
   for (const raw of linesOf(text)) {
     const line = raw.trim();
+    if (line.endsWith('// indirect')) continue;
     if (/^require\s*\($/.test(line)) {
       inBlock = true;
       continue;
@@ -190,5 +246,14 @@ export function nameIn(base: string, text: string): string | undefined {
     return /<artifactId>\s*([\w.-]+)\s*<\/artifactId>/.exec(withoutParent)?.[1];
   }
   if (base.endsWith('.csproj')) return base.replace(/\.csproj$/, '');
+  if (base === 'mix.exs') return /\bapp:\s*:(\w+)/.exec(text)?.[1];
+  if (base === 'composer.json') {
+    try {
+      const { name } = JSON.parse(text) as { name?: unknown };
+      return typeof name === 'string' ? name.split('/').pop() : undefined;
+    } catch {
+      return undefined;
+    }
+  }
   return undefined;
 }

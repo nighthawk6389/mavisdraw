@@ -79,7 +79,11 @@ export function helmWorkloads(
     try {
       const text = path && read(path);
       if (!text) return dict();
-      const parsed: unknown = parseYaml(text, { maxAliasCount: 20, prettyErrors: false });
+      const parsed: unknown = parseYaml(text, {
+        maxAliasCount: 20,
+        prettyErrors: false,
+        logLevel: 'error',
+      });
       const v = toData(parsed, budget);
       return isDict(v) ? v : dict();
     } catch (err) {

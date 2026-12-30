@@ -558,7 +558,11 @@ const yamlOf = (v: unknown): string =>
 const jsonOf = (v: unknown): string => JSON.stringify(spelledOut(v));
 function fromYaml(v: unknown): unknown {
   try {
-    const parsed: unknown = parseYaml(toText(v), { maxAliasCount: 20, prettyErrors: false });
+    const parsed: unknown = parseYaml(toText(v), {
+      maxAliasCount: 20,
+      prettyErrors: false,
+      logLevel: 'error',
+    });
     return toData(parsed, { left: 20_000 }) ?? dict();
   } catch {
     return dict();

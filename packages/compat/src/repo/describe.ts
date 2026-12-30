@@ -58,7 +58,7 @@ export function apisIn(path: string, text: string): RepoApi[] {
 function openApi(path: string, text: string): RepoApi[] {
   let doc: unknown;
   try {
-    doc = parseYaml(text, { maxAliasCount: 100 });
+    doc = parseYaml(text, { maxAliasCount: 100, logLevel: 'error' });
   } catch {
     return [];
   }
@@ -198,6 +198,46 @@ export function tablesIn(files: Array<{ path: string; text: string }>): string[]
   return Array.from(tables).sort();
 }
 
+/** gRPC services any server can have, which say nothing of what this one does. */
+const EVERY_SERVER = new Set(['Health', 'ServerReflection', 'Channelz']);
+
+/** A service's name as people write it anywhere: "AdService", "ad-service", "adservice" → "ad". */
+const bareName = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/(service|svc|server|api|grpc)+$/, '');
+
+/**
+ * Whose each gRPC service is. A .proto file is often copied into everything
+ * that calls a service, or kept in a folder of its own: when several hold
+ * the same service, it's the one's it is named after (nobody's when none
+ * is). `names` are what each could be called.
+ */
+export function grpcOwners<T>(
+  held: Array<{ by: T | null; api: RepoApi }>,
+  names: ReadonlyMap<T, string[]>,
+): Map<T, RepoApi[]> {
+  const services = new Map<string, Array<{ by: T | null; api: RepoApi }>>();
+  for (const h of held) {
+    if (EVERY_SERVER.has(h.api.name)) continue;
+    services.set(h.api.name, [...(services.get(h.api.name) ?? []), h]);
+  }
+  const owned = new Map<T, RepoApi[]>();
+  for (const [name, holders] of services) {
+    const alone = holders.length === 1 && holders[0].by !== null;
+    const bare = bareName(name);
+    const owner = alone
+      ? holders[0].by
+      : (Array.from(names).find(([, called]) => called.some((n) => bareName(n) === bare))?.[0] ??
+        null);
+    if (owner === null) continue;
+    const { api } = holders.find((h) => h.by === owner) ?? holders[0];
+    owned.set(owner, [...(owned.get(owner) ?? []), api]);
+  }
+  return owned;
+}
+
 /** Frameworks by the library that says so, the more telling first. */
 const FRAMEWORKS: Array<[string, string]> = [
   ['next', 'Next.js'],
@@ -232,6 +272,12 @@ const FRAMEWORKS: Array<[string, string]> = [
   ['axum', 'Axum'],
   ['rocket', 'Rocket'],
   ['microsoft.aspnetcore.app', 'ASP.NET Core'],
+  ['rails', 'Ruby on Rails'],
+  ['sinatra', 'Sinatra'],
+  ['laravel/framework', 'Laravel'],
+  ['symfony/framework-bundle', 'Symfony'],
+  ['slim/slim', 'Slim'],
+  ['phoenix', 'Phoenix'],
 ];
 
 /** The framework a component is built on, from the libraries it depends on. */
@@ -239,7 +285,7 @@ export function frameworkOf(dependencies: string[]): string | null {
   const have = new Set(dependencies.map((d) => d.toLowerCase()));
   // Go modules and Maven artifacts carry versions and suffixes ("…/echo/v4")
   const matches = (lib: string) =>
-    have.has(lib) || Array.from(have).some((d) => d.startsWith(`${lib}/`));
+    have.has(lib) || (/[/:]/.test(lib) && Array.from(have).some((d) => d.startsWith(`${lib}/`)));
   for (const [lib, name] of FRAMEWORKS) if (matches(lib)) return name;
   return null;
 }

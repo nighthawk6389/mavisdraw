@@ -83,16 +83,13 @@ services:
         'orders/package.json': pkg({ name: 'orders', scripts: { start: 'node .' } }),
       }),
     );
+    // (the ledger is drawn as what orders calls: what it is, is the question)
     expect(show(leads)).toEqual([
-      'address orders LEDGER_URL @ledger',
       'address orders PRICING_API @pricing.internal.acme.io',
       'image - registry.acme.io/ledger:4',
     ]);
-    // What runs at the address, never the setting's value
-    expect(leads[0]).toMatchObject({
-      where: 'docker-compose.yml',
-      image: 'registry.acme.io/ledger:4',
-    });
+    // Where it's said, never the setting's value
+    expect(leads[1]).toMatchObject({ where: 'docker-compose.yml' });
     expect(JSON.stringify(leads)).not.toContain('s3cret');
     expect(JSON.stringify(leads)).not.toContain('/v2');
     // The database is explained, so the model has it and the leads don't

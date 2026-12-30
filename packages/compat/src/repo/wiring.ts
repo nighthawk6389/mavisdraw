@@ -18,6 +18,10 @@ export interface Workload {
   image: string | null;
   /** compose `build` context (normalized against the compose file's folder). */
   build: string | null;
+  /** The service it starts from (compose `extends`), in this file or another. */
+  extends?: { file: string | null; service: string };
+  /** The Dockerfile it's built with, when that's written down (from the same folder). */
+  dockerfile?: string;
   env: EnvPairs;
   dependsOn: string[];
   /** The file that describes it. */
@@ -43,7 +47,8 @@ export interface Workload {
 const MAX_ENTRIES = 500;
 const MAX_VALUE = 2000;
 
-const yamlOptions = { maxAliasCount: 20, prettyErrors: false } as const;
+/** (What a file says oddly isn't something for the browser's console.) */
+const yamlOptions = { maxAliasCount: 20, prettyErrors: false, logLevel: 'error' } as const;
 
 const record = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -55,50 +60,100 @@ const scalar = (v: unknown): string | null =>
       ? String(v)
       : null;
 
-/** compose `environment:` as a map or a list of `KEY=value`. */
+/** `${NAME:-default}` as its default, which is what it is unless someone says otherwise. */
+const withDefaults = (value: string) =>
+  value.replace(/\$\{\w{1,100}:?-([^${}]{0,500})\}/g, (_, fallback: string) => fallback);
+
+/**
+ * compose `environment:` as a map or a list of `KEY=value`. A name on its
+ * own takes its value from wherever compose is run: known by name only.
+ */
 function composeEnv(v: unknown): EnvPairs {
   const out: EnvPairs = [];
   const map = record(v);
   if (map) {
     for (const [name, value] of Object.entries(map).slice(0, MAX_ENTRIES)) {
-      const s = scalar(value);
-      if (s !== null) out.push({ name, value: s });
+      const s = value === null ? '' : scalar(value);
+      if (s !== null) out.push({ name, value: withDefaults(s) });
     }
     return out;
   }
   for (const item of list(v)) {
     const s = scalar(item);
     const eq = s?.indexOf('=') ?? -1;
-    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: s.slice(eq + 1) });
+    if (s && eq > 0) out.push({ name: s.slice(0, eq), value: withDefaults(s.slice(eq + 1)) });
+    else if (s && /^\w+$/.test(s)) out.push({ name: s, value: '' });
   }
   return out;
+}
+
+/** Settings copied by `<<` in one file, at most (each counts as often as it's copied). */
+const MAX_MERGED = 200_000;
+
+/**
+ * Reads maps with what their `<<: *defaults` bring (their own settings win).
+ * Done here rather than by the YAML reader, which works a map out again
+ * wherever it's merged: files made of merges in merges would never end.
+ */
+function mergeReader(): (v: unknown) => Record<string, unknown> | null {
+  const done = new Map<object, Record<string, unknown>>();
+  let left = MAX_MERGED;
+  const read = (v: unknown): Record<string, unknown> | null => {
+    const map = record(v);
+    if (!map || !('<<' in map)) return map;
+    const known = done.get(map);
+    if (known) return known;
+    const { '<<': from, ...own } = map;
+    done.set(map, own); // (one that merges itself: only its own)
+    const all: Record<string, unknown> = {};
+    // The first to say something wins, among those it's merged from
+    for (const source of (Array.isArray(from) ? from : [from]).slice(0, 100).reverse()) {
+      const settings = read(source) ?? {};
+      left -= Object.keys(settings).length;
+      if (left > 0) Object.assign(all, settings);
+    }
+    Object.assign(all, own);
+    done.set(map, all);
+    return all;
+  };
+  return read;
 }
 
 /** Services in a docker-compose file. */
 export function composeWorkloads(text: string, file: string): Workload[] {
   let doc: unknown;
   try {
-    doc = parse(text, yamlOptions);
+    // An alias is the same object again, not a copy, so many cost nothing: a
+    // file for 70 services repeats its defaults in each
+    doc = parse(text, { ...yamlOptions, maxAliasCount: 20_000 });
   } catch {
     return [];
   }
-  const services = record(record(doc)?.services);
+  const merged = mergeReader();
+  const services = merged(record(doc)?.services);
   if (!services) return [];
   const out: Workload[] = [];
   for (const [name, raw] of Object.entries(services).slice(0, MAX_ENTRIES)) {
-    const s = record(raw) ?? {};
-    const build = record(s.build);
-    const dependsOn = record(s.depends_on)
-      ? Object.keys(record(s.depends_on)!)
+    const s = merged(raw) ?? {};
+    const build = merged(s.build);
+    const needs = merged(s.depends_on);
+    const dependsOn = needs
+      ? Object.keys(needs)
       : list(s.depends_on)
           .map(scalar)
           .filter((d): d is string => !!d);
+    const image = scalar(s.image);
+    const dockerfile = scalar(build?.dockerfile);
+    const base = merged(s.extends);
+    const from = scalar(base?.service);
     out.push({
       name,
       aliases: [],
-      image: scalar(s.image),
+      image: image && withDefaults(image),
       build: scalar(s.build) ?? (build ? (scalar(build.context) ?? '.') : null),
-      env: composeEnv(s.environment),
+      ...(from ? { extends: { file: scalar(base?.file), service: from } } : {}),
+      ...(dockerfile && !dockerfile.includes('$') ? { dockerfile } : {}),
+      env: composeEnv(merged(s.environment) ?? s.environment),
       dependsOn,
       file,
     });
