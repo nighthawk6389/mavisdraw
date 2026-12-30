@@ -49,7 +49,7 @@ import {
   cellKey,
   cellText,
   changeCells,
-  CONNECTOR_LABEL_WIDTH,
+  connectorLabelRoom,
   FRAME_TITLE,
   fromCorner,
   hasName,
@@ -2285,7 +2285,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         flexShrink: 0,
         width: inShape ? '100%' : 'auto',
         // A connector's label wraps at the width it's drawn at
-        maxWidth: onConnector ? `${CONNECTOR_LABEL_WIDTH * zoom}px` : undefined,
+        maxWidth: onConnector ? `${labelWrap(container as LinearElement) * zoom}px` : undefined,
         minWidth: inShape ? undefined : `${Math.max(4, textEl.fontSize * zoom * 0.6)}px`,
         minHeight: `${textEl.fontSize * textEl.lineHeight * zoom}px`,
         font: cssFont(textEl.fontSize * zoom, textEl.fontFamily),
@@ -2552,12 +2552,15 @@ function shownInk(color: string, role: 'stroke' | 'fill', onNote: boolean): stri
   return kept ? keptInDark(styled, role) : styled;
 }
 
+/** The width a connector's label wraps at (canvas units). */
+const labelWrap = (connector: LinearElement) => connectorLabelRoom(connector).width;
+
 /** The width a text wraps at (canvas units): none for free text as wide as its words. */
 function wrapWidthOf(text: TextElement): number {
   const container = text.containerId
     ? useElementsStore.getState().elements.get(text.containerId)
     : undefined;
-  if (container && isLinear(container)) return CONNECTOR_LABEL_WIDTH;
+  if (container && isLinear(container)) return labelWrap(container as LinearElement);
   return container || text.autoResize === false ? text.width : Infinity;
 }
 

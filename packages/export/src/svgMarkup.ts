@@ -16,7 +16,7 @@ import {
   cellBox,
   cellFill,
   cellSpace,
-  CONNECTOR_LABEL_WIDTH,
+  connectorLabelRoom,
   connectorBadge,
   fitRuns,
   FRAME_TITLE,
@@ -48,6 +48,7 @@ import {
   webLink,
   pointAlongPolyline,
   type ElementLink,
+  type LineRoom,
   type Named,
   type TextFormat,
   curvePath,
@@ -88,7 +89,10 @@ import {
   tilePath,
   wordsBox,
   type Box,
+  labelPaper,
+  papersOf,
   type IconDefinition,
+  type Papers,
   type StencilPaths,
   type Tile,
 } from './library.js';
@@ -237,6 +241,8 @@ interface Ctx {
   linksOf: (elementId: string) => ModelLink[];
   look: CanvasStyle;
   theme: 'light' | 'dark';
+  /** What connectors' labels are written on. */
+  papers: () => Papers;
   measure: MeasureWords;
   contentsOf: (diagramId: string) => string[];
   /** Every element by id: elbow connectors route around the shapes they join. */
@@ -604,7 +610,11 @@ function connectorBadgeAt(connector: LinearElement, ctx: Ctx): [number, number] 
     ?.map((b) => ctx.byId.get(b.id))
     .find((t): t is TextElement => t?.type === 'text');
   const route = routeOf(connector, ctx).map(([px, py]) => [num(px), num(py)] as const);
-  const at = connectorBadge(route, [mx - ox, my - oy], label ? labelSize(label, ctx) : null);
+  const at = connectorBadge(
+    route,
+    [mx - ox, my - oy],
+    label ? labelSize(label, connector, ctx) : null,
+  );
   return [at.x + at.dx, at.y + at.dy];
 }
 
@@ -671,7 +681,7 @@ function approxWidth(line: string, size: number, family: string, format?: TextFo
 }
 
 /** A text's lines, wrapped to a width, and the runs they're cut from. */
-function laidOut(label: TextElement, size: number, maxWidth: number, measure: MeasureWords) {
+function laidOut(label: TextElement, size: number, maxWidth: LineRoom, measure: MeasureWords) {
   const runs = textRuns({ text: String(label.text ?? ''), runs: label.runs });
   const lines = layoutLines(
     plainText(runs),
@@ -900,10 +910,14 @@ function connectorMidpoint(el: LinearElement, ctx: Ctx): [number, number] {
 }
 
 /** How much room a connector's label takes, with its backdrop; null when it says nothing. */
-function labelSize(label: TextElement, ctx: Ctx): { width: number; height: number } | null {
+function labelSize(
+  label: TextElement,
+  connector: LinearElement,
+  ctx: Ctx,
+): { width: number; height: number } | null {
   if (!String(label.text ?? '').trim()) return null;
   const size = num(label.fontSize) || 16;
-  const { lines } = laidOut(label, size, CONNECTOR_LABEL_WIDTH, ctx.measure);
+  const { lines } = laidOut(label, size, connectorLabelRoom(connector), ctx.measure);
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   return { width: linesWidth(lines) + 12, height: lines.length * lineHeight + 4 };
 }
@@ -912,7 +926,7 @@ function labelSize(label: TextElement, ctx: Ctx): { width: number; height: numbe
 function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx): string {
   const size = num(label.fontSize) || 16;
   // Wrapped at the width the editor wraps it at
-  const laid = laidOut(label, size, CONNECTOR_LABEL_WIDTH, ctx.measure);
+  const laid = laidOut(label, size, connectorLabelRoom(connector), ctx.measure);
   if (!String(label.text ?? '').trim()) return '';
   const lineHeight = size * (num(label.lineHeight) || 1.25);
   const [mx, my] = connectorMidpoint(connector, ctx);
@@ -925,23 +939,25 @@ function connectorLabel(label: TextElement, connector: LinearElement, ctx: Ctx):
     width,
     size,
     lineHeight,
-    align: 'center',
+    align: label.textAlign ?? 'center',
     family: label.fontFamily,
     stored: safeColor(label.strokeColor, '#1e1e1e'),
     space: approxWidth(' ', size, label.fontFamily),
   };
   const route = routeOnPage(connector, ctx);
   const bends = connector.routingMode === 'curved' ? [] : route;
-  const back = hiddenByLabel(
-    { route, bends, strokeWidth: num(connector.strokeWidth) },
-    [mx, my],
-    { width, height },
-    !!connector.labelOffset,
-  );
+  const back = hiddenByLabel({ route, bends, strokeWidth: num(connector.strokeWidth) }, [mx, my], {
+    width,
+    height,
+  });
+  // Of the colour it's on, not to show; none over the edge of a box, off its line
+  const { color, torn } = labelPaper(ctx.papers(), connector.id, back);
+  const patch = `<rect x="${num(back.x)}" y="${num(back.y)}" width="${num(back.width)}" height="${num(back.height)}"`;
   return (
-    (back
-      ? `<rect x="${num(back.x)}" y="${num(back.y)}" width="${num(back.width)}" height="${num(back.height)}" rx="4" fill="${ctx.pal.background}" />`
-      : '') + written(laid, place, ink, ctx)
+    (torn && connector.labelOffset
+      ? ''
+      : `${patch} rx="4" fill="${safeColor(color, ctx.pal.background)}" />`) +
+    written(laid, place, ink, ctx)
   );
 }
 
@@ -1239,8 +1255,11 @@ export function renderSvgMarkup(
       : safeColor(options.backgroundColor, '#ffffff'),
   );
   const sketchy = options.renderMode === 'sketchy';
+  const order = stacked(live);
+  let papers: Papers | null = null;
   const ctx: Ctx = {
     pal,
+    papers: () => (papers ??= papersOf(order)),
     sketchy,
     gen: sketchy ? rough.generator() : null,
     portalHooks: !!options.portalHooks,
@@ -1279,7 +1298,7 @@ export function renderSvgMarkup(
   const shadow = shadowed.size > 0 ? SHADOW_FILTER : '';
 
   const byId = ctx.byId;
-  const body = stacked(live)
+  const body = order
     .map((el) => {
       const container =
         el.type === 'text' && (el as TextElement).containerId

@@ -1,7 +1,7 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { settle } from '@mavisdraw/export/settle';
-import { CONNECTOR_LABEL_WIDTH, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
+import { connectorLabelRoom, frameOfEach, isFrame, isTable, tableOfEach } from '@mavisdraw/math';
 import { useElementsStore } from '../stores/elementsStore';
 import { labelSpots } from './labelSpots';
 import { wrappedTextSize } from '../utils/textLayout';
@@ -128,7 +128,8 @@ function labelSize(
     if (label?.type !== 'text' || label.isDeleted || !label.text.trim()) continue;
     const size = wrappedTextSize(
       label.text,
-      CONNECTOR_LABEL_WIDTH,
+      // (On its line, where this puts it back)
+      connectorLabelRoom({ points: connector.points }),
       label.fontSize,
       label.fontFamily,
       label.lineHeight,

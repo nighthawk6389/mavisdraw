@@ -139,14 +139,61 @@ describe('renderSvgMarkup', () => {
     // Slid along it: a quarter of the way from 120 to 200
     const slid = { ...onArrow, labelPosition: 0.25 } as MavisElement;
     expect(renderSvgMarkup([slid, arrowLabel])).toContain('<tspan x="140"');
-    // Put off it: as far as it was dragged, and the line is whole
+    // Put off it: as far as it was dragged, hiding no more than what's behind its words
     const off = { ...onArrow, labelOffset: [10, -40] } as MavisElement;
     const beside = renderSvgMarkup([off, arrowLabel], { theme: 'dark' });
     expect(beside).toContain('<tspan x="170"');
-    expect(beside).not.toMatch(/<rect [^>]*rx="4" fill="#0d1117"/);
+    const [, top, height] =
+      /<rect x="[\d.]+" y="(-?[\d.]+)" width="[\d.]+" height="([\d.]+)" rx="4"/
+        .exec(beside)!
+        .map(Number);
+    expect(top + height).toBeLessThan(10);
     // A long one wraps, as in the editor
     const long = { ...arrowLabel, text: 'publishes order events to the fulfilment service' };
     expect(renderSvgMarkup([onArrow, long]).match(/<tspan /g)!.length).toBeGreaterThan(1);
+  });
+
+  it('writes a connector’s label on the colour of the box it is in', () => {
+    const arrowLabel = el({ ...label, id: 'al', text: 'HTTPS', containerId: 'a' });
+    const onArrow = { ...arrow, boundElements: [{ id: 'al', type: 'text' }] } as MavisElement;
+    const area = (more: Partial<MavisElement>) =>
+      el({
+        ...rect,
+        id: 'area',
+        x: 60,
+        y: -40,
+        width: 200,
+        height: 140,
+        backgroundColor: '#a5d8ff',
+        fillStyle: 'solid',
+        ...more,
+      } as Partial<MavisElement>);
+    const behind = (els: MavisElement[], options = {}) =>
+      /rx="4" fill="([^"]+)" \/><text/.exec(renderSvgMarkup(els, options))?.[1];
+    expect(behind([area({}), onArrow, arrowLabel])).toBe('#a5d8ff');
+    // …as this look has it
+    const board = behind([area({}), onArrow, arrowLabel], { look: 'board' });
+    expect(board).not.toBe('#a5d8ff');
+    // Nothing behind it, or a box above it, or one only drawn round: the page
+    expect(behind([onArrow, arrowLabel])).toBe('#ffffff');
+    expect(behind([onArrow, arrowLabel, area({ zIndex: 99 })])).toBe('#ffffff');
+    expect(behind([area({ fillStyle: 'none' }), onArrow, arrowLabel])).toBe('#ffffff');
+    // Put off its line over the edge of one, it's partly on each: nothing
+    const off = { ...onArrow, labelOffset: [0, -60] } as MavisElement;
+    expect(behind([area({ y: -30 }), off, arrowLabel])).toBeUndefined();
+  });
+
+  it('lines up a connector’s label as its text is aligned', () => {
+    const onArrow = { ...arrow, boundElements: [{ id: 'al', type: 'text' }] } as MavisElement;
+    const arrowLabel = el({ ...label, id: 'al', text: 'Ask for\nit', containerId: 'a' });
+    const lines = (textAlign: string) =>
+      renderSvgMarkup([onArrow, { ...arrowLabel, textAlign } as MavisElement])
+        .match(/text-anchor="\w+"|<tspan x="[\d.]+"/g)!
+        .slice(0, 3);
+    const [left, first, second] = lines('left');
+    expect(left).toBe('text-anchor="start"');
+    expect(first).toBe(second);
+    expect(lines('center')[0]).toBe('text-anchor="middle"');
   });
 
   it('draws a nested system as its card: the name on top, and what’s inside', () => {

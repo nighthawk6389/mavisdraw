@@ -78,8 +78,12 @@ import {
   STEADY_HAND,
   tilePath,
   wordsBox,
+  isCovering,
+  labelPaper,
+  papersOf,
   type Box,
   type IconPlacement,
+  type Papers,
   type StencilPaths,
   type Tile,
 } from '@mavisdraw/export/library';
@@ -94,7 +98,7 @@ import {
   routeEnds,
 } from '@mavisdraw/math';
 import {
-  CONNECTOR_LABEL_WIDTH,
+  connectorLabelRoom,
   formatOf,
   layoutLines,
   lineOffsets,
@@ -104,6 +108,7 @@ import {
   parseLink,
   sliceRuns,
   textRuns,
+  type LineRoom,
   type TextFormat,
   type TextLine,
 } from '@mavisdraw/math';
@@ -301,6 +306,9 @@ export class CanvasRenderer {
 
   // Elements map for looking up bound elements during elbow routing
   private elementsMap: Map<string, MavisElement> = new Map();
+  /** The boxes connectors' labels may be in, worked out once for each set of elements. */
+  private papers: { of: Map<string, MavisElement>; style: CanvasStyle; papers: Papers } | null =
+    null;
 
   // Selection / handle visual constants
   /** The one blue for everything the editor draws over the canvas (selection, handles, hover). */
@@ -1055,7 +1063,7 @@ export class CanvasRenderer {
     if (element.type === 'text' && element.containerId) {
       const container = this.elementsMap.get(element.containerId);
       if (container && (container.type === 'arrow' || container.type === 'line')) {
-        this.renderConnectorLabel(ctx, element as TextElement, container as LinearElement);
+        this.renderConnectorLabel(ctx, element as TextElement, container as LinearElement, style);
         return;
       }
     }
@@ -1935,6 +1943,7 @@ export class CanvasRenderer {
     ctx: CanvasRenderingContext2D,
     label: TextElement,
     connector: LinearElement,
+    style: CanvasStyle,
   ): void {
     if (!label.text) return;
     const mid = this.connectorMidpoint(connector);
@@ -1943,14 +1952,16 @@ export class CanvasRenderer {
     ctx.save();
     // Wrapped at a width, as edited and exported, rather than one long line
     const runs = textRuns(label);
-    const lines = this.textLines(ctx, label, runs, CONNECTOR_LABEL_WIDTH);
+    const lines = this.textLines(ctx, label, runs, connectorLabelRoom(connector));
     ctx.globalAlpha = label.opacity / 100;
     const width = linesWidth(lines);
     const height = lines.length * lineHeightPx;
 
     const back = connectorLabelBackdrop(connector, { width, height }, mid, this.elementsMap);
-    if (back) {
-      ctx.fillStyle = CANVAS_BACKGROUND[this.canvasStyle].background;
+    // Of the colour it's on, not to show; none over the edge of a box, off its line
+    const { color, torn } = labelPaper(this.papersIn(style), connector.id, back);
+    if (!torn || !connector.labelOffset) {
+      ctx.fillStyle = color ?? CANVAS_BACKGROUND[style].background;
       ctx.beginPath();
       ctx.roundRect(back.x, back.y, back.width, back.height, 4);
       ctx.fill();
@@ -1960,11 +1971,20 @@ export class CanvasRenderer {
     ctx.textBaseline = 'alphabetic';
     ctx.font = cssFont(label.fontSize, label.fontFamily);
     const baseline = baselineInLine(ctx, label.fontSize, lineHeightPx);
-    // (Centred on its line however its text is aligned)
-    const centred: TextElement = { ...label, textAlign: 'center' };
     const top = mid.y - height / 2 + baseline;
-    this.drawLines(ctx, centred, runs, lines, mid.x - width / 2, top, width);
+    this.drawLines(ctx, label, runs, lines, mid.x - width / 2, top, width);
     ctx.restore();
+  }
+
+  /** What connectors' labels are written on, as this style draws it. */
+  private papersIn(style: CanvasStyle): Papers {
+    const known = this.papers;
+    if (known?.of === this.elementsMap && known.style === style) return known.papers;
+    const papers = papersOf(
+      Array.from(this.elementsMap.values(), (el) => (isCovering(el) ? this.dress(el, style) : el)),
+    );
+    this.papers = { of: this.elementsMap, style, papers };
+    return papers;
   }
 
   /** Where a connector's label is drawn (elbow and curved routes included). */
@@ -1985,13 +2005,14 @@ export class CanvasRenderer {
     ctx: CanvasRenderingContext2D,
     label: TextElement,
     runs: TextRun[],
-    maxWidth: number,
+    maxWidth: LineRoom,
   ): TextLine[] {
     const { text, fontSize, fontFamily } = label;
     const look = runs.map(
       (r) => `${r.text.length}${r.bold ? 'b' : ''}${r.italic ? 'i' : ''}${r.code ? 'c' : ''}`,
     );
-    const cacheKey = `${fontSize}|${fontFamily}|${maxWidth}|${look.join()}\u0000${text}`;
+    const wide = typeof maxWidth === 'number' ? maxWidth : `${maxWidth.width}+${maxWidth.word}`;
+    const cacheKey = `${fontSize}|${fontFamily}|${wide}|${look.join()}\u0000${text}`;
     const cached = this.wrapCache.get(cacheKey);
     if (cached) return cached;
     const measure = measureRuns(runs, (s, format) => {

@@ -3,8 +3,33 @@
  * and the SVG export, so a label wraps the same everywhere.
  */
 
+/**
+ * How wide a line of text may get: that much, or a little more for a word
+ * that would be broken otherwise (up to `word`).
+ */
+export type LineRoom = number | { width: number; word: number };
+
 /** How wide a connector's label gets before it wraps (canvas units). */
 export const CONNECTOR_LABEL_WIDTH = 200;
+/** …and how wide for a name that long, not to break it (`createRemoteClusterInvitation`). */
+const CONNECTOR_LABEL_WORD = 320;
+/** What's left of a line at both ends of the words above it. */
+const LINE_ENDS = 24;
+
+/**
+ * The room a connector's label has: on the line it's narrow, for the line to
+ * be seen; put beside it, it's as wide as the line goes across.
+ */
+export function connectorLabelRoom(connector: {
+  points: readonly (readonly [number, number])[];
+  labelOffset?: readonly [number, number];
+}): { width: number; word: number } {
+  const { points, labelOffset } = connector;
+  const beside =
+    points.length > 0 && Array.isArray(labelOffset) && labelOffset.some((by) => by !== 0);
+  const along = beside ? Math.abs(points[points.length - 1][0] - points[0][0]) - LINE_ENDS : 0;
+  return { width: Math.max(CONNECTOR_LABEL_WIDTH, along), word: CONNECTOR_LABEL_WORD };
+}
 
 export type ListKind = 'bullet' | 'number';
 
@@ -49,10 +74,12 @@ export interface TextLine {
  */
 export function layoutLines(
   text: string,
-  maxWidth: number,
+  lineRoom: LineRoom,
   measure: (from: number, to: number) => number,
 ): TextLine[] {
   const lines: TextLine[] = [];
+  const maxWidth = typeof lineRoom === 'number' ? lineRoom : lineRoom.width;
+  const longest = typeof lineRoom === 'number' ? lineRoom : Math.max(maxWidth, lineRoom.word);
   let start = 0;
   let list = -1;
   let inList = false;
@@ -67,7 +94,7 @@ export function layoutLines(
       lines.push({ from, to, hang: first ? 0 : hanging, width, list: marker ? list : null });
       first = false;
     };
-    const room = () => (first ? maxWidth : Math.max(1, maxWidth - hanging));
+    const room = (width = maxWidth) => (first ? width : Math.max(1, width - hanging));
 
     // The line so far; its first word starts where the marker does
     let from = start;
@@ -90,9 +117,9 @@ export function layoutLines(
           from = wordAt;
         }
         // Too long for a line of its own: as much as fits on each line
-        while (wordEnd - Math.max(from, wordAt) > 1 && measure(from, wordEnd) > room()) {
+        while (wordEnd - Math.max(from, wordAt) > 1 && measure(from, wordEnd) > room(longest)) {
           const least = Math.max(from, wordAt) + 1;
-          const fits = longestFitting(from, least, wordEnd - 1, room(), measure);
+          const fits = longestFitting(from, least, wordEnd - 1, room(longest), measure);
           push(from, fits);
           from = fits;
         }

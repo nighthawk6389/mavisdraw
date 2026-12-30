@@ -8,7 +8,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
-  CONNECTOR_LABEL_WIDTH,
+  connectorLabelRoom,
   connectorBadge,
   diagramLink,
   isTable,
@@ -251,7 +251,7 @@ export function linkSpotsKey(
 }
 
 /** A connector's label with its backdrop: measured once per version of it. */
-const labelSizes = new WeakMap<TextElement, { width: number; height: number }>();
+const labelSizes = new WeakMap<TextElement, { width: number; height: number; room: number }>();
 
 /** Where a connector's badge goes: a point on the map and, from it, its centre in pixels. */
 export function connectorSpot(el: LinearElement, elements: ReadonlyMap<string, MavisElement>) {
@@ -260,16 +260,17 @@ export function connectorSpot(el: LinearElement, elements: ReadonlyMap<string, M
     .map((b) => elements.get(b.id))
     .find((t): t is TextElement => t?.type === 'text' && !t.isDeleted && !!t.text.trim());
   let size = label && labelSizes.get(label);
-  if (label && !size) {
+  const room = connectorLabelRoom(el);
+  if (label && size?.room !== room.width) {
     const { width, height } = wrappedTextSize(
       label.text,
-      CONNECTOR_LABEL_WIDTH,
+      room,
       label.fontSize,
       label.fontFamily,
       label.lineHeight,
       label.runs,
     );
-    size = { width: width + 12, height: height + 4 };
+    size = { width: width + 12, height: height + 4, room: room.width };
     labelSizes.set(label, size);
   }
   const middle = connectorLabelPoint(el, all);
@@ -314,7 +315,7 @@ function linkedTexts(el: MavisElement): readonly TextElement[] {
 }
 
 /** Where a text's linked words are in it: worked out once per version of it. */
-const wordsIn = new WeakMap<TextElement, LinkedWords[]>();
+const wordsIn = new WeakMap<TextElement, { words: LinkedWords[]; room?: number }>();
 
 /**
  * The linked words of a diagram and where they're drawn, as text: equal while
@@ -334,11 +335,13 @@ export function wordSpotsKey(
   for (const el of texts) {
     const holder = el.containerId ? elements.get(el.containerId) : undefined;
     const connector = holder && isLinear(holder) ? (holder as LinearElement) : null;
-    let words = wordsIn.get(el);
-    if (!words) {
-      words = linkedWords(el, connector ? CONNECTOR_LABEL_WIDTH : undefined);
-      wordsIn.set(el, words);
+    const room = connector ? connectorLabelRoom(connector) : undefined;
+    let known = wordsIn.get(el);
+    if (!known || known.room !== room?.width) {
+      known = { words: linkedWords(el, room), room: room?.width };
+      wordsIn.set(el, known);
     }
+    const { words } = known;
     const [w, h] = connector ? [0, 0] : [el.width / 2, el.height / 2];
     const middle = connector
       ? connectorLabelPoint(connector, elements as Map<string, MavisElement>)

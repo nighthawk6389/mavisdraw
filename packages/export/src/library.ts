@@ -14,6 +14,7 @@ import {
 export * from './stencils.js';
 export * from './portalCard.js';
 export * from './shapeOutline.js';
+export * from './labelPaper.js';
 
 /**
  * Architecture shapes and icons, shared by the editor's canvas, SVG exports,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TextRun } from '@mavisdraw/types';
 import {
   breakLine,
+  connectorLabelRoom,
   formatAt,
   formatRange,
   formatted,
@@ -152,6 +153,38 @@ describe('lists', () => {
     const edit = indentList(plain('1. a\n2. b\n3. c'), 1, 7, 7)!;
     expect(plainText(edit.runs)).toBe('1. a\n   1. b\n2. c');
     expect(indentList(plain('a\nb'), 1, 0, 0)).toBeNull();
+  });
+});
+
+describe('the room for a connector’s label', () => {
+  const perLetter = (from: number, to: number) => (to - from) * 10;
+  const words = (text: string, room: Parameters<typeof layoutLines>[1]) =>
+    layoutLines(text, room, perLetter).map(({ from, to }) => text.slice(from, to));
+  const across = (length: number, labelOffset?: [number, number]) =>
+    connectorLabelRoom({
+      points: [
+        [0, 0],
+        [length, 40],
+      ],
+      ...(labelOffset ? { labelOffset } : {}),
+    });
+
+  it('is narrow on its line, for the line to be seen, and as wide as that is beside it', () => {
+    expect(across(600).width).toBe(200);
+    expect(across(600, [0, 0]).width).toBe(200);
+    expect(across(600, [0, -20]).width).toBe(576);
+    expect(across(-600, [0, -20]).width).toBe(576);
+    // (Beside a short one, or one that goes down, as on it)
+    expect(across(80, [0, -20]).width).toBe(200);
+  });
+
+  it('keeps a long name in one piece, a little wider than the rest', () => {
+    const name = 'createRemoteClusterInvitation';
+    expect(words(`call ${name}`, across(100))).toEqual(['call', name]);
+    // …up to a point: an address that goes on and on is broken
+    expect(words('a'.repeat(50), across(100))).toEqual(['a'.repeat(32), 'a'.repeat(18)]);
+    // Given just a width, anything wider is
+    expect(words(name, 200)).toEqual([name.slice(0, 20), name.slice(20)]);
   });
 });
 

@@ -1131,18 +1131,17 @@ const AROUND_LABEL = { x: 6, y: 2 };
 
 /**
  * What's hidden behind a connector's label: a box round its words, or for one
- * that's beside its line only the words' own, or the line would go too; and
- * nothing for one that was put off it. `at`: its middle; `route`: its line as
- * drawn, `bends`: that too, where it's in straight stretches.
+ * that's beside its line only the words' own, or the line would go too. `at`:
+ * its middle; `route`: its line as drawn, `bends`: that too, where it's in
+ * straight stretches.
  */
 export function hiddenByLabel(
   { route, bends, strokeWidth }: { route: Route; bends: Route; strokeWidth: number },
   [x, y]: readonly [number, number],
   { width, height }: { width: number; height: number },
-  putOff: boolean,
-): ElbowBox | null {
+): ElbowBox {
   const words = { x: x - width / 2, y: y - height / 2, width, height };
-  if (clearOfLine(route, [x, y], { width, height })) return putOff ? null : words;
+  if (clearOfLine(route, [x, y], { width, height })) return words;
   const box = {
     x: words.x - AROUND_LABEL.x,
     y: words.y - AROUND_LABEL.y,

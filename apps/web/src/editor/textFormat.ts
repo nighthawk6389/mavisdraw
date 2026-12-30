@@ -1,6 +1,6 @@
 import type { MavisElement, TextElement } from '@mavisdraw/types';
 import {
-  CONNECTOR_LABEL_WIDTH,
+  connectorLabelRoom,
   formatRange,
   formatted,
   hasName,
@@ -51,16 +51,16 @@ export function fittedText(el: TextElement, change: Partial<TextElement>): Updat
   const container = el.containerId
     ? useElementsStore.getState().elements.get(el.containerId)
     : undefined;
-  const onConnector = !!container && isLinear(container);
+  const on = container && isLinear(container) ? container : null;
 
   if (!el.containerId && next.autoResize === false) {
     // Free text with a width of its own: wraps at it, as tall as it needs
     const height = wrappedTextHeight(text, el.width, fontSize, fontFamily, lineHeight, runs);
     return [own({ height: Math.max(height, fontSize * lineHeight) })];
   }
-  if (!el.containerId || onConnector) {
-    const size = onConnector
-      ? wrappedTextSize(text, CONNECTOR_LABEL_WIDTH, fontSize, fontFamily, lineHeight, runs)
+  if (!el.containerId || on) {
+    const size = on
+      ? wrappedTextSize(text, connectorLabelRoom(on), fontSize, fontFamily, lineHeight, runs)
       : measureText(text, fontSize, fontFamily, lineHeight, runs);
     return [
       own({

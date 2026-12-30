@@ -7822,6 +7822,11 @@ function placed(d, x, y, size) {
 }
 var ellipse = (cx, cy, rx, ry) => `M ${f(cx - rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx + rx)} ${f(cy)} A ${f(rx)} ${f(ry)} 0 1 0 ${f(cx - rx)} ${f(cy)} Z`;
 var circle = (cx, cy, r) => ellipse(cx, cy, r, r);
+function tileBox(w, h, cy = h / 2) {
+  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
+  const x = clamp((h - size) / 2, 6, 14);
+  return { x, y: cy - size / 2, size, inset: x + size + 2 };
+}
 
 // ../export/src/basicShapes.ts
 var NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -8397,6 +8402,7 @@ var SHAPES = [
       };
     },
     insets: (_w, h) => ({ ...NO_INSETS, bottom: h - lifelineHead(h) }),
+    iconTile: (w, h) => tileBox(w, lifelineHead(h)),
     // (Messages meet the line itself)
     outline: (w, h) => {
       const head = lifelineHead(h);
@@ -8495,11 +8501,6 @@ function cacheTile(w, h) {
 var busTap = (h) => clamp(h * 0.2, 4, 16);
 var warehouseBand = (h) => clamp(h * 0.1, 3, 14);
 var boxCorner = (h) => Math.min(12, h * 0.2);
-function tileBox(w, h, cy = h / 2) {
-  const size = clamp(Math.min(h * 0.5, w * 0.24), 16, 40);
-  const x = clamp((h - size) / 2, 6, 14);
-  return { x, y: cy - size / 2, size, inset: x + size + 2 };
-}
 var tilePath = (t) => roundRect(t.x, t.y, t.size, t.size, t.size * 0.28);
 var TILE_GLYPH = 0.62;
 function glyphOnTile(t, glyph) {

@@ -49,6 +49,28 @@ describe('which shapes changed since the last frame', () => {
     expect(changedSince(before, after)).toEqual(new Set(['box', 'arrow', 'label']));
   });
 
+  it('includes labels of connectors over a coloured box that changed: they take its colour', () => {
+    const area = shape('area', {
+      width: 300,
+      height: 200,
+      backgroundColor: '#a5d8ff',
+      fillStyle: 'solid',
+    });
+    const arrow = shape('arrow', { type: 'arrow', x: 50, y: 100 });
+    const label = shape('label', { type: 'text', containerId: 'arrow', x: 90, y: 90 });
+    const inBox = shape('inBox', { type: 'text', containerId: 'area', x: 90, y: 90 });
+    const far = shape('farArrow', { type: 'arrow', x: 900, y: 100 });
+    const farLabel = shape('farLabel', { type: 'text', containerId: 'farArrow', x: 950, y: 90 });
+    const rest = [arrow, label, far, farLabel];
+    const yellow = { ...area, backgroundColor: '#fff3bf' } as MavisElement;
+    expect(changedSince([area, ...rest], [yellow, ...rest])).toEqual(new Set(['area', 'label']));
+    expect(changedSince([area, inBox], [yellow, inBox])).toEqual(new Set(['area', 'inBox']));
+    // (One that's only drawn round is behind nothing)
+    const clear = { ...area, fillStyle: 'none' } as MavisElement;
+    const moved = { ...clear, x: 5 } as MavisElement;
+    expect(changedSince([clear, ...rest], [moved, ...rest])).toEqual(new Set(['area']));
+  });
+
   it('includes elbow connectors near a shape that moved: they route around it', () => {
     const elbow = (id: string, x: number, extra: Record<string, unknown> = {}) =>
       shape(id, {

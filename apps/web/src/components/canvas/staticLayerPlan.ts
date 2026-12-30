@@ -1,5 +1,6 @@
 import type { LinearElement, MavisElement, TextElement } from '@mavisdraw/types';
 import { ELBOW_OBSTACLE_REACH, isElbowObstacle } from '@mavisdraw/math';
+import { isCovering } from '@mavisdraw/export/library';
 
 /**
  * Deciding how little of the static layer to redraw. During a drag (or any
@@ -13,6 +14,9 @@ export const MAX_LIVE_CHANGES = 300;
 /** Above this many shapes between the lowest and highest changing one, draw it all. */
 export const MAX_LIVE_SPAN = 600;
 
+/** A connector's label may be drawn that far from where it's kept. */
+const LABEL_REACH = 40;
+
 /**
  * Which elements look different from last frame, given the draw list of
  * both (in stacking order). Null when the list itself changed (an element
@@ -21,7 +25,8 @@ export const MAX_LIVE_SPAN = 600;
  * An element counts as changed when its object did, or when what it's
  * drawn from did: a connector follows the shapes it's bound to (elbow
  * routes are computed while drawing), an elbow connector also steers
- * around shapes near it, and a connector's label follows the connector.
+ * around shapes near it, and a connector's label follows the connector and
+ * is written on the colour of the box it's in.
  */
 export function changedSince(
   prev: readonly MavisElement[] | null,
@@ -60,10 +65,24 @@ export function changedSince(
       if (moved.some((b) => overlaps(around, b))) changed.add(el.id);
     }
   }
-  // Labels of connectors that changed
+  // Labels of connectors that changed, or in a coloured box that did
+  const papers: Box[] = [];
+  const linears = new Set<string>();
+  for (let i = 0; i < next.length; i++) {
+    if (next[i].type === 'arrow' || next[i].type === 'line') linears.add(next[i].id);
+    if (prev[i] === next[i]) continue;
+    for (const el of [prev[i], next[i]]) if (isCovering(el)) papers.push(boundsOf(el));
+  }
   for (const el of next) {
     const container = el.type === 'text' ? (el as TextElement).containerId : null;
-    if (container && changed.has(container)) changed.add(el.id);
+    if (!container) continue;
+    const written = () => {
+      const label = boundsOf(el, LABEL_REACH);
+      return papers.some((paper) => overlaps(paper, label));
+    };
+    if (changed.has(container) || (papers.length > 0 && linears.has(container) && written())) {
+      changed.add(el.id);
+    }
   }
   return changed;
 }

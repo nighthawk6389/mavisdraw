@@ -9,6 +9,7 @@ import {
   measureRuns,
   sliceRuns,
   textRuns,
+  type LineRoom,
   type TextFormat,
   type TextLine,
 } from '@mavisdraw/math';
@@ -37,7 +38,7 @@ function measurer(fontSize: number, family: FontFamily | string | undefined) {
 /** A text's lines once wrapped to `maxWidth`, as they're drawn (bold is wider). */
 export function wrappedLines(
   text: string,
-  maxWidth: number,
+  maxWidth: LineRoom,
   fontSize: number,
   family: FontFamily | string | undefined,
   runs?: TextRun[],
@@ -49,7 +50,7 @@ export function wrappedLines(
 /** How tall a label's text is once wrapped to `maxWidth` (canvas units). */
 export function wrappedTextHeight(
   text: string,
-  maxWidth: number,
+  maxWidth: LineRoom,
   fontSize: number,
   family: FontFamily | string | undefined,
   lineHeight: number,
@@ -61,7 +62,7 @@ export function wrappedTextHeight(
 /** The box text takes once wrapped to `maxWidth`: its widest line, and its lines' height. */
 export function wrappedTextSize(
   text: string,
-  maxWidth: number,
+  maxWidth: LineRoom,
   fontSize: number,
   family: FontFamily | string | undefined,
   lineHeight: number,
@@ -114,7 +115,7 @@ export interface LinkedWords {
  * Where a text's linked words are drawn: in its box, or, given `maxWidth`
  * (a connector's label), centred about a point.
  */
-export function linkedWords(el: TextElement, maxWidth?: number): LinkedWords[] {
+export function linkedWords(el: TextElement, maxWidth?: LineRoom): LinkedWords[] {
   const { text, fontSize, fontFamily, containerId } = el;
   const runs = textRuns(el);
   const wraps = !!el.width && (!!containerId || el.autoResize === false);
@@ -128,7 +129,7 @@ export function linkedWords(el: TextElement, maxWidth?: number): LinkedWords[] {
   const height = fontSize * el.lineHeight;
   const total = lines.length * height;
   const width = maxWidth === undefined ? el.width : linesWidth(lines);
-  const offsets = lineOffsets(lines, width, maxWidth === undefined ? el.textAlign : 'center');
+  const offsets = lineOffsets(lines, width, el.textAlign);
   const left = maxWidth === undefined ? 0 : -width / 2;
   const middle = (el.height - total) / 2;
   const top =

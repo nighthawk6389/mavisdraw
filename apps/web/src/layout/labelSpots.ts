@@ -139,7 +139,6 @@ export function labelSpots(
       // Its own line running along its edge: hidden there, so better elsewhere
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const back = connectorLabelBackdrop(connector, box, at, elements);
-      if (!back) return total;
       if (back.width > box.width + 13 || back.height > box.height + 5) total += 5;
       return total;
     };

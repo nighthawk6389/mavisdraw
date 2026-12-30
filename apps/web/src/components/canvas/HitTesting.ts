@@ -443,18 +443,18 @@ export function connectorLabelPoint(
 
 /**
  * A connector's label as large as its words are drawn, and what it hides of
- * its line. Null for one that was dragged off it: it hides nothing.
+ * its line and of others.
  */
 export function connectorLabelBackdrop(
   el: LinearElement,
   size: { width: number; height: number },
   at: Point,
   elementsMap?: Map<string, MavisElement>,
-): ElbowBox | null {
+): ElbowBox {
   const route = drawnRoute(el, elementsMap).map(({ x, y }): [number, number] => [x, y]);
   const bends = el.routingMode === 'curved' ? [] : route;
   const line = { route, bends, strokeWidth: el.strokeWidth };
-  return hiddenByLabel(line, [at.x, at.y], size, !!el.labelOffset);
+  return hiddenByLabel(line, [at.x, at.y], size);
 }
 
 /** A connector's label, for its size. */
