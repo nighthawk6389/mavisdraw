@@ -20,6 +20,37 @@ const hooks = (page: Page) =>
     return { els: h.getActiveElements(), selected: h.getSelectedIds(), vp: h.getViewport() };
   });
 
+test('a panel opening beside the canvas never blanks it', async ({ page }) => {
+  await mockAuthAndOpenEditor(page);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 300, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, box.y + 320, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    const w = window as unknown as { painted: boolean[] };
+    w.painted = [];
+    let first = true;
+    // (Observers hear of a resize in the order they were made: this one after
+    // the canvas's own, just before the browser paints)
+    new ResizeObserver(() => {
+      if (first) return void (first = false);
+      const { data } = canvas
+        .getContext('2d')!
+        .getImageData(0, 0, canvas.width, Math.floor(canvas.height / 2));
+      w.painted.push(data.some((v) => v > 0));
+    }).observe(canvas.parentElement!);
+  });
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await expect(page.getByTestId('comments-panel')).toBeVisible();
+  const painted = () => page.evaluate(() => (window as unknown as { painted: boolean[] }).painted);
+  await expect.poll(async () => (await painted()).length).toBeGreaterThan(0);
+  expect(await painted()).not.toContain(false);
+});
+
 test('selecting a shape on the right neither resizes the canvas nor moves the view', async ({
   page,
 }) => {

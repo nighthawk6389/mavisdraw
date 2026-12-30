@@ -439,6 +439,8 @@ export class CanvasRenderer {
     this.wake();
   }
 
+  /** What the canvases were last sized to. */
+  private size = '';
   /** The render loop, while it runs; null once stopped. */
   private loop: (() => void) | null = null;
   /** Frames in a row with nothing to draw. */
@@ -554,9 +556,15 @@ export class CanvasRenderer {
   /**
    * Resize both canvases to the given pixel dimensions.
    * Accounts for device-pixel-ratio for sharp rendering on HiDPI screens.
+   * Draws again at once: setting a canvas's size wipes it, and one drawn a
+   * frame later blinks (whenever a panel opens beside it, or the window is
+   * dragged wider).
    */
   resize(width: number, height: number): void {
     const dpr = window.devicePixelRatio || 1;
+    const size = `${width}x${height}@${dpr}`;
+    if (size === this.size) return;
+    this.size = size;
 
     for (const canvas of [this.staticCanvas, this.interactiveCanvas]) {
       canvas.width = width * dpr;
@@ -575,7 +583,10 @@ export class CanvasRenderer {
     this.needsStaticRedraw = true;
     this.needsFullStaticRedraw = true;
     this.needsInteractiveRedraw = true;
-    this.wake();
+    this.idleFrames = 0;
+    if (!this.loop) return;
+    if (this.animationFrameId !== null) cancelAnimationFrame(this.animationFrameId);
+    this.loop();
   }
 
   /** Clean up resources and stop the render loop. */
