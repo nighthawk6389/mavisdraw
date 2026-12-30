@@ -1,9 +1,11 @@
 /**
- * What a Mermaid diagram says, whichever kind it is: a flowchart (flow.ts)
- * or a data model (er.ts). And what both are read with.
+ * What a Mermaid diagram of things joined to each other says, whichever kind
+ * it is: a flowchart (flow.ts), a data model (er.ts), states (state.ts) or
+ * classes (class.ts). And what they are read with.
  */
 
 import type { Arrowhead, StencilId, TextRun } from '@mavisdraw/types';
+import type { FormattedText } from '@mavisdraw/math';
 import type { ErField } from './er';
 import type { MermaidStyle } from './flowStyle';
 import type { JoinedRows } from './joins';
@@ -33,6 +35,12 @@ export type MermaidShape =
   | 'bar'
   | 'choice';
 
+/** Said beside something: `note right of Busy : it's working`. */
+export interface MermaidNote {
+  words: FormattedText;
+  side: 'left' | 'right';
+}
+
 export interface MermaidNode {
   id: string;
   label: string;
@@ -53,6 +61,9 @@ export interface MermaidNode {
   link?: string;
   /** An entity's fields (`erDiagram`): it's a table. */
   fields?: ErField[];
+  notes?: MermaidNote[];
+  /** It's a note itself, about nothing in particular. */
+  isNote?: boolean;
 }
 
 export interface MermaidEdge {
@@ -85,9 +96,11 @@ export interface MermaidSubgraph {
   direction: MermaidDirection | null;
   /** Its colours, from its classes and its own. */
   style?: MermaidStyle;
+  notes?: MermaidNote[];
 }
 
 export interface MermaidGraph {
+  title?: string;
   direction: MermaidDirection;
   nodes: Map<string, MermaidNode>;
   edges: MermaidEdge[];

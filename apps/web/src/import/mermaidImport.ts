@@ -21,6 +21,7 @@ import type {
   MermaidEdge,
   MermaidGraph,
   MermaidNode,
+  MermaidNote,
   MermaidShape,
   MermaidStyle,
 } from '@mavisdraw/compat';
@@ -44,11 +45,13 @@ import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { wrappedTextSize } from '../utils/textLayout';
-import { boundTextBox, reglueArrowEndpoints } from '../stores/elementBindings';
+import { boundTextBox, isLinear, reglueArrowEndpoints } from '../stores/elementBindings';
 import { rightAngleEnds } from '@mavisdraw/export/right-angle';
 import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
+import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { databaseTable } from '../editor/databaseTable';
+import { NOTE_LOOK, noteShape } from './noteShape';
 
 /**
  * Turn a Mermaid flowchart (or a data model, whose entities are tables) into
@@ -70,6 +73,8 @@ interface Entity {
   shape?: MermaidShape;
   /** A table's rows (`:::table`, as an exported map has them). */
   table?: TableElement;
+  /** What's said beside it, laid out with it. */
+  notes?: { note: MermaidNote; width: number; height: number }[];
   width: number;
   height: number;
 }
@@ -115,6 +120,7 @@ function longestWord(label: string): number {
 }
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
+const TITLE_FONT = 24;
 
 /** The shapes that aren't boxes, as the elements they're drawn with. */
 const ELEMENT_TYPES: Partial<Record<MermaidShape, string>> = {
@@ -142,6 +148,75 @@ const SIGNS: Partial<Record<MermaidShape, { width: number; height: number }>> = 
   bar: { width: 100, height: 10 },
 };
 const INK = '#1e1e1e';
+/** Between something and a note beside it, and round a note's words. */
+const NOTE_GAP = 28;
+const NOTE_PAD = 10;
+/** The widest a note's words get before they wrap. */
+const NOTE_WIDTH = 240;
+
+function withNotes(entity: Entity, notes: MermaidNote[] | undefined): Entity {
+  if (!notes) return entity;
+  const sized = notes.map((note) => {
+    const { text, runs } = note.words;
+    const words = wrappedTextSize(text, NOTE_WIDTH, NOTE_FONT, preferredFont(), 1.25, runs);
+    const width = Math.ceil(words.width) + 2 + NOTE_PAD * 2;
+    return { note, width, height: words.height + NOTE_PAD * 2 };
+  });
+  return { ...entity, notes: sized };
+}
+
+type Size = { width: number; height: number };
+
+/**
+ * The room something takes with its notes. They're beside it across the way
+ * things go, out of the way of its connectors, and it stays in the middle:
+ * what it's joined to is straight ahead.
+ */
+function roomWithNotes({ width, height, notes }: Entity, across: boolean): Size {
+  if (!notes) return { width, height };
+  const stacked = (side: MermaidNote['side']) => {
+    const own = notes.filter(({ note }) => note.side === side);
+    const wide = own.map((n) => n.width);
+    const high = own.map((n) => n.height);
+    const sum = (sizes: number[]) => sizes.reduce((a, b) => a + b + NOTE_GAP, 0);
+    return across
+      ? { width: Math.max(0, ...wide), height: sum(high) }
+      : { width: sum(wide), height: Math.max(0, ...high) };
+  };
+  const [left, right] = [stacked('left'), stacked('right')];
+  return across
+    ? {
+        width: Math.max(width, left.width, right.width),
+        height: height + 2 * Math.max(left.height, right.height),
+      }
+    : {
+        width: width + 2 * Math.max(left.width, right.width),
+        height: Math.max(height, left.height, right.height),
+      };
+}
+
+/** Its notes, each with a dotted line to it. */
+function drawNotes(
+  diagramId: string,
+  el: MavisElement,
+  notes: NonNullable<Entity['notes']>,
+  across: boolean,
+): MavisElement[] {
+  const out = { left: NOTE_GAP, right: NOTE_GAP };
+  return notes.flatMap(({ note, width, height }) => {
+    const { side, words } = note;
+    const away = out[side];
+    out[side] += (across ? height : width) + NOTE_GAP;
+    const [before, size] = across ? [height, el.height] : [width, el.width];
+    const along = side === 'left' ? -away - before : size + away;
+    const x = across ? el.x + (el.width - width) / 2 : el.x + along;
+    const y = across ? el.y + along : el.y + (el.height - height) / 2;
+    const drawn = noteShape(diagramId, { x, y, width, height }, words, NOTE_FONT);
+    const style = { style: 'dotted', arrowEnd: false } as const;
+    const line = connectElements(diagramId, drawn[0], el, style);
+    return [...drawn, { ...line, strokeColor: NOTE_LOOK.strokeColor, strokeWidth: 1.5 }];
+  });
+}
 
 /** A node's (or a connector's) colours, over those it would have. */
 function paint(el: MavisElement, look: MermaidStyle | undefined, thick = 0): void {
@@ -301,7 +376,8 @@ function collectLevels(
     entitiesByLevel.set(level, list);
   };
   for (const sg of graph.subgraphs.values()) {
-    add(sg.parent, { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...cardSize(sg.title) });
+    const card: Entity = { key: `sg:${sg.id}`, label: sg.title, kind: 'portal', ...cardSize(sg.title) }; // prettier-ignore
+    add(sg.parent, withNotes(card, sg.notes));
   }
   for (const node of graph.nodes.values()) {
     const extras = extrasOf(node, options);
@@ -322,21 +398,14 @@ function collectLevels(
       add(node.subgraph, { key: node.id, label: node.label, kind: 'node', table, width, height });
       continue;
     }
-    add(node.subgraph, {
-      key: node.id,
-      label: node.label,
-      kind: 'node',
-      shape: node.shape,
-      ...nodeSize(
-        node,
-        elementTypeOf(node, extras),
-        /LR|RL/.test(
-          (node.subgraph && graph.subgraphs.get(node.subgraph)?.direction) || graph.direction,
-        ),
-        extras?.stencil,
-        extras?.icon ?? node.icon,
-      ),
-    });
+    const across = /LR|RL/.test(
+      (node.subgraph && graph.subgraphs.get(node.subgraph)?.direction) || graph.direction,
+    );
+    const type = elementTypeOf(node, extras);
+    const icon = extras?.icon ?? node.icon;
+    const size = nodeSize(node, type, across, extras?.stencil, icon);
+    const { id: key, label, shape } = node;
+    add(node.subgraph, withNotes({ key, label, kind: 'node', shape, ...size }, node.notes));
   }
 
   // Edges, lifted to the lowest common level and de-duplicated
@@ -354,8 +423,13 @@ function collectLevels(
     if (from === to && !own) continue;
 
     const levelEdges = edgesByLevel.get(level) ?? new Map<string, LevelEdge>();
-    // (Each relationship between two tables is one of its own)
-    const key = `${from}→${to}${own && (edge.heads || edge.rows) ? `#${levelEdges.size}` : ''}`;
+    // Each relationship between two tables is one of its own, as are several
+    // between the same two shapes that say something else each
+    const between = `${from}→${to}`;
+    const same = levelEdges.get(between);
+    const another = same && edge.label && same.labels.length > 0 && !same.labels.includes(edge.label);
+    const apart = own && (edge.heads || edge.rows || another);
+    const key = apart ? `${between}#${levelEdges.size}` : between;
     const existing = levelEdges.get(key);
     if (existing) {
       if (edge.label && !existing.labels.includes(edge.label)) existing.labels.push(edge.label);
@@ -432,8 +506,10 @@ async function buildLevel(
     const node = graph.nodes.get(key);
     return elementTypeOf(node ?? {}, extrasOf(node, options));
   });
+  const across = direction === 'LR' || direction === 'RL';
+  const rooms = new Map(entities.map((e) => [e.key, roomWithNotes(e, across)]));
   const positions = await computeLayout(
-    entities.map((e) => ({ id: e.key, width: e.width, height: e.height })),
+    entities.map((e) => ({ id: e.key, ...rooms.get(e.key)! })),
     levelEdges.map((e) => ({
       from: e.from,
       to: e.to,
@@ -451,8 +527,9 @@ async function buildLevel(
     let maxY = 0;
     for (const e of entities) {
       const p = positions.get(e.key)!;
-      maxX = Math.max(maxX, p.x + e.width);
-      maxY = Math.max(maxY, p.y + e.height);
+      const room = rooms.get(e.key)!;
+      maxX = Math.max(maxX, p.x + room.width);
+      maxY = Math.max(maxY, p.y + room.height);
     }
     offsetX = at.x - maxX / 2;
     offsetY = at.y - maxY / 2;
@@ -462,8 +539,9 @@ async function buildLevel(
   const elementFor = new Map<string, MavisElement>();
   for (const entity of entities) {
     const p = positions.get(entity.key)!;
-    const x = Math.round(p.x + offsetX);
-    const y = Math.round(p.y + offsetY);
+    const room = rooms.get(entity.key)!;
+    const x = Math.round(p.x + (room.width - entity.width) / 2 + offsetX);
+    const y = Math.round(p.y + (room.height - entity.height) / 2 + offsetY);
 
     if (entity.kind === 'portal') {
       const sgId = entity.key.slice(3);
@@ -544,6 +622,7 @@ async function buildLevel(
     if (entity.shape === 'start' || entity.shape === 'bar') paint(shape, { fill: INK });
     if (entity.shape === 'stop') shape.strokeWidth = 6;
     if (entity.shape === 'bar') (shape as RectangleElement).roundness = 0;
+    if (node?.isNote) Object.assign(shape, NOTE_LOOK);
     paint(shape, node?.style);
     elementFor.set(entity.key, shape);
     created.push(shape);
@@ -629,6 +708,12 @@ async function buildLevel(
       created.push(label);
     }
   });
+  for (const { key, notes } of entities) {
+    if (!notes) continue;
+    const beside = drawNotes(diagramId, elementFor.get(key)!, notes, across);
+    created.push(...beside);
+    arrows.push(...beside.flatMap((el) => (el.type === 'arrow' ? [el.id] : [])));
+  }
   // Each end onto its shape's side, now that every shape is there
   const byId = new Map(created.map((el) => [el.id, el]));
   for (const id of arrows) reglueArrowEndpoints(byId, id);
@@ -648,6 +733,26 @@ async function buildLevel(
   return {
     created: created.map((el) => byId.get(el.id)!),
     elementFor: new Map(Array.from(elementFor, ([key, el]) => [key, byId.get(el.id)!])),
+  };
+}
+
+/** A diagram's title, in the middle above what's drawn. */
+function titleOver(drawn: MavisElement[], title: string): TextElement {
+  const box = unionVisualBounds(drawn)!;
+  const runs = [{ text: title, bold: true }];
+  const size = measureText(title, TITLE_FONT, preferredFont(), 1.25, runs);
+  const [width, height] = [Math.ceil(size.width) + 2, Math.ceil(size.height)];
+  const x = Math.round(box.x + (box.width - width) / 2);
+  const y = Math.round(box.y - height - 32);
+  const store = useElementsStore.getState();
+  return {
+    ...(store.createElement('text', drawn[0].diagramId, x, y, width, height) as TextElement),
+    text: title,
+    runs,
+    fontSize: TITLE_FONT,
+    textAlign: 'center',
+    verticalAlign: 'top',
+    containerId: null,
   };
 }
 
@@ -727,7 +832,10 @@ export async function importMermaidGraph(
     );
     created.push(...built.created);
     if (level === null) {
-      for (const el of built.elementFor.values()) rootIds.push(el.id);
+      if (graph.title && built.created.length > 0) created.push(titleOver(built.created, graph.title));
+      for (const el of created) {
+        if (!isLinear(el) && !(el.type === 'text' && el.containerId)) rootIds.push(el.id);
+      }
     }
   }
 

@@ -195,6 +195,12 @@ groups of participants, and people who come and go. It's all ordinary shapes: mo
 bars and messages come along. **Export → Mermaid** writes a diagram of lifelines, imported or drawn by
 hand, as a `sequenceDiagram`.
 
+A `stateDiagram-v2` is drawn as you'd draw it: rounded states between a start and an end, choices, forks
+and joins, and notes beside what they're about. A state with states in it opens as a level of its own.
+Several transitions between the same two states are a connector each, with their labels kept apart.
+
+A title in a diagram's settings (`title: Orders`) goes above it, whichever kind it is.
+
 ## Embeds
 
 **Share → Embed** publishes a map read-only: an iframe readers can click into (docs, wikis, Notion),

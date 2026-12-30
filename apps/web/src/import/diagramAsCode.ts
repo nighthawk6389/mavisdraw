@@ -20,7 +20,7 @@ export function looksLikeMermaid(text: string): boolean {
     while (/\s/.test(text.charAt(at))) at++;
   }
   // `graph` starts plenty of sentences: nothing but which way it goes comes after it
-  return /^(?:(?:graph|flowchart(?:-elk)?)(?:[ \t]+(?:TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?:[;\r\n]|%%|$)|(?:erDiagram|sequenceDiagram)\b)/i.test(
+  return /^(?:(?:graph|flowchart(?:-elk)?)(?:[ \t]+(?:TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?:[;\r\n]|%%|$)|(?:erDiagram|sequenceDiagram|stateDiagram(?:-v2)?)\b)/i.test(
     text.slice(at, at + 200),
   );
 }

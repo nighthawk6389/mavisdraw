@@ -14,10 +14,12 @@ import { readFlowLabel, type FlowLabel } from './flowLabel';
 import { iconNamed, isSign, shapeNamed, type NamedShape } from './flowShapes';
 import { readStyle, type MermaidStyle } from './flowStyle';
 import { readRows } from './joins';
+import { Looks } from './looks';
 import {
   MermaidParseError,
   normalizeDirection,
   slug,
+  titleAbove,
   unfence,
   type MermaidDirection,
   type MermaidEdge,
@@ -359,9 +361,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
 
   /** The subgraphs we're in. */
   const stack: Array<{ id: string; at: number }> = [];
-  const looks = new Map<string, MermaidStyle>();
-  const own = new Map<string, MermaidStyle>();
-  const classes = new Map<string, string[]>();
+  const looks = new Looks();
   const edgeLooks = new Map<number | 'default', MermaidStyle>();
   const clicks: Array<{ id: string; url: string }> = [];
   const edgeIds = new Set<string>();
@@ -374,7 +374,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
 
   const touch = (ref: NodeRef) => {
     const current = stack.at(-1)?.id ?? null;
-    if (ref.classes) classes.set(ref.id, [...(classes.get(ref.id) ?? []), ...ref.classes]);
+    if (ref.classes) looks.give(ref.id, ref.classes);
     // An edge endpoint can name a subgraph; that's not a node
     const subgraph = graph.subgraphs.get(ref.id);
     if (subgraph && !ref.label) {
@@ -442,23 +442,22 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     }
     if (reader.take(/accDescr\s*\{[^}]*\}|acc(?:Title|Descr)\s*:[^\n]*/y)) return;
     const styling = reader.take(/(classDef|class|style|linkStyle|click)(?=[^\S\n])/y);
+    if (styling && /^(?:classDef|class|style)$/.test(styling[1])) {
+      looks.read(styling[1], reader.rest());
+      return;
+    }
     if (styling) {
       const [, names, said = ''] = /^(\S+(?:\s*,\s*\S+)*)\s*([\s\S]*)$/.exec(reader.rest()) ?? [];
       const each = (names ?? '').split(',').map((name) => name.trim()).filter(Boolean); // prettier-ignore
       if (styling[1] === 'click') {
         const url = webLink(/^(?:href\s+)?"([^"]*)"/.exec(said)?.[1]);
         if (url) for (const id of each) clicks.push({ id, url });
-      } else if (styling[1] === 'class') {
-        for (const id of each) classes.set(id, [...(classes.get(id) ?? []), said.trim()]);
-      } else if (styling[1] === 'linkStyle') {
+      } else {
         const look = readStyle(said.replace(/^interpolate\s+\S+\s*/, ''));
         for (const name of each) {
           const at = name === 'default' ? name : Number(name);
           edgeLooks.set(at, { ...edgeLooks.get(at), ...look });
         }
-      } else {
-        const into = styling[1] === 'style' ? own : looks;
-        for (const name of each) into.set(name, { ...into.get(name), ...readStyle(said) });
       }
       return;
     }
@@ -520,14 +519,9 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
   graph.subgraphs = parentsFirst(graph);
 
   // How everything looks: as all nodes do, then its classes, then itself
-  const lookOf = (id: string, named: string[]) => {
-    const style: MermaidStyle = Object.assign({}, ...named.map((name) => looks.get(name)));
-    Object.assign(style, own.get(id));
-    return Object.keys(style).length > 0 ? { style } : {};
-  };
   for (const node of graph.nodes.values()) {
-    const named = classes.get(node.id) ?? [];
-    Object.assign(node, lookOf(node.id, ['default', ...named]));
+    const named = looks.classesOf(node.id);
+    Object.assign(node, looks.of(node.id));
     // What a map MavisDraw wrote says of it: its icon, and what it's drawn as
     const icon = named.find((name) => name.startsWith(ICON_CLASS));
     if (icon) node.icon ??= iconNamed(icon.slice(ICON_CLASS.length));
@@ -538,7 +532,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     if (isSign(node.shape)) node.label = '';
   }
   for (const subgraph of graph.subgraphs.values()) {
-    Object.assign(subgraph, lookOf(subgraph.id, classes.get(subgraph.id) ?? []));
+    Object.assign(subgraph, looks.of(subgraph.id, false));
   }
   graph.edges.forEach((edge, i) => {
     const look = { ...edgeLooks.get('default'), ...edgeLooks.get(i) };
@@ -550,7 +544,8 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     const node = graph.nodes.get(id);
     if (node) node.link = url;
   }
-  return graph;
+  const title = titleAbove(text);
+  return { ...graph, ...(title ? { title } : {}) };
 }
 
 const lineAt = (text: string, at: number) => text.slice(at).split('\n')[0].trim();

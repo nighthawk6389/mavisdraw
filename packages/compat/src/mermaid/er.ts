@@ -6,6 +6,7 @@ import {
   MermaidParseError,
   normalizeDirection,
   slug,
+  titleAbove,
   unfence,
   type MermaidEdge,
   type MermaidGraph,
@@ -224,5 +225,6 @@ export function parseMermaidEr(text: string): MermaidGraph {
     throw new MermaidParseError(`Unclosed subgraph "${stack[stack.length - 1]}"`, lines.length);
   }
   graph.edges = joinRows(relations, (id) => graph.nodes.get(id));
-  return graph;
+  const title = titleAbove(text);
+  return { ...graph, ...(title ? { title } : {}) };
 }

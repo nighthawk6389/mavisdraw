@@ -8,8 +8,10 @@ export type {
   MermaidSubgraph,
   MermaidShape,
   MermaidDirection,
+  MermaidNote,
 } from './parse';
 export { isMermaidEr, parseMermaidEr } from './er';
+export { isMermaidState, parseMermaidState } from './state';
 export { parseMermaid } from './read';
 export { isMermaidSequence, KIND_ICONS, parseMermaidSequence } from './sequence';
 export type {

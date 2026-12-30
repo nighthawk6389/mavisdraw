@@ -18,6 +18,7 @@ import { makeLabel } from '../editor/elementFactory';
 import { colourNewShape } from '../editor/patternStyle';
 import { wrappedTextSize } from '../utils/textLayout';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
+import { noteShape } from './noteShape';
 import { CROSS, HEAD, layoutSequence, type MessageEnd, type SequenceWords } from './sequenceLayout';
 
 /** The room there is for words above a line that's `across` long. */
@@ -42,8 +43,6 @@ const WORDS: Record<SequenceWords, { size: number; wide: LineRoom }> = {
 /** The room an icon takes beside its name. */
 const iconBeside = (kind: ParticipantKind) => (KIND_ICONS[kind] ? HEAD * 0.75 + LABEL_PADDING : 0);
 
-/** What's behind a note, and a block's word. */
-const NOTE = { fill: '#fff9db', stroke: '#e8c547' };
 const QUIET = '#868e96';
 const NO_FILL = { backgroundColor: 'transparent', fillStyle: 'none' as const };
 
@@ -238,8 +237,8 @@ export function buildSequence(
     if (words) label(arrow, words, 'message').textAlign = loop ? 'left' : 'center';
   }
   for (const { words, box: round } of layout.notes) {
-    const look = { backgroundColor: NOTE.fill, strokeColor: NOTE.stroke, strokeWidth: 1.5 };
-    label(add(box(round, { ...look, fillStyle: 'solid', roundness: 2 })), words, 'note');
+    const where = { ...round, x: round.x + dx, y: round.y + dy };
+    noteShape(diagramId, where, words, WORDS.note.size).forEach(add);
   }
   if (layout.title) {
     const { text, box: where } = layout.title;
