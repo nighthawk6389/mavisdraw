@@ -187,6 +187,11 @@ test.describe('Keyboard, undo and paste', () => {
     expect(await label()).toEqual(['api']);
     expect(await tool()).toBe('select');
 
+    // One letter, a space, and more: the space is in it (it doesn't start a pan)
+    await page.keyboard.type('a cache', { delay: 60 });
+    await page.keyboard.press('Escape');
+    expect(await label()).toEqual(['a cache']);
+
     // R, then (thinking better of it) E, then drawing: an ellipse
     await page.keyboard.press('r');
     await page.waitForTimeout(700);
@@ -198,7 +203,7 @@ test.describe('Keyboard, undo and paste', () => {
     await page.mouse.move(b.x + 500, b.y + 260, { steps: 4 });
     await page.mouse.up();
     expect((await shapes(page)).map((e) => e.type).sort()).toEqual(['ellipse', 'rectangle']);
-    expect(await label()).toEqual(['api']);
+    expect(await label()).toEqual(['a cache']);
   });
 
   test('a flow from the keyboard: type a label, Ctrl+Arrow for the next shape, type its label', async ({

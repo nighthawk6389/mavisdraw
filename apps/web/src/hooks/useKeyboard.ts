@@ -224,6 +224,12 @@ export function useKeyboard(
       if (key === ' ') {
         event.preventDefault();
         interactionManagerRef.current?.setSpacePressed(true);
+        // …unless it turns out to be between two words ("a cache")
+        if (typingBurst && !event.repeat) {
+          const { word, undo } = typingBurst;
+          const pan = () => interactionManagerRef.current?.setSpacePressed(false);
+          typingBurst = { word: { ...word, keys: `${word.keys} ` }, undo: [...undo, pan] };
+        }
         return;
       }
 

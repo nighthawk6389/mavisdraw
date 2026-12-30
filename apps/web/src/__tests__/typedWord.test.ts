@@ -54,6 +54,16 @@ describe('what a letter typed onto a selected shape means', () => {
     expect(second).toEqual({ action: 'tool', word: { id: 's', keys: 're', at: 1000 } });
   });
 
+  it('a one-letter word is one: what comes after its space is the next', () => {
+    // (Space itself pans the canvas: useKeyboard keeps it with the word)
+    const word = { id: 's', keys: 'a ', at: 0 };
+    expect(readTypedKey(word, 'm', true, 's', 900)).toEqual({
+      action: 'label',
+      id: 's',
+      text: 'a m',
+    });
+  });
+
   it('nothing typeable selected: nothing to do with labels', () => {
     expect(typeOnto([['a', 0]], null)).toEqual([{ action: 'pass' }]);
   });

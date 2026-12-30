@@ -6,7 +6,9 @@
  * any pointer press); a letter that isn't a tool's, or a tool letter right
  * on the heels of the last, means it was the start of a word. A tool letter
  * after a pause picks that tool instead (R, then E: an ellipse after all)
- * and the word keeps growing, so a slow typist's "api" is still "api".
+ * and the word keeps growing, so a slow typist's "api" is still "api". Space
+ * is kept the same way ("a cache"): it pans while it's held, but a letter
+ * after it says it was between two words.
  */
 
 /** A tool letter this soon after the last letter is part of a word, not a new tool. */
@@ -42,7 +44,7 @@ export function readTypedKey(
   // A word on a shape that's no longer the selection is over
   const pending = word && word.id === selected ? word : null;
   if (pending) {
-    if (!toolKey || now - pending.at < TYPING_BURST_MS) {
+    if (!toolKey || pending.keys.endsWith(' ') || now - pending.at < TYPING_BURST_MS) {
       return { action: 'label', id: pending.id, text: pending.keys + key };
     }
     return { action: 'tool', word: { id: pending.id, keys: pending.keys + key, at: now } };
