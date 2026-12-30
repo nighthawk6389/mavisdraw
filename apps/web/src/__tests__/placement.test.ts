@@ -55,6 +55,39 @@ describe('where a new shape goes beside another', () => {
 });
 
 describe('where something new goes among what it connects to', () => {
+  it('each of a group by what it connects to, not the group’s middle', () => {
+    // A topic and the service that reads it, 560 wide together: only the topic
+    // hears from the publisher
+    const publisher = box('publisher', 0, 0);
+    const size = { width: 560, height: 80 };
+    const topic = { x: 0, y: 0, width: 180, height: 80 };
+    const at = spotAmong(size, [{ box: publisher, flow: 'out', to: topic }], [publisher])!;
+    // Next to it and level with it
+    expect(at.x).toBe(180 + 120);
+    expect(at.y).toBe(0);
+
+    // Something else ahead of it, and the one the service calls further on:
+    // no connector goes through anything, though the group's middle would
+    const redis = box('redis', 300, 0);
+    const payments = box('payments', 900, -300);
+    const service = { x: 380, y: 0, width: 180, height: 80 };
+    const all = [publisher, redis, payments];
+    const among = spotAmong(
+      size,
+      [
+        { box: publisher, flow: 'out', to: topic },
+        { box: payments, flow: 'in', to: service },
+      ],
+      all,
+    )!;
+    const middle = (b: typeof topic) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const placed = (part: typeof topic) =>
+      middle({ ...part, x: among.x + part.x, y: among.y + part.y });
+    for (const other of all) expect(overlaps({ ...among, ...size }, other)).toBe(false);
+    expect(segmentCrossesRect(middle(publisher), placed(topic), redis)).toBe(false);
+    expect(segmentCrossesRect(placed(service), middle(payments), redis)).toBe(false);
+  });
+
   it('beside a table whose row it joins, not above or below it', () => {
     const board = { ...box('board', 0, 0, 500, 300), type: 'table' } as MavisElement;
     // What's on its left takes the nearest place there

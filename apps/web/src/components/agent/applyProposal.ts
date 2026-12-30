@@ -519,15 +519,18 @@ async function applyTo(
     const looseIds = new Set(loose.map((s) => s.id));
     const between = inside.filter((l) => looseIds.has(l.from) && looseIds.has(l.to));
     const groups = existing.length > 0 ? connectedGroups(loose, between) : [loose];
-    const partnersOf = (group: MavisElement[]): Partner[] => {
+    /** …and which of the group it connects to */
+    type NewPartner = Partner & { joins: string };
+    const partnersOf = (group: MavisElement[]): NewPartner[] => {
       const ids = new Set(group.map((s) => s.id));
-      const partners = new Map<string, Partner>();
+      const partners = new Map<string, NewPartner>();
       for (const c of connections) {
         const row = !!(c.conn.fromRow || c.conn.toRow);
+        const pair = `${c.from.id} ${c.to.id}`;
         if (ids.has(c.to.id) && !newIds.has(c.from.id)) {
-          partners.set(c.from.id, { box: boxThen(c.from), flow: 'out', row });
+          partners.set(pair, { box: boxThen(c.from), flow: 'out', row, joins: c.to.id });
         } else if (ids.has(c.from.id) && !newIds.has(c.to.id)) {
-          partners.set(c.to.id, { box: boxThen(c.to), flow: 'in', row });
+          partners.set(pair, { box: boxThen(c.to), flow: 'in', row, joins: c.from.id });
         }
       }
       return Array.from(partners.values());
@@ -583,7 +586,11 @@ async function applyTo(
           .filter((c) => c.conn.label && ids.has(c.from.id) !== ids.has(c.to.id))
           .map((c) => measureText(c.conn.label!, 16, 'hand-drawn', 1.25).width + 72);
         const gap = Math.min(260, Math.max(120, ...labels));
-        const beside = partners.length > 0 ? spotAmong(size, partners, taken, gap) : null;
+        const joining = partners.map((p) => {
+          const s = shapes.find((shape) => shape.id === p.joins)!;
+          return { ...p, to: { ...positions.get(s.id)!, width: s.width, height: s.height } };
+        });
+        const beside = joining.length > 0 ? spotAmong(size, joining, taken, gap) : null;
         if (beside) {
           origin = beside;
         } else {

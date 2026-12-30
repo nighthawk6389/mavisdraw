@@ -97,6 +97,8 @@ export interface Partner {
   flow: 'out' | 'in';
   /** Its connector is at a table's row: it leaves from a side, not from above or below. */
   row?: boolean;
+  /** Which of several laid out together it connects to (its place among them); all if unset. */
+  to?: Box;
 }
 
 /**
@@ -133,10 +135,10 @@ export function spotAmong(
   }
 
   const cost = (spot: Box): number => {
-    const at = centre(spot);
     let total = 0;
-    for (const { box, flow, row } of partners) {
+    for (const { box, flow, row, to } of partners) {
       const from = centre(box);
+      const at = to ? centre({ ...to, x: spot.x + to.x, y: spot.y + to.y }) : centre(spot);
       total += Math.hypot(at.x - from.x, at.y - from.y);
       const ahead = flow === 'out' ? at.x - from.x : from.x - at.x;
       if (ahead < 0) total += 350;
@@ -153,9 +155,11 @@ export function spotAmong(
   };
 
   let best: { at: Point; cost: number } | null = null;
-  for (const { box } of partners) {
-    const cx = box.x + box.width / 2 - size.width / 2;
-    const cy = box.y + box.height / 2 - size.height / 2;
+  for (const { box, to } of partners) {
+    // In line with it: the one of them it connects to
+    const own = to ? centre(to) : { x: size.width / 2, y: size.height / 2 };
+    const cx = box.x + box.width / 2 - own.x;
+    const cy = box.y + box.height / 2 - own.y;
     for (let ring = 0; ring < 5; ring++) {
       const away = gap + ring * 120;
       const candidates: Point[] = [];
