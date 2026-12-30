@@ -1,10 +1,9 @@
 import type { Diagram, MavisElement, Point } from '@mavisdraw/types';
 import { fromCsv, TABLE } from '@mavisdraw/math';
-import { labelInsets } from '@mavisdraw/export/library';
-import type { ExcalidrawFile } from '@mavisdraw/compat';
+import type { ExcalidrawFile, Measure } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import { isLinear, reglueArrowEndpoints, syncBoundElements } from '../stores/elementBindings';
+import { placeLabels, reglueArrowEndpoints } from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
 import { undoAction } from '../editor/undoAction';
 import { registerNewDiagram } from '../services/diagramSync';
@@ -13,7 +12,8 @@ import { getCanvasController } from '../components/canvas/canvasController';
 import { registerFilePasteHandler, registerTextPasteHandler } from '../hooks/useClipboard';
 import { readCells, readCsv, type PastedCell } from '../editor/cellClipboard';
 import { tableOf } from '../editor/cellPaste';
-import { insertPictures } from '../utils/imageInsert';
+import { insertPictures, withSmallerPictures } from '../utils/imageInsert';
+import { widestWord, wrappedTextSize } from '../utils/textLayout';
 import { remapImport } from './remapImport';
 import { shiftClearOf } from '../layout/placement';
 import { importMermaidText, looksLikeMermaid } from './diagramAsCode';
@@ -244,6 +244,15 @@ function importCells(cells: PastedCell[][], at?: Point): boolean {
   return true;
 }
 
+/** How large words are in our fonts, for reading files that were laid out in others. */
+const sizeOfWords: Measure = (words, width = Infinity) => {
+  const { text, runs, fontSize, fontFamily, lineHeight } = words;
+  return {
+    ...wrappedTextSize(text, width, fontSize, fontFamily, lineHeight, runs),
+    word: widestWord(words),
+  };
+};
+
 /** Import a scene in one of the file formats into the diagram on screen, as one undo step. */
 export async function importScene(
   format: Exclude<ImportFormat, 'mermaid'>,
@@ -274,14 +283,14 @@ export async function importScene(
       }
       case 'excalidraw': {
         const file = JSON.parse(content as string) as ExcalidrawFile;
-        const { withSmallerPictures } = await import('../utils/imageInsert');
         ({ diagrams, elements } = compat.importFromExcalidraw(file));
         elements = await withSmallerPictures(elements);
         break;
       }
       case 'drawio': {
-        const result = compat.importFromDrawio(await compat.inflateDrawio(content as string));
-        ({ diagrams, elements } = result);
+        const file = await compat.inflateDrawio(content as string);
+        ({ diagrams, elements } = compat.importFromDrawio(file, { measure: sizeOfWords }));
+        elements = await withSmallerPictures(elements);
         break;
       }
       case 'png': {
@@ -339,19 +348,8 @@ export async function importScene(
       useElementsStore.setState((prev) => {
         const next = new Map(prev.elements);
         for (const el of imported.elements) next.set(el.id, el);
-        // draw.io has a label all over its shape: ours keep clear of what's
-        // drawn in a pattern (a gateway's sign, a topic's end), and in a
-        // triangle where it's widest
-        if (format === 'drawio') {
-          for (const el of imported.elements) {
-            if (isLinear(el) || el.type === 'text') continue;
-            const stencil = el.type === 'rectangle' ? el.stencil : undefined;
-            const caps = labelInsets(el.type, el.width, el.height, stencil);
-            if (el.type === 'triangle' || Object.values(caps).some((room) => room > 0)) {
-              syncBoundElements(next, el.id);
-            }
-          }
-        }
+        // draw.io has a label all over its shape: ours have a place in it
+        if (format === 'drawio') placeLabels(next, imported.elements);
         // Connectors onto their shapes now, whatever the file said their
         // points were (not only once a shape is moved)
         for (const el of imported.elements) {

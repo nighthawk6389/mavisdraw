@@ -100,14 +100,14 @@ describe('labels on draw.io edges', () => {
     expect(labelOf(els)?.text).toBe('orders');
   });
 
-  it('something else set on an edge is where it is on the page', () => {
+  it('something else set on an edge has its corner there, as draw.io has it', () => {
     const els = read(
       box('a', 0) +
         box('b', 300) +
         edge(A_TO_B) +
         label('icon', '', 'x="0" width="20" height="20" relative="1" as="geometry"/>', 'ellipse;'),
     );
-    expect(els.find((e) => e.type === 'ellipse')).toMatchObject({ x: 190, y: 20 });
+    expect(els.find((e) => e.type === 'ellipse')).toMatchObject({ x: 200, y: 30 });
   });
 });
 

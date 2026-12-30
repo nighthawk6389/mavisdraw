@@ -13,6 +13,10 @@ export interface DrawioCell {
   link?: string;
   /** A page link MavisDraw wrote for a shape's link: the shape isn't a nested system. */
   linkOnly?: boolean;
+  /** Out of sight, itself or with what it's in (a hidden layer). */
+  hidden?: boolean;
+  /** Folded: what's in it is out of sight. */
+  collapsed?: boolean;
 }
 
 export interface DrawioGeometry {

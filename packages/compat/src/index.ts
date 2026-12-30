@@ -1,6 +1,7 @@
 export { importFromExcalidraw, exportToExcalidraw } from './excalidraw';
 export type { ExcalidrawFile } from './excalidraw';
 export { importFromDrawio, inflateDrawio, exportToDrawio } from './drawio';
+export type { DrawioImportOptions, Drawn, Measure, Words } from './drawio';
 export { diagramInPicture } from './picture';
 export type { DiagramInPicture } from './picture';
 export { exportToMiro } from './miro';

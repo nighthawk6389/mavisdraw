@@ -363,7 +363,9 @@ function shapeToMxCell(
       styles.set('_shape', 'rhombus');
       break;
     case 'triangle':
+      // (Its triangles point to the right)
       styles.set('_shape', 'triangle');
+      styles.set('direction', 'north');
       break;
     case 'cylinder':
       styles.set('shape', 'cylinder3');
@@ -380,8 +382,12 @@ function shapeToMxCell(
       if (rect.stencil === 'sticky-note') {
         styles.set('shape', 'note');
         styles.set('size', '18');
-      } else if (rect.roundness > 0) styles.set('rounded', '1');
-      else styles.set('rounded', '0');
+      } else if (rect.roundness > 0) {
+        // (Its corners are a share of its size there, unless they're said to be this round)
+        styles.set('rounded', '1');
+        styles.set('absoluteArcSize', '1');
+        styles.set('arcSize', String(round(rect.roundness * 2)));
+      } else styles.set('rounded', '0');
       for (const [key, value] of patternStyles(rect)) styles.set(key, value);
       break;
     }
@@ -534,6 +540,8 @@ function linearToMxCell(
     if (at) {
       styles.set(`${end}X`, String(Math.round(at[0] * 10000) / 10000));
       styles.set(`${end}Y`, String(Math.round(at[1] * 10000) / 10000));
+    } else if (binding.gap > 0) {
+      styles.set(`${end === 'exit' ? 'source' : 'target'}PerimeterSpacing`, String(binding.gap));
     }
     return part?.id ?? binding.elementId;
   };

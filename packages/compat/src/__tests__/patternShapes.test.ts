@@ -59,7 +59,7 @@ describe('pattern shapes in draw.io files', () => {
     });
     const back = importFromDrawio(xml).elements;
     expect(back.map((el) => (el as RectangleElement).stencil)).toEqual(ALL.map((s) => s.id));
-    expect(back[0]).toMatchObject({ x: 10, y: 20, width: 210, height: 90, roundness: 12 });
+    expect(back[0]).toMatchObject({ x: 10, y: 20, width: 210, height: 90, roundness: 8 });
   });
 
   it('its name keeps clear of its drawing', () => {

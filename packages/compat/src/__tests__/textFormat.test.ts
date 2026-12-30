@@ -55,6 +55,9 @@ describe('labels as HTML', () => {
       'Orders\n\nAPI',
     );
     expect(readLabelHtml('Orders<div>API</div>').text).toBe('Orders\nAPI');
+    // (One at the end of a word in bold still breaks the line)
+    expect(readLabelHtml('<b>Orders<br></b>API').text).toBe('Orders\nAPI');
+    expect(readLabelHtml('<div><b>Orders<br></b></div><div>API</div>').text).toBe('Orders\nAPI');
     expect(readLabelHtml('<ul><li>a</li><li>b<ol><li>c</li></ol></li></ul>').text).toBe(
       '• a\n• b\n   1. c',
     );

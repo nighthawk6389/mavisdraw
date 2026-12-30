@@ -159,7 +159,8 @@ describe('frames in other tools', () => {
           `<mxCell id="e" style="" edge="1" parent="lane"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="50" y="60"/></Array></mxGeometry></mxCell>`,
       ),
     );
-    expect(frames(back)[0]).toMatchObject({ name: 'Orders', x: 200, y: 100 });
+    // (Its header is where a frame's name goes: above it)
+    expect(frames(back)[0]).toMatchObject({ name: 'Orders', x: 200, y: 120, height: 180 });
     expect(back.filter((e) => e.type === 'rectangle')).toEqual([
       expect.objectContaining({ x: 230, y: 150 }),
     ]);

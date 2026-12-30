@@ -159,8 +159,8 @@ export function readLabelHtml(
     }
     if (el.nodeName === 'BR') {
       // One that ends its block adds no line; alone in it, it's the block's own
-      const last = !el.nextSibling && el.parentNode !== body;
-      if (last && el.previousSibling) return;
+      const last = endsBlock(el, 'nextSibling', body);
+      if (last && !endsBlock(el, 'previousSibling', body)) return;
       if (lineDue && !empty) runs.push({ text: '\n' });
       lineDue = false;
       empty = false;
@@ -201,6 +201,15 @@ export function readLabelHtml(
       return text ? [{ ...run, text }] : [];
     }),
   );
+}
+
+/** Whether nothing is beside a node, on that side, in the block it's in (bold ends no line). */
+function endsBlock(node: Node, side: 'nextSibling' | 'previousSibling', body: Node): boolean {
+  for (let at: Node | null = node; at && at !== body; at = at.parentNode) {
+    if (at !== node && BLOCKS.has(at.nodeName)) return true;
+    if (at[side]) return false;
+  }
+  return false;
 }
 
 const asRun = (text: string, { color, highlight, link, ...marks }: TextFormat): TextRun => ({

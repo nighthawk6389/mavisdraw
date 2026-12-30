@@ -470,6 +470,35 @@ function uprightAnchor(element: MavisElement, anchor: [number, number], gap: num
   return { x, y };
 }
 
+/** Put a shape's label where its shape has it, as large as it is there. */
+function placeLabel(next: Map<string, MavisElement>, shape: MavisElement, text: TextElement): void {
+  const box = labelBoxFor(shape, text);
+  // The label shares the shape's centre, so turning it by the same angle keeps it inside
+  const angle = labelAngleIn(shape);
+  const sized = labelSizeIn(shape, text);
+  if (
+    Object.entries(sized).some(([key, value]) => text[key as keyof typeof sized] !== value) ||
+    text.x !== box.x ||
+    text.y !== box.y ||
+    text.width !== box.width ||
+    text.height !== box.height ||
+    (text.angle ?? 0) !== angle
+  ) {
+    next.set(text.id, bump(text, { ...box, ...sized, angle }));
+  }
+}
+
+/** The labels of shapes from another app's file, where ours have them. */
+export function placeLabels(next: Map<string, MavisElement>, shapes: Iterable<MavisElement>): void {
+  for (const shape of shapes) {
+    if (isLinear(shape) || shape.type === 'text') continue;
+    for (const { id } of shape.boundElements) {
+      const el = next.get(id);
+      if (el?.type === 'text' && el.containerId === shape.id) placeLabel(next, shape, el);
+    }
+  }
+}
+
 /**
  * After a container moved or resized, re-fit its label and re-glue every
  * arrow bound to it. Safe to call for any element id; no-ops otherwise.
@@ -489,22 +518,7 @@ export function syncBoundElements(next: Map<string, MavisElement>, id: string): 
     if (!el || el.isDeleted) continue;
 
     if (el.type === 'text') {
-      const text = el as TextElement;
-      if (text.containerId !== id) continue;
-      const box = labelBoxFor(shape, text);
-      // The label shares the shape's centre, so turning it by the same angle keeps it inside
-      const angle = labelAngleIn(shape);
-      const sized = labelSizeIn(shape, text);
-      if (
-        Object.entries(sized).some(([key, value]) => text[key as keyof typeof sized] !== value) ||
-        text.x !== box.x ||
-        text.y !== box.y ||
-        text.width !== box.width ||
-        text.height !== box.height ||
-        (text.angle ?? 0) !== angle
-      ) {
-        next.set(text.id, bump(text, { ...box, ...sized, angle }));
-      }
+      if (el.containerId === id) placeLabel(next, shape, el);
       continue;
     }
 
