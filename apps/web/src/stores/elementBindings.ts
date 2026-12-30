@@ -276,8 +276,13 @@ export function sizeToFitLabel(
   const word = wordRoom(label);
   if (labelShare(shape.type) === 1) {
     // (On a sticky note they get smaller instead)
-    const lacks = isNote(shape) ? 0 : word - boundTextBox(shape).width;
-    const width = lacks > 0 ? Math.ceil(shape.width + lacks) : shape.width;
+    let { width } = shape;
+    // (Some of what a small one grows by is for its padding)
+    for (let i = 0; i < 8 && !isNote(shape); i++) {
+      const lacks = word - boundTextBox({ ...shape, width }).width;
+      if (lacks <= 0) break;
+      width = Math.ceil(width + lacks);
+    }
     return {
       width,
       height: containerHeightForLabel({ ...shape, width }, needed(width, shape.height)),

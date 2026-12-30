@@ -79,6 +79,18 @@ describe('a label’s box inside its shape', () => {
     ).toEqual(boundTextBox(shape('ellipse')));
   });
 
+  it('a small box gets wide enough for its longest word', () => {
+    for (const width of [20, 40, 70, 90, 120]) {
+      const box = shape('rectangle', width, 60);
+      const look = { fontSize: 20, fontFamily: 'serif' as const, lineHeight: 1.25 };
+      const label = { text: 'storage', ...look };
+      const grown = { ...box, ...sizeToFitLabel(box, label) } as MavisElement;
+      const word = measureText('storage', 20, 'serif', 1.25).width;
+      expect(boundTextBox(grown).width).toBeGreaterThanOrEqual(word);
+      expect(grown.width).toBeLessThan(Math.max(width, word * 1.4 + 4) + 1);
+    }
+  });
+
   it('a pattern grows to fit a taller label below its lid', () => {
     const cache = { ...shape('rectangle', 160, 96), stencil: 'cache' } as unknown as MavisElement;
     const height = containerHeightForLabel(cache, 120);
