@@ -1,4 +1,5 @@
 import type { Diagram, MavisElement } from '@mavisdraw/types';
+import { diagramTitle } from '@mavisdraw/math';
 import {
   apiListDiagrams,
   ApiError,
@@ -82,7 +83,7 @@ export function ensureDiagramOnServer(diagram: Diagram): Promise<void> {
       projectId: diagram.projectId,
       parentDiagramId: diagram.parentDiagramId,
       parentPortalId: diagram.parentPortalId,
-      title: diagram.title,
+      title: diagramTitle(diagram.title),
     });
     known.add(diagram.id);
     // The offline journal no longer needs to keep it

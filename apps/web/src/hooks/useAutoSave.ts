@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import type { Diagram, MavisElement } from '@mavisdraw/types';
+import { diagramTitle } from '@mavisdraw/math';
 import {
   findDirtyDiagrams,
   isMetaDirty,
@@ -50,7 +51,7 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
   // given it meanwhile isn't undone by the next shape drawn on it
   const meta = isMetaDirty(diagram)
     ? {
-        title: diagram.title,
+        title: diagramTitle(diagram.title),
         viewBackgroundColor: diagram.viewBackgroundColor,
         gridEnabled: diagram.gridEnabled,
         gridSize: diagram.gridSize,

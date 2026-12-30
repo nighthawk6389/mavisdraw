@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
+import { diagramTitle } from '@mavisdraw/llm';
 import { db } from '../db/client.js';
 import { projects } from '../db/schema.js';
 import {
@@ -68,19 +69,22 @@ function currentDiagram<
 /** Client-generated ids (nanoid) let the editor create nested diagrams offline-first. */
 const diagramIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'Invalid diagram id');
 
+/** A blank or endless title is put right, not refused: what's on the diagram would go with it. */
+const titleSchema = z.string().transform(diagramTitle);
+
 const createDiagramSchema = z.object({
   id: diagramIdSchema.optional(),
   projectId: z.string().min(1),
   parentDiagramId: z.string().nullable().optional(),
   parentPortalId: z.string().nullable().optional(),
-  title: z.string().min(1).max(255).optional(),
+  title: titleSchema.optional(),
 });
 
 /** Upper bound on elements per diagram, to keep a single save bounded. */
 const MAX_ELEMENTS_PER_DIAGRAM = 20_000;
 
 const updateDiagramSchema = z.object({
-  title: z.string().min(1).max(255).optional(),
+  title: titleSchema.optional(),
   elements: z.array(z.any()).max(MAX_ELEMENTS_PER_DIAGRAM).optional(),
   /** Version of each element the client's edits are based on (enables conflict checks). */
   baseVersions: z.record(z.string(), z.number()).optional(),

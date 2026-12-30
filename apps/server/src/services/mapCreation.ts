@@ -3,6 +3,7 @@ import { and, asc, eq, gt, isNotNull } from 'drizzle-orm';
 import type { Document } from '@hocuspocus/server';
 import type { Diagram, MavisDrawScene } from '@mavisdraw/types';
 import { remapScene } from '@mavisdraw/export/remap';
+import { diagramTitle } from '@mavisdraw/llm';
 import { db } from '../db/client.js';
 import { diagrams, modelComponents, modelRelationships, projects, users } from '../db/schema.js';
 import { getDiagramSummaries } from './diagramService.js';
@@ -55,7 +56,7 @@ function newMap(input: NewMapInput, now: Date) {
     projectId,
     parentDiagramId: d.parentDiagramId,
     parentPortalId: d.parentPortalId,
-    title: d.title.slice(0, 255),
+    title: diagramTitle(d.title),
     elements: elements.filter((el) => el.diagramId === d.id),
     layers: d.layers?.length ? d.layers : DEFAULT_LAYERS,
     ...(d.renderMode ? { renderMode: d.renderMode } : {}),

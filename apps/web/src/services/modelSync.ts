@@ -8,6 +8,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { canShowComponent, componentById, getGivenLabel, renamedLabel } from '@mavisdraw/llm';
+import { diagramTitle } from '@mavisdraw/math';
 import { onHistoryApplied, useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -181,7 +182,7 @@ export function renameEverywhere(elementId: string) {
 function retitle(diagramId: string, title: string) {
   const { diagrams, updateDiagram } = useDiagramStore.getState();
   const diagram = diagrams.get(diagramId);
-  if (diagram && diagram.title !== title) updateDiagram(diagramId, { title });
+  if (diagram && diagram.title !== diagramTitle(title)) updateDiagram(diagramId, { title });
 }
 
 /**

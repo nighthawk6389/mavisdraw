@@ -79,6 +79,7 @@ export { STENCIL_KIND, isStencilId } from './stencils.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
 export {
   diagramLink,
+  diagramTitle,
   hasName,
   linkName,
   nameSaid,

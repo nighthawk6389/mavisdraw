@@ -12,6 +12,22 @@ export const isLabel = (el: MavisElement): el is TextElement =>
 export const isFreeText = (el: MavisElement): el is TextElement =>
   el.type === 'text' && !(el as TextElement).containerId;
 
+/** As long as a diagram's title can be. */
+const LONGEST_TITLE = 255;
+
+/**
+ * A diagram's title from the words it's named after (its card's, a group's in
+ * a file): never blank and never longer than the server keeps, which it would
+ * refuse, and everything drawn on it with it.
+ */
+export const diagramTitle = (words: string | null | undefined): string =>
+  // (Not half of an emoji at the end)
+  (words ?? '')
+    .trim()
+    .slice(0, LONGEST_TITLE)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd() || 'Untitled Diagram';
+
 /**
  * How wide a line of text may get: that much, or a little more for a word
  * that would be broken otherwise (up to `word`).

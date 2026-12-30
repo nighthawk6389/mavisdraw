@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import type { Diagram, Layer, Viewport } from '@mavisdraw/types';
+import { diagramTitle } from '@mavisdraw/math';
 
 const ROOT_DIAGRAM_ID = 'root-diagram';
 
@@ -139,7 +140,7 @@ export const useDiagramStore = create<DiagramState>((set, get) => {
       const diagram = createDefaultDiagram({
         parentDiagramId,
         parentPortalId,
-        title,
+        title: diagramTitle(title),
         ...(parent
           ? {
               projectId: parent.projectId,
@@ -244,6 +245,7 @@ export const useDiagramStore = create<DiagramState>((set, get) => {
         next.set(id, {
           ...existing,
           ...updates,
+          ...(updates.title === undefined ? {} : { title: diagramTitle(updates.title) }),
           // (Never the same again, or a change right after another looks saved with it)
           updatedAt: Math.max(Date.now(), (existing.updatedAt || 0) + 1),
         });
