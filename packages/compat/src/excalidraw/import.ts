@@ -107,7 +107,8 @@ function convertElement(
     seed: excEl.seed,
     renderMode: (excEl.roughness > 0 ? 'sketchy' : 'clean') as RenderMode,
     layerId: 'default',
-    groupIds: excEl.groupIds || [],
+    // (Excalidraw keeps them from the innermost out)
+    groupIds: [...(excEl.groupIds || [])].reverse(),
     isLocked: excEl.locked || false,
     isDeleted: false,
     boundElements: remapBoundElements(excEl.boundElements, idMap),

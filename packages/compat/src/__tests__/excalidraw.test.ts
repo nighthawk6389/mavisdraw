@@ -205,6 +205,21 @@ describe('exportToExcalidraw', () => {
     expect(file.elements[0].groupIds).toEqual(['g1']);
   });
 
+  it('keeps groups in groups, from the innermost out as Excalidraw has them', () => {
+    const file = makeExcalidrawFile([
+      makeExcalidrawRect({ id: 'a', groupIds: ['inner', 'outer'] }),
+      makeExcalidrawRect({ id: 'b', groupIds: ['outer'] }),
+    ]);
+    const { elements } = importFromExcalidraw(file);
+    // Here the outermost is first: what a click picks
+    expect(elements[0].groupIds).toEqual(['outer', 'inner']);
+    expect(elements[1].groupIds).toEqual(['outer']);
+    expect(exportToExcalidraw(elements).elements.map((e) => e.groupIds)).toEqual([
+      ['inner', 'outer'],
+      ['outer'],
+    ]);
+  });
+
   it('draws portal elements as boxes with their names', () => {
     const portal = {
       id: 'portal-1',

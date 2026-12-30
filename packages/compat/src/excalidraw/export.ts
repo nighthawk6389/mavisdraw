@@ -103,7 +103,8 @@ function convertToExcalidraw(el: MavisElement): ExcalidrawElement | null {
     version: el.version,
     versionNonce: Math.floor(Math.random() * 2147483647),
     isDeleted: false,
-    groupIds: el.groupIds,
+    // (Excalidraw keeps them from the innermost out)
+    groupIds: [...el.groupIds].reverse(),
     boundElements: el.boundElements.length > 0 ? el.boundElements : null,
     updated: el.updatedAt,
     link: webLink(el.link),

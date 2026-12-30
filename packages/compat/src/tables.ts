@@ -30,7 +30,7 @@ import { wrapWords } from '@mavisdraw/export/layout';
  */
 export function tableAsBoxes(table: TableElement, looseLines = true): MavisElement[] {
   const { rows, columns, width, height } = tableLayout(table);
-  const groupIds = [`${table.id}-table`, ...table.groupIds];
+  const groupIds = [...table.groupIds, `${table.id}-table`];
   const box = (id: string, extra: Partial<RectangleElement>): RectangleElement => ({
     id,
     type: 'rectangle',

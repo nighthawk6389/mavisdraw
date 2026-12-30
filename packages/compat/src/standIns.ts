@@ -98,7 +98,7 @@ export const withoutSystems = (
  */
 export function triangleAsLine(el: TriangleElement): MavisElement[] {
   const { width: w, height: h } = el;
-  const groupIds = [`${el.id}-triangle`, ...el.groupIds];
+  const groupIds = [...el.groupIds, `${el.id}-triangle`];
   const line: LinearElement = {
     ...el,
     id: `${el.id}-outline`,
@@ -145,7 +145,7 @@ export function withoutLabelsBeside(elements: readonly MavisElement[]): MavisEle
       .map((el) => el.id),
   );
   if (beside.size === 0) return [...elements];
-  const grouped = (el: MavisElement, shape: string) => [`${shape}-labelled`, ...el.groupIds];
+  const grouped = (el: MavisElement, shape: string) => [...el.groupIds, `${shape}-labelled`];
   const words = new Set<string>();
   const freed = elements.map((el): MavisElement => {
     if (el.type !== 'text' || !el.containerId || !beside.has(el.containerId)) return el;
