@@ -94,7 +94,8 @@ export async function movingPicture(
   });
   const body = Buffer.concat([
     Buffer.from('WEBP', 'latin1'),
-    part('VP8X', Buffer.from([2, 0, 0, 0]), size),
+    // Animated, and with see-through parts: that's how a frame says "as before"
+    part('VP8X', Buffer.from([0x12, 0, 0, 0]), size),
     part('ANIM', Buffer.from([255, 255, 255, 255, 0, 0])),
     ...shown,
   ]);
