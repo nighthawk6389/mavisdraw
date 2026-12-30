@@ -139,3 +139,74 @@ test('a nested system is followed by another, with a diagram of its own', async 
   await expect(tree.getByRole('treeitem', { name: 'Orders', exact: true })).toBeVisible();
   await expect(tree.getByRole('treeitem', { name: 'Billing', exact: true })).toBeVisible();
 });
+
+test.describe('A step put into a flow', () => {
+  test.beforeEach(async ({ page }) => {
+    await addNext(page, 'Created', 'right');
+    await page.keyboard.type('Bound');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await viewIsStill(page);
+  });
+  /** The middle of the connector between the two. */
+  const between = async (page: Page) => {
+    const [a, b] = [await named(page, 'Created'), await named(page, 'Bound')];
+    return onPage(page, (a.x + a.width + b.x) / 2, a.y + a.height / 2);
+  };
+
+  test('dropped on the connector: it goes through it, what follows moves along; one undo', async ({
+    page,
+  }) => {
+    const box = await canvasBox(page);
+    const was = await named(page, 'Bound');
+    await page.keyboard.press('r');
+    await page.mouse.move(box.x + 200, box.y + 420);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 320, box.y + 480, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.type('Scored');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(box.x + 260, box.y + 455);
+    await page.mouse.down();
+    await page.mouse.move(...(await between(page)), { steps: 10 });
+    // Nothing opens over where it's going, however long it takes
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('component-panel')).toHaveCount(0);
+    await page.mouse.up();
+    expect(await flow(page)).toEqual(['Created → Scored', 'Scored → Bound']);
+    const [created, step, bound] = [
+      await named(page, 'Created'),
+      await named(page, 'Scored'),
+      await named(page, 'Bound'),
+    ];
+    expect(step.x - (created.x + created.width)).toBe(bound.x - (step.x + step.width));
+    expect(bound.x).toBeGreaterThan(was.x);
+    expect(step.y + step.height / 2).toBeCloseTo(created.y + created.height / 2, 0);
+
+    await page.keyboard.press('Control+z');
+    expect(await flow(page)).toEqual(['Created → Bound']);
+    expect((await named(page, 'Bound')).x).toBe(was.x);
+  });
+
+  test('drawn over the connector, or added from its menu', async ({ page }) => {
+    const [x, y] = await between(page);
+    await page.keyboard.press('r');
+    await page.mouse.move(x - 50, y - 32);
+    await page.mouse.down();
+    await page.mouse.move(x + 50, y + 32, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.type('Scored');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    expect(await flow(page)).toEqual(['Created → Scored', 'Scored → Bound']);
+
+    await viewIsStill(page);
+    const [a, b] = [await named(page, 'Created'), await named(page, 'Scored')];
+    const middle = await onPage(page, (a.x + a.width + b.x) / 2, a.y + a.height / 2);
+    await page.mouse.click(...middle, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add a step here' }).click();
+    await page.keyboard.type('Filtered');
+    await page.keyboard.press('Escape');
+    expect(await flow(page)).toEqual(['Created → Filtered', 'Filtered → Scored', 'Scored → Bound']);
+  });
+});

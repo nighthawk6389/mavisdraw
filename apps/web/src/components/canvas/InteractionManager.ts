@@ -54,6 +54,7 @@ import {
   hitTestQuickAdd,
   offersQuickAdd,
   isBindable,
+  passThrough,
   findNearbyShapeForAnchors,
   hitTestEndpointHandle,
   hitTestMidpointHandle,
@@ -204,6 +205,10 @@ export interface InteractionCallbacks {
   deleteSelectedElements: () => void;
   /** Delete these elements as one undo step (the eraser). */
   eraseElements?: (ids: string[]) => void;
+  /** The connector a shape put down as it is would become a step of. */
+  flowUnder?: (shape: MavisElement) => LinearElement | null;
+  /** Make a shape a step of the connector it was put on, in the same undo step. */
+  insertStep?: (shapeId: string, connectorId?: string) => void;
   pushHistory: () => void;
   /** Copy elements in place, labels included (Alt-drag). Returns the copies. */
   duplicateElements?: (ids: string[]) => MavisElement[];
@@ -487,6 +492,8 @@ export class InteractionManager {
   private dropUnits: MavisElement[][] = [];
   private cellTargets: CellTarget[] = [];
   private cellsLeft = new Set<string>();
+  /** The connector the shape being dragged or drawn becomes a step of if let go now. */
+  private stepTarget: LinearElement | null = null;
   /** Where shapes brought above a table by dragging them over it were stacked before. */
   private raised = new Map<string, number | undefined>();
   /** The connector being drawn as the pointer has it, before its ends go onto shapes. */
@@ -1333,6 +1340,8 @@ export class InteractionManager {
         this.updateCreatingElement(canvasPoint);
         if (this.creatingElement && 'points' in this.creatingElement) {
           this.showDraft(this.creatingElement as LinearElement);
+        } else {
+          this.lookForFlow(this.creatingElement);
         }
         break;
       }
@@ -1670,7 +1679,9 @@ export class InteractionManager {
             this.addConnector(linear);
             this.offerShapeIfLoose(linear);
           } else if (this.creatingElement.width > 2 || this.creatingElement.height > 2) {
+            const { id } = this.creatingElement;
             this.callbacks.addElement(this.creatingElement);
+            if (this.stepTarget) this.callbacks.insertStep?.(id, this.stepTarget.id);
             this.finishCreation(this.creatingElement);
           }
         } else if (!this.dragActive && (tool === 'arrow' || tool === 'line')) {
@@ -1691,12 +1702,14 @@ export class InteractionManager {
           const placed = this.callbacks.createElement(tool, this.diagramId, box.x, box.y, box.width, box.height);
           this.callbacks.addElement(placed);
           this.settle([placed.id]);
+          if (this.isSnapEnabled()) this.callbacks.insertStep?.(placed.id);
           const now = this.callbacks.getElements().find((el) => el.id === placed.id);
           this.finishCreation(now ?? placed);
         }
         this.creatingElement = null;
         this.snapContext = null;
         this.currentSmartGuides = [];
+        this.clearDrop();
         this.callbacks.invalidateStatic();
         break;
       }
@@ -1721,7 +1734,11 @@ export class InteractionManager {
           }
         }
         this.pressedCell = null;
-        if (this.dragActive) this.settle(this.dropUnits.flatMap((unit) => unit.map((el) => el.id)));
+        if (this.dragActive) {
+          this.settle(this.dropUnits.flatMap((unit) => unit.map((el) => el.id)));
+          const [only] = this.callbacks.getSelectedIds();
+          if (this.stepTarget) this.callbacks.insertStep?.(only, this.stepTarget.id);
+        }
         this.endTransformGesture();
         break;
       }
@@ -2888,7 +2905,23 @@ export class InteractionManager {
     this.frameTarget = start
       ? this.frameUnder({ ...start, x: start.x + delta.x, y: start.y + delta.y })
       : null;
+    const picked = this.callbacks.getSelectedIds();
+    const [only] = picked;
+    const alone = picked.size === 1 && this.dragStartPositions.has(only);
+    this.lookForFlow(alone ? this.callbacks.getElements().find((el) => el.id === only) : null);
     this.callbacks.invalidateStatic();
+  }
+
+  /** Is the shape being put down on a connector, to become a step of it? (Not with Ctrl or Cmd held.) */
+  private lookForFlow(shape: MavisElement | null | undefined): void {
+    const looking = shape && this.isSnapEnabled() && this.cellTargets.length === 0;
+    if (!looking) passThrough(null);
+    this.stepTarget = (looking && this.callbacks.flowUnder?.(shape)) || null;
+  }
+
+  /** The connector what's being dragged or drawn becomes a step of on release. */
+  getStepTarget(): LinearElement | null {
+    return this.stepTarget;
   }
 
   /**
@@ -2971,6 +3004,8 @@ export class InteractionManager {
     this.cellsLeft = new Set();
     this.raised = new Map();
     this.resizeRoom = null;
+    this.stepTarget = null;
+    passThrough(null);
   }
 
   private endTransformGesture(): void {

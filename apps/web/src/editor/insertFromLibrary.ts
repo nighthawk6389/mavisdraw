@@ -18,6 +18,7 @@ import { newDatabaseTable } from './databaseTable';
 import { labelBoxFor, widthBesideIcon } from '../stores/elementBindings';
 import { makeLabel } from './elementFactory';
 import { colourNewShape } from './patternStyle';
+import { insertStep } from './flowStep';
 import { settle } from './settle';
 import { PLAIN_SHAPES } from './shapeChoice';
 
@@ -103,6 +104,7 @@ function insertShape(spec: NewShape, at?: { x: number; y: number }): string {
     return { elements: next };
   });
   settle([shape.id]);
+  if (at) insertStep(shape.id);
   useSelectionStore.getState().select(shape.id);
   getCanvasController()?.reveal?.({ x: spot.x, y: spot.y, width, height });
   return shape.id;

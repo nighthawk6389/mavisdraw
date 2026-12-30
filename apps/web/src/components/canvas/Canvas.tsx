@@ -125,6 +125,7 @@ import { forgetMeasuredCells } from '../../utils/tableFit';
 import { useCellStore, type CellSelection } from '../../stores/cellStore';
 import { isUnnamed } from '../../editor/frameName';
 import { giveLevel } from '../../editor/levels';
+import { flowUnder, insertStep } from '../../editor/flowStep';
 import TableControls from '../table/TableControls';
 import { nextTabStop, tabbableShapes } from './keyboardSelection';
 import { visibleBounds } from './minimapLayout';
@@ -1041,6 +1042,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         state.dotsOnOutline = mgr?.dotsOnOutline();
         state.frameTarget = mgr?.getFrameTarget() ?? null;
         state.cellTargets = mgr?.getCellTargets() ?? [];
+        state.stepTarget = mgr?.getStepTarget() ?? null;
         state.eraserTrail = mgr?.getEraserTrail() ?? [];
         state.lassoPath = mgr?.getLassoPath() ?? [];
         state.pickedCells = pickedNow();
@@ -1334,6 +1336,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             height: bottomRight.y - topLeft.y,
           };
         },
+        flowUnder: (shape) => flowUnder(shape, useElementsStore.getState().elements),
+        insertStep,
         eraseElements: (ids) => {
           deleteElements(ids);
           const selected = useSelectionStore.getState().selectedIds;

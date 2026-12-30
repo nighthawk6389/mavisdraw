@@ -35,6 +35,7 @@ import {
 import { copyShapeLink, editSelectionLink, openLink, shownLink } from '../../editor/links';
 import { getCanvasController } from './canvasController';
 import * as actions from '../../editor/actions';
+import { addStep, takesSteps } from '../../editor/flowStep';
 import { shortcut } from '../../utils/platform';
 
 export interface ContextMenuState {
@@ -339,6 +340,14 @@ function buildItems(
 
     if (single && (single.type === 'arrow' || single.type === 'line')) {
       sep('s-routing');
+      if (takesSteps(single)) {
+        items.push({
+          kind: 'item',
+          id: 'add-step',
+          label: 'Add a step here',
+          run: () => void addStep(single.id),
+        });
+      }
       items.push({
         kind: 'item',
         id: 'reverse',

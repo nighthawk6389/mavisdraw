@@ -42,10 +42,13 @@ the project's.
 Draw a shape and type: what you type is its label. Its details open once you click it.
 
 Hover a shape and arrows appear beside it: click one for the next step, already connected, or drag it to
-another shape. Lines find their own way around what's between their ends, and stay attached when shapes
-move. Sticky notes (`N`), frames (`F`), text (`T`), a pen (`P`) and tables sit on the same canvas. The
-toolbar's **View** menu has the looks: **Hand-drawn style**, **Board look** (softer colours and a grey
-canvas), and **Dark mode**. Colours and canvas are each person's own choice; the map is the same.
+another shape. From a box that opens, the next one has a level of its own too. To put a step into a flow,
+drop it on the connector (or draw it there): the connector goes through it, and what comes after moves along
+if there's no room. Hold `Mod` to put it down without that. Lines find their own way around what's between
+their ends, and stay attached when shapes move. Sticky notes (`N`), frames (`F`), text (`T`), a pen (`P`) and
+tables sit on the same canvas. The toolbar's **View** menu has the looks: **Hand-drawn style**, **Board look**
+(softer colours and a grey canvas), and **Dark mode**. Colours and canvas are each person's own choice; the
+map is the same.
 
 ## Map ⇄ code
 

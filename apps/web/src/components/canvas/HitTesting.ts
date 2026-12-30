@@ -219,6 +219,8 @@ export interface ElbowSegmentHit {
 /** A cached route: kept while the connector, the shapes it joins and those near it stay. */
 interface ElbowRoute {
   map: Map<string, MavisElement> | undefined;
+  /** What it was let run through (see `passThrough`) */
+  passing: string | null;
   start: MavisElement | undefined;
   end: MavisElement | undefined;
   /** How wide its label was. */
@@ -251,6 +253,15 @@ function obstaclesOn(map: Map<string, MavisElement>, diagramId: string): MavisEl
 const boxOf = (shape: MavisElement): ElbowBox => (shape.angle ? getVisualBounds(shape) : shape);
 
 /**
+ * A shape elbow connectors don't go around for now: it's being put down on
+ * one, to become a step of it (null: they go around everything).
+ */
+let passing: string | null = null;
+export function passThrough(id: string | null): void {
+  passing = id;
+}
+
+/**
  * An elbow connector's route (element-local points): its own points when
  * someone has shaped it by hand; otherwise around the shapes it joins and
  * any others on its diagram in the way (`routeElbow`). Cached per connector
@@ -281,7 +292,9 @@ export function computeElbowPoints(
   const same = (c: ElbowRoute) =>
     c.start === startShape && c.end === endShape && c.label === label;
   // Same map: nothing on the diagram has changed since
-  if (cached && cached.map === elementsMap && same(cached)) return cached.points;
+  if (cached && cached.map === elementsMap && cached.passing === passing && same(cached)) {
+    return cached.points;
+  }
 
   // Other shapes near the straight line between the ends (the router
   // looks closer); a new map with the same ones nearby keeps the route
@@ -293,7 +306,7 @@ export function computeElbowPoints(
     const y0 = Math.min(start[1], end[1]) - reach;
     const y1 = Math.max(start[1], end[1]) + reach;
     for (const el of obstaclesOn(elementsMap, element.diagramId)) {
-      if (el === startShape || el === endShape) continue;
+      if (el === startShape || el === endShape || el.id === passing) continue;
       const b = boxOf(el);
       if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0) continue;
       near.push(el);
@@ -306,6 +319,7 @@ export function computeElbowPoints(
     cached.near.every((el, i) => el === near[i])
   ) {
     cached.map = elementsMap;
+    cached.passing = passing;
     return cached.points;
   }
 
@@ -323,6 +337,7 @@ export function computeElbowPoints(
   ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
   elbowRoutes.set(element, {
     map: elementsMap,
+    passing,
     start: startShape,
     end: endShape,
     label,
@@ -356,6 +371,25 @@ export function connectorPath(el: LinearElement, elementsMap?: Map<string, Mavis
   }
   const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
   return `M${route.map(([x, y]) => at(x, y)).join('L')}`;
+}
+
+/** The way a connector goes as drawn, as points in canvas coordinates (a curve in short stretches). */
+export function drawnRoute(el: LinearElement, elementsMap?: Map<string, MavisElement>): Point[] {
+  const at = (x: number, y: number): Point => ({ x: el.x + x, y: el.y + y });
+  if (el.routingMode === 'curved' && el.points.length > 1) {
+    let from: Point = { x: el.points[0][0], y: el.points[0][1] };
+    const route = [at(from.x, from.y)];
+    for (const { cp1, cp2, end } of curveOf(el, elementsMap)) {
+      for (let i = 1; i <= 12; i++) {
+        const p = cubicPoint(from, cp1, cp2, end, i / 12);
+        route.push(at(p.x, p.y));
+      }
+      from = end;
+    }
+    return route;
+  }
+  const route = el.routingMode === 'elbow' ? computeElbowPoints(el, elementsMap) : el.points;
+  return route.map(([x, y]) => at(x, y));
 }
 
 /**

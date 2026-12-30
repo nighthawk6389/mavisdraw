@@ -210,6 +210,8 @@ export interface RenderState {
   frameTarget?: MavisElement | null;
   /** The cells of tables that what's being dragged would go into. */
   cellTargets?: { table: TableElement; cell: CellRef }[];
+  /** The connector what's being dragged or drawn would become a step of. */
+  stepTarget?: LinearElement | null;
   /** The cells picked in the selected table, and the one typing goes into. */
   pickedCells?: { table: TableElement; range: Bounds; active: Bounds } | null;
   /** The eraser's recent path, canvas coordinates. */
@@ -879,6 +881,7 @@ export class CanvasRenderer {
 
     // The frame a drag would drop into
     if (state.frameTarget) this.renderFrameTarget(ctx, state.frameTarget, vp.zoom);
+    if (state.stepTarget) this.strokeBand(ctx, state.stepTarget, CanvasRenderer.ACCENT);
     for (const { table, cell } of state.cellTargets ?? []) {
       const at = cellBox(table, cell);
       if (at) this.renderBand(ctx, table, at, vp.zoom);
