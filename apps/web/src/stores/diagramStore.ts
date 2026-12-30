@@ -244,7 +244,8 @@ export const useDiagramStore = create<DiagramState>((set, get) => {
         next.set(id, {
           ...existing,
           ...updates,
-          updatedAt: Date.now(),
+          // (Never the same again, or a change right after another looks saved with it)
+          updatedAt: Math.max(Date.now(), (existing.updatedAt || 0) + 1),
         });
         return { diagrams: next };
       });

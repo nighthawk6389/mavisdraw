@@ -60,6 +60,21 @@ describe('naming a level', () => {
     expect(unsaved.map((d) => d.diagram.title)).toContain('Control plane');
   });
 
+  it('counts as unsaved however soon after the last change it is', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const { levelId } = draw();
+      const before = diagrams().diagrams.get(levelId)!.updatedAt;
+      diagrams().updateDiagram(levelId, { title: 'Orders' });
+      const once = diagrams().diagrams.get(levelId)!.updatedAt;
+      diagrams().updateDiagram(levelId, { title: 'Payments' });
+      expect(once).toBeGreaterThan(before);
+      expect(diagrams().diagrams.get(levelId)!.updatedAt).toBeGreaterThan(once);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('naming the level names its card, and undo takes both back', async () => {
     const { card, levelId } = draw();
     await renameLevel(levelId, '  Payments ');
