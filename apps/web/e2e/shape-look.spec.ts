@@ -168,12 +168,13 @@ test.describe('A label beside its shape', () => {
     // Typed where it is, and the shape stays the size it was
     await page.mouse.dblclick(465, 265);
     await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.type('Customer uploads');
+    // (With a word wider than the shape in any machine's letters)
+    await page.keyboard.type('Customer documentation');
     const field = page.locator('[contenteditable="true"], textarea').first();
     const at = (await field.boundingBox())!;
     expect(at.y).toBeGreaterThan(305);
     await page.keyboard.press('Escape');
-    await expect.poll(async () => (await found()).label.text).toBe('Customer uploads');
+    await expect.poll(async () => (await found()).label.text).toBe('Customer documentation');
     const after = await found();
     expect(after.box).toMatchObject({ width: box.width, height: box.height });
     expect(after.label.width).toBeGreaterThan(box.width);
