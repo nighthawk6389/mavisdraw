@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   InteractionManager,
   type InteractionCallbacks,
@@ -1125,5 +1125,121 @@ describe('pressing the end of a selected connector', () => {
     const h = harness([...boxes, joined()], { selected: ['c'] });
     h.drag([239, 130], [300, 400]);
     expect(h.callbacks.unbindArrow).toHaveBeenCalledWith('c', 'end');
+  });
+});
+
+describe('a finger', () => {
+  const touch = { button: 0, shiftKey: false, pointerType: 'touch' };
+  const two = () => [rect('a', 100, 100, 100, 60), rect('b', 300, 100, 100, 60)];
+  const view = (h: ReturnType<typeof harness>) => h.callbacks.getViewport().getViewport();
+  const tap = (h: ReturnType<typeof harness>, x: number, y: number) => {
+    h.mgr.onPointerDown(x, y, touch);
+    h.mgr.onPointerUp(x, y);
+  };
+  const swipe = (h: ReturnType<typeof harness>, x: number, y: number, dx: number, dy: number) => {
+    h.mgr.onPointerDown(x, y, touch);
+    for (let i = 1; i <= 5; i++) h.mgr.onPointerMove(x + (dx * i) / 5, y + (dy * i) / 5);
+    h.mgr.onPointerUp(x + dx, y + dy);
+  };
+  /** Put down and not moved for long enough to take hold. */
+  const hold = (h: ReturnType<typeof harness>, x: number, y: number) => {
+    h.mgr.onPointerDown(x, y, touch);
+    vi.advanceTimersByTime(500);
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('moves the view, over a shape or not, and what’s selected stays so', () => {
+    const h = harness(two(), { selected: ['b'] });
+    swipe(h, 150, 130, -80, 40);
+    swipe(h, 250, 400, -80, 40);
+    expect(h.el('a')).toMatchObject({ x: 100, y: 100 });
+    expect(h.selected()).toEqual(['b']);
+    // (All but the first few pixels, which might have been a tap)
+    expect(view(h).scrollX).toBeLessThan(-100);
+    expect(view(h).scrollY).toBeGreaterThan(50);
+    expect(h.callbacks.pushHistory).not.toHaveBeenCalled();
+  });
+
+  it('selects with a tap, and then moves what it selected', () => {
+    const h = harness(two());
+    tap(h, 150, 130);
+    expect(h.selected()).toEqual(['a']);
+    swipe(h, 150, 130, 40, 100);
+    expect(h.el('a')).toMatchObject({ x: 140, y: 200 });
+    expect(view(h)).toMatchObject({ scrollX: 0, scrollY: 0 });
+    tap(h, 600, 600);
+    expect(h.selected()).toEqual([]);
+  });
+
+  it('takes hold of a shape by staying on it, and moves it from there', () => {
+    const h = harness(two());
+    hold(h, 150, 130);
+    expect(h.selected()).toEqual(['a']);
+    h.mgr.onPointerMove(170, 230);
+    h.mgr.onPointerUp(170, 230);
+    expect(h.el('a')).toMatchObject({ x: 120, y: 200 });
+    expect(h.mgr.consumeContextMenuRequest()).toBe(false);
+  });
+
+  it('asks for the menu when it’s held and let go, on a selected shape too', () => {
+    const h = harness(two());
+    for (let i = 0; i < 2; i++) {
+      hold(h, 150, 130);
+      h.mgr.onPointerUp(151, 131);
+      expect(h.mgr.consumeContextMenuRequest()).toBe(true);
+      expect(h.selected()).toEqual(['a']);
+    }
+    expect(h.callbacks.startTextEditing).not.toHaveBeenCalled();
+  });
+
+  it('selects an area, held where there’s nothing', () => {
+    const h = harness(two());
+    hold(h, 80, 80);
+    h.mgr.onPointerMove(420, 200);
+    h.mgr.onPointerUp(420, 200);
+    expect(h.selected()).toEqual(['a', 'b']);
+    expect(view(h).scrollX).toBe(0);
+  });
+
+  it('writes in a shape with two taps, which land further apart than two clicks', () => {
+    const h = harness(two());
+    tap(h, 140, 120);
+    tap(h, 158, 134);
+    expect(h.callbacks.startTextEditing).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(500);
+    expect(h.mgr.consumeContextMenuRequest()).toBe(false);
+  });
+
+  it('picks up a thin line it’s only near', () => {
+    const line = {
+      ...rect('l', 100, 300, 200, 0),
+      type: 'arrow',
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      routingMode: 'straight',
+    } as unknown as MavisElement;
+    const h = harness([line]);
+    tap(h, 200, 312);
+    expect(h.selected()).toEqual(['l']);
+    h.callbacks.clearSelection();
+    h.mgr.onPointerDown(200, 312, { ...touch, pointerType: 'mouse' });
+    expect(h.selected()).toEqual([]);
+  });
+
+  it('changes nothing when a second one comes down: that’s a pinch', () => {
+    const h = harness(two());
+    h.mgr.onPointerDown(150, 130, touch);
+    h.mgr.cancelGesture();
+    vi.advanceTimersByTime(500);
+    expect(h.selected()).toEqual([]);
+    // One lifted: the other goes on moving the view
+    h.mgr.panOn(150, 130);
+    h.mgr.onPointerMove(180, 130);
+    h.mgr.onPointerUp(180, 130);
+    expect(view(h).scrollX).toBe(30);
+    expect(h.el('a').x).toBe(100);
   });
 });

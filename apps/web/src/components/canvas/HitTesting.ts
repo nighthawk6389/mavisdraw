@@ -44,6 +44,8 @@ import {
 const HANDLE_SIZE = 8;
 /** How close to a line or an outline still counts as on it, in screen pixels. */
 const HIT_TOLERANCE_PX = 5;
+/** …for a finger, which covers what it points at. */
+const COARSE_HIT_TOLERANCE_PX = 14;
 let HIT_TOLERANCE = HIT_TOLERANCE_PX;
 let hitZoom = 1;
 
@@ -52,9 +54,10 @@ let hitZoom = 1;
  * screen whatever the zoom (5 canvas units was 1px at 23%, 20px at 400%).
  * Set by the canvas before it hit-tests a pointer event.
  */
-export function setHitTestZoom(zoom: number): void {
+export function setHitTestZoom(zoom: number, coarse = false): void {
   hitZoom = zoom;
-  HIT_TOLERANCE = HIT_TOLERANCE_PX / Math.max(MIN_ZOOM, zoom);
+  const reach = coarse ? COARSE_HIT_TOLERANCE_PX : HIT_TOLERANCE_PX;
+  HIT_TOLERANCE = reach / Math.max(MIN_ZOOM, zoom);
 }
 
 export type ResizeHandle =
@@ -1705,6 +1708,8 @@ export function getAnchorDots(element: MavisElement, offset: number, near?: Poin
 export const QUICK_ADD_OFFSET_PX = 25;
 /** How close to one of them a press counts (screen px). */
 const QUICK_ADD_HIT_PX = 13;
+/** The same for a finger: up to the shape they're beside. */
+const QUICK_ADD_FINGER_PX = 22;
 /** Shapes that offer them: the ones a flow step can follow (as Ctrl/Cmd+Arrow adds from). */
 const QUICK_ADD_TYPES = new Set([
   'rectangle',
@@ -1810,19 +1815,24 @@ export function getQuickAddPoints(
   });
 }
 
-/** Which of a shape's add-next arrows (`spots`) is under the point, if it shows them. */
+/** Which of a shape's add-next arrows (`spots`) is under the point or finger, if any. */
 export function hitTestQuickAdd(
   canvasPoint: Point,
   element: MavisElement,
   zoom: number,
   spots: readonly AnchorSpot[] = getQuickAddPoints(element, zoom),
+  finger = false,
 ): AnchorPosition | null {
   if (!offersQuickAdd(element, zoom)) return null;
-  const reach = QUICK_ADD_HIT_PX / zoom;
+  let reach = (finger ? QUICK_ADD_FINGER_PX : QUICK_ADD_HIT_PX) / zoom;
+  let hit: AnchorPosition | null = null;
   for (const p of spots) {
-    if (Math.hypot(canvasPoint.x - p.x, canvasPoint.y - p.y) <= reach) return p.position;
+    const away = Math.hypot(canvasPoint.x - p.x, canvasPoint.y - p.y);
+    if (away > reach) continue;
+    reach = away;
+    hit = p.position;
   }
-  return null;
+  return hit;
 }
 
 /**

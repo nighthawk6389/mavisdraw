@@ -1332,6 +1332,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         select,
         selectMade: (id) => useSelectionStore.getState().selectMade(id),
         clickedSelected: () => useSelectionStore.getState().clickedMade(),
+        onHeld: () => navigator.vibrate?.(10),
         selectMultiple,
         addToSelection,
         clearSelection,
@@ -2006,7 +2007,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (activePointersRef.current.size === 0) stopEdgeScroll();
 
       if (pinchRef.current) {
-        if (activePointersRef.current.size < 2) pinchRef.current = null;
+        if (activePointersRef.current.size >= 2) return;
+        pinchRef.current = null;
+        const [left] = activePointersRef.current.values();
+        if (left) mgr.panOn(left.x, left.y);
         return;
       }
       if (!wasTracked) return;
@@ -2439,6 +2443,11 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           const mgr = interactionRef.current;
           if (mgr?.isGestureActive()) mgr.cancelGesture();
           handlePointerUp(e);
+        }}
+        onTouchEnd={(e) => {
+          // The pointer events did what the touch was for. The browser's click
+          // after it would press whatever came up under the finger: a menu's item
+          if (e.cancelable) e.preventDefault();
         }}
         onContextMenu={handleContextMenu}
       />

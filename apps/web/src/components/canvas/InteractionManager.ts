@@ -48,6 +48,7 @@ import {
   hitTestElements,
   hitTestSelectionBox,
   hitTestTransformHandle,
+  hitTestElement,
   hitTestElementsWithGroups,
   getGroupElementIds,
   hitTestEraser,
@@ -121,6 +122,8 @@ import {
 export type InteractionMode =
   | 'idle'
   | 'panning'
+  /** A finger is down, and may yet be a tap, a look around or a hold. */
+  | 'finger'
   | 'creating'
   /** The text tool, pressed over nothing: a click writes there, a drag draws the text's width. */
   | 'placing-text'
@@ -180,6 +183,8 @@ export interface InteractionCallbacks {
   selectMade?: (id: string) => void;
   /** A click on what was already all that's selected. */
   clickedSelected?: () => void;
+  /** A finger stayed where it was: it has hold of what's there. */
+  onHeld?: () => void;
   selectMultiple: (ids: string[]) => void;
   addToSelection: (id: string) => void;
   clearSelection: () => void;
@@ -438,6 +443,11 @@ export class InteractionManager {
     metaKey: false,
   };
   private pointerType = 'mouse';
+  /** A finger's press, until it's clear what it's for, and whether it's on what's selected. */
+  private waiting: { event: PointerDownInfo; onSelection: boolean } | null = null;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The finger stayed still long enough: let go there, it asks for the menu. */
+  private held = false;
 
   /** The press has moved past the drag threshold (drag / create gestures). */
   private dragActive = false;
@@ -556,6 +566,10 @@ export class InteractionManager {
   private static readonly DOUBLE_CLICK_SLOP_PX = 6;
   /** About the operating systems' default (Windows 500ms, macOS a little less). */
   private static readonly DOUBLE_CLICK_THRESHOLD = 500;
+  /** Two taps of a finger land further apart than two clicks. */
+  private static readonly DOUBLE_TAP_SLOP_PX = 30;
+  /** How long a finger stays still to take hold of what's under it. */
+  private static readonly HOLD_MS = 450;
   /** A click this close (screen px) to the last point ends a connector drawn point by point. */
   private static readonly POLYLINE_CLOSE_PX = 8;
 
@@ -644,13 +658,22 @@ export class InteractionManager {
 
   /** The shape under or near the pointer that a connector can start from (or end on), as it is now. */
   private connectTarget(): MavisElement | null {
-    const target = this.anchorTarget;
+    const target = this.anchorTarget ?? this.tappedTarget();
     if (!target || this.callbacks.isReadOnly?.()) return null;
     if (this.mode === 'dragging' || this.mode === 'resizing' || this.mode === 'rotating') {
       return null;
     }
     const current = this.callbacks.getElements().find((e) => e.id === target.id);
     return current && !current.isDeleted ? current : null;
+  }
+
+  /** A finger points at nothing: it's the shape it selected that offers them. */
+  private tappedTarget(): MavisElement | null {
+    if (this.pointerType !== 'touch' || this.callbacks.getActiveTool() !== 'select') return null;
+    const selected = this.callbacks.getSelectedIds();
+    if (selected.size !== 1) return null;
+    const only = this.callbacks.getElements().find((el) => selected.has(el.id));
+    return only && isBindable(only) ? only : null;
   }
 
   /** Whether the connection dots sit on the outline itself: a connector is being drawn to them. */
@@ -888,6 +911,7 @@ export class InteractionManager {
   }
 
   onPointerDown(screenX: number, screenY: number, event: PointerDownInfo): void {
+    this.stopHolding();
     this.setModifiers(event);
     const canvasPoint = this.pressAt(screenX, screenY, event.pointerType);
     const viewport = this.callbacks.getViewport();
@@ -921,6 +945,113 @@ export class InteractionManager {
       this.rightButtonTravel = 0;
       return;
     }
+
+    const looks = this.callbacks.isReadOnly?.() || this.callbacks.getActiveTool() === 'select';
+    if (event.pointerType === 'touch' && looks) {
+      // A finger looks around (Miro): only what's selected goes with it, so
+      // moving about a map doesn't move the map's shapes
+      this.waiting = { event, onSelection: this.onSelection(canvasPoint, zoom, handleRadius) };
+      this.mode = 'finger';
+      this.holdTimer = setTimeout(() => this.onHold(), InteractionManager.HOLD_MS);
+      return;
+    }
+    this.press(screenX, screenY, event, canvasPoint);
+  }
+
+  // ─── Fingers ───────────────────────────────────────────────
+
+  /** Is a press here on what's selected, or on a handle or arrow of it? */
+  private onSelection(point: Point, zoom: number, handleRadius: number): boolean {
+    if (this.callbacks.isReadOnly?.()) return false;
+    const selected = this.callbacks.getSelectedIds();
+    if (selected.size === 0) return false;
+    const elements = this.callbacks.getElements();
+    const frame = this.getSelectionFrame(elements, selected);
+    if (frame && hitTestTransformHandle(point, frame, zoom, true)) return true;
+    const offering = this.getQuickAddTarget();
+    if (offering && this.quickAddAt(point, offering)) return true;
+    const dotted = this.getAnchorTarget();
+    if (
+      dotted &&
+      hitTestAnchorPoint(point, dotted, this.anchorHitRadius(), this.anchorDotOffset())
+    ) {
+      return true;
+    }
+    const only = selected.size === 1 ? elements.find((el) => selected.has(el.id)) : undefined;
+    if (only?.type === 'arrow' || only?.type === 'line') {
+      if (hitTestEndpointHandle(point, only, handleRadius)) return true;
+      const map = new Map(elements.map((el) => [el.id, el] as const));
+      if (this.nearby(() => hitTestElement(point, only, map))) return true;
+    }
+    const hit = this.under(point, elements);
+    if (hit) return selected.has(hit.id);
+    return !!frame && this.frameContains(frame, point, zoom);
+  }
+
+  /** Which of a shape's add-next arrows this is on. */
+  private quickAddAt(point: Point, offering: MavisElement): AnchorPosition | null {
+    const { zoom } = this.callbacks.getViewport().getViewport();
+    const finger = this.pointerType === 'touch';
+    return hitTestQuickAdd(point, offering, zoom, this.getQuickAddSpots(), finger);
+  }
+
+  /** What a press is on, groups as one: for a finger right on nothing, what it's close to. */
+  private under(point: Point, elements: MavisElement[]): MavisElement | null {
+    const hit = hitTestElementsWithGroups(point, elements, this.enteredGroupIds);
+    if (hit || this.pointerType !== 'touch') return hit;
+    return this.nearby(() => hitTestElementsWithGroups(point, elements, this.enteredGroupIds));
+  }
+
+  /** Hit-tests as for a finger, which covers what it points at. */
+  private nearby<T>(test: () => T): T {
+    const { zoom } = this.callbacks.getViewport().getViewport();
+    setHitTestZoom(zoom, true);
+    const found = test();
+    setHitTestZoom(zoom);
+    return found;
+  }
+
+  /** The finger hasn't moved: it takes hold of what's there, or starts selecting an area. */
+  private onHold(): void {
+    this.holdTimer = null;
+    this.held = true;
+    this.resetClickTracking();
+    this.pressWaiting();
+    this.callbacks.onHeld?.();
+  }
+
+  /** What a finger that waited is on is pressed after all: it was a tap, or is held there. */
+  private pressWaiting(): void {
+    if (!this.waiting) return;
+    const { event } = this.waiting;
+    this.waiting = null;
+    this.mode = 'idle';
+    const { x, y } = this.startScreenPoint;
+    this.press(x, y, event, this.startCanvasPoint);
+  }
+
+  private stopHolding(): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.waiting = null;
+    this.held = false;
+  }
+
+  /** One of two fingers was lifted: the other goes on moving the view. */
+  panOn(screenX: number, screenY: number): void {
+    this.lastScreenPoint = { x: screenX, y: screenY };
+    this.mode = 'panning';
+  }
+
+  /** The press itself, with the tool that's on. */
+  private press(
+    screenX: number,
+    screenY: number,
+    event: PointerDownInfo,
+    canvasPoint: Point,
+  ): void {
+    const zoom = Math.max(MIN_ZOOM, this.callbacks.getViewport().getViewport().zoom);
+    const handleRadius = 18 / zoom;
 
     if (this.callbacks.isReadOnly?.()) {
       this.onReadOnlyPointerDown(screenX, screenY, canvasPoint, event.shiftKey);
@@ -1045,14 +1176,7 @@ export class InteractionManager {
       // An add-next arrow beyond a dot: a click adds the next shape that way,
       // a drag draws a connector out of that side (as from its dot)
       const offering = tool === 'select' ? this.getQuickAddTarget() : null;
-      const quickHit = offering
-        ? hitTestQuickAdd(
-            canvasPoint,
-            offering,
-            this.callbacks.getViewport().getViewport().zoom,
-            this.getQuickAddSpots(),
-          )
-        : null;
+      const quickHit = offering && this.quickAddAt(canvasPoint, offering);
       const quickAnchor =
         offering && quickHit
           ? getAnchorPoints(offering).find((a) => a.position === quickHit)
@@ -1130,7 +1254,7 @@ export class InteractionManager {
       const deep = IS_APPLE ? !!event.metaKey : !!event.ctrlKey;
       const hitElement = deep
         ? hitTestElements(canvasPoint, elements)
-        : hitTestElementsWithGroups(canvasPoint, elements, this.enteredGroupIds);
+        : this.under(canvasPoint, elements);
       if (hitElement && deep) {
         for (const g of hitElement.groupIds) this.enteredGroupIds.add(g);
       }
@@ -1261,6 +1385,20 @@ export class InteractionManager {
     const deltaScreenX = screenX - this.lastScreenPoint.x;
     const deltaScreenY = screenY - this.lastScreenPoint.y;
 
+    if (this.waiting) {
+      const now = { x: screenX, y: screenY };
+      if (!exceedsDragThreshold(this.startScreenPoint, now, this.pointerType)) return;
+      const { onSelection } = this.waiting;
+      if (onSelection) {
+        // (A tap and then a drag, however soon, is no double tap)
+        this.resetClickTracking();
+        this.pressWaiting();
+      } else {
+        this.mode = 'panning';
+      }
+      this.stopHolding();
+    }
+
     switch (this.mode) {
       case 'idle': {
         const elements = this.callbacks.getElements();
@@ -1274,14 +1412,7 @@ export class InteractionManager {
         // Phase 3: Detect nearby shapes for anchor point display
         // Over one of a shape's add-next arrows: it keeps showing them
         const offering = tool === 'select' ? this.getQuickAddTarget() : null;
-        this.hoveredQuickAdd = offering
-          ? hitTestQuickAdd(
-              canvasPoint,
-              offering,
-              this.callbacks.getViewport().getViewport().zoom,
-              this.getQuickAddSpots(),
-            )
-          : null;
+        this.hoveredQuickAdd = offering && this.quickAddAt(canvasPoint, offering);
         if (this.hoveredQuickAdd) {
           this.hoveredAnchor = null;
           this.hoverCursor = 'pointer';
@@ -1654,6 +1785,19 @@ export class InteractionManager {
       this.resetClickTracking();
     }
 
+    // A finger that neither moved nor stayed: a tap
+    this.pressWaiting();
+    if (this.held) {
+      // Held, and let go where it was: the menu of what's there
+      const now = { x: screenX, y: screenY };
+      this.contextMenuRequested = !exceedsDragThreshold(
+        this.startScreenPoint,
+        now,
+        this.pointerType,
+      );
+    }
+    this.stopHolding();
+
     // Drawing point by point: each click adds a point, the release nothing
     if (this.mode === 'polyline') {
       this.dragActive = false;
@@ -1949,7 +2093,7 @@ export class InteractionManager {
   private onReadOnlyPointerDown(screenX: number, screenY: number, canvasPoint: Point, shiftKey: boolean): void {
     const elements = this.callbacks.getElements();
     this.selectionAtPress = Array.from(this.callbacks.getSelectedIds());
-    const hit = hitTestElementsWithGroups(canvasPoint, elements, this.enteredGroupIds);
+    const hit = this.under(canvasPoint, elements);
     if (!hit) {
       this.marqueeBase = shiftKey ? new Set(this.callbacks.getSelectedIds()) : new Set();
       this.lastMarqueeKey = '';
@@ -2074,6 +2218,7 @@ export class InteractionManager {
   }
 
   cancelGesture(): void {
+    this.stopHolding();
     // Escape ends a connector drawn point by point, keeping what's drawn (Excalidraw)
     if (this.finishPolyline()) return;
     const mode = this.mode;
@@ -2170,7 +2315,7 @@ export class InteractionManager {
   /** Topmost element under a screen point (used by the context menu). */
   hitTestAt(screenX: number, screenY: number): MavisElement | null {
     const canvasPoint = this.callbacks.getViewport().screenToCanvas(screenX, screenY);
-    return hitTestElementsWithGroups(canvasPoint, this.callbacks.getElements(), this.enteredGroupIds);
+    return this.under(canvasPoint, this.callbacks.getElements());
   }
 
   /** Group-aware set of ids a click on `element` would select. */
@@ -2675,11 +2820,14 @@ export class InteractionManager {
   /** A press on an element (null: on nothing) soon after another there: a double-click. */
   private clickedAgain(id: string | null, x: number, y: number): boolean {
     const now = Date.now();
+    const slop =
+      this.pointerType === 'touch'
+        ? InteractionManager.DOUBLE_TAP_SLOP_PX
+        : InteractionManager.DOUBLE_CLICK_SLOP_PX;
     const again =
       now - this.lastClickTime < InteractionManager.DOUBLE_CLICK_THRESHOLD &&
       this.lastClickId === id &&
-      Math.hypot(x - this.lastClickPoint.x, y - this.lastClickPoint.y) <=
-        InteractionManager.DOUBLE_CLICK_SLOP_PX;
+      Math.hypot(x - this.lastClickPoint.x, y - this.lastClickPoint.y) <= slop;
     this.lastClickTime = now;
     this.lastClickId = id;
     this.lastClickPoint = { x, y };

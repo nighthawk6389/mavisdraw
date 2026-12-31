@@ -240,6 +240,16 @@ A title in a diagram's settings (`title: Orders`) goes above it, whichever kind 
 **Share → Embed** publishes a map read-only: an iframe readers can click into (docs, wikis, Notion),
 and a README image that stays current, with a dark-theme variant. See [embeds.md](embeds.md).
 
+## On a phone or tablet
+
+One finger moves about the map and two zoom it: shapes stay put until you pick one.
+
+- **Tap** a shape to pick it. Then drag it to move it, or tap an arrow beside it to add the next shape.
+- **Double-tap** to edit its text, or to open a nested diagram.
+- **Hold** a shape for its menu, or hold and drag to move it at once. Hold an empty spot and drag to
+  pick everything in an area.
+- The button beside a nested diagram's name goes up a level.
+
 ## Keyboard shortcuts
 
 `Mod` is ⌘ on macOS and Ctrl elsewhere.

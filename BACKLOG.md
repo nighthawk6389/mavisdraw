@@ -147,7 +147,7 @@ Left as it was: a server-origin write landing during a room's final store could 
 - ~~**Accessibility pass**~~ — done for the editor: dialogs trap focus, close on Escape and give focus back (`ui/useModalDialog.ts`); the toolbar is one Tab stop with arrow keys; the style, layer and diagram panels are labelled; the canvas is focusable, Tab/Shift+Tab move between shapes, and a live region announces the selection and the tool. Still missing: screen-reader access to a shape's connections (which shapes an arrow joins) and an automated axe check in CI.
 - **Images stored inline as base64** — now downscaled to 1600px on insert, but should move to object storage (S3/R2) with references in the element.
 - **God objects** — `InteractionManager.ts` / `CanvasRenderer.ts` / `elementsStore.ts` still need splitting (per-tool handlers, one bounds/text-measure module).
-- **Touch** — pinch-zoom/pan and single-finger draw work via Pointer Events (coarse pointers get a 6px drag threshold and 12px handle targets), but there's no e2e coverage on a touch device profile.
+- ~~**Touch**~~ — done: a finger pans over shapes, a tap picks, a drag moves what's picked, holding opens the menu or picks up, and it's covered on emulated phones and tablets (`apps/web/e2e/phone.spec.ts`). Still missing: a flick that keeps the map gliding, and a run on real iOS Safari.
 
 ### Editing interactions — remaining gaps (after the Excalidraw/tldraw/Miro parity pass)
 

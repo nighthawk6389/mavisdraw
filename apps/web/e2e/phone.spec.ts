@@ -20,8 +20,8 @@ const elements = (page: Page) =>
     })),
   );
 
-/** One finger, from one point of the screen to another. */
-async function dragFinger(page: Page, from: [number, number], to: [number, number]) {
+/** One finger, from one point of the screen to another (after `hold` ms at the first). */
+async function dragFinger(page: Page, from: [number, number], to: [number, number], hold = 0) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [number, number]) =>
     cdp.send('Input.dispatchTouchEvent', {
@@ -29,6 +29,7 @@ async function dragFinger(page: Page, from: [number, number], to: [number, numbe
       touchPoints: at ? [{ x: at[0], y: at[1] }] : [],
     });
   await send('touchStart', from);
+  if (hold) await page.waitForTimeout(hold);
   for (let i = 1; i <= 8; i++) {
     await send('touchMove', [
       from[0] + ((to[0] - from[0]) * i) / 8,
@@ -213,6 +214,113 @@ test.describe('On a phone', () => {
     await tree.getByText('Root Diagram').tap();
     await expect(tree).toHaveCount(0);
     await expect.poll(async () => (await elements(page)).map((e) => e.type)).toContain('portal');
+  });
+
+  test('a finger moves about the map, not the shapes on it, until one is picked', async ({
+    page,
+  }) => {
+    await mockAuthAndOpenEditor(page);
+    await pasteMap(page);
+    const api = page.getByTestId('selection-toolbar');
+    await page.touchscreen.tap(195, 460);
+    await expect(api).toHaveCount(0);
+    const at = await middleOf(page, 'portal');
+    const before = await elements(page);
+
+    // Across a shape: the view goes with the finger
+    await dragFinger(page, at, [at[0] - 40, at[1] + 90]);
+    const now = await middleOf(page, 'portal');
+    expect(now[0]).toBeCloseTo(at[0] - 40, 0);
+    expect(now[1]).toBeCloseTo(at[1] + 90, 0);
+    expect(await elements(page)).toEqual(before);
+    await expect(api).toHaveCount(0);
+
+    // Tapped, it's picked, and stays where it was on the screen; then a drag moves it
+    await page.touchscreen.tap(...now);
+    await expect(api).toBeVisible();
+    expect(await middleOf(page, 'portal')).toEqual(now);
+    await dragFinger(page, now, [now[0], now[1] - 70]);
+    const moved = await middleOf(page, 'portal');
+    expect(moved[1]).toBeLessThan(now[1] - 50);
+    expect(await elements(page)).not.toEqual(before);
+  });
+
+  test('holding a shape opens its menu, and only that', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await pasteMap(page);
+    await page.touchscreen.tap(195, 460);
+    const before = await elements(page);
+    const at = await middleOf(page, 'portal');
+    await dragFinger(page, at, at, 600);
+    const menu = page.getByTestId('context-menu');
+    await expect(menu).toBeVisible();
+    // Nothing in it was pressed by the finger that opened it
+    await page.waitForTimeout(400);
+    await expect(menu).toBeVisible();
+    expect(await elements(page)).toEqual(before);
+    // Rows for a finger, without the keys a phone hasn't got
+    const row = menu.getByRole('menuitem', { name: 'Duplicate' });
+    expect((await box(row)).height).toBeGreaterThanOrEqual(44);
+    await expect(menu.getByText('Ctrl+D')).toBeHidden();
+    await row.tap();
+    await expect.poll(async () => (await elements(page)).length).toBeGreaterThan(before.length);
+
+    // Held and then dragged, it moves at once
+    await page.touchscreen.tap(195, 500);
+    const from = await middleOf(page, 'rectangle');
+    await dragFinger(page, from, [from[0], from[1] + 60], 600);
+    await expect(menu).toHaveCount(0);
+    expect((await middleOf(page, 'rectangle'))[1]).toBeGreaterThan(from[1] + 40);
+  });
+
+  test('a picked shape offers the next one, for a finger to tap', async ({ page }) => {
+    await mockAuthAndOpenEditor(page);
+    await pasteMap(page);
+    await page.touchscreen.tap(195, 460);
+    await page.touchscreen.tap(...(await middleOf(page, 'portal')));
+    const spot = await page.evaluate(() => {
+      const api = (
+        window as unknown as {
+          __MAVISDRAW__: {
+            getQuickAddSpots: () => { position: string; x: number; y: number }[];
+            getViewport: () => { zoom: number; scrollX: number; scrollY: number };
+          };
+        }
+      ).__MAVISDRAW__;
+      const { x, y } = api.getQuickAddSpots().find((s) => s.position === 'bottom')!;
+      const { zoom, scrollX, scrollY } = api.getViewport();
+      const canvas = document.querySelector('canvas')!.getBoundingClientRect();
+      return [canvas.x + x * zoom + scrollX, canvas.y + y * zoom + scrollY] as [number, number];
+    });
+    const count = async (type: string) =>
+      (await elements(page)).filter((e) => e.type === type).length;
+    const [cards, arrows] = [await count('portal'), await count('arrow')];
+    // (Not quite on it, as fingers are)
+    await page.touchscreen.tap(spot[0] + 9, spot[1] + 12);
+    await expect.poll(() => count('arrow')).toBe(arrows + 1);
+    expect(await count('portal')).toBe(cards + 1);
+  });
+
+  test('what is being styled stays in sight, and so it does when the phone is turned', async ({
+    page,
+  }) => {
+    await mockAuthAndOpenEditor(page);
+    await pasteMap(page);
+    await page.touchscreen.tap(195, 460);
+    // Low on the screen, where the sheet comes up
+    const at = await middleOf(page, 'portal');
+    await dragFinger(page, at, [195, 470]);
+    await page.touchscreen.tap(...(await middleOf(page, 'portal')));
+    await page.getByTestId('selection-toolbar').getByRole('button', { name: 'All styles' }).tap();
+    const sheet = await box(page.getByTestId('inspector'));
+    await expect.poll(async () => (await middleOf(page, 'portal'))[1]).toBeLessThan(sheet.y);
+
+    await page.setViewportSize({ width: 750, height: 340 });
+    const turned = await middleOf(page, 'portal');
+    expect(turned[0]).toBeGreaterThan(0);
+    expect(turned[0]).toBeLessThan(750);
+    expect(turned[1]).toBeGreaterThan(48);
+    expect(turned[1]).toBeLessThan(340);
   });
 
   test('a tap leaves no tooltip behind', async ({ page }) => {
