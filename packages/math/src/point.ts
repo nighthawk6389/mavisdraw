@@ -155,6 +155,24 @@ export function simplifyTuplePoints(
   return simplified.map((p) => [p.x, p.y] as [number, number]);
 }
 
+/** What a stroke is put down with: a canvas is one. */
+interface Pen {
+  moveTo(x: number, y: number): void;
+  quadraticCurveTo(cx: number, cy: number, x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+}
+
+/** A stroke drawn by hand, smooth: towards each of its points, from halfway to halfway. */
+export function traceStroke(points: readonly [number, number][], pen: Pen): void {
+  if (points.length === 0) return;
+  pen.moveTo(...points[0]);
+  for (let i = 1; i < points.length - 1; i++) {
+    const [[x, y], [nextX, nextY]] = [points[i], points[i + 1]];
+    pen.quadraticCurveTo(x, y, (x + nextX) / 2, (y + nextY) / 2);
+  }
+  if (points.length > 1) pen.lineTo(...points[points.length - 1]);
+}
+
 /** A polyline's length. */
 function polylineLength(points: readonly [number, number][]): number {
   let total = 0;

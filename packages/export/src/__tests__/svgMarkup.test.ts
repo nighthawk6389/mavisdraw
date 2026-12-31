@@ -118,6 +118,20 @@ describe('renderSvgMarkup', () => {
     expect(svg).not.toContain('L 40 -40');
   });
 
+  it('a pen drawing is as smooth as on the canvas, and drawn by hand in the hand-drawn style', () => {
+    const points = [
+      [0, 0],
+      [20, 40],
+      [40, 0],
+      [60, 40],
+    ];
+    const drawing = el({ id: 'f', type: 'freedraw', x: 0, y: 0, width: 60, height: 40, points });
+    expect(renderSvgMarkup([drawing])).toContain('d="M0 0Q20 40 30 20Q40 0 50 20L60 40"');
+    const sketched = renderSvgMarkup([drawing], { renderMode: 'sketchy' });
+    expect(sketched).not.toContain('Q20 40');
+    expect(sketched).toMatch(/<path d="M[^"]*C/);
+  });
+
   it('centres connector labels on the route, on a backdrop the line does not cross', () => {
     const onArrow = { ...arrow, boundElements: [{ id: 'al', type: 'text' }] } as MavisElement;
     const arrowLabel = el({

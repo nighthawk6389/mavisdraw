@@ -56,6 +56,7 @@ import {
   type CurveSegment,
   arrowheadParts,
   routeEnds,
+  traceStroke,
 } from '@mavisdraw/math';
 import {
   CANVAS_BACKGROUND,
@@ -294,6 +295,19 @@ function strokeAttrs(el: MavisElement, ctx: Ctx): string {
   return `stroke="${strokeOf(el, ctx)}" stroke-width="${num(el.strokeWidth)}"${dash(el)}`;
 }
 
+/** A drawing's stroke as path data. */
+function strokePath(points: [number, number][]): string {
+  const parts: string[] = [];
+  const put = (command: string, ...to: number[]) =>
+    parts.push(command + to.map((v) => Math.round(v * 100) / 100).join(' '));
+  traceStroke(points, {
+    moveTo: (x, y) => put('M', x, y),
+    quadraticCurveTo: (cx, cy, x, y) => put('Q', cx, cy, x, y),
+    lineTo: (x, y) => put('L', x, y),
+  });
+  return parts.join('');
+}
+
 /** rough.js drawing → SVG paths (no DOM needed). */
 function roughPaths(
   ctx: Ctx,
@@ -453,7 +467,15 @@ function shape(el: MavisElement, ctx: Ctx): string {
         ([x, y]) => [num(x), num(y)] as [number, number],
       );
       if (pts.length < 2) return '';
-      const d = `M ${pts.map((p) => p.join(' ')).join(' L ')}`;
+      if (ctx.sketchy) {
+        const drawn = { ...el, fillStyle: 'none' } as MavisElement;
+        return roughPaths(
+          ctx,
+          (g, o) => (pts.length > 2 ? g.curve(pts, o) : g.linearPath(pts, o)),
+          drawn,
+        );
+      }
+      const d = strokePath(pts);
       return `<path d="${d}" fill="none" ${strokeAttrs(el, ctx)} stroke-linecap="round" stroke-linejoin="round" />`;
     }
     case 'text':

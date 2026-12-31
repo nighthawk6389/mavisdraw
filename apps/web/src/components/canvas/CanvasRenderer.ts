@@ -96,6 +96,7 @@ import {
   curveSegments,
   type CurveSegment,
   routeEnds,
+  traceStroke,
 } from '@mavisdraw/math';
 import {
   connectorLabelRoom,
@@ -1804,25 +1805,7 @@ export class CanvasRenderer {
       this.applyCleanStroke(ctx, strokeColor, strokeWidth, strokeStyle);
 
       ctx.beginPath();
-      ctx.moveTo(points[0][0], points[0][1]);
-
-      if (points.length > 2) {
-        // Smooth curve through freedraw points using quadratic bezier
-        for (let i = 1; i < points.length - 1; i++) {
-          const midX = (points[i][0] + points[i + 1][0]) / 2;
-          const midY = (points[i][1] + points[i + 1][1]) / 2;
-          ctx.quadraticCurveTo(points[i][0], points[i][1], midX, midY);
-        }
-        // Final segment to last point
-        const last = points[points.length - 1];
-        ctx.lineTo(last[0], last[1]);
-      } else {
-        // Straight line segments
-        for (let i = 1; i < points.length; i++) {
-          ctx.lineTo(points[i][0], points[i][1]);
-        }
-      }
-
+      traceStroke(points, ctx);
       ctx.stroke();
     }
   }
