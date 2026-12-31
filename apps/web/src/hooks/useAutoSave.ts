@@ -13,7 +13,7 @@ import {
 import { toast } from '../stores/toastStore';
 import { acknowledge } from '../services/offlineJournal';
 import { isLiveSynced, useCollaborationStore } from '../stores/collaborationStore';
-import { useElementsStore, applyRemoteChanges } from '../stores/elementsStore';
+import { useElementsStore, applyRemoteChanges, onceSettled } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useAuthStore } from '../stores/authStore';
 import { ApiError, apiUpdateDiagram, apiSaveDiagram } from '../services/api';
@@ -331,7 +331,11 @@ export function useAutoSave(activeDiagramId: string | null) {
     if (!isAuthenticated) return;
     const schedule = () => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => void saveDirty(), DEBOUNCE_MS);
+      // (Not in the middle of a drag, which can still be called off: after it)
+      timerRef.current = setTimeout(
+        () => onceSettled(() => void (mountedRef.current && saveDirty())),
+        DEBOUNCE_MS,
+      );
     };
     schedule();
     // An edit made while "Saved" is still up isn't: stop saying so at once

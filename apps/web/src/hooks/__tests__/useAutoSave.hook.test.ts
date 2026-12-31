@@ -155,6 +155,22 @@ describe('useAutoSave', () => {
     expect(updateDiagram).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a drag that’s held alone, and saves what it came to', async () => {
+    setElements([box('a', 1)]);
+    recordSaved(ROOT, [box('a', 1)], 1);
+    mount();
+    const { beginHistoryBatch, endHistoryBatch } = useElementsStore.getState();
+    beginHistoryBatch();
+    setElements([box('a', 2, { x: 40 })]);
+    await wait(5000);
+    expect(updateDiagram).not.toHaveBeenCalled();
+    setElements([box('a', 3, { x: 60 })]);
+    act(endHistoryBatch);
+    await wait(1500);
+    expect(updateDiagram).toHaveBeenCalledTimes(1);
+    expect(bodyOf(0).elements![0].x).toBe(60);
+  });
+
   it('stops saying "Saved" as soon as something else is edited', async () => {
     await mount();
     await setElements([box('a', 1)]);

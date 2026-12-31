@@ -1838,6 +1838,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (!mgr) return;
       const pos = getCanvasOffset(e);
       e.currentTarget.setPointerCapture?.(e.pointerId);
+      // (Its last release never got here: that gesture is over all the same)
+      if (activePointersRef.current.has(e.pointerId)) useElementsStore.getState().endHistoryBatch();
       activePointersRef.current.set(e.pointerId, pos);
 
       // Second finger: turn the gesture into a pinch (zoom + pan)
