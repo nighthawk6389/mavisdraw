@@ -195,7 +195,15 @@ test.describe('On a phone', () => {
     await expect(inspector).toBeHidden();
 
     await open.tap();
-    await expect(page.getByTestId('breadcrumb')).toContainText('Billing');
+    // Its name, all of it, and the way back up
+    const path = page.getByTestId('breadcrumb');
+    await expect(path).toHaveText('Billing');
+    await path.getByRole('button', { name: 'Up to Root Diagram' }).tap();
+    await expect(path).toHaveText('Root Diagram');
+    await page.touchscreen.tap(195, 460);
+    await page.touchscreen.tap(...(await middleOf(page, 'portal')));
+    await open.tap();
+    await expect(path).toHaveText('Billing');
 
     // The list of diagrams covers the screen, until one is picked
     await page.getByTestId('more-tools').tap();

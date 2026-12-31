@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, CornerLeftUp, MoreHorizontal } from 'lucide-react';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { usePermissionStore } from '../../stores/permissionStore';
+import { useNarrow } from '../../hooks/useNarrow';
 import { renameLevel } from '../../editor/levels';
+import IconButton from '../ui/IconButton';
 import NameField from '../ui/NameField';
 import PointMenu from '../ui/PointMenu';
 
@@ -53,6 +55,24 @@ export default function Breadcrumb() {
   const [between, setBetween] = useState<{ x: number; y: number } | null>(null);
   const titleAt = (index: number) => diagrams.get(path[index])?.title ?? 'Untitled';
   const last = path.length - 1;
+  const narrow = useNarrow();
+  // A phone has room for one name that can be read: this one's, and a way up
+  if (narrow && last > 0) {
+    return (
+      <nav
+        className="flex h-8 min-w-0 select-none items-center gap-1 text-sm"
+        data-testid="breadcrumb"
+        aria-label="Where you are"
+      >
+        <IconButton
+          icon={CornerLeftUp}
+          label={`Up to ${titleAt(last - 1)}`}
+          onClick={() => navigateToPathIndex(last - 1)}
+        />
+        <CurrentName id={path[last]} title={titleAt(last)} />
+      </nav>
+    );
+  }
   // The top one, … , the one above, and this one
   const hidden = path.length > SHOWN ? path.slice(1, last - 1) : [];
 
