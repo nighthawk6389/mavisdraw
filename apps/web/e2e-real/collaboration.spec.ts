@@ -7,6 +7,7 @@ import {
   dragOnCanvas,
   getActiveElements,
   screenCenterOf,
+  twoPeople,
   type TestUser,
 } from './helpers';
 
@@ -72,6 +73,33 @@ test.describe('Real-time collaboration', () => {
       .poll(async () => (await getActiveElements(pageA)).map((e) => e.type).sort())
       .toEqual(['ellipse', 'rectangle']);
 
+    await ctxA.close();
+    await ctxB.close();
+  });
+
+  test('undoing a shape a teammate has written in leaves none of it, and redo brings it all back', async ({
+    browser,
+  }) => {
+    const { ctxA, ctxB, a, b } = await twoPeople(browser, 'editor');
+    await a.keyboard.press('r');
+    await dragOnCanvas(a, { x: 200, y: 200 }, { x: 380, y: 300 });
+    await a.keyboard.press('Escape');
+    await expect.poll(async () => (await getActiveElements(b)).length).toBe(1);
+    const [box] = await getActiveElements(b);
+    const centre = await screenCenterOf(b, box);
+    await b.mouse.dblclick(centre.x, centre.y);
+    await b.keyboard.type('Payments');
+    await b.keyboard.press('Escape');
+    const texts = async (page: Page) =>
+      (await getActiveElements(page)).map((el) => (el.type === 'text' ? el.text : el.type)).sort();
+    await expect.poll(() => texts(a)).toEqual(['Payments', 'rectangle']);
+
+    await a.keyboard.press('Control+z');
+    for (const page of [a, b]) await expect.poll(() => texts(page)).toEqual([]);
+    await a.keyboard.press('Control+Shift+z');
+    for (const page of [a, b]) {
+      await expect.poll(() => texts(page)).toEqual(['Payments', 'rectangle']);
+    }
     await ctxA.close();
     await ctxB.close();
   });

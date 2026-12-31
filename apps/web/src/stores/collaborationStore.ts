@@ -15,6 +15,7 @@ import { acknowledge } from '../services/offlineJournal';
 import { useNotificationStore } from './notificationStore';
 import type { CellSelection } from './cellStore';
 import { putBackInCells } from './cellShapes';
+import { withoutOrphans } from './orphans';
 import { fitTable } from '../utils/tableFit';
 
 /** True while remote changes are being written into the store (no echo back). */
@@ -27,6 +28,16 @@ export function isLiveSynced(diagramId: string): boolean {
     s.connectionStatus === 'connected' &&
     s.syncedDiagramId === diagramId &&
     s.provider?.isAuthenticated === true
+  );
+}
+
+/** Words and arrows a teammate's change left without their shape (not a step to undo). */
+function putRight(changed: ReadonlySet<string>): void {
+  applyRemoteChanges(() =>
+    useElementsStore.setState((state) => {
+      const next = new Map(state.elements);
+      return withoutOrphans(next, changed).length > 0 ? { elements: next } : state;
+    }),
   );
 }
 
@@ -59,7 +70,7 @@ import {
   forceRefreshAccessToken,
   getFreshAccessToken,
 } from '../services/api';
-import { usePermissionStore, type ProjectRole } from './permissionStore';
+import { canEdit, usePermissionStore, type ProjectRole } from './permissionStore';
 import { toast } from './toastStore';
 import { navigate } from '../routing';
 import type { LinearElement, MavisElement, Viewport, ConnectionStatus } from '@mavisdraw/types';
@@ -674,9 +685,12 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
             return { elements: next };
           }),
         );
+        // (A viewer has no say in what's put right, but sees it so)
+        if (!canEdit()) putRight(changed);
       } finally {
         applyingRemote = false;
       }
+      if (canEdit()) putRight(changed);
       // Both of ours is what's sent from here on, with what's in the cells in
       // its place (not a step of ours to undo)
       const now = useElementsStore.getState().elements;

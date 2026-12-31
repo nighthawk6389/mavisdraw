@@ -59,6 +59,7 @@ import {
   isNoopEntry,
   recordChange,
 } from './history';
+import { withoutOrphans } from './orphans';
 import { useSelectionStore } from './selectionStore';
 import { styleFor, useStylePrefs } from './stylePrefsStore';
 import { useUIStore } from './uiStore';
@@ -383,6 +384,33 @@ function handEdited(current: MavisElement, changes: Partial<MavisElement>): Part
   if (!(current as LinearElement).autoRoute || isApplyingUnrecorded()) return changes;
   if ('autoRoute' in changes || !('points' in changes || 'routingMode' in changes)) return changes;
   return { ...changes, autoRoute: false } as Partial<MavisElement>;
+}
+
+/**
+ * The map with an undo step taken back (`before`) or done again (`after`).
+ * A shape that goes away with it comes back as it was, not as we made it; so
+ * does what a teammate has put on it since, which goes away with it too.
+ */
+function steppedTo(
+  elements: Map<string, MavisElement>,
+  entry: HistoryEntry,
+  to: 'before' | 'after',
+): Map<string, MavisElement> {
+  const from = to === 'before' ? 'after' : 'before';
+  const next = new Map(elements);
+  applyValues(next, entry[to], entry[from]);
+  const changed = new Set(entry[to].keys());
+  const isLive = (el?: MavisElement) => !!el && !el.isDeleted;
+  const gone = Array.from(changed).filter(
+    (id) => isLive(elements.get(id)) && !isLive(next.get(id)),
+  );
+  // (As they were, with whatever others have changed on them)
+  for (const id of gone) entry[from].set(id, elements.get(id));
+  for (const id of withoutOrphans(next, changed, new Set(gone))) {
+    entry[from].set(id, elements.get(id));
+    entry[to].set(id, next.get(id));
+  }
+  return next;
 }
 
 /** Shared logic for updating a single element (keeps labels and arrows attached). */
@@ -793,11 +821,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     }
     const entry = history[idx];
     entry.selectionAfter = Array.from(useSelectionStore.getState().selectedIds);
-    set((prev) => {
-      const next = new Map(prev.elements);
-      applyValues(next, entry.before, entry.after);
-      return { elements: next, historyIndex: idx - 1 };
-    });
+    set((prev) => ({ elements: steppedTo(prev.elements, entry, 'before'), historyIndex: idx - 1 }));
     notifyHistoryApplied(Array.from(entry.before.keys()));
     // What was selected before the change is selected again (Excalidraw, Figma)
     restoreSelection(entry.selectionBefore);
@@ -809,11 +833,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     while (idx < history.length && isNoopEntry(history[idx])) idx++;
     if (idx >= history.length) return;
     const entry = history[idx];
-    set((prev) => {
-      const next = new Map(prev.elements);
-      applyValues(next, entry.after, entry.before);
-      return { elements: next, historyIndex: idx };
-    });
+    set((prev) => ({ elements: steppedTo(prev.elements, entry, 'after'), historyIndex: idx }));
     notifyHistoryApplied(Array.from(entry.after.keys()));
     restoreSelection(entry.selectionAfter);
   },
