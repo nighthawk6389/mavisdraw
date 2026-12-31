@@ -107,19 +107,21 @@ export function buildTreeForParent(
   diagrams: Map<string, Diagram>,
   parentId: string | null,
 ): DiagramTreeNode[] {
-  const nodes: DiagramTreeNode[] = [];
+  const under = new Map<string | null, Diagram[]>();
   for (const diagram of diagrams.values()) {
-    if (diagram.parentDiagramId === parentId) {
-      nodes.push({
-        diagram,
-        children: buildTreeForParent(diagrams, diagram.id),
-      });
-    }
+    const list = under.get(diagram.parentDiagramId);
+    if (list) list.push(diagram);
+    else under.set(diagram.parentDiagramId, [diagram]);
   }
-  // Sort by creation time
-  nodes.sort((a, b) => a.diagram.createdAt - b.diagram.createdAt);
-  return nodes;
+  const nodesUnder = (id: string | null): DiagramTreeNode[] =>
+    (under.get(id) ?? [])
+      .sort((a, b) => BY_NAME.compare(a.title, b.title) || a.createdAt - b.createdAt)
+      .map((diagram) => ({ diagram, children: nodesUnder(diagram.id) }));
+  return nodesUnder(parentId);
 }
+
+/** By name, where someone looks for it (made at once, a map's were in any order): 2 before 10. */
+const BY_NAME = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export const useDiagramStore = create<DiagramState>((set, get) => {
   // Initialize with a default root diagram

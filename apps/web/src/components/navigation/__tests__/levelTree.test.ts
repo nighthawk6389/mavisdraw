@@ -22,6 +22,19 @@ describe('the list of levels', () => {
     expect(shown(levelRows(small, ['root'], new Map()))).toEqual(['root v', '-a v', '--a1', '-b']);
   });
 
+  it('has them by name, wherever they came from: 2 before 10', () => {
+    const names = ['service 10', 'Zebra', 'api', 'service 2', 'Billing'];
+    const levels = names.map((name, i) => level(name, 'root', i));
+    const rows = levelRows(mapOf(level('root', null), ...levels), ['root'], new Map());
+    expect(rows.slice(1).map((r) => r.diagram.title)).toEqual([
+      'api',
+      'Billing',
+      'service 2',
+      'service 10',
+      'Zebra',
+    ]);
+  });
+
   it('keeps folded what was folded, until someone goes in there', () => {
     const folds = new Map<string, Fold>([['a', { open: false, at: 'root' }]]);
     expect(shown(levelRows(small, ['root'], folds))).toEqual(['root v', '-a >', '-b']);
