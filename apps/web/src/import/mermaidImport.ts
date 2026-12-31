@@ -16,6 +16,7 @@ import {
   labelPadding,
   labelShare,
   stencilById,
+  STICKY_NOTE,
 } from '@mavisdraw/export/library';
 import type {
   MermaidEdge,
@@ -41,17 +42,24 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { registerNewDiagram } from '../services/diagramSync';
 import { flushPendingSaves } from '../services/saveTracker';
 import { labelSpots } from '../layout/labelSpots';
-import { computeLayout, type LayoutDirection } from '../layout/autoLayout';
+import { computeFramedLayout, type LayoutDirection } from '../layout/autoLayout';
 import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { wrappedTextSize } from '../utils/textLayout';
-import { boundTextBox, isLinear, reglueArrowEndpoints } from '../stores/elementBindings';
+import {
+  boundTextBox,
+  isLinear,
+  noteFontSize,
+  reglueArrowEndpoints,
+} from '../stores/elementBindings';
+import { isNote } from '../editor/notes';
 import { rightAngleEnds, roomSideBySide } from '@mavisdraw/export/right-angle';
 import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
 import { classTable } from '../editor/classTable';
 import { databaseTable } from '../editor/databaseTable';
+import { frameFor, takeFrames, type MermaidFrames } from './mermaidFrames';
 import { NOTE_LOOK, noteShape } from './noteShape';
 
 /**
@@ -243,6 +251,18 @@ function paint(el: MavisElement, look: MermaidStyle | undefined, thick = 0): voi
   if (look.dashed !== undefined) el.strokeStyle = look.dashed ? 'dashed' : 'solid';
 }
 
+/** A sticky note is square, and larger only for more words than can be read on one as it comes. */
+function noteSize({ label, runs }: MermaidNode): { width: number; height: number } {
+  const { padding, size } = STICKY_NOTE_ROOM;
+  let side: number = size;
+  const fits = () =>
+    wrappedTextSize(label, side - padding, SMALLEST_LABEL, preferredFont(), 1.25, runs).height <=
+    side - padding;
+  while (side < 600 && !fits()) side += 20;
+  return { width: side, height: side };
+}
+const STICKY_NOTE_ROOM = { size: STICKY_NOTE.size.width, padding: 2 * labelPadding('rectangle') };
+
 function nodeSize(
   node: MermaidNode,
   type: string,
@@ -258,6 +278,7 @@ function nodeSize(
     return { width: Math.ceil(note.width) + 8, height: Math.ceil(note.height) + 8 };
   }
   if (!node.label && labelShare(type) < 1) return { width: 48, height: 48 };
+  if (stencil === STICKY_NOTE.id) return noteSize(node);
   // As wide as its words, or wrapped (sooner in a shape that holds fewer: it's larger for them)
   const share = labelShare(type);
   const word = longestWord(node.label, type);
@@ -360,7 +381,7 @@ function extrasOf(
   const known = options.nodeExtras?.(node.id);
   if (known || node.shape === 'diamond') return known;
   if (node.className === 'queue') return { type: 'queue' };
-  if (node.className !== 'sticky-note' && stencilById(node.className)) {
+  if (stencilById(node.className)) {
     return { type: 'rectangle', stencil: node.className as StencilId };
   }
   const stencil = node.stencil ?? MERMAID_STENCILS[node.shape];
@@ -533,7 +554,7 @@ function roomForLinks(
  * it opens; `at`, when given, centres the level on it.
  */
 async function buildLevel(
-  graph: MermaidGraph,
+  graph: MermaidGraph & MermaidFrames,
   level: Level,
   entities: Entity[],
   levelEdges: LevelEdge[],
@@ -551,7 +572,10 @@ async function buildLevel(
   });
   const across = direction === 'LR' || direction === 'RL';
   const rooms = new Map(entities.map((e) => [e.key, roomWithNotes(e, across)]));
-  const positions = await computeLayout(
+  const framed = Array.from(graph.frames.keys()).filter(
+    (id) => graph.frames.get(id)!.parent === level,
+  );
+  const { positions, frames } = await computeFramedLayout(
     entities.map((e) => ({ id: e.key, ...rooms.get(e.key)! })),
     levelEdges.map((e) => ({
       from: e.from,
@@ -561,6 +585,8 @@ async function buildLevel(
       label: e.labels.length > 0 ? labelRoom(e.labels.join(', '), !!e.heads) : undefined,
     })),
     direction,
+    framed,
+    graph.frameOf,
   );
 
   let offsetX = 0;
@@ -574,11 +600,20 @@ async function buildLevel(
       maxX = Math.max(maxX, p.x + room.width);
       maxY = Math.max(maxY, p.y + room.height);
     }
+    for (const frame of frames.values()) {
+      maxX = Math.max(maxX, frame.x + frame.width);
+      maxY = Math.max(maxY, frame.y + frame.height);
+    }
     offsetX = at.x - maxX / 2;
     offsetY = at.y - maxY / 2;
   }
 
-  const created: MavisElement[] = [];
+  // (Frames are behind everything, the outer ones first)
+  const created: MavisElement[] = framed.map((id) => {
+    const { x, y, ...size } = frames.get(id)!;
+    const at = { x: Math.round(x + offsetX), y: Math.round(y + offsetY) };
+    return frameFor(graph.frames.get(id)!, diagramId, { ...at, ...size });
+  });
   const elementFor = new Map<string, MavisElement>();
   for (const entity of entities) {
     const p = positions.get(entity.key)!;
@@ -681,7 +716,12 @@ async function buildLevel(
     created.push(shape);
     if (!entity.label) continue;
     const runs = extras?.part === 'self' ? [{ text: entity.label, bold: true }] : node?.runs;
-    const { fontSize } = longestWord(entity.label, type);
+    let { fontSize } = longestWord(entity.label, type);
+    // (A sticky note's words are as large as fit on it)
+    if (isNote(shape)) {
+      const words = makeLabel(diagramId, shape, entity.label, fontSize, runs);
+      fontSize = noteFontSize(shape, words);
+    }
     const label = makeLabel(diagramId, shape, entity.label, fontSize, runs);
     if (node?.style?.color) label.strokeColor = node.style.color;
     shape.boundElements = [{ id: label.id, type: 'text' }];
@@ -825,9 +865,10 @@ function labelRoom(text: string, heads: boolean): { width: number; height: numbe
  * without adding anything anywhere: a template's thumbnail.
  */
 export async function previewMermaidGraph(
-  graph: MermaidGraph,
+  given: MermaidGraph,
   options: Pick<MermaidImportOptions, 'nodeExtras'> = {},
 ): Promise<{ elements: MavisElement[]; contentsOf: (diagramId: string) => string[] }> {
+  const graph = takeFrames(given);
   const { entitiesByLevel, edgesByLevel } = collectLevels(graph, options);
   const { created } = await buildLevel(
     graph,
@@ -847,10 +888,11 @@ export async function previewMermaidGraph(
 }
 
 export async function importMermaidGraph(
-  graph: MermaidGraph,
+  given: MermaidGraph,
   at: Point,
   options: MermaidImportOptions = {},
 ): Promise<MermaidImportResult> {
+  const graph = takeFrames(given);
   const diagramStore = useDiagramStore.getState();
   const store = useElementsStore.getState();
   const rootDiagramId = diagramStore.activeDiagramId;

@@ -257,7 +257,7 @@ A hands-on audit (30 findings) drove two rounds of fixes on `ccr-742d8f37-6avg4q
 ### Canvas looks (paper / board, 2026-12-02) — what's still open
 
 - **The minimap and the in-place text editor** keep paper colours on the board. ~~Portal cards~~ have the board's.
-- **Icons on plain boxes, databases and queues aren't in draw.io files** (`packages/compat/src/drawio/export.ts`): those are written as draw.io's own shapes, which have no place for one. A pattern shape's icon is part of its drawing and is there.
+- ~~**Icons on plain boxes, databases and queues aren't in draw.io files**~~: done (`packages/compat/src/iconPictures.ts`). Each is a picture that's part of its shape, and its icon again when the file is read here; pictures on the canvas go along too.
 - **Only two looks**, with fixed palettes. Theme definitions as data (a palette per look) would make more, or a company's own, easy to add.
 
 ### UX review against Miro, Excalidraw and draw.io (2026-12-26)

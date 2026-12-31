@@ -1,9 +1,10 @@
-import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import type { Bounds, LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
 import { layOutLayers } from '@mavisdraw/export/layers';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
 import { settle, type LaidOut } from '@mavisdraw/export/settle';
 import {
   connectorLabelRoom,
+  FRAME_TITLE,
   frameOfEach,
   isFrame,
   isFreeText,
@@ -225,6 +226,76 @@ function clearOf(
 
 /** Room between a frame's edge and what's laid out in it. */
 const FRAME_PADDING = 40;
+/** What a frame's name takes above it. */
+const FRAME_NAME = FRAME_TITLE.height + FRAME_TITLE.gap;
+
+/**
+ * As `computeLayout`, for shapes some of which are in frames: what's in a
+ * frame first, then the frame as one block among what it stands beside.
+ * `frameOf` has the frame each shape (and each frame) is in, if any.
+ */
+export async function computeFramedLayout(
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  direction: LayoutDirection,
+  frames: readonly string[],
+  frameOf: ReadonlyMap<string, string>,
+): Promise<{ positions: Map<string, Point>; frames: Map<string, Bounds> }> {
+  const positions = new Map<string, Point>();
+  const boxes = new Map<string, Bounds>();
+  /** What of `frame`'s own holds `id`: itself, or a frame it's somewhere in. */
+  const heldIn = (id: string, frame: string | undefined): string | null => {
+    for (let at: string | undefined = id; at !== undefined; at = frameOf.get(at)) {
+      if (frameOf.get(at) === frame) return at;
+    }
+    return null;
+  };
+  const place = (id: string, x: number, y: number) => {
+    const box = boxes.get(id);
+    if (!box) return void positions.set(id, { x, y });
+    boxes.set(id, { ...box, x, y: y + FRAME_NAME });
+  };
+
+  /** Where what's in a frame goes from its corner, and how large that makes it. */
+  const layout = async (frame: string | undefined): Promise<{ width: number; height: number }> => {
+    const items = nodes.filter((n) => frameOf.get(n.id) === frame);
+    for (const id of frames) {
+      if (frameOf.get(id) !== frame) continue;
+      const { width, height } = await layout(id);
+      const size = { width: width + 2 * FRAME_PADDING, height: height + 2 * FRAME_PADDING };
+      boxes.set(id, { x: 0, y: 0, ...size });
+      items.push({ id, width: size.width, height: size.height + FRAME_NAME });
+    }
+    const lifted = edges.flatMap((edge) => {
+      const [from, to] = [heldIn(edge.from, frame), heldIn(edge.to, frame)];
+      // (One from a shape to itself: with that shape, not the frames round it)
+      const own = edge.from === edge.to && from === edge.from;
+      return from && to && (from !== to || own) ? [{ ...edge, from, to }] : [];
+    });
+    const placed = await computeLayout(items, lifted, direction);
+    for (const [id, { x, y }] of placed) place(id, x, y);
+    const reach = (side: 'width' | 'height', at: 'x' | 'y') =>
+      Math.max(0, ...items.map((item) => placed.get(item.id)![at] + item[side]));
+    return { width: reach('width', 'x'), height: reach('height', 'y') };
+  };
+  await layout(undefined);
+
+  // From each frame's corner to the whole's, the outer ones first
+  const corner = (id: string): Point => {
+    const frame = frameOf.get(id);
+    if (frame === undefined) return { x: 0, y: 0 };
+    const [box, outer] = [boxes.get(frame)!, corner(frame)];
+    return { x: outer.x + box.x + FRAME_PADDING, y: outer.y + box.y + FRAME_PADDING };
+  };
+  const onWhole = <T extends Point>(id: string, at: T): T => {
+    const { x, y } = corner(id);
+    return { ...at, x: at.x + x, y: at.y + y };
+  };
+  return {
+    positions: new Map(Array.from(positions, ([id, at]) => [id, onWhole(id, at)])),
+    frames: new Map(Array.from(boxes, ([id, box]) => [id, onWhole(id, box)])),
+  };
+}
 
 /**
  * Lays out nodes and, as one block each, the frames they're in: a frame's

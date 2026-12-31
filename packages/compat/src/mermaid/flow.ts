@@ -45,6 +45,8 @@ const ID =
   /(?:[\p{L}\p{M}\p{N}_*#$!?'+\\/]|%(?!%)|\.(?![-.])|:(?=[\p{L}\p{N}_])|-(?=[\p{L}\p{N}_*#])|=(?=[\p{L}\p{N}_]))+/uy;
 /** `icon-user`: the icon a node of an exported map has. */
 export const ICON_CLASS = 'icon-';
+/** The class of a subgraph that's a frame round part of a level, not a nested system. */
+export const FRAME_CLASS = 'frame';
 /** Classes that say what a node of one is, rather than how it looks. */
 const isKind = (name: string) =>
   /^(?:queue|table|ellipse|triangle)$/.test(name) || !!stencilById(name);
@@ -532,8 +534,12 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     // (A sign's name is only how it's written: it isn't shown)
     if (isSign(node.shape)) node.label = '';
   }
+  const drawnTo = new Set(graph.edges.flatMap(({ from, to }) => [from, to]));
   for (const subgraph of graph.subgraphs.values()) {
     Object.assign(subgraph, looks.of(subgraph.id, false));
+    // (Nothing's joined to a frame, only to what's in it)
+    const isFrame = looks.classesOf(subgraph.id).includes(FRAME_CLASS);
+    if (isFrame && !drawnTo.has(subgraph.id)) subgraph.isFrame = true;
   }
   graph.edges.forEach((edge, i) => {
     const look = { ...edgeLooks.get('default'), ...edgeLooks.get(i) };

@@ -12,6 +12,7 @@ import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
 import { importFromExcalidraw } from '../excalidraw/import';
 import { exportToMermaid } from '../mermaid/export';
+import { parseMermaid } from '../mermaid';
 import { exportToMiro } from '../miro/export';
 
 const el = (
@@ -189,9 +190,21 @@ describe('frames in other tools', () => {
     });
   });
 
-  it('stay out of a Mermaid flowchart', () => {
+  it('are boxes round what’s in them in a Mermaid flowchart, and read as frames', () => {
     const text = exportToMermaid('d', new Map([['d', elements]]));
-    expect(text).toContain('API');
-    expect(text).not.toContain('Payments');
+    expect(text).toMatch(/subgraph (\w+) \["Payments[^\n]*\n {4}\w+\["API"\]/);
+    expect(text).toMatch(/\n {2}class \w+ frame\n/);
+    const { subgraphs, nodes } = parseMermaid(text);
+    const [frame] = subgraphs.values();
+    expect(frame).toMatchObject({ isFrame: true, parent: null });
+    expect([...nodes.values()].filter((n) => n.subgraph === frame.id)).toHaveLength(1);
+    // One something is joined to has to be there
+    const joined = `${text}\n  ${frame.id} --> ${[...nodes.keys()][0]}`;
+    expect([...parseMermaid(joined).subgraphs.values()][0].isFrame).toBeUndefined();
+  });
+
+  it('one with nothing in it stays out of a Mermaid flowchart', () => {
+    const [frame] = elements.filter((el) => el.type === 'frame');
+    expect(exportToMermaid('d', new Map([['d', [frame]]]))).not.toContain('subgraph');
   });
 });

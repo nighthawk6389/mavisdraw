@@ -16,7 +16,7 @@ export function openUnnamedGroups(graph: MermaidGraph): void {
   );
   const opened = new Map<string, MermaidSubgraph>();
   for (const group of subgraphs.values()) {
-    if (group.title.trim()) continue;
+    if (group.title.trim() || group.isFrame) continue;
     if (!drawnTo.has(group.id)) opened.set(group.id, group);
     else group.title = /^subgraph(_\d+)?$/.test(group.id) ? 'Group' : group.id;
   }

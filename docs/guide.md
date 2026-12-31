@@ -172,6 +172,7 @@ Drop files on the canvas, or paste them: pictures go in where they land, several
 draw.io, Excalidraw, Mermaid, CSV and `.mavisdraw` files are imported. Some pictures carry the diagram
 they show: a PNG exported from MavisDraw, and the `.drawio.svg`, `.drawio.png`, `.excalidraw.svg` and
 `.excalidraw.png` files many repositories keep. Those come in as the diagram itself, ready to edit.
+A draw.io file written here has every shape's icon and picture in it, too.
 From Excalidraw, a closed line with a fill becomes a shape with that outline, a sticky note a sticky note,
 and a page shown in the drawing a box that opens it.
 
@@ -189,7 +190,9 @@ the heading each was under. One of a kind that can't be read (a Gantt chart, say
 Everything Mermaid 13 reads in a flowchart is read here: shapes by name (`db@{ shape: cyl }`), signs
 and icons, Markdown and HTML in labels, line ends (`--o`, `--x`) and colours (`style`, `classDef`,
 `linkStyle`). **Export → Mermaid** writes them back in the syntax older versions know too, so it
-shows in a GitHub README, and pasted back into MavisDraw it's the same map.
+shows in a GitHub README, and pasted back into MavisDraw it's the same map: nested systems and frames
+are subgraphs round what's in them, and sticky notes are boxes in their colours. (Pictures, drawings and
+words that stand on their own aren't in it.)
 
 A Mermaid `erDiagram` becomes a table for each entity, with its keys, types and comments. Each
 relationship is a crow's-foot connector between the rows it's about: from `customers.id` to

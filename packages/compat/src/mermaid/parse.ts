@@ -100,6 +100,8 @@ export interface MermaidSubgraph {
   /** Its colours, from its classes and its own. */
   style?: MermaidStyle;
   notes?: MermaidNote[];
+  /** A frame round part of its level, not a level (`class id frame`, as an exported map has it). */
+  isFrame?: boolean;
 }
 
 export interface MermaidGraph {

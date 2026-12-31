@@ -53,6 +53,38 @@ flowchart LR
   class api hot
 `;
 
+const FRAMED = `flowchart LR
+  subgraph shop ["Shop"]
+    web["Web"] --> cart["Cart"]
+  end
+  idea["Ask finance first"]:::sticky-note
+  class shop frame
+  style shop fill:none,stroke:#868e96
+`;
+
+async function paste(page: Page, text: string) {
+  const box = (await page.locator('canvas').last().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, text);
+}
+
+/** What Export → Mermaid writes. */
+async function exported(page: Page): Promise<string> {
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+E');
+  await choose(page.getByTestId('export-format'), 'Mermaid (.mmd)');
+  const downloading = page.waitForEvent('download');
+  await page
+    .getByRole('dialog', { name: 'Export' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click();
+  return readFile((await (await downloading).path())!, 'utf8');
+}
+
 test.describe('Mermaid flowcharts', () => {
   test.beforeEach(async ({ page }) => {
     await mockAuthAndOpenEditor(page);
@@ -61,13 +93,7 @@ test.describe('Mermaid flowcharts', () => {
   test('one pasted keeps its shapes, colours, formats and line ends, and exports with them', async ({
     page,
   }) => {
-    const box = (await page.locator('canvas').last().boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.evaluate((t) => {
-      const data = new DataTransfer();
-      data.setData('text/plain', t);
-      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
-    }, FLOWCHART);
+    await paste(page, FLOWCHART);
     await expect(page.getByTestId('toast')).toContainText('Imported 5 shapes from Mermaid');
 
     const drawn = await labelled(page);
@@ -85,18 +111,30 @@ test.describe('Mermaid flowcharts', () => {
     expect(drawn.get('reads')!.shape.endArrowhead).toBe('arrow');
     expect((await all(page)).some((el) => el.endArrowhead === 'dot')).toBe(true);
 
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Control+Shift+E');
-    await choose(page.getByTestId('export-format'), 'Mermaid (.mmd)');
-    const downloading = page.waitForEvent('download');
-    await page
-      .getByRole('dialog', { name: 'Export' })
-      .getByRole('button', { name: 'Export', exact: true })
-      .click();
-    const text = await readFile((await (await downloading).path())!, 'utf8');
+    const text = await exported(page);
     expect(text).toContain('web_app["<b>Web</b> app"]');
     expect(text).toContain('web_app -->|"calls <b>REST</b>"| api');
     expect(text).toMatch(/api --o reports\b/);
     expect(text).toContain('style api fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e');
+  });
+
+  test('frames and sticky notes go out and come in as what they are', async ({ page }) => {
+    await paste(page, FRAMED);
+    await expect(page.getByTestId('toast')).toContainText('from Mermaid');
+    const drawn = await labelled(page);
+    const frame = (await all(page)).find((el) => el.type === 'frame')!;
+    for (const name of ['Web', 'Cart']) {
+      const { x, y, width, height } = drawn.get(name)!.shape;
+      expect(x).toBeGreaterThan(frame.x);
+      expect(y).toBeGreaterThan(frame.y);
+      expect(x + width).toBeLessThan(frame.x + frame.width);
+      expect(y + height).toBeLessThan(frame.y + frame.height);
+    }
+    expect(drawn.get('Ask finance first')!.shape.stencil).toBe('sticky-note');
+
+    const text = await exported(page);
+    expect(text).toMatch(/subgraph shop \["Shop"\]\n {4}web\["Web"\]\n {4}cart\["Cart"\]\n {2}end/);
+    expect(text).toContain('["Ask finance first"]:::sticky-note');
+    expect(text).toContain('class shop frame');
   });
 });

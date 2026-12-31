@@ -1,5 +1,6 @@
 import type {
   Arrowhead,
+  FrameElement,
   LinearElement,
   MavisElement,
   PortalElement,
@@ -10,7 +11,9 @@ import type {
 } from '@mavisdraw/types';
 import {
   BOX_CORNER,
+  frameOfEach,
   isCovered,
+  isFrame,
   isFreeText,
   isTable,
   nameSaid,
@@ -25,7 +28,7 @@ import { iconById, isGeneralShape, patternColors, TONE_OUTLINE } from '@mavisdra
 import { hexColour, labelHtml } from '../html';
 import { exportClasses } from './classExport';
 import { exportEr } from './erExport';
-import { ICON_CLASS } from './flow';
+import { FRAME_CLASS, ICON_CLASS } from './flow';
 import { withRows, type JoinedRows } from './joins';
 import { exportSequence } from './sequenceExport';
 
@@ -130,6 +133,7 @@ const PATTERN_SHAPES: Partial<Record<StencilId, [string, string]>> = {
   subprocess: ['[[', ']]'],
   cloud: ['(', ')'],
   'speech-bubble': ['(', ')'],
+  'sticky-note': ['[', ']'],
 };
 
 /**
@@ -227,6 +231,19 @@ function shapeStyle(el: MavisElement, color: string): string {
     .join(',');
 }
 
+/** A frame's colours: it has nothing behind it, whatever Mermaid gives a subgraph. */
+function frameStyle(el: FrameElement): string {
+  const dashes = DASHES[el.strokeStyle];
+  return [
+    `fill:${(el.fillStyle !== 'none' && hexColour(el.backgroundColor)) || 'none'}`,
+    `stroke:${inkOf(el)}`,
+    el.strokeWidth !== 1 && `stroke-width:${el.strokeWidth}px`,
+    dashes && `stroke-dasharray:${dashes}`,
+  ]
+    .filter(Boolean)
+    .join(',');
+}
+
 /** The colours a pattern (or a queue) comes with: its class says them. */
 const usualColors = (el: MavisElement) =>
   el.type === 'queue'
@@ -264,15 +281,16 @@ function rowsAt(arrow: LinearElement, byId: ReadonlyMap<string, MavisElement>): 
   return rows.some(Boolean) ? (rows as JoinedRows) : null;
 }
 
-/** What's part of the diagram: sticky notes are about it. */
+/** What's part of the diagram, in the kinds that have no place for a note. */
 const isPart = (el: MavisElement) => (SHAPES.has(el.type) && !isNote(el)) || el.type === 'portal';
 
 /**
  * A map as a Mermaid flowchart, to keep in a README or a pull request: its
  * shapes as nodes, its connectors as edges, and each nested system a
  * subgraph holding its own level (and theirs, all the way down), in their
- * colours. Pasted back into MavisDraw, it's the same map. Free text no
- * connector joins, drawings and images aren't part of it. One of nothing but a
+ * colours. Frames are subgraphs too, round what's in them. Pasted back into
+ * MavisDraw, it's the same map. Free text no connector joins, drawings and
+ * images aren't part of it. One of nothing but a
  * database's tables, of classes, or of lifelines and what passes between
  * them, is what Mermaid has for those (`exportEr`, `exportClasses`,
  * `exportSequence`).
@@ -323,6 +341,7 @@ export function exportToMermaid(
   const linkStyles: Array<[string, string]> = [];
   const icons: Array<[string, string]> = [];
   const patterns = new Map<string, string>();
+  const frames: string[] = [];
   const visited = new Set<string>();
 
   const writeLevel = (diagramId: string, indent: string) => {
@@ -342,11 +361,40 @@ export function exportToMermaid(
           : [],
       ),
     );
-    const shapes = elements
-      .filter((el) => isPart(el) || (isFreeText(el) && joined.has(el.id) && el.text.trim()))
-      .sort((a, b) => a.y - b.y || a.x - b.x);
     const byId = new Map(elements.map((el) => [el.id, el]));
-    for (const el of shapes) {
+    const frameOf = frameOfEach(elements);
+    /** What's in each frame (or in none), but for the frames with nothing in them. */
+    const inside = new Map<string | undefined, MavisElement[]>();
+    const put = (el: MavisElement) => {
+      const frame = frameOf.get(el.id);
+      const beside = inside.get(frame);
+      if (beside) beside.push(el);
+      else {
+        inside.set(frame, [el]);
+        if (frame) put(byId.get(frame)!);
+      }
+    };
+    const isIn = (el: MavisElement) =>
+      isPart(el) ||
+      (isNote(el) && labels.has(el.id)) ||
+      (isFreeText(el) && joined.has(el.id) && el.text.trim() !== '');
+    elements.filter(isIn).forEach(put);
+    writeShapes(undefined, indent);
+
+    function writeShapes(frame: string | undefined, indent: string) {
+      const shapes = inside.get(frame) ?? [];
+      shapes.sort((a, b) => a.y - b.y || a.x - b.x).forEach((el) => writeShape(el, indent));
+    }
+    function writeShape(el: MavisElement, indent: string) {
+      if (isFrame(el)) {
+        const id = idFor(el, el.name?.trim() || 'frame');
+        lines.push(`${indent}subgraph ${id} [${quoted(nameSaid(el))}]`);
+        writeShapes(el.id, `${indent}  `);
+        lines.push(`${indent}end`);
+        frames.push(id);
+        styles.push([id, frameStyle(el)]);
+        return;
+      }
       if (el.type === 'portal') {
         const portal = el as PortalElement;
         const title = portal.label || 'Nested diagram';
@@ -358,7 +406,7 @@ export function exportToMermaid(
           writeLevel(portal.targetDiagramId, `${indent}  `);
         }
         lines.push(`${indent}end`);
-        continue;
+        return;
       }
       const rows = tableLines(el);
       const label = isFreeText(el) ? el : rows === null ? labels.get(el.id) : { text: rows };
@@ -367,11 +415,11 @@ export function exportToMermaid(
       const url = webLink(el.link);
       if (url) clicks.push(`  click ${id} href "${url.replace(/"/g, '%22')}" _blank`);
       if (iconById(el.icon)) icons.push([id, el.icon!]);
-      if (isTable(el)) continue;
+      if (isTable(el)) return;
       if (isFreeText(el)) {
         const color = inkOf(el);
         if (color !== INK) styles.push([id, `color:${color}`]);
-        continue;
+        return;
       }
       styles.push([id, shapeStyle(el, inkOf(labels.get(el.id)))]);
       const usual = usualColors(el);
@@ -411,6 +459,7 @@ export function exportToMermaid(
     ...lines,
     ...edges,
     ...clicks,
+    ...(frames.length > 0 ? [`  class ${frames.join(',')} ${FRAME_CLASS}`] : []),
     ...grouped(icons).map(([icon, of]) => `  class ${of.join(',')} ${ICON_CLASS}${icon}`),
     ...grouped(Array.from(patterns).sort()).map(
       ([look, of]) => `  classDef ${of.join(',')} ${look}`,

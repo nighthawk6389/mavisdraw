@@ -5,6 +5,7 @@ import { exportToDrawio } from '../drawio/export';
 import { importFromDrawio } from '../drawio/import';
 import { exportToExcalidraw } from '../excalidraw/export';
 import { exportToMermaid } from '../mermaid/export';
+import { parseMermaid } from '../mermaid';
 import { exportToMiro } from '../miro/export';
 
 const base = {
@@ -116,9 +117,13 @@ describe('sticky notes in other tools', () => {
     });
   });
 
-  it('stay out of a Mermaid flowchart', () => {
+  it('go along in a Mermaid flowchart, and are read as notes', () => {
     const text = exportToMermaid('d', new Map([['d', elements]]));
     expect(text).toContain('API');
-    expect(text).not.toContain('Who owns');
+    expect(text).toMatch(/\["Who owns[^\n]*\]:::sticky-note/);
+    const nodes = [...parseMermaid(text).nodes.values()];
+    expect(nodes.filter((n) => n.className === 'sticky-note').map((n) => n.label)).toEqual([
+      expect.stringContaining('Who owns'),
+    ]);
   });
 });
