@@ -186,6 +186,81 @@ test.describe('Levels are named, listed and deleted together, for everyone', () 
     await page.keyboard.press('Enter');
   }
 
+  test('a system is duplicated with all that’s in it, and goes where it’s pasted', async ({
+    page,
+    context,
+  }) => {
+    const user = await registerUser(context, 'Copier');
+    const project = await apiCreateProject(context.request, user, 'Two of a kind');
+    await openProject(page, 'Two of a kind');
+    const rootId = await activeDiagramId(page);
+    const map = [
+      'flowchart LR',
+      '  subgraph pay [Payments]',
+      '    ledger[Ledger]',
+      '    subgraph rules [Rules]',
+      '      fraud[Fraud]',
+      '    end',
+      '  end',
+      '  subgraph shop [Shop]',
+      '    cart[Cart]',
+      '  end',
+    ].join('\n');
+    await page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, map);
+    const systems = async () =>
+      (await getActiveElements(page)).filter((el) => el.type === 'portal') as Array<
+        Awaited<ReturnType<typeof getActiveElements>>[number] & { label: string }
+      >;
+    await expect.poll(async () => (await systems()).length).toBe(2);
+    await page.keyboard.press('Escape');
+    const named = async (label: string) => (await systems()).filter((el) => el.label === label);
+    const inside = (el: { targetDiagramId?: unknown }) => el.targetDiagramId as string;
+
+    // Duplicated: another, with its own copy of what's in it, two levels down
+    const [payments] = await named('Payments');
+    const at = await screenCenterOf(page, payments);
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('Control+d');
+    await expect.poll(async () => (await named('Payments')).length).toBe(2);
+    const copy = (await named('Payments')).find((el) => el.id !== payments.id)!;
+    expect(inside(copy)).not.toBe(inside(payments));
+    const levels = () => apiListDiagrams(context.request, user, project.id);
+    const words = async (id: string) =>
+      ((await apiGetDiagram(context.request, user, id)).diagram?.elements ?? []).flatMap((el) =>
+        el.type === 'text' ? [el.text] : [],
+      );
+    await expect.poll(async () => (await levels()).length).toBe(6);
+    await expect.poll(() => words(inside(copy))).toEqual(['Ledger']);
+    const deeper = (await levels()).find((d) => d.parentDiagramId === inside(copy))!;
+    expect(deeper.title).toBe('Rules');
+    await expect.poll(() => words(deeper.id)).toEqual(['Fraud']);
+
+    // Cut, and pasted in Shop: it's in there now, as the path to it says
+    await page.keyboard.press('Control+x');
+    await expect.poll(async () => (await named('Payments')).length).toBe(1);
+    const [shop] = await named('Shop');
+    const door = await screenCenterOf(page, shop);
+    await page.mouse.dblclick(door.x, door.y);
+    await expect.poll(() => activeDiagramId(page)).toBe(inside(shop));
+    await page.keyboard.press('Control+v');
+    await expect.poll(async () => (await named('Payments')).map(inside)).toEqual([inside(copy)]);
+    await expect
+      .poll(async () => (await levels()).find((d) => d.id === inside(copy))!.parentDiagramId)
+      .toBe(inside(shop));
+    const [moved] = await named('Payments');
+    const card = await screenCenterOf(page, moved);
+    await page.mouse.dblclick(card.x, card.y);
+    await expect.poll(() => activeDiagramId(page)).toBe(inside(copy));
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(() => activeDiagramId(page)).toBe(inside(shop));
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(() => activeDiagramId(page)).toBe(rootId);
+  });
+
   test('a name typed right after drawing is on the server, and there after a reload', async ({
     page,
     context,

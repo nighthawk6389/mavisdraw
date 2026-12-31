@@ -29,6 +29,8 @@ export interface UpdateDiagramInput {
   renderMode?: string;
   layers?: unknown[];
   yjsState?: string | null;
+  parentDiagramId?: string;
+  parentPortalId?: string | null;
 }
 
 export async function createDiagram(input: CreateDiagramInput) {
@@ -144,6 +146,28 @@ export async function updateDiagram(id: string, updates: UpdateDiagramInput) {
     .returning();
 
   return diagram;
+}
+
+/**
+ * Whether a nested diagram can go in another: one of its project, that isn't
+ * in it. (The project's own diagram is in no other.)
+ */
+export async function canMoveTo(
+  diagram: { id: string; projectId: string; parentDiagramId: string | null },
+  parentId: string,
+): Promise<boolean> {
+  if (!diagram.parentDiagramId) return false;
+  const rows = await db.query.diagrams.findMany({
+    where: eq(diagrams.projectId, diagram.projectId),
+    columns: { id: true, parentDiagramId: true },
+  });
+  const parentOf = new Map(rows.map((d) => [d.id, d.parentDiagramId]));
+  const above = new Set<string>();
+  for (let at: string | null | undefined = parentId; at; at = parentOf.get(at)) {
+    if (at === diagram.id || above.has(at) || !parentOf.has(at)) return false;
+    above.add(at);
+  }
+  return true;
 }
 
 /**

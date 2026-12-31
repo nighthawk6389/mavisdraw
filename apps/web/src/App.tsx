@@ -104,6 +104,7 @@ import {
   resetDiagramSync,
   toDiagram,
 } from './services/diagramSync';
+import { followMovedLevels } from './services/levelMoves';
 import { recordSaved, recordSavedMeta, resetSaveTracking } from './services/saveTracker';
 import { goToShape } from './editor/findShape';
 import { keepOneSidePanel } from './stores/sidePanels';
@@ -203,6 +204,9 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       store.navigateToDiagram(target);
     }
   }, [route, projectId, rootDiagramId]);
+
+  // A nested diagram goes where its card goes
+  useEffect(() => followMovedLevels(), []);
 
   // Nested diagrams load their contents the first time they're opened
   useEffect(() => {

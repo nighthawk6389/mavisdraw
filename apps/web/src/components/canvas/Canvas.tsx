@@ -94,6 +94,7 @@ import { portalContents } from '@mavisdraw/export/portal-contents';
 import { refreshCardPictures } from '../../editor/cardPicture';
 import { preloadNestedLevels } from '../../editor/preloadLevels';
 import { installUndoReveal } from '../../editor/revealUndo';
+import { installCopiedSystems } from '../../editor/copiedSystems';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -997,6 +998,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     // Expose editor state for e2e tests (dev builds only)
     // Undoing a change made on another level goes there to show it
     const uninstallUndoReveal = installUndoReveal();
+    const uninstallCopiedSystems = installCopiedSystems();
     const uninstallTestHooks = installTestHooks({
       getViewport: () => renderer.getViewport().getViewport(),
       getActiveElements: () => {
@@ -1293,6 +1295,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       renderer.onViewportChange = null;
       uninstallTestHooks();
       uninstallUndoReveal();
+      uninstallCopiedSystems();
+      // Left in the middle of a drag: it's over
+      if (activePointersRef.current.size > 0) useElementsStore.getState().endHistoryBatch();
+      activePointersRef.current.clear();
       stopFonts();
       renderer.destroy();
       rendererRef.current = null;

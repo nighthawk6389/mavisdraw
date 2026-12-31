@@ -58,6 +58,7 @@ import { giveLevel } from './levels';
 import { settle } from './settle';
 
 export { deleteWithContents, frameSelection } from './frames';
+import { completeCopy } from './copiedSystems';
 import { turnedAbout } from '../components/canvas/gestures/transform';
 import { flipChanges, type FlipAxis } from './flip';
 import { newShape, sameShape, shapeOf, sizeOfShape, type ShapeChoice } from './shapeChoice';
@@ -86,7 +87,9 @@ function pasteAnchor(): Point | undefined {
 export function copySelection(): ClipboardEnvelope | null {
   const ids = selectedIds();
   if (ids.length === 0) return null;
-  return useElementsStore.getState().copyElements(ids);
+  const envelope = useElementsStore.getState().copyElements(ids);
+  if (envelope) void completeCopy(envelope);
+  return envelope;
 }
 
 /** Best-effort write to the async clipboard API (menus can't use copy events). */

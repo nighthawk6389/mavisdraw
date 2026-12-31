@@ -31,6 +31,9 @@ it, so the level above stays readable. The path at the top of the window says wh
 back, and so does `Mod+↑`. Every level has its own address to share, and `Mod+K` finds a shape on any of
 them.
 
+Copy a box and its diagram is copied with it, and everything nested in that; cut it and paste it on another
+level, and its diagram moves there.
+
 **Diagrams** (`Alt+1`) lists the levels, nested as they are in the map. Click one to open it; right-click it,
 or press its **⋯**, to rename it, copy its link, add a level inside it or delete it with what's in it. In the
 list, `F2` renames and `Delete` deletes. A box and its level go by one name: change it on the box, in the list

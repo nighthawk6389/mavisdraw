@@ -34,6 +34,7 @@ import { nextFrameName, UNNAMED_PORTAL } from '../editor/frameName';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
 import { componentKeyOf } from '@mavisdraw/llm';
+import { levelsUnder, type CopiedLevels } from './copiedLevels';
 import {
   boundTextBox,
   isLinear,
@@ -197,6 +198,8 @@ export type ZOrderAction = 'front' | 'forward' | 'backward' | 'back';
 
 interface ClipboardData {
   elements: MavisElement[];
+  /** What's in the systems among them. */
+  levels?: CopiedLevels;
   sourceOffset: Point;
 }
 
@@ -204,6 +207,28 @@ interface ClipboardData {
 export interface ClipboardEnvelope {
   type: 'mavisdraw-clipboard';
   elements: MavisElement[];
+  /** What's in the systems among them, for pasting in another project. */
+  levels?: CopiedLevels;
+}
+
+/** The new systems a paste made. */
+export interface CopiedSystems {
+  /** Each, and the diagram the one it was copied from opens into. */
+  systems: Array<{ id: string; of: string }>;
+  /** What each component copied is in its copy. */
+  components: ReadonlyMap<string, string>;
+  /** What was copied with them. */
+  levels?: CopiedLevels;
+}
+
+/** Told of them, to give each a copy of what's in the one it's from (editor/copiedSystems). */
+let fillSystems: ((copies: CopiedSystems) => void) | null = null;
+
+export function onSystemsCopied(fill: NonNullable<typeof fillSystems>): () => void {
+  fillSystems = fill;
+  return () => {
+    if (fillSystems === fill) fillSystems = null;
+  };
 }
 
 interface ElementsState {
@@ -354,6 +379,23 @@ export function withoutHistory<T>(fn: () => T): T {
   } finally {
     unrecordedDepth -= 1;
   }
+}
+
+/** What waits for the gesture under way to be over. */
+let waiting: Array<() => void> = [];
+
+/** Run `fn` now or, during a gesture, once it's over: it can still be called off. */
+export function onceSettled(fn: () => void): void {
+  if (batchDepth > 0) waiting.push(fn);
+  else fn();
+}
+
+function leaveBatch(): void {
+  batchDepth = Math.max(0, batchDepth - 1);
+  if (batchDepth > 0 || waiting.length === 0) return;
+  const settled = waiting;
+  waiting = [];
+  for (const fn of settled) fn();
 }
 
 /** Alias used by the collaboration layer for readability. */
@@ -775,9 +817,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     batchDepth += 1;
   },
 
-  endHistoryBatch: () => {
-    batchDepth = Math.max(0, batchDepth - 1);
-  },
+  endHistoryBatch: () => leaveBatch(),
 
   amendLastHistoryEntry: (fn: () => void) => {
     const { history, historyIndex } = get();
@@ -789,7 +829,7 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     try {
       fn();
     } finally {
-      batchDepth -= 1;
+      leaveBatch();
     }
   },
 
@@ -1267,18 +1307,23 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
 
     if (elementsToCopy.length === 0) return null;
 
+    const inside = levelsUnder(elementsToCopy, useDiagramStore.getState().diagrams, state.elements);
+    const levels = inside.diagrams.length > 0 ? { levels: inside } : {};
     set({
       clipboard: {
         elements: elementsToCopy,
+        ...levels,
         sourceOffset: { x: minX, y: minY },
       },
     });
 
-    return { type: 'mavisdraw-clipboard', elements: elementsToCopy };
+    return { type: 'mavisdraw-clipboard', elements: elementsToCopy, ...levels };
   },
 
   setClipboardFromEnvelope: (envelope: ClipboardEnvelope) => {
-    const elements = envelope.elements.filter((el) => el && typeof el.id === 'string');
+    const known = <T extends { id: string }>(items: T[]) =>
+      items.filter((item) => item && typeof item.id === 'string');
+    const elements = known(envelope.elements);
     if (elements.length === 0) return;
     let minX = Infinity;
     let minY = Infinity;
@@ -1286,7 +1331,12 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       minX = Math.min(minX, el.x);
       minY = Math.min(minY, el.y);
     }
-    set({ clipboard: { elements, sourceOffset: { x: minX, y: minY } } });
+    const { diagrams, elements: inside } = envelope.levels ?? {};
+    const levels =
+      Array.isArray(diagrams) && Array.isArray(inside)
+        ? { levels: { diagrams: known(diagrams), elements: known(inside) } }
+        : {};
+    set({ clipboard: { elements, ...levels, sourceOffset: { x: minX, y: minY } } });
   },
 
   pasteElements: (diagramId: string, at?: Point, offset?: Point): MavisElement[] => {
@@ -1364,6 +1414,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     // paste is a move, so it keeps its component.
     const clipById = new Map(clipData.elements.map((e) => [e.id, e]));
     const onTarget = new Set<string>();
+    const systems: CopiedSystems['systems'] = [];
+    const components = new Map<string, string>();
     for (const el of state.elements.values()) {
       if (el.diagramId !== diagramId || el.isDeleted) continue;
       const key = componentKeyOf(el, state.elements);
@@ -1379,12 +1431,14 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       } else {
         delete copy.componentId;
       }
+      if (key && !components.has(key)) components.set(key, copy.componentId ?? copy.id);
       if (copy.type === 'portal') {
         // The same component opens into the same diagram (if it's in this
-        // project); a new one is a new, empty door
+        // project); a new one has a copy of what's in it
         const target = (original as PortalElement).targetDiagramId;
-        copy.targetDiagramId =
-          same && target && useDiagramStore.getState().diagrams.has(target) ? target : '';
+        const shared = same && target && useDiagramStore.getState().diagrams.has(target);
+        copy.targetDiagramId = shared ? target : '';
+        if (target && !shared) systems.push({ id: copy.id, of: target });
       }
     });
 
@@ -1396,8 +1450,11 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       }
       return { elements: next };
     });
+    if (systems.length === 0) return newElements;
 
-    return newElements;
+    fillSystems?.({ systems, components, levels: clipData.levels });
+    const { elements } = get();
+    return newElements.map((el) => elements.get(el.id) ?? el);
   },
 
   duplicateElements: (ids: string[], offset?: Point): MavisElement[] => {

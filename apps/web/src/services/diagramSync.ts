@@ -4,7 +4,9 @@ import {
   apiListDiagrams,
   ApiError,
   apiCreateDiagram,
+  apiDeleteDiagram,
   apiGetDiagram,
+  apiUpdateDiagram,
   type DiagramResponse,
 } from './api';
 import { useElementsStore, withoutHistory } from '../stores/elementsStore';
@@ -34,6 +36,7 @@ export function resetDiagramSync(serverDiagramIds: Iterable<string> = []): void 
   loading.clear();
   creating.clear();
   known.clear();
+  unsentMoves.clear();
   for (const id of serverDiagramIds) known.add(id);
 }
 
@@ -92,6 +95,30 @@ export function ensureDiagramOnServer(diagram: Diagram): Promise<void> {
 
   creating.set(diagram.id, promise);
   return promise;
+}
+
+/** Where a level is in the project. */
+export type Place = Pick<Diagram, 'parentDiagramId' | 'parentPortalId'>;
+
+/** Levels moved here that the server hasn't been told of yet. */
+const unsentMoves = new Map<string, Place>();
+
+/** Tell the server where levels are now, and of any it couldn't be told of before. */
+export async function saveMoves(moved: ReadonlyMap<string, Place> = new Map()): Promise<void> {
+  for (const [id, place] of moved) unsentMoves.set(id, place);
+  for (const [id, place] of unsentMoves) {
+    const { diagrams } = useDiagramStore.getState();
+    const [level, parent] = [diagrams.get(id), diagrams.get(place.parentDiagramId ?? '')];
+    try {
+      if (parent) await ensureDiagramOnServer(parent);
+      if (level) await ensureDiagramOnServer(level);
+      if (level) await apiUpdateDiagram(id, place);
+      if (unsentMoves.get(id) === place) unsentMoves.delete(id);
+    } catch {
+      // Offline: with the next one, or once the network is back
+      return;
+    }
+  }
 }
 
 /** While a diagram is being created on the server: when that's done, or has failed. */
@@ -248,6 +275,24 @@ function takeListing(listed: DiagramResponse[]): void {
       return !!mine && !hasUnsavedMeta(mine) && !creating.has(d.id);
     }),
   );
+  // Levels a teammate has moved to another
+  const moved = listed.filter((d) => {
+    const mine = diagrams.get(d.id);
+    if (!mine?.parentDiagramId || !d.parentDiagramId) return false;
+    if (creating.has(d.id) || unsentMoves.has(d.id)) return false;
+    return mine.parentDiagramId !== d.parentDiagramId;
+  });
+  if (moved.length === 0) return;
+  useDiagramStore
+    .getState()
+    .moveLevels(
+      new Map(
+        moved.map(({ id, parentDiagramId, parentPortalId }) => [
+          id,
+          { parentDiagramId, parentPortalId },
+        ]),
+      ),
+    );
 }
 
 /**
@@ -303,6 +348,13 @@ export function registerNewDiagram(diagram: Diagram): void {
     // Autosave retries the create on its next save of this diagram
     console.error('Failed to create nested diagram on the server:', err);
   });
+}
+
+/** A diagram made here that came to nothing: gone from the server too, if a save took it there. */
+export async function forgetNewDiagram(id: string): Promise<void> {
+  await whenCreated(id);
+  if (!known.delete(id)) return;
+  await apiDeleteDiagram(id).catch((err) => console.warn('[levels] left behind:', id, err));
 }
 
 /**

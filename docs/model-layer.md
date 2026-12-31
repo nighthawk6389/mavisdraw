@@ -55,9 +55,14 @@ like any edit, so offline copies and REST saves resolve against it normally.
   maps need no backfill write: their shapes already have stable ids.
 - Copying a shape to **another** diagram shows the same component there (the copy gets the source's
   component id; a portal copy opens into the same diagram); duplicating it **within** a diagram
-  (paste, duplicate, Alt-drag) creates a new component, and a new portal starts empty. In other
-  words: a component appears at most once per diagram. Cut and paste is a move, so it keeps its
-  component.
+  (paste, duplicate, Alt-drag) creates a new component. In other words: a component appears at most
+  once per diagram. Cut and paste is a move, so it keeps its component, and a portal's level goes
+  with it: its parent is the diagram the card is on now.
+- A new portal made by copying gets a copy of the levels inside the original, all the way down,
+  and what lives in them is new too. What lives elsewhere and is only shown there (a database
+  other levels show as well, a neighbour, a portal into a level that isn't under this one) stays
+  the same component and opens the same diagram. A portal pasted in another project brings all its
+  levels along, as new components.
 - “Link to…” turns a shape into an appearance of a component from elsewhere (it takes that
   component's name); “Unlink” makes it its own component again.
 - Same-named components on different diagrams are *offered* for linking (“Same thing? Link”),

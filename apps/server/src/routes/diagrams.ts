@@ -8,6 +8,7 @@ import {
   createDiagram,
   getDiagram,
   getDiagramSummaries,
+  canMoveTo,
   updateDiagram,
   deleteDiagram,
   createSnapshot,
@@ -95,6 +96,9 @@ const updateDiagramSchema = z.object({
   gridSize: z.number().int().positive().optional(),
   renderMode: z.enum(['sketchy', 'clean']).optional(),
   layers: z.array(z.any()).max(100).optional(),
+  /** Its card was moved to another diagram: it's in that one now. */
+  parentDiagramId: z.string().max(64).optional(),
+  parentPortalId: z.string().max(64).nullable().optional(),
 });
 
 /** Diagrams carry inline images, so saves can be much larger than Fastify's 1MB default. */
@@ -245,7 +249,17 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       // source of truth, so the write goes into it and it persists itself.
       // With no room open, the merge goes through the stored CRDT state (so
       // deletions are tombstones), one save at a time (diagramContents.ts)
-      const { elements, baseVersions, deletedIds, ...metadata } = parsed.data;
+      const { elements, baseVersions, deletedIds, parentDiagramId, parentPortalId, ...details } =
+        parsed.data;
+      // (One that can't be there stays where it is: what's on it is saved all the same)
+      const moves =
+        parentDiagramId !== undefined &&
+        parentDiagramId !== existing.parentDiagramId &&
+        (await canMoveTo(existing, parentDiagramId));
+      const metadata = {
+        ...details,
+        ...(moves ? { parentDiagramId, parentPortalId: parentPortalId ?? null } : {}),
+      };
       const write = { elements: (elements ?? []) as ElementJSON[], baseVersions, deletedIds };
       let conflicts: string[] = [];
       if (elements && baseVersions) {
@@ -271,6 +285,7 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
       if (!diagram) {
         return reply.code(404).send({ error: 'Diagram not found' });
       }
+      if (moves) signalProject(app, existing.projectId, ['diagrams']);
       const { title } = metadata;
       if (title !== undefined && title !== existing.title) {
         // The project goes by its top level's name, on the dashboard too

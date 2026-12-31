@@ -62,6 +62,13 @@ interface DiagramState {
   getChildDiagrams: (parentId: string) => Diagram[];
   getDiagramTree: () => DiagramTreeNode[];
   updateDiagram: (id: string, updates: Partial<Diagram>) => void;
+  /**
+   * Put levels where they are now. Not a change to save with their other
+   * details: the server is told of it by itself, or told us.
+   */
+  moveLevels: (
+    places: ReadonlyMap<string, Pick<Diagram, 'parentDiagramId' | 'parentPortalId'>>,
+  ) => void;
   deleteDiagram: (id: string) => void;
   saveViewport: (diagramId: string, viewport: Viewport) => void;
   getViewport: (diagramId: string) => Viewport | undefined;
@@ -74,7 +81,7 @@ interface DiagramState {
 function computePath(diagrams: Map<string, Diagram>, targetId: string): string[] {
   const path: string[] = [];
   let currentId: string | null = targetId;
-  while (currentId) {
+  while (currentId && !path.includes(currentId)) {
     path.unshift(currentId);
     const diagram = diagrams.get(currentId);
     currentId = diagram?.parentDiagramId ?? null;
@@ -250,6 +257,17 @@ export const useDiagramStore = create<DiagramState>((set, get) => {
           updatedAt: Math.max(Date.now(), (existing.updatedAt || 0) + 1),
         });
         return { diagrams: next };
+      });
+    },
+
+    moveLevels: (places) => {
+      set((prev) => {
+        const next = new Map(prev.diagrams);
+        for (const [id, place] of places) {
+          const diagram = next.get(id);
+          if (diagram) next.set(id, { ...diagram, ...place });
+        }
+        return { diagrams: next, diagramPath: computePath(next, prev.activeDiagramId) };
       });
     },
 

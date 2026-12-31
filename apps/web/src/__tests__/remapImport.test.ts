@@ -54,6 +54,19 @@ describe('remapImport', () => {
     ],
   };
 
+  it('its components are new ones, the same where they were the same', () => {
+    const elements = [
+      el('pg', 'src-root'),
+      el('pg-too', 'src-nested', { componentId: 'pg' }),
+      el('x', 'src-root', { componentId: 'theirs' }),
+      el('x-too', 'src-nested', { componentId: 'theirs' }),
+    ];
+    const [pg, pgToo, x, xToo] = remapImport({ ...file, elements }, target, ids).elements;
+    expect(pgToo.componentId).toBe(pg.id);
+    expect(x.componentId).toBe(xToo.componentId);
+    expect(['theirs', undefined]).not.toContain(x.componentId);
+  });
+
   it('tells shapes of the connectors that join them, whatever the file says', () => {
     const join = {
       startBinding: { elementId: 'a', gap: 0 },

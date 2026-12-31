@@ -242,6 +242,54 @@ test.describe('Diagrams over REST', () => {
     expect(ids).toEqual(['first', ...Array.from({ length: 12 }, (_, i) => `tab${i}`)].sort());
   });
 
+  test('a level moves to another diagram of its project, never into itself', async ({
+    request,
+  }) => {
+    const owner = await signUp(request, 'Mover');
+    const o = as(request, owner);
+    const project = await createProject(request, owner, `Moves ${uniq()}`);
+    const other = await createProject(request, owner, `Elsewhere ${uniq()}`);
+    const root = project.rootDiagramId;
+    const level = async (title: string, parentDiagramId: string) => {
+      const id = `${title}${uniq()}`.slice(0, 32);
+      const data = { id, projectId: project.id, parentDiagramId, title };
+      expect((await o.post('/api/diagrams', data)).status()).toBe(201);
+      return id;
+    };
+    const payments = await level('payments', root);
+    const ledger = await level('ledger', payments);
+    const shop = await level('shop', root);
+    const parents = async () => {
+      const { diagrams } = await expectJson<{
+        diagrams: Array<{ id: string; parentDiagramId: string | null }>;
+      }>(o.get(`/api/projects/${project.id}/diagrams`), 200);
+      return Object.fromEntries(diagrams.map((d) => [d.id, d.parentDiagramId]));
+    };
+    const move = (id: string, parentDiagramId: string, more = {}) =>
+      o.put(`/api/diagrams/${id}`, { parentDiagramId, parentPortalId: 'card', ...more });
+
+    expect((await move(ledger, shop)).status()).toBe(200);
+    expect(await parents()).toMatchObject({ [ledger]: shop, [shop]: root });
+
+    // Not where it can't be: into itself, another project's, or the top level into one
+    // of its own. What's saved along with it is kept all the same
+    const box1 = box('b1', shop, 5);
+    expect((await move(shop, ledger, { title: 'Store', elements: [box1] })).status()).toBe(200);
+    await move(shop, other.rootDiagramId);
+    await move(root, shop);
+    expect(await parents()).toEqual({
+      [root]: null,
+      [payments]: root,
+      [shop]: root,
+      [ledger]: shop,
+    });
+    expect((await elementsOf(request, owner, shop)).map((el) => el.id)).toEqual(['b1']);
+
+    // Out of Payments, it isn't deleted with it
+    expect((await o.delete(`/api/diagrams/${payments}`)).status()).toBe(200);
+    expect(Object.keys(await parents()).sort()).toEqual([root, shop, ledger].sort());
+  });
+
   test('nested diagrams: created idempotently, deletable, but the top level stays', async ({
     request,
   }) => {

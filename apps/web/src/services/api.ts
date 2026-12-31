@@ -347,6 +347,8 @@ export async function apiUpdateDiagram(
       | 'gridSize'
       | 'renderMode'
       | 'layers'
+      | 'parentDiagramId'
+      | 'parentPortalId'
     >
   > & {
     /** Version of each element the edits are based on (lets the server detect conflicts). */

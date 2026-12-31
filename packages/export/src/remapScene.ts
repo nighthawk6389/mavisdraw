@@ -13,11 +13,23 @@ import { diagramLink, parseLink } from '@mavisdraw/math';
  * diagram and group gets a fresh id, with the references between them
  * (portals, links, bindings, labels, groups) rewired. A system whose inside
  * isn't in the file opens into an empty diagram, as a newly drawn one does.
+ *
+ * The components it shows keep their ids, for a copy of a whole project.
+ * Brought into a project (`fresh`), they're new ones too, the same one where
+ * it was the same: nothing already here is renamed with them. But for those
+ * `known` says (a database other systems use as well stays what it is). For
+ * a copy of a part of the project itself (`within`), what leads out of that
+ * part, a system or a link, still goes where it did.
  */
 export function remapScene(
   file: { diagrams: Diagram[]; elements: MavisElement[]; rootDiagramId?: string },
   target: Pick<Diagram, 'id' | 'projectId' | 'createdBy'>,
   newId: () => string,
+  options: {
+    fresh?: boolean;
+    known?: (el: MavisElement) => string | null | undefined;
+    within?: boolean;
+  } = {},
 ): { diagrams: Diagram[]; elements: MavisElement[] } {
   const fileDiagramIds = new Set(file.diagrams.map((d) => d.id));
   const roots = new Set(
@@ -38,6 +50,13 @@ export function remapScene(
   const groupFor = (id: string) => {
     if (!groupIds.has(id)) groupIds.set(id, newId());
     return groupIds.get(id)!;
+  };
+
+  // (A shape showing what another was drawn as first goes by that one's id)
+  const componentIds = new Map<string, string>();
+  const componentFor = (id: string) => {
+    if (!componentIds.has(id)) componentIds.set(id, elementIds.get(id) ?? newId());
+    return componentIds.get(id)!;
   };
 
   const now = Date.now();
@@ -95,6 +114,7 @@ export function remapScene(
     const link = parseLink(value);
     if (link?.kind !== 'diagram') return value;
     const copy = diagramIds.get(link.id);
+    if (!copy && options.within) return value;
     return copy && diagramLink(copy, link.shape && elementIds.get(link.shape));
   };
 
@@ -128,8 +148,13 @@ export function remapScene(
           : null;
     }
     if (source.containerId) out.containerId = ref(source.containerId) ?? null;
+    const known = options.known?.(el);
+    if (known) out.componentId = known;
+    else if (el.componentId && options.fresh) out.componentId = componentFor(el.componentId);
     if (el.type === 'portal' && !el.isDeleted) {
-      out.targetDiagramId = insideOf(el as PortalElement);
+      const { targetDiagramId: inside } = el as PortalElement;
+      const leadsOut = options.within && inside && !diagramIds.has(inside);
+      out.targetDiagramId = leadsOut ? inside : insideOf(el as PortalElement);
     }
     if (source.link !== undefined) {
       const link = linkFor(source.link);
