@@ -29,7 +29,7 @@ const portal = (id: string, diagramId: string, target: string, isDeleted = false
   }) as MavisElement;
 
 beforeEach(() => {
-  const ids = ['root', 'a', 'b', 'c', 'deep', ...Array.from({ length: 30 }, (_, i) => `n${i}`)];
+  const ids = ['root', 'a', 'b', 'c', 'deep', ...Array.from({ length: 120 }, (_, i) => `n${i}`)];
   useDiagramStore.setState({ diagrams: new Map(ids.map((id) => [id, diagram(id)])) });
   useElementsStore.setState({ elements: new Map() });
 });
@@ -54,8 +54,8 @@ describe('loading the levels behind a diagram’s nested systems', () => {
     expect(loaded.sort()).toEqual(['a', 'b']);
   });
 
-  it('a few at a time, at most 24, and one failing doesn’t stop the rest', async () => {
-    put(...Array.from({ length: 30 }, (_, i) => portal(`p${i}`, 'root', `n${i}`)));
+  it('a few at a time, at most 100, and one failing doesn’t stop the rest', async () => {
+    put(...Array.from({ length: 120 }, (_, i) => portal(`p${i}`, 'root', `n${i}`)));
     let running = 0;
     let most = 0;
     const loaded: string[] = [];
@@ -68,6 +68,6 @@ describe('loading the levels behind a diagram’s nested systems', () => {
       loaded.push(id);
     });
     expect(most).toBeLessThanOrEqual(4);
-    expect(loaded).toHaveLength(23);
+    expect(loaded).toHaveLength(99);
   });
 });

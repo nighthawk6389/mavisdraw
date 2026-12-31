@@ -3,9 +3,9 @@ import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { catchUp } from '../services/diagramSync';
 
-/** Levels loaded at a time, and at most per diagram opened. */
+/** Levels loaded at a time, and at most per diagram opened (a card past that says less). */
 const AT_ONCE = 4;
-const MOST = 24;
+const MOST = 100;
 
 /**
  * Load the levels behind the nested systems on a diagram, a few at a time, so
