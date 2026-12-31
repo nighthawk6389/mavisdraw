@@ -168,6 +168,32 @@ describe('what a Mermaid flowchart is drawn as', () => {
     expect(many.named('Bus').height).toBeLessThan(500);
   });
 
+  it('several between two nested systems that say something else each stay apart, too', async () => {
+    const { all, arrows, labelOf } = await draw(`
+      subgraph web [Web]
+        w[Editor]
+        w2[Sync]
+      end
+      subgraph api [API]
+        r[Rooms]
+      end
+      web -->|REST| api
+      web -->|WebSocket| api
+      w -->|edits| r
+      w2 -->|comments| r`);
+    const [web, api] = ['Web', 'API'].map(
+      (name) => all.find((el) => el.type === 'portal' && el.label === name)!.id,
+    );
+    for (const arrow of arrows) {
+      expect([arrow.startBinding!.elementId, arrow.endBinding!.elementId]).toEqual([web, api]);
+    }
+    // (Those between what's in them are one, as wide as what they say)
+    expect(arrows.map((arrow) => labelOf(arrow)!.text).sort()).toEqual([
+      'REST, edits, comments',
+      'WebSocket',
+    ]);
+  });
+
   it('boxes joined by several that each say something have room for all of it', async () => {
     // (How n8n's evaluations talk to the instance they're of)
     const { arrows, labelOf } = await draw(`

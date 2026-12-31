@@ -459,7 +459,7 @@ function collectLevels(
     const from = representative(a, depth);
     const to = representative(b, depth);
     // A link into its own container: nothing to draw here
-    const own = from === edge.from && to === edge.to;
+    const own = from === a.entity && to === b.entity;
     if (from === to && !own) continue;
 
     const levelEdges = edgesByLevel.get(level) ?? new Map<string, LevelEdge>();
