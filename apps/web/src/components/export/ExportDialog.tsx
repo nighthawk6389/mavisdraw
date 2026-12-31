@@ -362,8 +362,7 @@ export default function ExportDialog() {
   // What the file will look like: the picture, or a page of it
   const isImage = format === 'png' || format === 'svg' || format === 'pdf';
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
-  // This diagram and those nested in it that have something on them (as it
-  // opens, and once the rest have loaded)
+  // This diagram and those nested in it (as it opens, and once the rest have loaded)
   const levels = useMemo(() => {
     void levelsTaken;
     if (!showExportDialog) return [];

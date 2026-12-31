@@ -7,6 +7,7 @@ import type {
 import { PDFDocument, PDFHexString, type PDFPage } from 'pdf-lib';
 import { computeElementsBounds } from './utils/bounds';
 import { LINK_ICON } from './linkIcons.js';
+import { largestScale } from './png.js';
 
 type RenderElementCallback = (
   ctx: CanvasRenderingContext2D,
@@ -21,6 +22,9 @@ const PAGE_SIZES = {
 } as const;
 
 const DEFAULT_PADDING = 40;
+
+/** The longest a page may be for readers to open it (200 inches). */
+const MAX_PAGE = 14_400;
 
 /** Somewhere on a page that opens a web page, or another diagram's page in the file. */
 export type PdfLink = {
@@ -73,8 +77,11 @@ export async function exportToPdf(
     let pageHeight: number;
 
     if (options.pageSize === 'auto') {
-      pageWidth = bounds.width + DEFAULT_PADDING * 2;
-      pageHeight = bounds.height + DEFAULT_PADDING * 2;
+      // As large as what's on it; a huge map, as large as a page can be
+      const room = MAX_PAGE - DEFAULT_PADDING * 2;
+      const fit = Math.min(1, room / bounds.width, room / bounds.height);
+      pageWidth = bounds.width * fit + DEFAULT_PADDING * 2;
+      pageHeight = bounds.height * fit + DEFAULT_PADDING * 2;
     } else {
       const size = PAGE_SIZES[options.pageSize];
       pageWidth = size.width;
@@ -88,9 +95,13 @@ export async function exportToPdf(
     const scaleY = availableH / bounds.height;
     const fitScale = Math.min(scaleX, scaleY, options.scale);
 
-    // Create offscreen canvas
-    const canvasWidth = Math.ceil(pageWidth * options.scale);
-    const canvasHeight = Math.ceil(pageHeight * options.scale);
+    // Create offscreen canvas (no sharper than a browser can draw: it'd be blank)
+    const sharpness = Math.min(
+      options.scale,
+      largestScale({ width: pageWidth, height: pageHeight }, 0),
+    );
+    const canvasWidth = Math.ceil(pageWidth * sharpness);
+    const canvasHeight = Math.ceil(pageHeight * sharpness);
     const canvas = document.createElement('canvas');
     canvas.width = canvasWidth;
     canvas.height = canvasHeight;
@@ -105,7 +116,7 @@ export async function exportToPdf(
 
     // Transform to fit content
     ctx.save();
-    ctx.scale(options.scale, options.scale);
+    ctx.scale(sharpness, sharpness);
 
     const scaledW = bounds.width * fitScale;
     const scaledH = bounds.height * fitScale;
