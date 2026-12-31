@@ -15,6 +15,7 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { layoutSequence } from '../import/sequenceLayout';
 import { buildSequence, importMermaidSequence } from '../import/sequenceImport';
 import { looksLikeMermaid } from '../import/diagramAsCode';
+import { wrappedTextSize } from '../utils/textLayout';
 
 vi.mock('../services/diagramSync', () => ({ registerNewDiagram: vi.fn() }));
 
@@ -224,6 +225,23 @@ describe('what a sequence diagram is drawn as', () => {
     expect(tidy.points).toHaveLength(4);
     expect(tidy.endBinding?.elementId).toBe(shop.id);
     expect(tidy.endArrowhead).toBe('arrow');
+  });
+
+  it('a long title or condition wraps in the room it was given', () => {
+    const long = 'an asset state store call with a state store that is not there for this run ';
+    draw(
+      `title: ${long.repeat(2)}\nloop ${long.repeat(2)}\nA->>B: hi\nend\nalt ok\nA->>B: ok\nend`,
+    );
+    const words = all().filter((el): el is TextElement => el.type === 'text' && !el.containerId);
+    const wrapped = words.filter((el) => el.text.includes('an asset'));
+    expect(wrapped).toHaveLength(2);
+    for (const el of wrapped) {
+      expect(el.autoResize).toBe(false);
+      const drawn = wrappedTextSize(el.text, el.width, el.fontSize, el.fontFamily, el.lineHeight);
+      expect(drawn.height).toBeLessThanOrEqual(el.height);
+      expect(drawn.height).toBeGreaterThan(el.fontSize * el.lineHeight);
+    }
+    expect(words.find((el) => el.text === '[ok]')!.autoResize).toBeUndefined();
   });
 
   it('all of it selected, around where it was put, in one undo step', () => {

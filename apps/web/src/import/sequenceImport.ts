@@ -94,8 +94,8 @@ export function buildSequence(
     { x, y, width, height }: Box,
     as: SequenceWords,
     look: Partial<TextElement> = {},
-  ) =>
-    add({
+  ) => {
+    const words = {
       ...(store.createElement('text', diagramId, x + dx, y + dy, width, height) as TextElement),
       text,
       ...(runs ? { runs } : {}),
@@ -104,7 +104,12 @@ export function buildSequence(
       verticalAlign: 'top',
       containerId: null,
       ...look,
-    } as TextElement);
+    } as TextElement;
+    // (Longer than its room: it stays as wide as that, on more lines)
+    const { size } = WORDS[as];
+    const whole = wrappedTextSize(text, Infinity, size, words.fontFamily, 1.25, words.runs);
+    return add(whole.height < height ? { ...words, autoResize: false } : words);
+  };
 
   /** A line with no heads, held to nothing. */
   const plainLine = (x: number, y: number, w: number, h: number) =>
