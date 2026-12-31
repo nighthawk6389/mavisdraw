@@ -63,6 +63,7 @@ import type { SnapGuide } from './gestures/snapping';
 import { baselineInLine, cssFont } from '../../utils/fonts';
 import type { Drawable } from 'roughjs/bin/core';
 import { changedSince, liveSpan, type LivePlan } from './staticLayerPlan';
+import { routingAll, routingInTime } from './elbowBudget';
 import {
   DETAIL_HAND,
   detailWidth,
@@ -185,6 +186,8 @@ interface LayerBitmap {
 
 export interface RenderState {
   renderMode: RenderMode;
+  /** Something's being dragged: frames come before finding every connector's way. */
+  moving?: boolean;
   selectedIds: Set<string>;
   hoveredId: string | null;
   selectionBox: { x: number; y: number; width: number; height: number } | null;
@@ -452,6 +455,8 @@ export class CanvasRenderer {
     this.wake();
   }
 
+  /** Connectors the last frame drew the way they went before (see `elbowBudget.ts`). */
+  private behind: ReadonlySet<string> = new Set();
   /** What the canvases were last sized to. */
   private size = '';
   /** The render loop, while it runs; null once stopped. */
@@ -502,9 +507,10 @@ export class CanvasRenderer {
       let staticRedrawn = false;
       if (this.needsStaticRedraw) {
         const t0 = performance.now();
-        this.renderStaticLayer(elements, state);
+        this.behind = routingInTime(!!state.moving, () => this.renderStaticLayer(elements, state));
         this.lastStaticMs = performance.now() - t0;
-        this.needsStaticRedraw = false;
+        // (Connectors there was no time to route: they get theirs next)
+        this.needsStaticRedraw = this.behind.size > 0;
         staticRedrawn = true;
       }
 
@@ -652,6 +658,7 @@ export class CanvasRenderer {
       last.signature.length === signature.length &&
       signature.every((v, i) => v === last.signature[i]);
     const changed = sameScene ? changedSince(last.elements, elements) : null;
+    for (const id of this.behind) changed?.add(id);
     this.lastStaticFrame = { signature, elements };
     this.needsFullStaticRedraw = false;
 
@@ -664,7 +671,9 @@ export class CanvasRenderer {
       const hot = reusable ? cache.hot : new Set([...(continues ? cache.hot : []), ...ids]);
       const span = reusable ? cache.span : liveSpan(elements, hot);
       if (span) {
-        if (!reusable) this.buildLayerCache(elements, state, hot, span, width, height);
+        if (!reusable) {
+          routingAll(() => this.buildLayerCache(elements, state, hot, span, width, height));
+        }
         this.drawWithLayerCache(elements, state, width, height);
         this.lastStaticPath = reusable ? 'cached' : 'build';
         this.releaseLayersLater();

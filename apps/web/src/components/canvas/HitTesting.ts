@@ -20,6 +20,7 @@ import {
 import {
   FRAME_TITLE,
   ELBOW_OBSTACLE_REACH,
+  canTurn,
   elbowLane,
   isFreeText,
   labelWidth,
@@ -40,6 +41,7 @@ import {
   trackAtSide,
   type ElbowBox,
 } from '@mavisdraw/math';
+import { routeFor } from './elbowBudget';
 
 const HANDLE_SIZE = 8;
 /** How close to a line or an outline still counts as on it, in screen pixels. */
@@ -237,6 +239,8 @@ interface ElbowRoute {
   /** How wide its label was. */
   label: number;
   near: MavisElement[];
+  /** Drawn the way it went before, for now (see `elbowBudget.ts`). */
+  behind: boolean;
   points: [number, number][];
 }
 const elbowRoutes = new WeakMap<LinearElement, ElbowRoute>();
@@ -325,6 +329,7 @@ export function computeElbowPoints(
   }
   if (
     cached &&
+    !cached.behind &&
     same(cached) &&
     cached.near.length === near.length &&
     cached.near.every((el, i) => el === near[i])
@@ -336,16 +341,22 @@ export function computeElbowPoints(
 
   // Around the shapes, leaving and arriving through the joined ones' sides
   // (in its lane, beside others joining the same two shapes)
-  const points = routeElbow(
-    start,
-    end,
-    startShape ? boxOf(startShape) : null,
-    endShape ? boxOf(endShape) : null,
-    near.map(boxOf),
-    elbowLane(element, start, end, startShape, endShape),
-    label,
-    element.elbowTurns,
-  ).map(([x, y]) => [x - element.x, y - element.y] as [number, number]);
+  const { x: ox, y: oy, elbowTurns: turns } = element;
+  const startBox = startShape ? boxOf(startShape) : null;
+  const endBox = endShape ? boxOf(endShape) : null;
+  const boxes = near.map(boxOf);
+  const lane = elbowLane(element, start, end, startShape, endShape);
+  const seen = [start[0] - ox, start[1] - oy, end[0] - ox, end[1] - oy, lane, label];
+  for (const b of [startBox, endBox, ...boxes]) {
+    if (b) seen.push(b.x - ox, b.y - oy, b.width, b.height);
+    else seen.push(Infinity);
+  }
+  const from = canTurn(turns) ? [...seen, ...turns] : seen;
+  const { points, behind } = routeFor(element.id, [ox, oy], from, () =>
+    routeElbow(start, end, startBox, endBox, boxes, lane, label, turns).map(
+      ([x, y]) => [x - ox, y - oy] as [number, number],
+    ),
+  );
   elbowRoutes.set(element, {
     map: elementsMap,
     passing,
@@ -353,6 +364,7 @@ export function computeElbowPoints(
     end: endShape,
     label,
     near,
+    behind,
     points,
   });
   return points;

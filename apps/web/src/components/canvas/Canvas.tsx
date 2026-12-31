@@ -1053,6 +1053,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const mgr = interactionRef.current;
         const state = stateRef.current;
         state.creatingElement = mgr?.getCreatingElement() ?? null;
+        state.moving = mgr?.isGestureActive() ?? false;
         shareDrawing(state.creatingElement);
         state.remoteDrawings = remoteDrawingsRef.current;
         state.smartGuides = mgr?.getSmartGuides() ?? [];

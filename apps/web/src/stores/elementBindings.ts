@@ -564,10 +564,22 @@ function isFloatingStraight(el: MavisElement | undefined): el is LinearElement {
   );
 }
 
+/** What's neither a connector nor text, by id, in a map with so many elements. */
+const shapesIn = new WeakMap<ReadonlyMap<string, MavisElement>, { size: number; ids: string[] }>();
+
 /** The shapes on a connector's diagram that it goes around. */
 function* obstaclesOf(next: Map<string, MavisElement>, arrow: LinearElement) {
-  for (const el of next.values()) {
-    if (el.diagramId === arrow.diagramId && isElbowObstacle(el)) yield el;
+  let shapes = shapesIn.get(next);
+  if (shapes?.size !== next.size) {
+    const ids: string[] = [];
+    for (const el of next.values()) if (el.type !== 'text' && !isLinear(el)) ids.push(el.id);
+    shapes = { size: next.size, ids };
+    shapesIn.set(next, shapes);
+  }
+  // (Each as it is by now: the map's being changed)
+  for (const id of shapes.ids) {
+    const el = next.get(id);
+    if (el && el.diagramId === arrow.diagramId && isElbowObstacle(el)) yield el;
   }
 }
 
@@ -671,10 +683,10 @@ function parallelsOf(
   const found: LinearElement[] = [];
   for (const el of connectorsAt(next, a)) {
     if (!kind(el)) continue;
-    const theirs = el.id === arrow.id ? mine : restingEnds(next, el);
-    if (!theirs || !sameEnds(mine, theirs)) continue;
     const ends = [el.startBinding!.elementId, el.endBinding!.elementId];
-    if (ends.includes(a) && ends.includes(b)) found.push(el);
+    if (!ends.includes(a) || !ends.includes(b)) continue;
+    const theirs = el.id === arrow.id ? mine : restingEnds(next, el);
+    if (theirs && sameEnds(mine, theirs)) found.push(el);
   }
   // Being drawn, or dragged onto the shape: not one of its connectors yet
   if (!found.some((el) => el.id === arrow.id)) found.push(arrow);
