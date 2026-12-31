@@ -1326,6 +1326,30 @@ export function findBindingTarget(
   return words ? { element: words, gap: 0 } : best;
 }
 
+/**
+ * The frame a connector's end here joins, for all that's in it: on its name,
+ * or near its edge (`outside` it, `inside` it). Its middle is as open as the
+ * canvas. The innermost one, where they meet.
+ */
+export function findFrameTarget(
+  point: Point,
+  elements: MavisElement[],
+  excludeIds: Set<string>,
+  outside: number,
+  inside: number,
+): FrameElement | null {
+  let best: FrameElement | null = null;
+  for (const el of elements) {
+    if (el.type !== 'frame' || el.isDeleted || excludeIds.has(el.id)) continue;
+    if (best && best.width * best.height <= el.width * el.height) continue;
+    const { x, y } = point;
+    const isNear =
+      pointInBounds(x, y, grown(el, outside)) && !pointInBounds(x, y, grown(el, -inside));
+    if (isNear || onFrameTitle(point, el)) best = el;
+  }
+  return best;
+}
+
 /** Is the point on or inside the shape's outline (turned shapes included)? */
 function containsPoint(point: Point, element: MavisElement): boolean {
   const cx = element.x + element.width / 2;

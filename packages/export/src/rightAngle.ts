@@ -39,6 +39,8 @@ export interface LaidBox {
   table?: Grid;
   /** What's drawn there (a diamond, a drum), wherever it is now: connectors end on that. */
   shape?: MavisElement;
+  /** A frame round others: connectors can join it, and go through it to what's in it. */
+  isOpen?: boolean;
 }
 
 /** Two shapes to join; at a table's row or column (`fromTrack`, `toTrack`), or as wholes. */
@@ -197,6 +199,8 @@ export function rightAngleEnds(
   flow?: Flow,
 ): RightAngle[] {
   const byId = new Map(boxes.map((b) => [b.id, b] as const));
+  /** What's in the way of others. */
+  const solid = boxes.filter((b) => !b.isOpen);
   const centre = (b: LaidBox) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
   const across = flow !== 'TB' && flow !== 'BT';
   /** The side of a table that fewer of its connectors to others leave from. */
@@ -224,7 +228,7 @@ export function rightAngleEnds(
   const sides = connectors.map((c): RightAngle => {
     const from = byId.get(c.from)!;
     const to = byId.get(c.to)!;
-    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, boxes);
+    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, solid);
     let start = trackEnd(from, c.fromTrack, leaving, to);
     let end = trackEnd(to, c.toTrack, arriving, from);
     // Between rows of tables above each other (or of one), on the same side of both
@@ -312,7 +316,7 @@ export function rightAngleEnds(
     const result = new Map<number, Pass>();
     if (!flow) return result;
     for (const way of ['y', 'x'] as const) {
-      const all = way === 'y' ? boxes : boxes.map(turnedOver);
+      const all = way === 'y' ? solid : solid.map(turnedOver);
       const levels: Level[] = [];
       const blocked: Array<{ index: number; run: Run; others: LaidBox[] }> = [];
       connectors.forEach(({ from, to }, index) => {
@@ -369,7 +373,7 @@ export function rightAngleEnds(
     const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     let starts = centre(to);
     let ends = centre(from);
-    const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
+    const others = solid.filter((b) => b.id !== from.id && b.id !== to.id);
     const pass = planned.get(index);
     if (pass) {
       // (each end toward where it goes past what's in between)
@@ -606,7 +610,7 @@ export function rightAngleEnds(
         ...pointOf(index, end, result[index]),
         [axis]: levels[i],
       }));
-      return !boxes.some((o) => o.id !== from && o.id !== to && crossesLine(o, p, q, axis));
+      return !solid.some((o) => o.id !== from && o.id !== to && crossesLine(o, p, q, axis));
     });
   /** Makes those of a bundle straight, where they can be. */
   const straighten = (bundle: Bundle): boolean => {
@@ -666,7 +670,7 @@ export function rightAngleEnds(
   connectors.forEach((c, index) => {
     const r = result[index];
     if (r.loop) return;
-    const [leaving, arriving] = openSides(byId.get(c.from)!, byId.get(c.to)!, boxes);
+    const [leaving, arriving] = openSides(byId.get(c.from)!, byId.get(c.to)!, solid);
     if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
   });
@@ -674,7 +678,7 @@ export function rightAngleEnds(
   const past = passes(result, planned);
   // (worked out as if everything went across: down is the same, turned over)
   for (const way of ['y', 'x'] as const) {
-    const all = way === 'y' ? boxes : boxes.map(turnedOver);
+    const all = way === 'y' ? solid : solid.map(turnedOver);
     const mine = connectors
       .map((_, index) => index)
       .filter(

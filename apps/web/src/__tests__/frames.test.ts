@@ -265,6 +265,31 @@ describe('tidying up with frames', () => {
     expect(get(f1)).toMatchObject({ x: 0, y: 0, width: 600, height: 500 });
   });
 
+  it('puts one that’s joined, for all that’s in it, where its connectors run', async () => {
+    const f = add('frame', [600, 0, 300, 300], { name: 'Cluster' } as Partial<MavisElement>);
+    const inside = add('rectangle', [640, 100, 100, 60]);
+    const logs = add('rectangle', [0, 500, 100, 60]);
+    const client = add('rectangle', [300, 300, 100, 60]);
+    const calls = join(client, f);
+    const writes = join(f, logs);
+    const own = join(inside, f);
+    await tidyUpDiagram(D);
+    const right = (id: string) => get(id).x + get(id).width;
+    expect(get(f).x).toBeGreaterThan(right(client));
+    expect(get(logs).x).toBeGreaterThan(right(f));
+    expect(contentsOf(get(f), live()).map((el) => el.id)).toContain(inside);
+    // They end on its edge, square to it, through nothing
+    for (const id of [calls, writes]) {
+      expect(get(id)).toMatchObject({ routingMode: 'elbow' });
+    }
+    const [x, y] = (get(calls) as LinearElement).points.at(-1)!;
+    expect(Math.abs(get(calls).x + x - get(f).x)).toBeLessThan(8);
+    expect(get(calls).y + y).toBeGreaterThan(get(f).y);
+    expect(get(calls).y + y).toBeLessThan(get(f).y + get(f).height);
+    // (One to what it's in says nothing of where things go)
+    expect((get(own) as LinearElement).endBinding?.elementId).toBe(f);
+  });
+
   it('leaves a locked frame, and what is in it, alone', async () => {
     const locked = add('frame', [0, 0, 400, 300], { isLocked: true });
     const held = add('rectangle', [40, 100, 100, 60]);

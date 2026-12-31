@@ -535,12 +535,9 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     // (A sign's name is only how it's written: it isn't shown)
     if (isSign(node.shape)) node.label = '';
   }
-  const drawnTo = new Set(graph.edges.flatMap(({ from, to }) => [from, to]));
   for (const subgraph of graph.subgraphs.values()) {
     Object.assign(subgraph, looks.of(subgraph.id, false));
-    // (Nothing's joined to a frame, only to what's in it)
-    const isFrame = looks.classesOf(subgraph.id).includes(FRAME_CLASS);
-    if (isFrame && !drawnTo.has(subgraph.id)) subgraph.isFrame = true;
+    if (looks.classesOf(subgraph.id).includes(FRAME_CLASS)) subgraph.isFrame = true;
   }
   graph.edges.forEach((edge, i) => {
     const look = { ...edgeLooks.get('default'), ...edgeLooks.get(i) };

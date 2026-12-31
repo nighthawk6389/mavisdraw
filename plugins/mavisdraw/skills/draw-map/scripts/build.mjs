@@ -10033,6 +10033,7 @@ function roomSideBySide(connectors, flow) {
 }
 function rightAngleEnds(boxes, connectors, flow) {
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  const solid = boxes.filter((b) => !b.isOpen);
   const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
   const across = flow !== "TB" && flow !== "BT";
   const freeSide = (id, axis) => {
@@ -10056,7 +10057,7 @@ function rightAngleEnds(boxes, connectors, flow) {
   const sides = connectors.map((c) => {
     const from = byId.get(c.from);
     const to = byId.get(c.to);
-    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, boxes);
+    const [leaving, arriving] = alongFlow(from, to) ?? openSides(from, to, solid);
     let start = trackEnd(from, c.fromTrack, leaving, to);
     let end = trackEnd(to, c.toTrack, arriving, from);
     const axis = c.fromTrack?.axis;
@@ -10130,7 +10131,7 @@ function rightAngleEnds(boxes, connectors, flow) {
     const result2 = /* @__PURE__ */ new Map();
     if (!flow) return result2;
     for (const way of ["y", "x"]) {
-      const all = way === "y" ? boxes : boxes.map(turnedOver);
+      const all = way === "y" ? solid : solid.map(turnedOver);
       const levels = [];
       const blocked = [];
       connectors.forEach(({ from, to }, index) => {
@@ -10174,7 +10175,7 @@ function rightAngleEnds(boxes, connectors, flow) {
     const { fromSide, toSide, startAnchor, endAnchor } = sides[index];
     let starts = centre(to);
     let ends = centre(from);
-    const others = boxes.filter((b) => b.id !== from.id && b.id !== to.id);
+    const others = solid.filter((b) => b.id !== from.id && b.id !== to.id);
     const pass = planned.get(index);
     if (pass) {
       const { backwards } = runOf(index, sides[index]);
@@ -10368,7 +10369,7 @@ function rightAngleEnds(boxes, connectors, flow) {
       ...pointOf(index, end, result[index]),
       [axis]: levels[i]
     }));
-    return !boxes.some((o) => o.id !== from && o.id !== to && crossesLine(o, p, q, axis));
+    return !solid.some((o) => o.id !== from && o.id !== to && crossesLine(o, p, q, axis));
   });
   const straighten = (bundle) => {
     const [here, there] = bundle;
@@ -10418,13 +10419,13 @@ function rightAngleEnds(boxes, connectors, flow) {
   connectors.forEach((c, index) => {
     const r = result[index];
     if (r.loop) return;
-    const [leaving, arriving] = openSides(byId.get(c.from), byId.get(c.to), boxes);
+    const [leaving, arriving] = openSides(byId.get(c.from), byId.get(c.to), solid);
     if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
   });
   const past = passes(result, planned);
   for (const way of ["y", "x"]) {
-    const all = way === "y" ? boxes : boxes.map(turnedOver);
+    const all = way === "y" ? solid : solid.map(turnedOver);
     const mine = connectors.map((_, index) => index).filter(
       (index) => connectors[index].from !== connectors[index].to && isStraightOver(result[index]) && axisOf(index) === way
     );

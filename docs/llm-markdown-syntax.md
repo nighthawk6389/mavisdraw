@@ -433,7 +433,7 @@ When MavisDraw **imports** from this format:
 3. **Connection labels create bound text elements** on the arrow.
 4. **Portal `→ drills into` creates a link** to the matching nested diagram section by title; a portal without one opens into an empty diagram.
 5. **Unresolved labels in connections are silently skipped** — if a connection references a label that doesn't exist in the Elements section, the arrow is not created.
-6. **Frames are said, not drawn** — `- [frame] "Payments" around "API", "Ledger"` in a map's Markdown says which shapes a frame is drawn round; Markdown has no places, so the line is left out when it's read back.
+6. **Frames are said, not drawn** — `- [frame] "Payments" around "API", "Ledger"` in a map's Markdown says which shapes a frame is drawn round; Markdown has no places, so the line is left out when it's read back. A connection to all of what's in one says so (`"Web" --> frame "Payments"`) and is left out too: connect the shapes instead.
 7. **The parser is line-based and lenient** — blank lines, extra whitespace, and minor formatting variations are tolerated.
 
 Import it with **Import** (Ctrl/⌘+O): choose the `.md` file or paste its text. Pasting it straight

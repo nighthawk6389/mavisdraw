@@ -231,11 +231,11 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
     if (bare && !says(cell) && !hasInside.has(cell.id)) return [];
 
     if (isContainer(cell, style) && (hasInside.has(cell.id) || isFrameLike(style))) {
-      // A frame, unless connectors run to it (they can't to a frame), or
-      // what's behind it would cover it (frames are beneath everything)
-      if (!isJoined && !solid.some((s) => overlap(s, el))) {
+      // A frame, unless what's behind it would cover it (frames are beneath everything)
+      if (!solid.some((s) => overlap(s, el))) {
         const { frame, header } = frameFor(el, cell, style, generateId());
         frames.add(cell.id);
+        join(frame);
         if (header) {
           return [linked(frame), ...labelled(header, cell, header.angle ? upright(style) : style)];
         }

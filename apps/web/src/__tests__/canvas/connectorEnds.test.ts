@@ -120,3 +120,31 @@ describe('the nearest spot on a drawn outline', () => {
     expect(spot.point.y).toBeCloseTo(20);
   });
 });
+
+describe('a connector’s end at a frame', () => {
+  const frame = (id: string, x: number, y: number, w: number, h: number) =>
+    ({ ...shape(id, 'frame', x, y, w, h), name: 'Payments', fillStyle: 'none' }) as MavisElement;
+  const outer = frame('f', 0, 0, 800, 600);
+  const box = shape('a', 'rectangle', 100, 200, 160, 80);
+  const at = (x: number, y: number, elements = [outer, box], zoom = 1) =>
+    endTargetAt({ x, y }, elements, none, zoom);
+
+  it('joins it near its edge or on its name, not in its open middle', () => {
+    expect(at(790, 200)).toMatchObject({ element: { id: 'f' }, anchor: [1, 200 / 600] });
+    expect(at(814, 200)).toMatchObject({ element: { id: 'f' } });
+    expect(at(-6, 300)).toMatchObject({ anchor: [0, 0.5], side: 'left' });
+    expect(at(20, -14)).toMatchObject({ element: { id: 'f' } });
+    expect(at(500, 400)).toBeNull();
+    expect(at(830, 200)).toBeNull();
+  });
+
+  it('goes to a shape rather than the frame it’s near', () => {
+    const near = shape('b', 'rectangle', 640, 200, 150, 80);
+    expect(at(792, 230, [outer, near])).toMatchObject({ element: { id: 'b' } });
+  });
+
+  it('is at the inner one where two meet', () => {
+    const inner = frame('g', 500, 300, 292, 200);
+    expect(at(795, 340, [outer, inner])).toMatchObject({ element: { id: 'g' } });
+  });
+});

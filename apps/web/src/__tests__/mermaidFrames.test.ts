@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Diagram,
   FrameElement,
+  LinearElement,
   MavisElement,
   RectangleElement,
   TextElement,
@@ -80,6 +81,28 @@ function outline(all: MavisElement[]): string[] {
     .sort();
 }
 
+/** What's joined to what, as `from > to: words`, a frame as `[its name]`. */
+function joinsOf(all: MavisElement[]) {
+  const byId = new Map(all.map((el) => [el.id, el]));
+  const says = (el: MavisElement | undefined) =>
+    el?.boundElements.map((b) => (byId.get(b.id) as TextElement).text).join() ?? '';
+  const name = (id: string) => {
+    const el = byId.get(id)!;
+    if (el.type === 'frame') return `[${el.name}]`;
+    const words = el.boundElements.map((b) => byId.get(b.id)).find((t) => t?.type === 'text');
+    return el.type === 'portal' ? el.label : (words as TextElement).text;
+  };
+  const joins = all
+    .filter((el): el is LinearElement => el.type === 'arrow')
+    .map((c) => {
+      const ends = `${name(c.startBinding!.elementId)} > ${name(c.endBinding!.elementId)}`;
+      return says(c) ? `${ends}: ${says(c)}` : ends;
+    });
+  const frame = (called: string) =>
+    all.find((el) => el.type === 'frame' && el.name === called) as FrameElement;
+  return { joins: joins.sort(), frame };
+}
+
 describe('frames in a Mermaid map', () => {
   it('are frames round what is in them, on the level they are on', async () => {
     const all = await draw(TEXT);
@@ -111,6 +134,31 @@ describe('frames in a Mermaid map', () => {
     expect(named('Data').y - named('Shop').y).toBeGreaterThanOrEqual(60);
     // Nothing on the level is in a frame it wasn't in
     expect(all.filter((el) => el.type === 'arrow')).toHaveLength(3);
+  });
+
+  it('can be joined, for all that’s in them, on their level or from another', async () => {
+    const all = await draw(`${TEXT}
+  web -->|"reads"| data
+  data --> idea
+  shop --> web
+  risk -->|"asks"| db
+`);
+    const { joins, frame } = joinsOf(all);
+    expect(joins).toEqual(expect.arrayContaining(['Web > [Data]: reads', '[Data] > Ask finance first'])); // prettier-ignore
+    // (From inside a nested system: from its card. One to what's in it already: nothing)
+    expect(joins).toContain('Payments > Orders: asks');
+    expect(joins).toHaveLength(6);
+    // It ends on the frame's edge, clear of what's in it
+    const reads = all.find((el): el is LinearElement => el.type === 'arrow' && el.endBinding?.elementId === frame('Data').id)!; // prettier-ignore
+    const end = reads.points[reads.points.length - 1];
+    expect(Math.abs(reads.x + end[0] - frame('Data').x)).toBeLessThan(6);
+
+    const root = frame('Shop').diagramId;
+    const text = exportToMermaid(root, byLevel(all));
+    useElementsStore.setState({ elements: new Map() });
+    const back = await draw(text);
+    expect(outline(back)).toEqual(outline(all));
+    expect(joinsOf(back).joins).toEqual(joins);
   });
 
   it('and again after going out and coming back', async () => {

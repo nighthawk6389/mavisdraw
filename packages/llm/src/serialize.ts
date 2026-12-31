@@ -141,6 +141,10 @@ function nameLine(el: MavisElement, elementMap: Map<string, MavisElement>): stri
   return (name?.text.trim() && writtenLabel(name)) || labelLine(el, elementMap);
 }
 
+/** An end of a connection. A frame says so: it isn't a part, and one can have the same name. */
+const endLine = (el: MavisElement, elementMap: Map<string, MavisElement>) =>
+  `${el.type === 'frame' ? 'frame ' : ''}"${labelLine(el, elementMap)}"`;
+
 /** The row (or column) of a table that a connection is at, by its name: ` › "customer_id"`. */
 function rowOf(binding: LinearElement['startBinding'], shape: MavisElement): string {
   const name = binding?.track && isTable(shape) ? trackName(shape, binding.track) : null;
@@ -270,7 +274,7 @@ function serializeDiagram(
       if (isStencilId(pattern)) line += ` (pattern: ${pattern})`;
       if (el.icon && /^[\w-]+$/.test(el.icon)) line += ` (icon: ${el.icon})`;
       if (connectedTo.length > 0) {
-        line += ` → connected to ${connectedTo.map((c) => `"${c}"`).join(', ')}`;
+        line += ` → connected to ${connectedTo.join(', ')}`;
       }
       lines.push(line);
       pushLink(el, linkable, lines);
@@ -325,8 +329,8 @@ function serializeDiagram(
         const [fromEl, toEl] = [endAt(ends.from), endAt(ends.to)];
         if (!fromEl || !toEl) continue;
 
-        const from = `"${labelLine(fromEl, elementMap)}"${rowOf(ends.from, fromEl)}`;
-        const to = `"${labelLine(toEl, elementMap)}"${rowOf(ends.to, toEl)}`;
+        const from = `${endLine(fromEl, elementMap)}${rowOf(ends.from, fromEl)}`;
+        const to = `${endLine(toEl, elementMap)}${rowOf(ends.to, toEl)}`;
 
         // Check for bound text label on the arrow
         const said = getBoundLabel(conn, elementMap);
@@ -420,7 +424,7 @@ function getConnections(
   for (const conn of connections) {
     const { from, to } = connectorEnds(conn);
     const target = endAt(to);
-    if (target && target !== el && endAt(from) === el) targets.add(labelLine(target, elementMap));
+    if (target && target !== el && endAt(from) === el) targets.add(endLine(target, elementMap));
   }
   return Array.from(targets);
 }

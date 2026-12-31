@@ -39,6 +39,27 @@ describe('frames in the Markdown', () => {
     expect(serializeScene(scene)).toContain('- [frame] "Payments team" around "API", "Orders DB"');
   });
 
+  it('are named by what’s joined to them', () => {
+    const elements = [
+      ...scene.elements,
+      // (A box that's called the same is something else)
+      ...box('same', 'Payments team', 700),
+      el('all', 'arrow', 400, {
+        points: [[0, 0], [-90, 0]], // prettier-ignore
+        startBinding: { elementId: 'web', gap: 4 },
+        endBinding: { elementId: 'f', gap: 4 },
+        endArrowhead: 'arrow',
+      }),
+    ];
+    const whole = { ...scene, elements } as MavisDrawScene;
+    const text = serializeScene(whole);
+    expect(text).toContain('- "Web" --> frame "Payments team"');
+    // (Markdown has no places to draw a frame round, so an arrow to one has no end when it's read)
+    const back = deserializeScene(text);
+    expect(back.elements.filter((e) => e.type === 'arrow')).toEqual([]);
+    expect(back.elements.filter((e) => e.type === 'rectangle')).toHaveLength(4);
+  });
+
   it("aren't components, and don't come back as boxes", () => {
     expect(indexComponents(scene).map((c) => c.label)).toEqual(['API', 'Orders DB', 'Web']);
     expect(buildProjectModel(scene).components.map((c) => c.name)).not.toContain('Payments team');

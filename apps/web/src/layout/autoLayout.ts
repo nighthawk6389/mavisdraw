@@ -109,14 +109,14 @@ const NODE_TYPES = new Set([
  * left to right unless most of them clearly run up or down.
  */
 function inferDirection(
-  nodes: Map<string, MavisElement>,
+  shapes: Map<string, MavisElement>,
   arrows: LinearElement[],
 ): LayoutDirection {
   let horizontal = 0;
   let vertical = 0;
   for (const a of arrows) {
-    const from = nodes.get(a.startBinding!.elementId)!;
-    const to = nodes.get(a.endBinding!.elementId)!;
+    const from = shapes.get(a.startBinding!.elementId)!;
+    const to = shapes.get(a.endBinding!.elementId)!;
     if (from === to) continue;
     const dx = to.x + to.width / 2 - (from.x + from.width / 2);
     const dy = to.y + to.height / 2 - (from.y + from.height / 2);
@@ -471,15 +471,23 @@ export async function tidyUpDiagram(
 
   const arrows: LinearElement[] = [];
   const joins: LinearElement[] = [];
+  /** (One can join a frame, for all that's in it) */
+  const isLaid = (id: string) => nodes.has(id) || frames.has(id);
+  const isIn = (id: string, frame: string): boolean => {
+    const up = parentOf.get(id);
+    return up !== undefined && (up === frame || isIn(up, frame));
+  };
   for (const el of all.values()) {
     if (el.diagramId !== diagramId || el.isDeleted) continue;
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     if (!el.startBinding || !el.endBinding) continue;
     const { startBinding: from, endBinding: to } = el;
-    if (nodes.has(from.elementId) && nodes.has(to.elementId)) arrows.push(el);
+    // (Between a frame and what's in it: it's there already)
+    if (isIn(from.elementId, to.elementId) || isIn(to.elementId, from.elementId)) continue;
+    if (isLaid(from.elementId) && isLaid(to.elementId)) arrows.push(el);
     // One to a shape in a cell joins its table, as far as what goes where
     const [start, end] = [from, to].map((b) => riding.get(b.elementId) ?? b.elementId);
-    if (!nodes.has(start) || !nodes.has(end)) continue;
+    if (!isLaid(start) || !isLaid(end)) continue;
     if (start === end && !(isLoop(el) && start === from.elementId)) continue;
     joins.push({
       ...el,
@@ -488,7 +496,7 @@ export async function tidyUpDiagram(
     });
   }
 
-  const dir = direction ?? (joins.length > 0 ? inferDirection(nodes, joins) : 'LR');
+  const dir = direction ?? (joins.length > 0 ? inferDirection(all, joins) : 'LR');
   const positions = await layoutInFrames(nodes, frames, loose, parentOf, joins, all, dir);
 
   // Keep the layout where the content already was
@@ -506,6 +514,7 @@ export async function tidyUpDiagram(
     const box = { ...p, x: originX + p.x, y: originY + p.y };
     const shape = nodes.get(p.id);
     if (shape) laid.push({ ...box, ...(isTable(shape) ? { table: shape } : { shape }) });
+    else if (frames.has(p.id)) laid.push({ ...box, isOpen: true });
     updates.push({
       id: p.id,
       changes: frames.has(p.id)

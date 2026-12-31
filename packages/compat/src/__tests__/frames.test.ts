@@ -170,15 +170,17 @@ describe('frames in other tools', () => {
     expect([edge.x + x, edge.y + y]).toEqual([250, 160]);
   });
 
-  it('keeps a draw.io container connectors run to as a box', () => {
+  it('are what connectors to a draw.io container join', () => {
     const { elements: back } = importFromDrawio(
       page(
         `<mxCell id="lane" value="Orders" style="swimlane" vertex="1" parent="1"><mxGeometry width="300" height="200" as="geometry"/></mxCell>` +
           `<mxCell id="e" style="" edge="1" parent="1" source="lane"><mxGeometry relative="1" as="geometry"/></mxCell>`,
       ),
     );
-    expect(frames(back)).toEqual([]);
-    expect(back.find((e) => e.type === 'text')).toMatchObject({ verticalAlign: 'top' });
+    const [frame] = frames(back);
+    expect(frame).toMatchObject({ name: 'Orders' });
+    const edge = back.find((e) => e.type === 'arrow') as LinearElement;
+    expect(edge.startBinding).toMatchObject({ elementId: frame.id });
   });
 
   it('are Miro frames, beneath the rest', () => {
@@ -198,9 +200,35 @@ describe('frames in other tools', () => {
     const [frame] = subgraphs.values();
     expect(frame).toMatchObject({ isFrame: true, parent: null });
     expect([...nodes.values()].filter((n) => n.subgraph === frame.id)).toHaveLength(1);
-    // One something is joined to has to be there
-    const joined = `${text}\n  ${frame.id} --> ${[...nodes.keys()][0]}`;
-    expect([...parseMermaid(joined).subgraphs.values()][0].isFrame).toBeUndefined();
+    // …with what's joined to all of it
+    const joined = parseMermaid(`${text}\n  ${frame.id} --> ${[...nodes.keys()][0]}`);
+    expect([...joined.subgraphs.values()][0].isFrame).toBe(true);
+    expect(joined.edges.at(-1)!.from).toBe(frame.id);
+  });
+
+  it('are joined there as they are here, for all that’s in them', () => {
+    const arrow = {
+      ...(elements.find((e) => e.id === 'call') as LinearElement),
+      ...{ id: 'whole', endBinding: { elementId: 'f', gap: 5 } },
+      points: [[0, 0], [-200, 0]], // prettier-ignore
+    } as MavisElement;
+    const all = [...elements, arrow];
+    const joinsOf = (els: MavisElement[]) => {
+      const typeOf = (id: string | undefined) => els.find((e) => e.id === id)?.type;
+      return els
+        .filter((e): e is LinearElement => e.type === 'arrow')
+        .map((e) => [typeOf(e.startBinding?.elementId), typeOf(e.endBinding?.elementId)]);
+    };
+    const joins = [
+      ['rectangle', 'rectangle'],
+      ['rectangle', 'frame'],
+    ];
+    expect(joinsOf(importFromExcalidraw(exportToExcalidraw(all)).elements)).toEqual(joins);
+    const drawio = importFromDrawio(exportToDrawio([diagram], new Map([['d', all]])));
+    expect(joinsOf(drawio.elements)).toEqual(joins);
+    const connectors = exportToMiro(all).items.filter((item) => item.type === 'connector');
+    expect(connectors).toHaveLength(2);
+    expect(exportToMermaid('d', new Map([['d', all]]))).toMatch(/\n {2}\w+ --> payments_billing\n/);
   });
 
   it('one with nothing in it stays out of a Mermaid flowchart', () => {

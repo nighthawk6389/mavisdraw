@@ -3115,9 +3115,10 @@ export class InteractionManager {
         : this.endTarget(p, new Set([draft.id, start.element.id]));
       return { start, end };
     }
-    // From one shape to another inside it (or out of it): the box around them isn't an end
+    // From one shape to another inside it (or out of it): the box around them isn't
+    // an end (nor's the edge of a frame around them)
     const holds = (outer: EndTarget, inner: EndTarget) =>
-      !outer.anchor && surrounds(outer.element, inner.element);
+      (!outer.anchor || isFrame(outer.element)) && surrounds(outer.element, inner.element);
     if (own && holds(own, start)) return { start, end: null };
     if (own && holds(start, own)) return { start: null, end: own };
     return { start, end: own };
@@ -3152,6 +3153,12 @@ export class InteractionManager {
     // Not back onto the shape at its other end, unless to a spot on its edge (or another row)
     if (target && !target.anchor && target.element.id === other?.elementId) {
       if (!atOtherRow(other, target)) target = null;
+    }
+    // …nor onto the frame that one's in (or from a frame onto what's in it)
+    const far = other && elements.find((el) => el.id === other.elementId);
+    if (target && far && target.element !== far) {
+      const [outer, inner] = isFrame(far) ? [far, target.element] : [target.element, far];
+      if (isFrame(outer) && surrounds(outer, inner)) target = null;
     }
     const at = target ? pointer : this.snapConnectorPoint(pointer, original, index);
     if (target) this.currentSmartGuides = [];

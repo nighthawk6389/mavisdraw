@@ -28,6 +28,7 @@ import type {
 } from '@mavisdraw/compat';
 import {
   connectorLabelRoom,
+  isFrame,
   isTable,
   nameChange,
   nameRead,
@@ -321,13 +322,23 @@ function ancestry(graph: MermaidGraph, sg: string | null): string[] {
 }
 
 /** Where an edge endpoint lives and what represents it at a given depth. */
-function endpointPath(graph: MermaidGraph, id: string): { path: string[]; entity: string } {
+function endpointPath(
+  graph: MermaidGraph & MermaidFrames,
+  id: string,
+): { path: string[]; entity: string } {
   if (graph.subgraphs.has(id)) {
     const full = ancestry(graph, id);
     return { path: full.slice(0, -1), entity: `sg:${id}` };
   }
   const node = graph.nodes.get(id);
-  return { path: ancestry(graph, node?.subgraph ?? null), entity: id };
+  const within = node ? node.subgraph : graph.frames.get(id)?.parent;
+  return { path: ancestry(graph, within ?? null), entity: id };
+}
+
+/** Whether something is somewhere in a frame on its level. */
+function isInFrame(graph: MermaidFrames, key: string, frame: string): boolean {
+  const up = graph.frameOf.get(key);
+  return up !== undefined && (up === frame || isInFrame(graph, up, frame));
 }
 
 function representative(
@@ -399,7 +410,7 @@ const MERMAID_STENCILS: Partial<Record<MermaidShape, StencilId>> = {
 
 /** The things on each level of a Mermaid map, and the links between them. */
 function collectLevels(
-  graph: MermaidGraph,
+  graph: MermaidGraph & MermaidFrames,
   options: MermaidImportOptions = {},
 ): {
   entitiesByLevel: Map<Level, Entity[]>;
@@ -461,6 +472,7 @@ function collectLevels(
     // A link into its own container: nothing to draw here
     const own = from === a.entity && to === b.entity;
     if (from === to && !own) continue;
+    if (isInFrame(graph, from, to) || isInFrame(graph, to, from)) continue;
 
     const levelEdges = edgesByLevel.get(level) ?? new Map<string, LevelEdge>();
     // Each relationship between two tables is one of its own, as are several
@@ -609,12 +621,14 @@ async function buildLevel(
   }
 
   // (Frames are behind everything, the outer ones first)
-  const created: MavisElement[] = framed.map((id) => {
-    const { x, y, ...size } = frames.get(id)!;
-    const at = { x: Math.round(x + offsetX), y: Math.round(y + offsetY) };
-    return frameFor(graph.frames.get(id)!, diagramId, { ...at, ...size });
-  });
-  const elementFor = new Map<string, MavisElement>();
+  const elementFor = new Map<string, MavisElement>(
+    framed.map((id) => {
+      const { x, y, ...size } = frames.get(id)!;
+      const at = { x: Math.round(x + offsetX), y: Math.round(y + offsetY) };
+      return [id, frameFor(graph.frames.get(id)!, diagramId, { ...at, ...size })];
+    }),
+  );
+  const created = Array.from(elementFor.values());
   for (const entity of entities) {
     const p = positions.get(entity.key)!;
     const room = rooms.get(entity.key)!;
@@ -748,7 +762,7 @@ async function buildLevel(
       y: el.y,
       width: el.width,
       height: el.height,
-      ...(isTable(el) ? { table: el } : { shape: el }),
+      ...(isTable(el) ? { table: el } : isFrame(el) ? { isOpen: true } : { shape: el }),
     })),
     drawn.map((e, i) => ({
       from: elementFor.get(e.from)!.id,

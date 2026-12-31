@@ -36,6 +36,7 @@ import {
 import {
   ANCHOR_DOT_OFFSET_PX,
   findBindingTarget,
+  findFrameTarget,
   findNearbyShapeForAnchors,
   getAnchorDots,
   getAnchorPoints,
@@ -48,7 +49,8 @@ import {
  * outline it's pinned to that very spot, pulled to the middle of a side when
  * it's close to one; dropped well inside, it's attached to the shape as a
  * whole and its end keeps to the side that faces (Miro, draw.io). On a table
- * it's a row or a column it joins, and follows.
+ * it's a row or a column it joins, and follows. A frame is joined at its edge,
+ * or by its name as a whole.
  */
 
 /**
@@ -56,6 +58,8 @@ import {
  * it (screen px): wide enough that it feels like a pull (Miro).
  */
 const CATCH_PX = 36;
+/** A frame's edge is caught from nearer by: there's often something beside it to go to. */
+const FRAME_CATCH_PX = 16;
 /** How far inside the outline still means the outline, not the shape as a whole (screen px). */
 const INSIDE_PX = 12;
 /** …but never more than this share of the shape's smaller side, so a small one has a middle. */
@@ -155,8 +159,10 @@ export function endTargetAt(
   if (near && dot) return atDot(near, dot);
 
   const caught = findBindingTarget(p.x, p.y, elements, exclude, CATCH_PX / zoom);
-  if (!caught) return null;
-  const { element } = caught;
+  const element =
+    caught?.element ??
+    findFrameTarget(p, elements, exclude, FRAME_CATCH_PX / zoom, INSIDE_PX / zoom);
+  if (!element) return null;
   const gap = gapFor(element);
   const spot = outlineSpot(element, p);
   if (!spot) return { element, gap };

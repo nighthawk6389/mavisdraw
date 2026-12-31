@@ -50,7 +50,8 @@ another shape. From a box that opens, the next one has a level of its own too. T
 drop it on the connector (or draw it there): the connector goes through it, and what comes after moves along
 if there's no room. Hold `Mod` to put it down without that. Lines find their own way around what's between
 their ends, and stay attached when shapes move. They hold on to text on its own too: a few words can say where
-an arrow comes from, with no box round them. Sticky notes (`N`), frames (`F`), text (`T`), a pen (`P`) and
+an arrow comes from, with no box round them. An arrow to the edge of a frame, or to its name, joins the frame:
+it's for everything in it. Sticky notes (`N`), frames (`F`), text (`T`), a pen (`P`) and
 tables sit on the same canvas. The toolbar's **View** menu has the looks: **Hand-drawn style**, **Board look**
 (softer colours and a grey canvas), and **Dark mode**. Colours and canvas are each person's own choice; the
 map is the same.
