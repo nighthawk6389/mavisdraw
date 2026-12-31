@@ -11,7 +11,6 @@ import {
   stencilById,
   STEADY_HAND,
   tilePath,
-  wordsBox,
 } from '@mavisdraw/export/library';
 import { placedOn } from '@mavisdraw/math';
 import type {
@@ -23,7 +22,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import type { ExcalidrawElement } from './types';
-import { linesOf } from './words';
+import { pictureOf, wordsIn } from '../iconPictures';
 
 /**
  * Shapes Excalidraw doesn't have, drawn there out of lines: a database with
@@ -85,15 +84,6 @@ const linesIn = (path: string): [number, number][][] =>
     const [points] = pathPolygons(part);
     return points ? [/Z/.test(part) ? [...points, points[0]] : points] : [];
   });
-
-/** An icon as a picture. */
-function pictureOf(paths: string[], ink: string): string {
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" ` +
-    `stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-    `${paths.map((d) => `<path d="${d}"/>`).join('')}</svg>`;
-  return `data:image/svg+xml;base64,${btoa(svg)}`;
-}
 
 /** A shape as its pieces, from the back to the front, the box that stands for it last. */
 function inPieces(
@@ -185,12 +175,6 @@ function inPieces(
   if (!paths) return [{ ...el, groupIds }, ...out];
   const unseen = { ...NO_FILL, strokeColor: 'transparent', roundness: 0 };
   return [...out, { ...plain, ...unseen, link: el.link, groupIds, type: 'rectangle' }];
-}
-
-/** Where a shape's words are, in its own coordinates: its icon keeps clear of them. */
-function wordsIn(el: MavisElement, label: TextElement) {
-  const { lines, width } = linesOf(label);
-  return wordsBox(el, label, { width, height: lines.length * label.fontSize * label.lineHeight });
 }
 
 /** Elements with every shape Excalidraw doesn't have in pieces, and what's to be noted on each. */

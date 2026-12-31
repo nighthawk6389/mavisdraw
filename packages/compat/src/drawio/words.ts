@@ -1,5 +1,5 @@
 import type { MavisElement, TextElement } from '@mavisdraw/types';
-import { labelBeside, labelInsets, labelRoom } from '@mavisdraw/export/library';
+import { iconRoom, labelBeside, labelInsets, labelRoom } from '@mavisdraw/export/library';
 import type { XY } from './cells';
 import {
   fittingSize,
@@ -167,6 +167,7 @@ export function boundLabel(
   style: Style,
   el: MavisElement,
   measure: Measure,
+  isOurs = false,
 ): { label: TextElement; shape: Partial<MavisElement> } | null {
   const words = wordsOf(cell, style);
   const side = sideOf(style);
@@ -198,17 +199,21 @@ export function boundLabel(
   const off = shiftOf(cell);
   if (Math.hypot(off.x, off.y) > NEAR) return null;
   const { stencil } = el as { stencil?: string };
-  const room = labelRoom({ ...el, stencil });
+  const whole = labelRoom({ ...el, stencil });
   const pad = spacing(style);
   // (An indent draw.io makes room for something with: a label here has only what a pattern's sign needs)
   const own = labelInsets(el.type, el.width, el.height, stencil);
-  const [left, top] = [Math.max(0, own.left), Math.max(0, own.top)];
+  // (The icon it has beside its words, too)
+  const beside = pad.left > pad.right ? iconRoom({ ...el, stencil }) : 0;
+  const [left, top] = [Math.max(0, own.left) + beside, Math.max(0, own.top)];
   const indents = [pad.left - pad.right - left + own.right, pad.top - pad.bottom - top + own.bottom]; // prettier-ignore
   if (indents.some((indent) => indent > 24)) return null;
+  const room = { ...whole, width: whole.width - beside };
   const box = boxOf(cell);
   const there = style.get('horizontal') === '0' ? box.height : box.width;
   const inside = wraps(style) ? Math.max(1, there - pad.left - pad.right) : Infinity;
-  let fontSize = fittingSize(words, room, inside, measure);
+  // (Words from here fit at the size they are)
+  let fontSize = isOurs ? words.fontSize : fittingSize(words, room, inside, measure);
   let runs = words.runs;
   // Names from code are wider than the words round them: they're words too, where that's too wide
   if ((fontSize ?? 0) < words.fontSize && runs?.some((run) => run.code)) {

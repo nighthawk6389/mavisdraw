@@ -22,6 +22,7 @@ import type {
   MavisElement,
   Diagram,
   FrameElement,
+  ImageElement,
   RectangleElement,
   LinearElement,
   PortalElement,
@@ -29,7 +30,15 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import { buildDrawioStyle, mapArrowheadToDrawio } from './mapping';
-import { labelSideOf, PORTAL_PAPER } from '@mavisdraw/export/library';
+import {
+  iconById,
+  labelRoom,
+  labelSideOf,
+  PORTAL_PAPER,
+  stencilById,
+} from '@mavisdraw/export/library';
+import { iconPicture } from '../iconPictures';
+import { ICON } from './icons';
 import { patternStyles } from './pattern';
 import { heldInCells, partAt, tableParts } from './tables';
 
@@ -121,12 +130,12 @@ function buildDiagramXml(diagram: Diagram, elements: MavisElement[], pages: Set<
       lines.push(withLink(table, el, pages), ...parts);
       continue;
     }
-    // Skip images — draw.io handles them differently
-    if (el.type === 'image') continue;
-
     const cellXml =
       el.type === 'frame' ? frameToMxCell(el, parent) : elementToMxCell(el, boundTextMap, parent, byId);
-    if (cellXml) lines.push(withLink(cellXml, el, pages));
+    if (!cellXml) continue;
+    lines.push(withLink(cellXml, el, pages));
+    const icon = iconToMxCell(el, boundTextMap.get(el.id));
+    if (icon) lines.push(icon);
   }
 
   lines.push('      </root>');
@@ -182,6 +191,8 @@ function elementToMxCell(
     case 'line':
     case 'arrow':
       return linearToMxCell(el as LinearElement, boundTextMap, shapes);
+    case 'image':
+      return imageToMxCell(el, parent);
     case 'freedraw':
       return null; // draw.io doesn't support freedraw
     default:
@@ -389,6 +400,7 @@ function shapeToMxCell(
         styles.set('arcSize', String(round(rect.roundness * 2)));
       } else styles.set('rounded', '0');
       for (const [key, value] of patternStyles(rect)) styles.set(key, value);
+      if (stencilById(rect.stencil) && iconById(rect.icon)) styles.set(ICON, rect.icon!);
       break;
     }
   }
@@ -418,12 +430,85 @@ function shapeToMxCell(
     // (Some patterns put their label in a place of its own)
     if (!styles.has('align')) styles.set('align', boundText.textAlign);
     if (!styles.has('verticalAlign')) styles.set('verticalAlign', boundText.verticalAlign);
+    // (Beside its icon, in what room that leaves)
+    const taken = iconById((el as RectangleElement).icon)
+      ? Math.round(labelRoom(el as RectangleElement).width - boundText.width)
+      : 0;
+    if (taken > 0 && !styles.has('spacingLeft')) styles.set('spacingLeft', String(taken));
   }
 
   return (
     `        <mxCell id="${el.id}" value="${value}" ` +
     `style="${buildDrawioStyle(styles)}" vertex="1" parent="${parent}">\n` +
     `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
+    `        </mxCell>`
+  );
+}
+
+/** A picture in the file as draw.io writes one in a style: its ";base64" would end that there. */
+function writtenPicture(url: string): string | null {
+  if (/^https?:[^;]+$/.test(url)) return url;
+  const [, type, how, rest] = /^data:(image\/[^;,]+)((?:;[^;,]*)*),(.*)$/s.exec(url) ?? [];
+  if (!type) return null;
+  if (/;base64$/i.test(how)) return `data:${type},${rest}`;
+  try {
+    const bytes = new TextEncoder().encode(decodeURIComponent(rest));
+    return `data:${type},${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))}`;
+  } catch {
+    return null; // (Not as an address is written)
+  }
+}
+
+function imageToMxCell(el: ImageElement, parent: string): string | null {
+  const image = writtenPicture(el.imageUrl);
+  if (!image) return null;
+  const styles = new Map([
+    ['shape', 'image'],
+    ['imageAspect', '0'],
+    ['aspect', 'fixed'],
+  ]);
+  if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  turned(styles, el);
+  styles.set('image', image);
+  return (
+    `        <mxCell id="${el.id}" value="" ` +
+    `style="${escapeXml(buildDrawioStyle(styles))}" vertex="1" parent="${parent}">\n` +
+    `          <mxGeometry x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" as="geometry" />\n` +
+    `        </mxCell>`
+  );
+}
+
+/**
+ * A shape's icon: a picture that's part of the shape, as draw.io has the
+ * parts of its own (picking it picks the shape). A pattern has it drawn on.
+ */
+function iconToMxCell(el: MavisElement, label: TextElement | undefined): string | null {
+  const shape = el as RectangleElement;
+  if (!iconById(shape.icon) || (el.type === 'rectangle' && stencilById(shape.stencil))) return null;
+  const picture = iconPicture(shape, label);
+  if (!picture) return null;
+  const { width, height } = picture;
+  const at = placedOn(el, picture);
+  const styles = new Map([
+    ['shape', 'image'],
+    ['part', '1'],
+    ['movable', '0'],
+    ['resizable', '0'],
+    ['rotatable', '0'],
+    ['editable', '0'],
+    ['allowArrows', '0'],
+    ['pointerEvents', '0'],
+    ['imageAspect', '0'],
+    ['aspect', 'fixed'],
+    [ICON, shape.icon!],
+  ]);
+  if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  turned(styles, el);
+  styles.set('image', writtenPicture(picture.url)!);
+  return (
+    `        <mxCell id="${el.id}-icon" value="" ` +
+    `style="${buildDrawioStyle(styles)}" vertex="1" connectable="0" parent="${el.id}">\n` +
+    `          <mxGeometry x="${round(at.x - el.x)}" y="${round(at.y - el.y)}" width="${width}" height="${height}" as="geometry" />\n` +
     `        </mxCell>`
   );
 }

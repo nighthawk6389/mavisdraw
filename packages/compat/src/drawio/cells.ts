@@ -28,7 +28,8 @@ export function readDrawioXml(xml: string, newId: () => string): DrawioFile {
       background: model.getAttribute('background') || undefined,
     });
   }
-  return { diagrams };
+  // (draw.io puts its own address here)
+  return { diagrams, isOurs: doc.querySelector('mxfile')?.getAttribute('host') === 'mavisdraw' };
 }
 
 function readCell(node: Element, page: string): DrawioCell {

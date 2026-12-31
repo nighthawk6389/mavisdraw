@@ -45,4 +45,6 @@ export interface DrawioDiagram {
 
 export interface DrawioFile {
   diagrams: DrawioDiagram[];
+  /** Written by us, and not saved in draw.io since. */
+  isOurs: boolean;
 }

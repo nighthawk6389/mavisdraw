@@ -1,5 +1,5 @@
 import type { MavisElement } from '@mavisdraw/types';
-import { catalogFor } from '@mavisdraw/export/library';
+import { catalogFor, iconById } from '@mavisdraw/export/library';
 import { colourOf, coloursOf, INK, PAPER, type Style } from './style';
 import type { DrawioCell } from './types';
 
@@ -62,6 +62,23 @@ const BY_WORD: Array<[RegExp, string]> = [
   [/setting|config|gear|cog/, 'cog'],
   [/cloud/, 'cloud'],
 ];
+
+/** The style that says which of our icons a cell is the picture of, or has drawn on it. */
+export const ICON = 'mavisdrawIcon';
+
+/** The icon each shape has, by its cell, and what's only the picture of one. */
+export function ownIcons(cells: readonly DrawioCell[], styled: (cell: DrawioCell) => Style) {
+  const icons = new Map<string, string>();
+  const pictures = new Set<string>();
+  for (const cell of cells) {
+    const icon = styled(cell).get(ICON);
+    if (!iconById(icon)) continue;
+    const isPicture = styled(cell).get('shape') === 'image';
+    if (isPicture) pictures.add(cell.id);
+    icons.set(isPicture ? cell.parent : cell.id, icon!);
+  }
+  return { icons, pictures };
+}
 
 /** What an icon stands for ("aws simple storage service"), by its style. */
 function pictured(style: Style): string | null {

@@ -33,7 +33,7 @@ import {
   type Measure,
   SAME_LINES,
 } from './labels';
-import { unstripped } from './icons';
+import { ownIcons, unstripped } from './icons';
 import { pageIn, pageLink } from './links';
 import { paperBehind } from './paper';
 import { blank, boxOf, shapeFor, type Box } from './shapes';
@@ -94,7 +94,14 @@ export function importFromDrawio(
       if (!opens) return null;
       return diagramLink(opens.id, to.cell && ids[diagrams.indexOf(opens)].get(to.cell));
     };
-    const read = readPage(page, { diagram: diagrams[i], ids: ids[i], pages, linkOf, measure });
+    const read = readPage(page, {
+      diagram: diagrams[i],
+      ids: ids[i],
+      pages,
+      linkOf,
+      measure,
+      isOurs: file.isOurs,
+    });
     const paper = paperBehind(generateId(), diagrams[i], read);
     diagrams[i].viewBackgroundColor = PAPER;
     return paper ? [paper, ...read] : read;
@@ -129,15 +136,18 @@ interface PageContext {
   pages: Map<string, Diagram>;
   linkOf: (value: string | undefined) => string | null;
   measure: Measure;
+  /** It says everything as it was here: words are the size they were. */
+  isOurs: boolean;
 }
 
 function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
-  const { diagram, ids, pages, linkOf, measure } = context;
+  const { diagram, ids, pages, linkOf, measure, isOurs } = context;
   const resolved = page.cells.map((c) => unstripped(c, styleOf(c)));
-  const cells = resolved.map((r) => r.cell);
-  const byId = new Map(cells.map((c) => [c.id, c]));
   const styles = new Map(resolved.map((r) => [r.cell, r.style]));
   const styled = (cell: DrawioCell) => styles.get(cell)!;
+  const { icons, pictures } = ownIcons([...styles.keys()], styled);
+  const cells = [...styles.keys()].filter((cell) => !pictures.has(cell.id));
+  const byId = new Map(cells.map((c) => [c.id, c]));
   const onEdges = edgeLabels(cells, byId, styled);
   // A table is one thing here: its rows and cells are in it, and what's
   // joined to one of them is joined to it
@@ -173,7 +183,8 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
     const linked = <T extends MavisElement>(el: T): T => (link ? { ...el, link } : el);
     const drawn = shapeFor(cell, style);
     if (!drawn) return says(cell) ? [linked(freeText(id, diagram.id, cell, style, measure))] : [];
-    const el = { ...blank(id, diagram.id), ...drawn } as MavisElement;
+    const icon = icons.get(cell.id);
+    const el = { ...blank(id, diagram.id), ...drawn, ...(icon && { icon }) } as MavisElement;
     const join = (as: MavisElement) => made.set(cell.id, { el: as, cell, style });
 
     const grid = tables.get(cell.id);
@@ -257,13 +268,13 @@ function readPage(page: DrawioDiagram, context: PageContext): MavisElement[] {
   /** A shape with its cell's words: its label, or beside it as a text that goes with it. */
   const labelled = (drawn: MavisElement, cell: DrawioCell, style: Style): MavisElement[] => {
     // (An icon that has no name on it is all there is of its shape)
-    const alone = 'icon' in drawn && drawn.icon && !drawn.labelSide;
+    const alone = 'icon' in drawn && drawn.icon && !drawn.labelSide && !icons.has(cell.id);
     const el = alone ? ({ ...drawn, labelSide: 'bottom' } as MavisElement) : drawn;
     if (!says(cell)) return [el];
     const id = generateId();
     const at = { ...cell, geometry: { ...cell.geometry, ...sizeOf(el) } as DrawioGeometry };
     const own = el.id === ids.get(cell.id) ? cell : at;
-    const bound = boundLabel(id, own, style, drawn, measure);
+    const bound = boundLabel(id, own, style, drawn, measure, isOurs);
     if (bound) {
       const alike = `${cell.style}|${labelLook(cell, style).fontSize}`;
       labels.set(alike, [...(labels.get(alike) ?? []), bound.label]);
