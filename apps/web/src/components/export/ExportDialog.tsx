@@ -29,8 +29,10 @@ import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
 import { useModelStore } from '../../stores/modelStore';
 import { componentLinks } from '../../editor/links';
 import { pdfLinks, withComponentLink } from './exportLinks';
+import { leftOut } from './leftOut';
+import { toast } from '../../stores/toastStore';
 import { downloadBlob } from '../../utils/download';
-import type { ExportFormat } from '@mavisdraw/types';
+import type { ExportFormat, MavisElement } from '@mavisdraw/types';
 import { useModalDialog } from '../ui/useModalDialog';
 import { CloseButton } from '../ui/Panel';
 import Select from '../ui/Select';
@@ -312,7 +314,10 @@ export default function ExportDialog() {
       toggleExportDialog();
     } catch (err) {
       console.error('Export failed:', err);
-      alert('Export failed. Check console for details.');
+      toast(
+        `Couldn’t export: ${err instanceof Error && err.message ? err.message : 'something went wrong'}`,
+        'error',
+      );
     } finally {
       setIsExporting(false);
     }
@@ -398,6 +403,21 @@ export default function ExportDialog() {
     look,
     lookBackground,
   ]);
+
+  // What the file can't hold, said here rather than found missing later
+  const missing = useMemo(() => {
+    if (!showExportDialog) return null;
+    const { elements } = useElementsStore.getState();
+    const { diagrams } = useDiagramStore.getState();
+    const removed = removedLevels(diagrams, elements);
+    const nested = WHOLE_PROJECT.has(format) ? [...diagrams.keys()] : levels.map((l) => l.id);
+    const inFile = includeNested ? nested.filter((id) => !removed.has(id)) : [activeDiagramId];
+    const byDiagram = new Map<string, MavisElement[]>(inFile.map((id) => [id, []]));
+    for (const el of elements.values()) byDiagram.get(el.diagramId)?.push(el);
+    return leftOut(format, [...byDiagram.values()].flat(), () =>
+      exportToMermaid(activeDiagramId, byDiagram),
+    );
+  }, [showExportDialog, format, includeNested, levels, activeDiagramId]);
 
   if (!showExportDialog) return null;
 
@@ -503,6 +523,12 @@ export default function ExportDialog() {
               />
               Include nested diagrams ({nestedCount})
             </label>
+          )}
+
+          {missing && (
+            <p data-testid="export-left-out" className="text-xs leading-relaxed text-ui-muted">
+              {missing}
+            </p>
           )}
         </div>
 

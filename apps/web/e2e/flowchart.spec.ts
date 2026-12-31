@@ -73,10 +73,11 @@ async function paste(page: Page, text: string) {
 }
 
 /** What Export → Mermaid writes. */
-async function exported(page: Page): Promise<string> {
+async function exported(page: Page, before?: () => Promise<void>): Promise<string> {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+E');
   await choose(page.getByTestId('export-format'), 'Mermaid (.mmd)');
+  await before?.();
   const downloading = page.waitForEvent('download');
   await page
     .getByRole('dialog', { name: 'Export' })
@@ -132,7 +133,21 @@ test.describe('Mermaid flowcharts', () => {
     }
     expect(drawn.get('Ask finance first')!.shape.stencil).toBe('sticky-note');
 
-    const text = await exported(page);
+    // A pen drawing has no place in it, and the dialog says so
+    await page.keyboard.press('p');
+    const box = (await page.locator('canvas').last().boundingBox())!;
+    await page.mouse.move(box.x + 90, box.y + box.height - 160);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 160, box.y + box.height - 130, { steps: 6 });
+    await page.mouse.move(box.x + 220, box.y + box.height - 170, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.press('v');
+
+    const text = await exported(page, async () => {
+      await expect(page.getByTestId('export-left-out')).toHaveText(
+        'Mermaid has no place for 1 pen drawing: it won’t be in the file.',
+      );
+    });
     expect(text).toMatch(/subgraph shop \["Shop"\]\n {4}web\["Web"\]\n {4}cart\["Cart"\]\n {2}end/);
     expect(text).toContain('["Ask finance first"]:::sticky-note');
     expect(text).toContain('class shop frame');
