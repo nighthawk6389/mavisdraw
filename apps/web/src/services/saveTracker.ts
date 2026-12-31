@@ -25,6 +25,17 @@ export function recordSaved(
   if (metaUpdatedAt !== undefined) savedMeta.set(diagramId, metaUpdatedAt);
 }
 
+/**
+ * A shape as the live room sent it is what the server has (null: it's gone):
+ * not something this tab has to save, whoever leaves the diagram next.
+ */
+export function recordReceived(diagramId: string, id: string, version: number | null): void {
+  let versions = savedElements.get(diagramId);
+  if (!versions) savedElements.set(diagramId, (versions = new Map()));
+  if (version === null) versions.delete(id);
+  else versions.set(id, version);
+}
+
 /** Record a diagram's own fields as the server has them (its contents may not be loaded). */
 export function recordSavedMeta(diagram: Diagram): void {
   savedMeta.set(diagram.id, diagram.updatedAt);

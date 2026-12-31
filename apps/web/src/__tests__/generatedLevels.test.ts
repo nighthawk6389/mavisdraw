@@ -18,6 +18,7 @@ import { portalContents } from '@mavisdraw/export/portal-contents';
 vi.mock('../services/diagramSync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/diagramSync')>()),
   registerNewDiagram: vi.fn(),
+  catchUpLevels: vi.fn(async () => {}),
 }));
 
 const ROOT = 'root-diagram';

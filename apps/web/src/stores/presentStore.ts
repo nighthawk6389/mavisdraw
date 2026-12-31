@@ -12,7 +12,7 @@ import { useElementsStore } from './elementsStore';
 import { useAuthStore } from './authStore';
 import { useSelectionStore } from './selectionStore';
 import { useCommentsStore } from './commentsStore';
-import { ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
+import { catchUpLevels, ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { generateTour, stopId } from '../present/tour';
 import { frameWithTitle } from '../editor/frames';
@@ -140,12 +140,10 @@ export const usePresentStore = create<PresentState>((set, get) => ({
   },
 
   generate: async () => {
+    // Every level's contents are needed to describe it
+    await catchUpLevels().catch(() => undefined);
     const { diagrams, diagramPath } = useDiagramStore.getState();
     const rootId = diagramPath[0];
-    // Every level's contents are needed to describe it
-    await Promise.all(
-      Array.from(diagrams.keys()).map((id) => loadDiagramElements(id).catch(() => undefined)),
-    );
     const elements = Array.from(useElementsStore.getState().elements.values());
     const stops = generateTour(diagrams, elements, rootId);
     set({ stops });

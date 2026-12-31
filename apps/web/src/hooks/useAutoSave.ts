@@ -17,7 +17,7 @@ import { useElementsStore, applyRemoteChanges, onceSettled } from '../stores/ele
 import { useDiagramStore } from '../stores/diagramStore';
 import { useAuthStore } from '../stores/authStore';
 import { ApiError, apiUpdateDiagram, apiSaveDiagram } from '../services/api';
-import { ensureDiagramOnServer, whenCreated } from '../services/diagramSync';
+import { ensureDiagramOnServer, noteTaken, noteTold, whenCreated } from '../services/diagramSync';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -38,6 +38,12 @@ const SAVES_AT_ONCE = 4;
 function mayPassLater(err: unknown): boolean {
   if (!(err instanceof ApiError)) return true;
   return err.statusCode >= 500 || err.statusCode === 408 || err.statusCode === 429;
+}
+
+/** Save a diagram's own fields alone. */
+async function saveMeta(id: string, meta: Parameters<typeof apiUpdateDiagram>[1]): Promise<void> {
+  await apiUpdateDiagram(id, meta);
+  noteTold(id);
 }
 
 /** Save one diagram (exported for tests). */
@@ -61,7 +67,7 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
     : null;
   // Renamed from the list of levels, never opened: there's nothing else to send
   if (!base && elements.length === 0) {
-    if (meta) await apiUpdateDiagram(diagram.id, meta);
+    if (meta) await saveMeta(diagram.id, meta);
     recordSavedMeta(diagram);
     return;
   }
@@ -69,7 +75,7 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
   // A live collaboration room persists the elements itself (and merges
   // everyone's edits); writing them over REST too would just race it.
   if (isLiveSynced(diagram.id)) {
-    if (meta) await apiUpdateDiagram(diagram.id, meta);
+    if (meta) await saveMeta(diagram.id, meta);
     recordSaved(diagram.id, elements, diagram.updatedAt);
     return;
   }
@@ -106,6 +112,8 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
   // edit builds on
   const nextBase = adoptServerState(diagram.id, elements, serverElements, base, conflicts);
   recordSaved(diagram.id, nextBase, diagram.updatedAt);
+  noteTaken(diagram.id, response.diagram?.updatedAt);
+  if (meta) noteTold(diagram.id);
   acknowledge(diagram.id, serverElements);
 }
 

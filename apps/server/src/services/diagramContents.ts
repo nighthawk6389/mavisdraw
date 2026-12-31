@@ -4,6 +4,7 @@ import type { Document, Hocuspocus } from '@hocuspocus/server';
 import { db } from '../db/client.js';
 import { diagrams } from '../db/schema.js';
 import { documentNameFor } from '../ws/hocuspocus.js';
+import { levelChanged } from '../ws/levelChanged.js';
 import {
   applyState,
   encodeState,
@@ -50,6 +51,15 @@ function roomActive(rooms: Rooms, name: string): boolean {
     rooms.debouncer?.isDebounced(storeKey(name)) === true
   );
 }
+
+/** What the others on the project are told of a level saved outside its room. */
+const SAVED_LEVEL = {
+  id: diagrams.id,
+  projectId: diagrams.projectId,
+  updatedAt: diagrams.updatedAt,
+  elements: diagrams.elements,
+};
+type SavedLevel = Pick<typeof diagrams.$inferSelect, keyof typeof SAVED_LEVEL>;
 
 const RETRY = Symbol('retry');
 const MAX_ATTEMPTS = 10;
@@ -100,20 +110,25 @@ export async function changeDiagramElements<T>(
         else seedElements(doc, (row.elements ?? []) as ElementJSON[]);
         const before = Y.encodeStateVector(doc);
         const result = change(doc);
+        let saved: SavedLevel | undefined;
         if (!sameBytes(before, Y.encodeStateVector(doc))) {
-          await tx
+          [saved] = await tx
             .update(diagrams)
             .set({
               elements: readLiveElements(doc),
               yjsState: encodeState(doc),
               updatedAt: new Date(),
             })
-            .where(eq(diagrams.id, diagramId));
+            .where(eq(diagrams.id, diagramId))
+            .returning(SAVED_LEVEL);
         }
-        return { result, live: null };
+        return { result, saved };
       });
     });
-    if (outcome !== RETRY) return outcome;
+    if (outcome === RETRY) continue;
+    if (!outcome) return null;
+    if (outcome.saved) levelChanged(rooms, outcome.saved);
+    return { result: outcome.result, live: null };
   }
   throw new Error(`Diagram ${diagramId} kept opening and closing while being saved`);
 }
@@ -134,18 +149,20 @@ export async function replaceStoredElements(
   }
   return withDiagramLock(diagramId, async () => {
     if (roomActive(rooms, name)) return false;
-    await db.transaction(async (tx) => {
+    const [saved] = await db.transaction(async (tx) => {
       await tx
         .select({ id: diagrams.id })
         .from(diagrams)
         .where(eq(diagrams.id, diagramId))
         .for('update');
       // The stored CRDT state no longer matches: the next room re-seeds
-      await tx
+      return tx
         .update(diagrams)
         .set({ elements, yjsState: null, updatedAt: new Date() })
-        .where(eq(diagrams.id, diagramId));
+        .where(eq(diagrams.id, diagramId))
+        .returning(SAVED_LEVEL);
     });
+    if (saved) levelChanged(rooms, saved);
     return true;
   });
 }

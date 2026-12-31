@@ -10,8 +10,15 @@ import { useProposalsStore } from './proposalsStore';
 import { useModelStore } from './modelStore';
 import { usePresentStore } from './presentStore';
 import { useDiagramStore } from './diagramStore';
-import { refreshDiagramList, scheduleListRefresh } from '../services/diagramSync';
+import {
+  levelChanged,
+  refreshDiagramList,
+  scheduleListRefresh,
+  type ChangedLevel,
+} from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
+import { recordReceived } from '../services/saveTracker';
+import { followNestedLevels } from '../editor/preloadLevels';
 import { useNotificationStore } from './notificationStore';
 import type { CellSelection } from './cellStore';
 import { putBackInCells } from './cellShapes';
@@ -139,6 +146,25 @@ export function presenceClients(payload: string): Map<number, PresenceIdentity> 
     identities.set(Number(id), { userId, name: typeof name === 'string' ? name : '' });
   }
   return identities;
+}
+
+/**
+ * The server says a diagram of the project was changed, in its own room or by
+ * a save (its "mavisdraw:level" message). Null for any other message.
+ */
+export function changedLevel(payload: string): ChangedLevel | null {
+  let message: unknown;
+  try {
+    message = JSON.parse(payload);
+  } catch {
+    return null;
+  }
+  const { type, id, updatedAt, opens } = (message ?? {}) as Record<string, unknown>;
+  if (type !== 'mavisdraw:level' || typeof id !== 'string' || typeof updatedAt !== 'string') {
+    return null;
+  }
+  const levels = Array.isArray(opens) ? opens : [];
+  return { id, updatedAt, opens: levels.filter((level) => typeof level === 'string') };
 }
 
 export interface RemoteCursor {
@@ -547,6 +573,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
               yElements.forEach((value, id) => {
                 const remote = readElement(value);
                 if (!remote) return;
+                recordReceived(diagramId, id, remote.isDeleted ? null : remote.version);
                 const local = next.get(id);
                 if (!local || local.version < remote.version) {
                   next.set(id, remote);
@@ -573,6 +600,9 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       // from the name a client puts in its own awareness state
       onStateless({ payload }: { payload: string }) {
         if (get().provider !== provider) return;
+        // A level's own room tells only those in it: the cards here say what's there too
+        const level = changedLevel(payload);
+        if (level && levelChanged(level)) followNestedLevels();
         const clients = presenceClients(payload);
         if (!clients) return;
         verified = clients;
@@ -664,6 +694,7 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
             const next = new Map(state.elements);
             for (const id of changed) {
               const element = readElement(elementsMap.get(id));
+              recordReceived(diagramId, id, element && !element.isDeleted ? element.version : null);
               if (!element) {
                 next.delete(id);
                 continue;

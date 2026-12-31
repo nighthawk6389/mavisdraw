@@ -3,7 +3,7 @@ import { nameIn } from '@mavisdraw/llm';
 import { isTable, parseCellTextId, tableName } from '@mavisdraw/math';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { pickCell } from './cells';
-import { loadDiagramElements } from '../services/diagramSync';
+import { catchUpLevels, loadDiagramElements } from '../services/diagramSync';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -58,11 +58,10 @@ export function matchScore(text: string, query: string): number {
   return /\W/.test(t[idx - 1]) ? 2 : 1;
 }
 
-/** To search the whole map: fetch the levels nobody has opened yet. */
+/** To search the whole map: fetch the levels nobody has opened yet, and what's new on others. */
 export function loadEveryLevel(): void {
-  for (const id of useDiagramStore.getState().diagrams.keys()) {
-    loadDiagramElements(id).catch(() => undefined);
-  }
+  // (What doesn't load isn't found: offline, what's here still is)
+  catchUpLevels().catch(() => undefined);
 }
 
 /** Open a diagram on one of its shapes (or a table's cell), selected. Just the diagram, if it's gone. */

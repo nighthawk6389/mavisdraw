@@ -218,6 +218,157 @@ describe('loading contents', () => {
   });
 });
 
+describe('levels teammates change while they aren’t open here', () => {
+  const at = (n: number) => new Date(n).toISOString();
+  /** The server's level "a", as it was at a time. */
+  const serve = (time: number, ...elements: MavisElement[]) =>
+    getDiagram.mockResolvedValueOnce({
+      diagram: serverDiagram({ ...diagram('a', 'root'), updatedAt: time }, elements),
+    });
+  const here = () =>
+    Array.from(useElementsStore.getState().elements.values())
+      .filter((el) => el.diagramId === 'a' && !el.isDeleted)
+      .map((el) => `${el.id}@${el.x}`)
+      .sort();
+  const edit = (...els: MavisElement[]) =>
+    useElementsStore.setState((s) => ({
+      elements: new Map([...s.elements, ...els.map((el) => [el.id, el] as const)]),
+    }));
+  const inA = (id: string, version: number, x = 0) => box(id, version, x, 'a');
+  const changed = (id: string, updatedAt: string, ...opens: string[]) =>
+    sync.levelChanged({ id, updatedAt, opens });
+
+  beforeEach(async () => {
+    const a = diagram('a', 'root');
+    useDiagramStore.setState((s) => ({ diagrams: new Map(s.diagrams).set('a', a) }));
+    serve(100, inA('kept', 1), inA('moved', 1), inA('gone', 1));
+    await sync.catchUp('a');
+    expect(here()).toEqual(['gone@0', 'kept@0', 'moved@0']);
+    getDiagram.mockClear();
+  });
+
+  it('are taken again once, when the server says so, and not otherwise', async () => {
+    await sync.catchUp('a');
+    // (What this tab has already, by the server's clock)
+    expect(changed('a', at(100))).toBe(false);
+    expect(changed('never-opened', at(200))).toBe(false);
+    expect(sync.isUpToDate('a')).toBe(true);
+    await sync.catchUp('a');
+    expect(getDiagram).not.toHaveBeenCalled();
+
+    expect(changed('a', at(200))).toBe(true);
+    expect(sync.isUpToDate('a')).toBe(false);
+    serve(200, inA('kept', 1), inA('moved', 2, 50), inA('new', 1, 9));
+    await Promise.all([sync.catchUp('a'), sync.catchUp('a', { always: true })]);
+    expect(here()).toEqual(['kept@0', 'moved@50', 'new@9']);
+    expect(sync.isUpToDate('a')).toBe(true);
+    expect(getDiagram).toHaveBeenCalledTimes(1);
+    // …and that's saved, by definition; it isn't a step to undo
+    expect(Object.fromEntries(savedVersions('a')!)).toEqual({ kept: 1, moved: 2, new: 1 });
+    expect(useElementsStore.getState().history).toEqual([]);
+  });
+
+  it('keep what was edited here and isn’t saved yet, for the save to compare', async () => {
+    edit(inA('moved', 2, 7), { ...inA('kept', 2), isDeleted: true }, inA('mine', 1, 3));
+    serve(200, inA('kept', 3, 1), inA('moved', 5, 50), inA('gone', 1));
+    await sync.catchUp('a', { always: true });
+    expect(here()).toEqual(['gone@0', 'mine@3', 'moved@7']);
+    // Checked against what each edit was based on
+    expect(Object.fromEntries(savedVersions('a')!)).toEqual({ kept: 1, moved: 1, gone: 1 });
+  });
+
+  it('are left as they are if the server can’t be asked, and asked for again later', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    changed('a', at(200));
+    getDiagram.mockRejectedValueOnce(new Error('offline'));
+    await sync.catchUp('a');
+    expect(here()).toHaveLength(3);
+    expect(sync.isUpToDate('a')).toBe(false);
+    serve(200);
+    await sync.catchUp('a');
+    expect(here()).toEqual([]);
+  });
+
+  it('are the live room’s business once they’re open', async () => {
+    changed('a', at(200));
+    let answer = () => {};
+    getDiagram.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          answer = () => done({ diagram: serverDiagram(diagram('a', 'root'), []) });
+        }),
+    );
+    const asked = sync.catchUp('a');
+    useDiagramStore.setState({ activeDiagramId: 'a' });
+    answer();
+    await asked;
+    expect(here()).toHaveLength(3);
+    await sync.catchUp('a', { always: true });
+    expect(getDiagram).toHaveBeenCalledTimes(1);
+  });
+
+  it('all come at once for what reads the whole map: new ones, changed ones, no others', async () => {
+    const list = (id: string, time: number, isLive?: boolean) => ({
+      ...(serverDiagram({ ...diagram(id, 'root'), updatedAt: time }) as object),
+      ...(isLive ? { isLive } : {}),
+    });
+    const ask = async (...levels: object[]) => {
+      getDiagram.mockClear();
+      listDiagrams.mockResolvedValueOnce({ diagrams: levels as never });
+      getDiagram.mockImplementation(async (id) => ({
+        diagram: serverDiagram({ ...diagram(id, 'root'), updatedAt: 300 }, [
+          box(`in-${id}`, 1, 0, id),
+        ]),
+      }));
+      await sync.catchUpLevels();
+      return getDiagram.mock.calls.map(([id]) => id).sort();
+    };
+    // (The one that's open is live)
+    sync.markDiagramLoaded('root', at(1));
+    expect(await ask(list('root', 1), list('a', 100), list('b', 100))).toEqual(['b']);
+    expect(useElementsStore.getState().elements.has('in-b')).toBe(true);
+    expect(await ask(list('root', 1), list('a', 200), list('b', 300))).toEqual(['a']);
+    expect(await ask(list('root', 1), list('a', 300), list('b', 300))).toEqual([]);
+    // What's drawn there may not be stored yet
+    expect(await ask(list('root', 1, true), list('a', 300), list('b', 300, true))).toEqual(['b']);
+
+    // One that has never been here must be: a file without it would have a hole
+    getDiagram.mockRejectedValue(new Error('offline'));
+    listDiagrams.mockResolvedValueOnce({
+      diagrams: [list('root', 1), list('a', 300), list('b', 300), list('c', 1)] as never,
+    });
+    await expect(sync.catchUpLevels()).rejects.toThrow('offline');
+  });
+
+  it('above the one that’s open are taken again when a system came or went there', async () => {
+    const card = (id: string, target: string) =>
+      ({ ...inA(id, 1), type: 'portal', targetDiagramId: target }) as MavisElement;
+    serve(200, inA('kept', 1), card('to-b', 'b'), card('to-c', 'c'));
+    await sync.catchUp('a', { always: true });
+    useDiagramStore.setState((s) => ({
+      diagrams: new Map(s.diagrams).set('b', diagram('b', 'a')),
+      activeDiagramId: 'b',
+    }));
+    getDiagram.mockClear();
+    // Something else drawn there: that can wait until it's needed
+    changed('a', at(300), 'c', 'b');
+    expect(getDiagram).not.toHaveBeenCalled();
+    serve(400, inA('kept', 1), card('to-c', 'c'));
+    changed('a', at(400), 'c');
+    await vi.waitFor(() => expect(here()).toEqual(['kept@0', 'to-c@0']));
+    // …and back, by undo, however soon
+    serve(500, inA('kept', 1), card('to-b', 'b'), card('to-c', 'c'));
+    changed('a', at(500), 'b', 'c');
+    await vi.waitFor(() => expect(here()).toEqual(['kept@0', 'to-b@0', 'to-c@0']));
+
+    // Opened by a link, what's above it hasn't been passed on the way
+    getDiagram.mockReset();
+    getDiagram.mockImplementation(async (id) => ({ diagram: serverDiagram(diagram(id)) }));
+    await sync.catchUpAbove();
+    expect(getDiagram.mock.calls).toEqual([['root']]);
+  });
+});
+
 describe('diagrams teammates added', () => {
   it('appear, without replacing diagrams already open; concurrent refreshes share a request', async () => {
     // Renamed locally, not saved yet
@@ -263,6 +414,43 @@ describe('diagrams teammates added', () => {
     const { diagrams } = useDiagramStore.getState();
     expect([...diagrams.keys()]).toEqual(['root', 'a', 'new']);
     expect(diagrams.get('a')?.title).toBe('New name');
+  });
+
+  it('what this tab has done since the list was asked for isn’t undone by it', async () => {
+    const mine = [diagram('root'), diagram('a', 'root', 'Old'), diagram('b', 'root', 'Moved')];
+    useDiagramStore.setState({ diagrams: new Map(mine.map((d) => [d.id, d])) });
+    sync.resetDiagramSync(mine.map((d) => d.id));
+    for (const d of mine) recordSavedMeta(d);
+    // The answer, as things were when it was asked for…
+    const pending = deferred<{ diagrams: never[] }>();
+    listDiagrams.mockReturnValueOnce(pending.promise as never);
+    const asked = sync.refreshDiagramList('p1');
+    // …and before it's here, one is drawn, one renamed and one moved, all saved
+    const drawn = diagram('new', 'root', 'Just drawn');
+    const renamed = { ...diagram('a', 'root', 'New'), updatedAt: Date.now() };
+    const place = { parentDiagramId: 'a', parentPortalId: null };
+    useDiagramStore.setState((s) => ({
+      diagrams: new Map(s.diagrams)
+        .set('new', drawn)
+        .set('a', renamed)
+        .set('b', { ...mine[2], ...place }),
+    }));
+    await sync.ensureDiagramOnServer(drawn);
+    recordSavedMeta(renamed);
+    sync.noteTold('a');
+    await sync.saveMoves(new Map([['b', place]]));
+    pending.resolve({ diagrams: mine.map((d) => serverDiagram(d)) });
+    await asked;
+    const { diagrams } = useDiagramStore.getState();
+    expect(diagrams.has('new')).toBe(true);
+    expect(diagrams.get('a')?.title).toBe('New');
+    expect(diagrams.get('b')?.parentDiagramId).toBe('a');
+
+    // The next answer has them; what it says is so
+    const later = [drawn, { ...renamed, title: 'Newer' }, { ...mine[2], ...place }, mine[0]];
+    listDiagrams.mockResolvedValueOnce({ diagrams: later.map((d) => serverDiagram(d)) } as never);
+    await sync.refreshDiagramList('p1');
+    expect(useDiagramStore.getState().diagrams.get('a')?.title).toBe('Newer');
   });
 
   it('a level someone is in stays under them when a teammate deletes it', async () => {

@@ -6,7 +6,12 @@ import { copySelection } from '../editor/actions';
 import { installCopiedSystems } from '../editor/copiedSystems';
 import * as api from '../services/api';
 import { followMovedLevels } from '../services/levelMoves';
-import { markDiagramLoaded, refreshDiagramList, resetDiagramSync } from '../services/diagramSync';
+import {
+  levelChanged,
+  markDiagramLoaded,
+  refreshDiagramList,
+  resetDiagramSync,
+} from '../services/diagramSync';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore, withoutHistory, type ClipboardEnvelope } from '../stores/elementsStore';
 import { usePermissionStore } from '../stores/permissionStore';
@@ -234,6 +239,25 @@ describe('a copy of a nested system', () => {
     expect([...on(inside(on(level).get('Rules')!)).keys()]).toEqual(['Fraud']);
     store().undo();
     expect(live().filter((el) => el.diagramId === level)).toEqual([]);
+  });
+
+  it('has what a teammate has done in it since', async () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    expect(levelChanged({ id: 'rules', updatedAt: at, opens: [] })).toBe(true);
+    const drawn = [...box('fraud', 'rules', 'Fraud'), ...box('risk', 'rules', 'Risk')];
+    const answer = { diagram: { elements: drawn, updatedAt: at } };
+    vi.mocked(api.apiGetDiagram).mockResolvedValue(answer as never);
+    const copies = () => {
+      const [copy] = store().duplicateElements(['pay']) as PortalElement[];
+      return () => store().elements.get(copy.id) as PortalElement;
+    };
+    const first = copies();
+    await vi.waitFor(() => expect(first().targetDiagramId).not.toBe(''));
+    const rules = (of: PortalElement) => [...on(inside(on(inside(of)).get('Rules')!)).keys()];
+    expect(rules(first()).sort()).toEqual(['Fraud', 'Risk']);
+    // (Nothing new since: at once)
+    expect(rules(copies()()).sort()).toEqual(['Fraud', 'Risk']);
+    expect(api.apiGetDiagram).toHaveBeenCalledTimes(1);
   });
 
   it('has levels nobody has opened in it too, once they’ve loaded', async () => {

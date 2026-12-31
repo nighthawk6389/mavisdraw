@@ -214,6 +214,8 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
           ...d,
           createdAt: d.createdAt.toISOString(),
           updatedAt: d.updatedAt.toISOString(),
+          // (What's on it may be newer than its last save, so than `updatedAt`)
+          ...(liveDocument(app.hocuspocus.documents, d.id) ? { isLive: true } : {}),
         })),
       });
     },

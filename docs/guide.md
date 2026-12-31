@@ -116,6 +116,7 @@ up (`claude plugin marketplace add nighthawk6389/mavisdraw`, then
   company's email domains, and optionally with passwords turned off ([sso.md](sso.md)).
 - **Live editing** merges per property: one person can move a shape while another recolours it.
   Undo only ever undoes your own changes, and never reverts a property a teammate changed after you.
+  What someone draws inside a nested diagram shows on its box for everyone else, wherever they are.
 - **Present** turns the map into a guided tour: **Generate from map** makes one stop per level,
   top-down, or add views by hand. Arrow keys fly between stops, drilling in and out of levels;
   everyone else on the project can **Follow** along, wherever they are in the map.

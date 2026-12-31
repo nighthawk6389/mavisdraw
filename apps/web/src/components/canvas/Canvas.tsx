@@ -76,6 +76,7 @@ import { newShape, sizeOfShape } from '../../editor/shapeChoice';
 import { addNoteBeside, isNote, newNote } from '../../editor/notes';
 import { placeFiles } from '../../import/importText';
 import {
+  catchUpAbove,
   ensureDiagramKnown,
   loadDiagramElements,
 } from '../../services/diagramSync';
@@ -1312,7 +1313,9 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     void loadDiagramElements(activeDiagramId)
       .catch(() => undefined)
       .then(() => {
-        if (!left) void preloadNestedLevels(activeDiagramId);
+        if (left) return;
+        void preloadNestedLevels(activeDiagramId);
+        void catchUpAbove().catch(() => undefined);
       });
     return () => {
       left = true;

@@ -3,9 +3,10 @@ import type { Diagram, MavisElement, PortalElement } from '@mavisdraw/types';
 import { componentKeyOf } from '@mavisdraw/llm';
 import { remapScene } from '@mavisdraw/export/remap';
 import {
+  catchUp,
   forgetNewDiagram,
-  isDiagramLoaded,
-  loadDiagramElements,
+  isUpToDate,
+  refreshDiagramList,
   registerNewDiagram,
 } from '../services/diagramSync';
 import { levelsUnder, type CopiedLevels } from '../stores/copiedLevels';
@@ -30,12 +31,18 @@ import { toast } from '../stores/toastStore';
 const systemInto = (id: string) =>
   ({ id: '', type: 'portal', label: '', targetDiagramId: id }) as PortalElement;
 
-/** The levels under these diagrams (themselves too) nobody has opened yet: fetched. */
+/**
+ * The levels under these diagrams (themselves too) nobody has opened yet, or
+ * that a teammate has changed since: fetched.
+ */
 async function loadLevelsUnder(ids: string[]): Promise<void> {
+  await refreshDiagramList();
+  const taken = new Set<string>();
   for (;;) {
-    const missing = levelsBelow(ids).filter((d) => !isDiagramLoaded(d.id));
-    if (missing.length === 0) return;
-    await Promise.all(missing.map((d) => loadDiagramElements(d.id)));
+    const next = levelsBelow(ids).filter((d) => !taken.has(d.id) && !isUpToDate(d.id));
+    if (next.length === 0) return;
+    await Promise.all(next.map((d) => catchUp(d.id)));
+    for (const d of next) taken.add(d.id);
   }
 }
 
@@ -46,7 +53,7 @@ const levelsBelow = (ids: string[]): Diagram[] =>
     useElementsStore.getState().elements,
   ).diagrams;
 
-const allLoaded = (ids: string[]) => levelsBelow(ids).every((d) => isDiagramLoaded(d.id));
+const allLoaded = (ids: string[]) => levelsBelow(ids).every((d) => isUpToDate(d.id));
 
 /**
  * What's in these systems of the project (by the diagrams they open), and
@@ -213,8 +220,8 @@ export async function fillCopiedSystems(copies: CopiedSystems): Promise<void> {
 const JUST_COPIED = 4000;
 
 /**
- * A copy of systems with levels nobody has opened yet: once those have
- * loaded, they're in it too, for pasting in another project.
+ * A copy of systems with levels this tab doesn't have (as they are now): once
+ * those have loaded, they're in it too, for pasting in another project.
  */
 export async function completeCopy(envelope: ClipboardEnvelope): Promise<void> {
   const into = envelope.elements.flatMap((el) =>

@@ -95,13 +95,26 @@ export async function mockSignedIn(page: Page) {
     route.fulfill({ status: 200, json: { notifications: [], unreadCount: 0 } }),
   );
 
-  // Editor endpoints — diagram listing & fetching + auto-save PUT
+  // Editor endpoints — the project's diagrams, kept as the server would (in-memory per page)
+  type Fields = Record<string, unknown>;
+  const diagrams = new Map<string, Fields>([[TEST_DIAGRAM.id, TEST_DIAGRAM]]);
   await page.route(`**/api/projects/${TEST_PROJECT.id}/diagrams`, (route) =>
-    route.fulfill({ status: 200, json: { diagrams: [TEST_DIAGRAM] } }),
+    route.fulfill({ status: 200, json: { diagrams: Array.from(diagrams.values()) } }),
   );
   await page.route('**/api/diagrams/**', (route) =>
     route.fulfill({ status: 200, json: { diagram: TEST_DIAGRAM } }),
   );
+  await page.route('**/api/diagrams/*', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').pop()!;
+    const diagram = diagrams.get(id);
+    if (!diagram) return route.fulfill({ status: 404, json: { error: 'Diagram not found' } });
+    if (route.request().method() === 'PUT') {
+      const { baseVersions, deletedIds, ...fields } = route.request().postDataJSON() as Fields;
+      diagrams.set(id, { ...diagram, ...fields, updatedAt: new Date().toISOString() });
+    }
+    if (route.request().method() === 'DELETE') diagrams.delete(id);
+    return route.fulfill({ status: 200, json: { diagram: diagrams.get(id) ?? diagram } });
+  });
   // Shared version history (in-memory per page)
   const snapshots: Record<string, unknown>[] = [];
   await page.route('**/api/diagrams/*/snapshots**', (route) =>
@@ -124,11 +137,11 @@ export async function mockSignedIn(page: Page) {
   });
   // Nested diagrams are created on the server as soon as a portal is drawn
   await page.route('**/api/diagrams', (route) => {
-    const body = route.request().postDataJSON() as Record<string, unknown> | null;
-    return route.fulfill({
-      status: 201,
-      json: { diagram: { ...TEST_DIAGRAM, ...body, elements: [] } },
-    });
+    const body = route.request().postDataJSON() as Fields & { id: string };
+    const now = new Date().toISOString();
+    const made = { ...TEST_DIAGRAM, ...body, elements: [], createdAt: now, updatedAt: now };
+    if (!diagrams.has(body.id)) diagrams.set(body.id, made);
+    return route.fulfill({ status: 201, json: { diagram: diagrams.get(body.id) } });
   });
 }
 

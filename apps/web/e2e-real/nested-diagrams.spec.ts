@@ -13,6 +13,7 @@ import {
   screenCenterOf,
   twoPeople,
 } from './helpers';
+import { viewIsStill } from '../e2e/helpers/canvas';
 
 async function activeDiagramId(page: Page): Promise<string> {
   return page.evaluate(() =>
@@ -315,5 +316,42 @@ test.describe('Levels are named, listed and deleted together, for everyone', () 
     // Deleted by one, gone from the other's list
     await row(maya, 'Billing').press('Delete');
     await expect(row(dev, 'Billing')).toHaveCount(0);
+  });
+
+  test('a card says what a teammate is drawing inside, and isn’t saved again by them', async ({
+    browser,
+  }) => {
+    const { a: maya, b: dev, project } = await twoPeople(browser, 'editor');
+    await maya.keyboard.press('o');
+    await dragOnCanvas(maya, { x: 300, y: 200 }, { x: 560, y: 380 });
+    await maya.keyboard.type('Billing');
+    await maya.keyboard.press('Enter');
+    await maya.keyboard.press('Escape');
+    const card = async (page: Page) =>
+      (await getActiveElements(page)).find((e) => e.type === 'portal')!;
+    await expect.poll(async () => (await card(dev))?.label).toBe('Billing');
+
+    // The teammate goes straight in: what they saw arrive isn't theirs to save
+    const saves: string[] = [];
+    dev.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().includes(project.rootDiagramId)) saves.push(r.url());
+    });
+    const at = await screenCenterOf(dev, await card(dev));
+    await dev.mouse.dblclick(at.x, at.y);
+    await expect.poll(() => activeDiagramId(dev)).toBe((await card(maya)).targetDiagramId);
+
+    await maya.mouse.move(5, 450);
+    const { x, y } = await screenCenterOf(maya, await card(maya));
+    const clip = { x: x - 120, y: y - 80, width: 240, height: 160 };
+    const look = async () => (await maya.screenshot({ clip })).toString('base64');
+    await viewIsStill(maya);
+    await maya.waitForTimeout(500);
+    const empty = await look();
+    await dev.keyboard.press('r');
+    await dragOnCanvas(dev, { x: 300, y: 300 }, { x: 460, y: 380 });
+    await dev.keyboard.type('Invoices');
+    await dev.keyboard.press('Enter');
+    await expect.poll(look, { timeout: 15_000 }).not.toBe(empty);
+    expect(saves).toEqual([]);
   });
 });

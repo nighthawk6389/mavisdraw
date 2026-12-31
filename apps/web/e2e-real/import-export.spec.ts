@@ -4,6 +4,7 @@ import {
   API_URL,
   apiCreateProject,
   apiGetDiagram,
+  apiListDiagrams,
   getActiveElements,
   openProject,
   registerUser,
@@ -106,6 +107,64 @@ test.describe('Import and export', () => {
     await expect.poll(async () => (await getActiveElements(page)).length).toBe(3);
     // …and A, where the file came from, is untouched
     expect(await onServer(a.rootDiagramId)).toEqual([100, 400]);
+  });
+
+  test('an export has what’s in every nested diagram, opened or not', async ({ page, context }) => {
+    const user = await registerUser(context, 'Exporter');
+    const name = `Deep ${uniq()}`;
+    const project = await apiCreateProject(context.request, user, name);
+    await openProject(page, name);
+    const flow = `flowchart LR
+      subgraph shop [Shop]
+        subgraph pay [Payments]
+          subgraph rules [Rules]
+            fraud[Fraud]
+          end
+          ledger[Ledger]
+        end
+        cart[Cart]
+      end`;
+    await page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, flow);
+    const words = (elements: Record<string, unknown>[]) =>
+      elements.flatMap((el) => (el.type === 'text' ? [el.text as string] : []));
+    await expect
+      .poll(async () => {
+        const levels = await apiListDiagrams(context.request, user, project.id);
+        const all = await Promise.all(
+          levels.map((d) => apiGetDiagram(context.request, user, d.id)),
+        );
+        return words(all.flatMap((d) => d.diagram?.elements ?? [])).sort();
+      })
+      .toEqual(['Cart', 'Fraud', 'Ledger']);
+
+    // Back later: only the first of them has loaded, for its card
+    await page.reload();
+    await expect.poll(async () => (await getActiveElements(page).catch(() => [])).length).toBe(1);
+    const file = JSON.parse(await exportFile(page));
+    expect(words(file.scene.elements).sort()).toEqual(['Cart', 'Fraud', 'Ledger']);
+
+    // One that doesn't load isn't left out without a word
+    await page.reload();
+    await expect.poll(async () => (await getActiveElements(page).catch(() => [])).length).toBe(1);
+    const levels = await apiListDiagrams(context.request, user, project.id);
+    const rules = levels.find((d) => d.title === 'Rules')!;
+    await page.route(`**/api/diagrams/${rules.id}`, (route) => route.abort());
+    await fromMore(page, /Export/);
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    await choose(page.getByTestId('export-format'), 'MavisDraw (.mavisdraw)');
+    const done = dialog.getByRole('button', { name: 'Export', exact: true });
+    await done.click();
+    await expect(page.getByText(/Couldn’t export: some of the nested diagrams/)).toBeVisible();
+    // …and once it does, it's there
+    await page.unroute(`**/api/diagrams/${rules.id}`);
+    const download = page.waitForEvent('download');
+    await done.click();
+    const again = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    expect(words(again.scene.elements).sort()).toEqual(['Cart', 'Fraud', 'Ledger']);
   });
 
   test('a pasted flowchart is saved, down to a group nobody named', async ({ page, context }) => {

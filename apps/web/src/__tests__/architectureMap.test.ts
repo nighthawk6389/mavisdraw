@@ -27,9 +27,10 @@ vi.mock('../services/api', async (importOriginal) => ({
   apiSaveRelationship: saveRelationship,
 }));
 
+const catchUpLevels = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../services/diagramSync', () => ({
   registerNewDiagram: vi.fn(),
-  loadDiagramElements: vi.fn(async () => {}),
+  catchUpLevels,
 }));
 
 const ROOT = 'root-diagram';
@@ -531,6 +532,10 @@ describe('applying AI proposals', () => {
     resetStores();
     here = shape(ROOT);
     there = shape('api-level');
+    // Not with a level that didn't load: it would be left there
+    catchUpLevels.mockRejectedValueOnce(new Error('offline'));
+    await expect(applyProposal(proposal(true))).rejects.toThrow(/didn’t load/);
+    expect(store().elements.get(here.id)?.isDeleted).toBe(false);
     const result = await applyProposal(proposal(true));
     expect(result.deleted).toBe(1);
     expect(store().elements.get(here.id)?.isDeleted).toBe(true);

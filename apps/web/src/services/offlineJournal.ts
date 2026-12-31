@@ -497,6 +497,11 @@ export function acknowledge(diagramId: string, serverElements?: MavisElement[]):
   }
 }
 
+/** Edited here, and the server hasn't said it has that. */
+export function isUndelivered(elementId: string): boolean {
+  return entries.has(elementId);
+}
+
 // ── Signing out ──────────────────────────────────────────────
 
 /** How many edits this account has on this device that the server doesn't. */

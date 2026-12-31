@@ -10,6 +10,7 @@ import {
   persistOpenDocuments,
   reapplyProjectAccess,
 } from '../ws/hocuspocus.js';
+import { levelChanged } from '../ws/levelChanged.js';
 import { seedElements } from '../ws/ydocElements.js';
 import { getDiagramWithState, updateDiagram } from '../services/diagramService.js';
 
@@ -17,7 +18,7 @@ vi.mock('../services/diagramService.js', () => ({
   getDiagram: vi.fn(),
   getDiagramMeta: vi.fn(),
   getDiagramWithState: vi.fn(),
-  updateDiagram: vi.fn(async () => ({})),
+  updateDiagram: vi.fn(async () => undefined),
   checkProjectAccess: vi.fn(),
 }));
 
@@ -32,6 +33,53 @@ describe('createHocuspocusServer', () => {
     const server = createHocuspocusServer();
     // The server should be created without errors
     expect(server).toBeTruthy();
+  });
+});
+
+describe('what’s on a diagram changed', () => {
+  const card = (targetDiagramId: string, isDeleted = false) => ({
+    ...{ type: 'portal', targetDiagramId, isDeleted },
+  });
+  const diagram = {
+    ...{ id: 'd1', projectId: 'p1', updatedAt: new Date(1000) },
+    elements: [{ type: 'text' }, card('a'), card('b', true), card('a'), card('c')],
+  };
+  const room = (...projects: string[]) => ({
+    connections: new Map(
+      projects.map((projectId, i) => [i, { connection: { context: { user: { projectId } } } }]),
+    ),
+    broadcastStateless: vi.fn(),
+  });
+
+  it('is told once in each of the project’s open rooms, and to nobody else', () => {
+    const [two, other, empty] = [room('p1', 'p1'), room('p2'), room()];
+    const documents = new Map(Object.entries({ two, other, empty }));
+    levelChanged({ documents } as never, diagram);
+    expect(two.broadcastStateless.mock.calls.map(([m]) => JSON.parse(m))).toEqual([
+      // With the levels it opens: whoever is in one that isn't among them is off the map
+      {
+        type: 'mavisdraw:level',
+        id: 'd1',
+        updatedAt: '1970-01-01T00:00:01.000Z',
+        opens: ['a', 'c'],
+      },
+    ]);
+    expect(other.broadcastStateless).not.toHaveBeenCalled();
+    expect(empty.broadcastStateless).not.toHaveBeenCalled();
+  });
+
+  it('is told when its room has been stored', async () => {
+    vi.mocked(getDiagramWithState).mockResolvedValue({ elements: [] } as never);
+    vi.mocked(updateDiagram).mockResolvedValue(diagram as never);
+    const server = createHocuspocusServer();
+    server.configuration.debounce = 0;
+    const somebody = await server.openDirectConnection('diagram:d1');
+    const above = room('p1');
+    server.documents.set('diagram:above', above as never);
+    await somebody.transact((doc) => seedElements(doc, [{ id: 'box' }]));
+    await vi.waitFor(() => expect(above.broadcastStateless).toHaveBeenCalledTimes(1));
+    server.documents.delete('diagram:above');
+    await somebody.disconnect();
   });
 });
 
@@ -191,7 +239,7 @@ describe('leaving a room and coming back', () => {
   function slowSaves() {
     const finish: (() => void)[] = [];
     vi.mocked(updateDiagram).mockImplementation(
-      () => new Promise((resolve) => finish.push(() => resolve({} as never))),
+      () => new Promise((resolve) => finish.push(() => resolve(undefined as never))),
     );
     return finish;
   }
@@ -203,7 +251,7 @@ describe('leaving a room and coming back', () => {
   });
 
   it('a room closed twice doesn’t take the one opened after it with it', async () => {
-    vi.mocked(updateDiagram).mockResolvedValue({} as never);
+    vi.mocked(updateDiagram).mockResolvedValue(undefined as never);
     const server = createHocuspocusServer();
     await server.openDirectConnection(NAME);
     const old = server.documents.get(NAME)!;

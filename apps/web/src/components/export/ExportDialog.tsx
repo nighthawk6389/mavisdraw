@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useCanvasStyleStore } from '../../stores/canvasStyleStore';
 import {
@@ -9,6 +9,7 @@ import {
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
+import { catchUpLevels } from '../../services/diagramSync';
 import {
   exportToMavisDrawFile,
   createMavisDrawBlob,
@@ -111,9 +112,33 @@ export default function ExportDialog() {
   const [previewPage, setPreviewPage] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Nested diagrams load as they're opened: the others are fetched for the
+  // file, and what teammates have done on them since
+  const [levelsTaken, setLevelsTaken] = useState(0);
+  const restRef = useRef<Promise<boolean> | null>(null);
+  const takeRest = useCallback(() => {
+    const rest = catchUpLevels()
+      .then(
+        () => true,
+        () => false,
+      )
+      .finally(() => setLevelsTaken((n) => n + 1));
+    restRef.current = rest;
+    return rest;
+  }, []);
+  useEffect(() => {
+    if (showExportDialog) void takeRest();
+  }, [showExportDialog, takeRest]);
+
   const handleExport = useCallback(async () => {
     setIsExporting(true);
     try {
+      // Never a file with some of them empty (once more, if one didn't load)
+      if (includeNested && !((await restRef.current) || (await takeRest()))) {
+        throw new Error(
+          'some of the nested diagrams didn’t load. Try again in a moment, or leave them out',
+        );
+      }
       const elementsMap = useElementsStore.getState().elements;
       // Not levels whose component was deleted
       const removed = removedLevels(useDiagramStore.getState().diagrams, elementsMap);
@@ -331,13 +356,16 @@ export default function ExportDialog() {
     look,
     lookBackground,
     toggleExportDialog,
+    takeRest,
   ]);
 
   // What the file will look like: the picture, or a page of it
   const isImage = format === 'png' || format === 'svg' || format === 'pdf';
   const activeDiagramId = useDiagramStore((s) => s.activeDiagramId);
-  // This diagram and those nested in it that have something on them (as it opens)
+  // This diagram and those nested in it that have something on them (as it
+  // opens, and once the rest have loaded)
   const levels = useMemo(() => {
+    void levelsTaken;
     if (!showExportDialog) return [];
     const elements = useElementsStore.getState().elements;
     const { diagrams } = useDiagramStore.getState();
@@ -345,12 +373,13 @@ export default function ExportDialog() {
     return levelsBelow(activeDiagramId, elements.values())
       .filter((id) => !removed.has(id) && diagrams.has(id))
       .map((id) => ({ id, title: diagrams.get(id)!.title || 'Untitled' }));
-  }, [showExportDialog, activeDiagramId]);
+  }, [showExportDialog, activeDiagramId, levelsTaken]);
   const otherDiagrams = useMemo(() => {
+    void levelsTaken;
     if (!showExportDialog) return 0;
     const { diagrams } = useDiagramStore.getState();
     return diagrams.size - removedLevels(diagrams, useElementsStore.getState().elements).size - 1;
-  }, [showExportDialog]);
+  }, [showExportDialog, levelsTaken]);
   // What "Include nested diagrams" would add; Structurizr has the whole model either way
   const nestedCount =
     format === 'structurizr' ? 0 : WHOLE_PROJECT.has(format) ? otherDiagrams : levels.length - 1;

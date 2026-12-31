@@ -329,6 +329,8 @@ export interface DiagramResponse {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  /** In the list of levels: someone has it open now. */
+  isLive?: boolean;
 }
 
 export async function apiGetDiagram(id: string): Promise<{ diagram: DiagramResponse }> {

@@ -30,11 +30,14 @@ vi.mock('../db/client.js', () => {
       }),
     }),
     update: () => ({
-      set: (values: { elements: unknown[]; yjsState: string | null }) => ({
-        where: async () => {
-          rows.set(current, { elements: values.elements, yjsState: values.yjsState });
-          writes.push({ id: current, ...values });
-        },
+      set: (values: { elements: unknown[]; yjsState: string | null; updatedAt: Date }) => ({
+        where: () => ({
+          returning: async () => {
+            rows.set(current, { elements: values.elements, yjsState: values.yjsState });
+            writes.push({ id: current, ...values });
+            return [{ id: current, projectId: 'p1', ...values }];
+          },
+        }),
       }),
     }),
   };
@@ -188,6 +191,20 @@ describe('changeDiagramElements', () => {
     });
     expect(r.debouncer.executeNow).toHaveBeenCalledWith('onStoreDocument-diagram:d');
     expect(out?.result).toEqual(['late', 'mine']);
+  });
+
+  it('tells the rest of the project when nobody is in the room that was changed', async () => {
+    rows.set('d', { elements: [], yjsState: null });
+    db.__use('d');
+    const broadcastStateless = vi.fn();
+    const someone = { connection: { context: { user: { projectId: 'p1' } } } };
+    const elsewhere = { connections: new Map([[1, someone]]), broadcastStateless };
+    const r = rooms({ documents: new Map([['diagram:other', elsewhere as never]]) });
+    await changeDiagramElements(r, 'd', (doc) => seedElements(doc, [el('a')]));
+    expect(JSON.parse(broadcastStateless.mock.calls[0][0])).toMatchObject({ id: 'd' });
+    // (Nothing changed: nothing to tell)
+    await changeDiagramElements(r, 'd', () => undefined);
+    expect(broadcastStateless).toHaveBeenCalledTimes(1);
   });
 
   it('a diagram that does not exist is null', async () => {

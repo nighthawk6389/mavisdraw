@@ -473,7 +473,7 @@ async function loadProject(
   for (const d of newDiagrams.values()) recordSavedMeta(d);
   const elements = rootResponse.diagram.elements as MavisElement[];
   useElementsStore.getState().setElements(elements);
-  markDiagramLoaded(rootId);
+  markDiagramLoaded(rootId, rootResponse.diagram.updatedAt);
   recordSaved(rootId, elements, newDiagrams.get(rootId)?.updatedAt);
 
   useDiagramStore.setState({

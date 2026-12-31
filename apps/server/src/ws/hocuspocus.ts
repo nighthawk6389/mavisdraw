@@ -10,6 +10,7 @@ import { withDiagramLock } from '../services/diagramLock.js';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
+import { levelChanged } from './levelChanged.js';
 import { trackPresence } from './presence.js';
 import type * as Y from 'yjs';
 import {
@@ -151,9 +152,9 @@ export function signalDocument(
  * the CRDT state. Holds the diagram's lock, as a room may have closed by now:
  * one opening again meanwhile waits, then loads what this wrote.
  */
-export async function persistDocument(documentName: string, document: Y.Doc): Promise<void> {
+export async function persistDocument(documentName: string, document: Y.Doc) {
   const diagramId = documentName.replace(DOCUMENT_PREFIX, '');
-  await withDiagramLock(diagramId, () =>
+  return withDiagramLock(diagramId, () =>
     updateDiagram(diagramId, {
       elements: readLiveElements(document),
       yjsState: encodeState(document),
@@ -166,7 +167,7 @@ export async function persistDocument(documentName: string, document: Y.Doc): Pr
  * shutdown so a deploy never drops the last few seconds of live edits.
  */
 export async function persistOpenDocuments(server: Pick<Hocuspocus, 'documents'>): Promise<void> {
-  const pending: Promise<void>[] = [];
+  const pending: Promise<unknown>[] = [];
   server.documents.forEach((document, name) => {
     // A document still loading holds nothing worth saving (and would overwrite)
     if (document.isLoading) return;
@@ -286,7 +287,8 @@ export function createHocuspocusServer(): Hocuspocus {
     },
 
     async onStoreDocument({ documentName, document }) {
-      await persistDocument(documentName, document);
+      const diagram = await persistDocument(documentName, document);
+      if (diagram) levelChanged(server, diagram);
     },
 
     // Debounce persistence to avoid too many writes

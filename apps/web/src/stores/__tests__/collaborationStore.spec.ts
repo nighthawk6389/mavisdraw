@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as Y from 'yjs';
+import type { MavisElement } from '@mavisdraw/types';
 import { personColor } from '../../utils/personColor';
 
 // Mock HocuspocusProvider before imports
@@ -54,6 +56,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   getFreshAccessToken: vi.fn(async () => 'mock-token'),
   forceRefreshAccessToken: vi.fn(async () => true),
   apiGetProject: vi.fn(async () => ({ project: { role: 'editor' } })),
+  apiGetDiagram: vi.fn(),
 }));
 
 import {
@@ -63,6 +66,11 @@ import {
   WRITE_INTERVAL_MS,
 } from '../collaborationStore';
 import { useElementsStore } from '../elementsStore';
+import { useDiagramStore } from '../diagramStore';
+import { apiGetDiagram } from '../../services/api';
+import { markDiagramLoaded } from '../../services/diagramSync';
+import { findDirtyDiagrams, recordSavedMeta } from '../../services/saveTracker';
+import { writeElement } from '../../collab/ydocElements';
 
 describe('collaborationStore', () => {
   beforeEach(() => {
@@ -169,6 +177,45 @@ describe('collaborationStore', () => {
       expect(useCollaborationStore.getState().currentDiagramId).toBe('diagram-2');
       vi.advanceTimersByTime(1000);
       expect(firstProvider.destroy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hears that a teammate changed another level: what cards say of it is seen again', () => {
+    vi.useFakeTimers();
+    try {
+      const card = useElementsStore.getState().createElement('portal', 'diagram-1', 0, 0, 9, 9);
+      const opens = { ...card, targetDiagramId: 'level' } as typeof card;
+      useElementsStore.setState({ elements: new Map([[card.id, opens]]) });
+      const { diagrams } = useDiagramStore.getState();
+      const level = { ...diagrams.values().next().value!, id: 'level' };
+      useDiagramStore.setState({
+        diagrams: new Map([['level', level]]),
+        activeDiagramId: 'diagram-1',
+      });
+      markDiagramLoaded('level', '2026-01-01T00:00:01.000Z');
+      const asked = vi.mocked(apiGetDiagram).mockResolvedValue({
+        diagram: { elements: [], updatedAt: '2026-01-01T00:00:02.000Z' },
+      } as never);
+      useCollaborationStore.getState().connect('diagram-1', 'user-1', 'Alice');
+      const { onStateless } = (
+        useCollaborationStore.getState().provider as unknown as {
+          _opts: { onStateless: (p: { payload: string }) => void };
+        }
+      )._opts;
+      const tell = (message: object) => {
+        onStateless({ payload: JSON.stringify(message) });
+        vi.advanceTimersByTime(1000);
+      };
+      const type = 'mavisdraw:level';
+      // (Its own save, already here; one it hasn't got; something else altogether)
+      tell({ type, id: 'level', updatedAt: '2026-01-01T00:00:01.000Z' });
+      tell({ type, id: 'unopened', updatedAt: '2026-01-01T00:00:02.000Z' });
+      tell({ type, id: 7 });
+      expect(asked).not.toHaveBeenCalled();
+      tell({ type, id: 'level', updatedAt: '2026-01-01T00:00:02.000Z' });
+      expect(asked.mock.calls).toEqual([['level']]);
     } finally {
       vi.useRealTimers();
     }
@@ -542,6 +589,36 @@ describe('collaborationStore', () => {
       await new Promise((r) => setTimeout(r, WRITE_INTERVAL_MS + 10));
       expect(transactions).toBe(2);
       expect(x()).toBe(100);
+    });
+
+    it('what a teammate drew isn’t this tab’s to save, on leaving either', () => {
+      const { diagrams } = useDiagramStore.getState();
+      const diagram = { ...diagrams.values().next().value!, id: 'diagram-1' };
+      recordSavedMeta(diagram);
+      const toSave = () =>
+        findDirtyDiagrams(
+          useElementsStore.getState().elements,
+          new Map([['diagram-1', diagram]]),
+        ).flatMap((d) => d.elements.map((el) => el.id));
+      const theirs = new Y.Doc();
+      const draw = (...els: MavisElement[]) => {
+        for (const el of els) writeElement(theirs.getMap('elements'), el);
+      };
+      useCollaborationStore.getState().connect('diagram-1', 'user-1', 'Alice');
+      const doc = useCollaborationStore.getState().doc!;
+      const arrive = () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs));
+      draw(rect('there', { version: 4 }), rect('was-there', { version: 2, isDeleted: true }));
+      arrive();
+      mock().triggerSync();
+      draw(rect('new', { version: 7 }));
+      arrive();
+      draw(rect('new', { version: 8, x: 50 }), rect('there', { version: 5, isDeleted: true }));
+      arrive();
+      expect(useElementsStore.getState().elements.get('new')).toMatchObject({ x: 50 });
+      expect(toSave()).toEqual([]);
+      // What this tab does to it is
+      useElementsStore.getState().updateElement('new', { x: 60 });
+      expect(toSave()).toEqual(['new']);
     });
 
     it('leaving the room sends what is still waiting', () => {

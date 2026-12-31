@@ -49,7 +49,7 @@ import { connectElements, makeLabel } from '../editor/elementFactory';
 import { colourNewShape } from '../editor/patternStyle';
 import { spotBeside } from '../layout/placement';
 import { showChanges } from '../editor/showChanges';
-import { loadDiagramElements } from '../services/diagramSync';
+import { catchUpLevels, loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { enterpriseOf, githubUrl } from './githubUrl';
 import { useRepoStore } from './repoStore';
@@ -487,12 +487,6 @@ function labelOf(el: MavisElement): string | undefined {
   return nameIn(el, label?.text) ?? undefined;
 }
 
-/** Make sure every level of the project is loaded (portals may be anywhere). */
-export async function loadAllLevels(): Promise<void> {
-  const ids = Array.from(useDiagramStore.getState().diagrams.keys());
-  await Promise.all(ids.map((id) => loadDiagramElements(id).catch(() => undefined)));
-}
-
 /** Commit new/changed elements as one undo step. */
 function commit(elements: MavisElement[]): void {
   const store = useElementsStore.getState();
@@ -722,7 +716,12 @@ function linkToRepository(from: RepoComponent, r: RepoResource, repository?: str
 async function applyDriftChange(change: DriftChange): Promise<string | null> {
   const { source } = useRepoStore.getState();
   if (!source) return 'This map is not linked to a repository';
-  await loadAllLevels();
+  // Every level as it is now: what it's about may be on any of them
+  try {
+    await catchUpLevels();
+  } catch {
+    return 'Part of the map didn’t load. Try again in a moment';
+  }
 
   switch (change.kind) {
     case 'component-added': {

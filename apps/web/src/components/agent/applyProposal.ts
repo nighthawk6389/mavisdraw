@@ -39,7 +39,7 @@ import {
 import { shownLink } from '../../editor/links';
 import { preferredFont, useElementsStore } from '../../stores/elementsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
-import { loadDiagramElements, registerNewDiagram } from '../../services/diagramSync';
+import { catchUpLevels, registerNewDiagram } from '../../services/diagramSync';
 import { flushPendingSaves } from '../../services/saveTracker';
 import { computeLayout } from '../../layout/autoLayout';
 import { spotAmong, type Partner } from '../../layout/placement';
@@ -222,8 +222,9 @@ export async function applyProposal(
   try {
     // Removing something everywhere it's drawn: every level must be here to see it
     if (proposal.changes.some((c) => c.action === 'delete' && c.everywhere)) {
-      const ids = Array.from(useDiagramStore.getState().diagrams.keys());
-      await Promise.all(ids.map((id) => loadDiagramElements(id).catch(() => undefined)));
+      await catchUpLevels().catch(() => {
+        throw new Error('part of the map didn’t load. Try again in a moment');
+      });
     }
     // What it needs, loaded before the canvas is read: nothing to wait for after
     if (proposal.changes.some((c) => c.action !== 'delete' && c.contents)) {

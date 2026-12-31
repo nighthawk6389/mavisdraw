@@ -11,8 +11,13 @@ import {
 } from './api';
 import { useElementsStore, withoutHistory } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
-import { hasUnsavedMeta, recordSaved, recordSavedMeta } from './saveTracker';
-import { applyDeferred, diagramConfirmed, journalNewDiagram } from './offlineJournal';
+import { hasUnsavedMeta, recordSaved, recordSavedMeta, savedVersions } from './saveTracker';
+import {
+  applyDeferred,
+  diagramConfirmed,
+  isUndelivered,
+  journalNewDiagram,
+} from './offlineJournal';
 
 /**
  * Keeps the diagram hierarchy in sync with the server:
@@ -27,6 +32,15 @@ const loaded = new Set<string>();
 const loading = new Map<string, Promise<void>>();
 const creating = new Map<string, Promise<void>>();
 const known = new Set<string>();
+/** How things were on the server when each level was last taken from it (its clock, ISO). */
+const takenAt = new Map<string, string>();
+/** …and when it last changed there, as far as this tab has heard. */
+const changedAt = new Map<string, string>();
+/** Someone has it open: what's there is newer than any time it was stored at. */
+const NOW = '~';
+/** When this tab's own word on each level (made, renamed, moved) got to the server, as steps. */
+const toldAt = new Map<string, number>();
+let step = 0;
 /** Which opened project this is: a load begun for an earlier one has nowhere to go. */
 let opened = 0;
 
@@ -36,17 +50,91 @@ export function resetDiagramSync(serverDiagramIds: Iterable<string> = []): void 
   loading.clear();
   creating.clear();
   known.clear();
+  takenAt.clear();
+  changedAt.clear();
+  toldAt.clear();
   unsentMoves.clear();
   for (const id of serverDiagramIds) known.add(id);
 }
 
 /** Mark a diagram whose elements are already in the store (root on open, brand-new children). */
-export function markDiagramLoaded(id: string): void {
+export function markDiagramLoaded(id: string, updatedAt?: string): void {
   loaded.add(id);
+  noteTaken(id, updatedAt);
 }
 
 export function isDiagramLoaded(id: string): boolean {
   return loaded.has(id);
+}
+
+/** Loaded, with nothing newer on the server as far as this tab knows. (An open one is live.) */
+export function isUpToDate(id: string): boolean {
+  if (!loaded.has(id)) return false;
+  if (useDiagramStore.getState().activeDiagramId === id) return true;
+  return (changedAt.get(id) ?? '') <= (takenAt.get(id) ?? '');
+}
+
+/** A level here is as the server had it at this time. */
+export function noteTaken(id: string, updatedAt: string | undefined): void {
+  if (!updatedAt || updatedAt <= (takenAt.get(id) ?? '')) return;
+  takenAt.set(id, updatedAt);
+}
+
+/** The server has just taken a level this tab made, or its name or place from here. */
+export function noteTold(id: string): void {
+  toldAt.set(id, ++step);
+}
+
+/** What the server says of a level when what's on it has changed. */
+export interface ChangedLevel {
+  id: string;
+  updatedAt: string;
+  /** The levels its nested systems open. */
+  opens: string[];
+}
+
+/** What's on a level changed. True if it's one this tab has an older copy of. */
+export function levelChanged({ id, updatedAt, opens }: ChangedLevel): boolean {
+  if (!noteChanged(id, updatedAt)) return false;
+  // A system came onto a level above the open one, or went from it: whether
+  // the open one is still on the map is seen from there
+  if (levelsAbove().includes(id)) {
+    const here = new Set<string>();
+    for (const el of useElementsStore.getState().elements.values()) {
+      if (el.type !== 'portal' || el.isDeleted || el.diagramId !== id) continue;
+      if (el.targetDiagramId) here.add(el.targetDiagramId);
+    }
+    if (here.size !== opens.length || !opens.every((level) => here.has(level))) {
+      void catchUp(id, { always: true });
+    }
+  }
+  return true;
+}
+
+function noteChanged(id: string, at: string): boolean {
+  if (!loaded.has(id) || at <= (takenAt.get(id) ?? '')) return false;
+  if (at > (changedAt.get(id) ?? '')) changedAt.set(id, at);
+  return true;
+}
+
+/** The levels the open one is in, up to the top. */
+function levelsAbove(): string[] {
+  const { diagrams, activeDiagramId } = useDiagramStore.getState();
+  const above = new Set<string>();
+  let at = diagrams.get(activeDiagramId)?.parentDiagramId;
+  while (at && at !== activeDiagramId && !above.has(at)) {
+    above.add(at);
+    at = diagrams.get(at)?.parentDiagramId;
+  }
+  return Array.from(above);
+}
+
+/**
+ * Have what's above the open diagram here as well: with one opened by a link
+ * it wasn't passed on the way, and then nobody could tell it's gone from there.
+ */
+export async function catchUpAbove(): Promise<void> {
+  await Promise.all(levelsAbove().map((id) => catchUp(id)));
 }
 
 export function toDiagram(d: DiagramResponse): Diagram {
@@ -89,6 +177,7 @@ export function ensureDiagramOnServer(diagram: Diagram): Promise<void> {
       title: diagramTitle(diagram.title),
     });
     known.add(diagram.id);
+    noteTold(diagram.id);
     // The offline journal no longer needs to keep it
     diagramConfirmed(diagram.id);
   })().finally(() => creating.delete(diagram.id));
@@ -113,6 +202,7 @@ export async function saveMoves(moved: ReadonlyMap<string, Place> = new Map()): 
       if (parent) await ensureDiagramOnServer(parent);
       if (level) await ensureDiagramOnServer(level);
       if (level) await apiUpdateDiagram(id, place);
+      noteTold(id);
       if (unsentMoves.get(id) === place) unsentMoves.delete(id);
     } catch {
       // Offline: with the next one, or once the network is back
@@ -168,6 +258,7 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
       const own = mine && !hasUnsavedMeta(mine) ? mine.updatedAt : undefined;
       recordSaved(diagramId, serverElements, own);
       loaded.add(diagramId);
+      noteTaken(diagramId, diagram.updatedAt);
       // Unsaved edits kept from a session in which this level didn't load
       applyDeferred(diagramId);
     } catch (err) {
@@ -184,6 +275,108 @@ export function loadDiagramElements(diagramId: string): Promise<void> {
 
   loading.set(diagramId, promise);
   return promise;
+}
+
+/**
+ * A level that isn't open, as the server has it now: its live room tells only
+ * those who are in it. What's edited here and not saved yet is left alone, for
+ * the save to compare with what's there.
+ */
+function takeServerCopy(id: string, theirs: MavisElement[]): void {
+  const saved = savedVersions(id);
+  const { elements } = useElementsStore.getState();
+  const isUnsaved = (mine: MavisElement) =>
+    isUndelivered(mine.id) ||
+    (mine.isDeleted ? saved?.has(mine.id) === true : saved?.get(mine.id) !== mine.version);
+  const there = new Set<string>();
+  const base: MavisElement[] = [];
+  const news: MavisElement[] = [];
+  for (const el of theirs) {
+    there.add(el.id);
+    const mine = elements.get(el.id);
+    if (!mine || !isUnsaved(mine)) {
+      base.push(el);
+      if (!mine || mine.isDeleted || mine.version < el.version) news.push(el);
+    } else {
+      const from = saved?.get(el.id);
+      if (from !== undefined) base.push({ ...el, version: from });
+    }
+  }
+  // Not there any more
+  for (const el of elements.values()) {
+    if (el.diagramId !== id || el.isDeleted || there.has(el.id) || isUnsaved(el)) continue;
+    news.push({ ...el, isDeleted: true });
+  }
+  if (news.length > 0) {
+    withoutHistory(() =>
+      useElementsStore.setState((prev) => {
+        const next = new Map(prev.elements);
+        for (const el of news) next.set(el.id, el);
+        return { elements: next };
+      }),
+    );
+  }
+  recordSaved(id, base);
+}
+
+/**
+ * Bring a level that isn't open up to date: loaded if it wasn't, taken again
+ * if something there may have changed (or `always`, to be sure of it). Fails
+ * if it's never been here; if the server can't be asked now, what's here does.
+ */
+export function catchUp(id: string, { always = false } = {}): Promise<void> {
+  if (!loaded.has(id)) return loadDiagramElements(id);
+  if (isUpToDate(id) && !always) return Promise.resolve();
+  if (useDiagramStore.getState().activeDiagramId === id || creating.has(id)) {
+    return Promise.resolve();
+  }
+  const pending = loading.get(id);
+  // (It may have been answered before the last change)
+  if (pending) return pending.then(() => (isUpToDate(id) ? undefined : catchUp(id)));
+  const openedFor = opened;
+  const promise = (async () => {
+    try {
+      const heard = changedAt.get(id);
+      const { diagram } = await apiGetDiagram(id);
+      if (openedFor !== opened) return;
+      // Newer than this: its live room, if it's been opened, or a save from here
+      if (useDiagramStore.getState().activeDiagramId === id) return;
+      if (diagram.updatedAt < (takenAt.get(id) ?? '')) return;
+      takeServerCopy(id, (diagram.elements ?? []) as MavisElement[]);
+      noteTaken(id, diagram.updatedAt);
+      if (heard === NOW && changedAt.get(id) === NOW) changedAt.delete(id);
+    } catch (err) {
+      // Not there (any more): the list of levels deals with that
+      if (openedFor !== opened || (err instanceof ApiError && err.statusCode === 404)) return;
+      console.warn('[levels] could not catch up:', err);
+    }
+  })().finally(() => {
+    if (openedFor === opened) loading.delete(id);
+  });
+  loading.set(id, promise);
+  return promise;
+}
+
+/** Requests at a time when many levels are asked for. */
+const AT_ONCE = 6;
+
+/**
+ * Every level of the project, or these, with what's on them now: for what
+ * reads more than the diagram that's open (an export, a search, a copy). The
+ * rest are taken all the same if some don't load; then it fails.
+ */
+export async function catchUpLevels(ids?: Iterable<string>): Promise<void> {
+  // Levels made since, and which have changed
+  await refreshDiagramList();
+  const queue = Array.from(ids ?? useDiagramStore.getState().diagrams.keys());
+  const failures: unknown[] = [];
+  const takeNext = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      await catchUp(id).catch((err) => failures.push(err));
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, takeNext));
+  if (failures.length > 0) throw failures[0];
 }
 
 /**
@@ -222,8 +415,9 @@ export function refreshDiagramList(projectId: string | null = currentProjectId()
   if (listing) return listing;
   const project = opened;
   listing = (async () => {
+    const asked = ++step;
     const { diagrams } = await apiListDiagrams(projectId);
-    if (project === opened) takeListing(diagrams);
+    if (project === opened) takeListing(diagrams, asked);
   })()
     .catch((err) => console.error('Failed to refresh diagram list:', err))
     .finally(() => {
@@ -242,7 +436,11 @@ export function scheduleListRefresh(delayMs = 400): void {
   }, delayMs);
 }
 
-function takeListing(listed: DiagramResponse[]): void {
+function takeListing(listed: DiagramResponse[], asked: number): void {
+  // What this tab has said since it asked may not be in the answer
+  const isBehind = (id: string) => (toldAt.get(id) ?? 0) > asked;
+  // (With people in it, what's stored is behind what's there)
+  for (const d of listed) noteChanged(d.id, d.isLive ? NOW : d.updatedAt);
   const there = new Set(listed.map((d) => d.id));
   const { diagrams, activeDiagramId, diagramPath } = useDiagramStore.getState();
   // Deleted by someone: gone here too, but never from under who's looking at it
@@ -251,6 +449,7 @@ function takeListing(listed: DiagramResponse[]): void {
       known.has(d.id) &&
       !there.has(d.id) &&
       !creating.has(d.id) &&
+      !isBehind(d.id) &&
       !diagramPath.includes(d.id) &&
       d.id !== activeDiagramId,
   );
@@ -272,14 +471,14 @@ function takeListing(listed: DiagramResponse[]): void {
   applyTitles(
     listed.filter((d) => {
       const mine = diagrams.get(d.id);
-      return !!mine && !hasUnsavedMeta(mine) && !creating.has(d.id);
+      return !!mine && !hasUnsavedMeta(mine) && !creating.has(d.id) && !isBehind(d.id);
     }),
   );
   // Levels a teammate has moved to another
   const moved = listed.filter((d) => {
     const mine = diagrams.get(d.id);
     if (!mine?.parentDiagramId || !d.parentDiagramId) return false;
-    if (creating.has(d.id) || unsentMoves.has(d.id)) return false;
+    if (creating.has(d.id) || unsentMoves.has(d.id) || isBehind(d.id)) return false;
     return mine.parentDiagramId !== d.parentDiagramId;
   });
   if (moved.length === 0) return;
