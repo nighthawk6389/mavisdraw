@@ -4,7 +4,7 @@ import { onHistoryApplied, useElementsStore } from '../stores/elementsStore';
 import { useModelStore } from '../stores/modelStore';
 import { useToastStore } from '../stores/toastStore';
 import { renameEverywhere, shapesWhoseLabelChanged } from '../services/modelSync';
-import { apiUpdateComponent } from '../services/api';
+import { ApiError, apiUpdateComponent } from '../services/api';
 
 vi.mock('../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/api')>()),
@@ -80,6 +80,22 @@ describe('undo and redo of a component label', () => {
     expect(apiUpdateComponent).toHaveBeenLastCalledWith('p1', 'c-api', { name: 'API' });
     store().redo(); // and forward again
     expect(apiUpdateComponent).toHaveBeenLastCalledWith('p1', 'c-api', { name: 'Core API' });
+  });
+});
+
+describe('renaming a component that’s gone from everywhere else meanwhile', () => {
+  it.each([
+    ['is just that', new ApiError('Component not found', 404), 0],
+    ['(not when the server can’t be reached)', new TypeError('fetch failed'), 1],
+  ])('%s', async (_what, failure, said) => {
+    const { shape, label } = apiBox();
+    useModelStore.setState({ projectId: 'p1', model: model(shape.id), fetchedAt: 1 });
+    useToastStore.setState({ toasts: [] });
+    vi.mocked(apiUpdateComponent).mockRejectedValueOnce(failure);
+    store().updateElement(label.id, { text: 'Core API' } as Partial<MavisElement>);
+    renameEverywhere(shape.id);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(useToastStore.getState().toasts).toHaveLength(said);
   });
 });
 

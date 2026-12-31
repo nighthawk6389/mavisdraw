@@ -15,7 +15,7 @@ import { useSelectionStore } from '../stores/selectionStore';
 import { useModelStore } from '../stores/modelStore';
 import { toast } from '../stores/toastStore';
 import { connectElements, makeLabel } from '../editor/elementFactory';
-import { apiUpdateComponent } from './api';
+import { ApiError, apiUpdateComponent } from './api';
 import { applyTitles } from './diagramSync';
 
 /**
@@ -178,6 +178,8 @@ export function renameEverywhere(elementId: string) {
   apiUpdateComponent(projectId, key, { name })
     .then(() => useModelStore.getState().refresh())
     .catch((err) => {
+      // It's gone from everywhere else meanwhile: there's nothing left to rename
+      if (err instanceof ApiError && err.statusCode === 404) return scheduleModelRefresh();
       console.warn('[model] rename failed:', err);
       toast('Renamed here only: couldn’t reach the server to rename it everywhere', 'error');
     });
