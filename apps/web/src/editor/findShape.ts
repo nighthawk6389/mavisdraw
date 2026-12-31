@@ -3,6 +3,7 @@ import { nameIn } from '@mavisdraw/llm';
 import { isTable, parseCellTextId, tableName } from '@mavisdraw/math';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { pickCell } from './cells';
+import { shapeNow } from './movedShapes';
 import { catchUpLevels, loadDiagramElements } from '../services/diagramSync';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
@@ -64,18 +65,37 @@ export function loadEveryLevel(): void {
   catchUpLevels().catch(() => undefined);
 }
 
+/**
+ * A shape someone points to, as it is now: on the diagram it was on, or on
+ * another it has been moved to since. Undefined if it's gone.
+ */
+export async function findShapeNow(
+  diagramId: string,
+  shapeId: string,
+): Promise<MavisElement | undefined> {
+  const now = () => shapeNow(shapeId, useElementsStore.getState().elements);
+  if (!now()) await loadDiagramElements(diagramId).catch(() => undefined);
+  // (Not there: it may be on one that hasn't been opened yet)
+  if (!now()) await catchUpLevels().catch(() => undefined);
+  return now();
+}
+
 /** Open a diagram on one of its shapes (or a table's cell), selected. Just the diagram, if it's gone. */
 export async function goToShape(diagramId: string, shapeId: string): Promise<void> {
-  const diagrams = useDiagramStore.getState();
-  if (!diagrams.diagrams.has(diagramId)) return;
-  if (diagrams.activeDiagramId !== diagramId) diagrams.navigateToDiagram(diagramId);
-  await loadDiagramElements(diagramId).catch(() => undefined);
-  // Someone who went on elsewhere while it loaded isn't brought back
-  if (useDiagramStore.getState().activeDiagramId !== diagramId) return;
-  const { elements } = useElementsStore.getState();
+  const goTo = (id: string): boolean => {
+    const { diagrams, activeDiagramId, navigateToDiagram } = useDiagramStore.getState();
+    if (!diagrams.has(id)) return false;
+    if (activeDiagramId !== id) navigateToDiagram(id);
+    return true;
+  };
   const inTable = parseCellTextId(shapeId);
-  const found = elements.get(inTable?.tableId ?? shapeId);
-  if (!found || found.isDeleted || found.diagramId !== diagramId) return;
+  const id = inTable?.tableId ?? shapeId;
+  const at = shapeNow(id, useElementsStore.getState().elements)?.diagramId ?? diagramId;
+  if (!goTo(at)) return;
+  const found = await findShapeNow(at, id);
+  // Someone who went on elsewhere while it loaded isn't brought back
+  if (!found || useDiagramStore.getState().activeDiagramId !== at || !goTo(found.diagramId)) return;
+  const { elements } = useElementsStore.getState();
   // Labels are found by text, but the shape is what gets selected
   const holder =
     found.type === 'text' && found.containerId ? elements.get(found.containerId) : null;

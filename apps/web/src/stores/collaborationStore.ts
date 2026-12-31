@@ -18,6 +18,7 @@ import {
 } from '../services/diagramSync';
 import { acknowledge } from '../services/offlineJournal';
 import { recordReceived } from '../services/saveTracker';
+import { threadsOnLevel } from '../components/comments/movedThreads';
 import { followNestedLevels } from '../editor/preloadLevels';
 import { useNotificationStore } from './notificationStore';
 import type { CellSelection } from './cellStore';
@@ -602,7 +603,10 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
         if (get().provider !== provider) return;
         // A level's own room tells only those in it: the cards here say what's there too
         const level = changedLevel(payload);
-        if (level && levelChanged(level)) followNestedLevels();
+        if (level) {
+          if (levelChanged(level)) followNestedLevels();
+          threadsOnLevel(level.id);
+        }
         const clients = presenceClients(payload);
         if (!clients) return;
         verified = clients;

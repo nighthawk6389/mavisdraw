@@ -332,7 +332,8 @@ export async function diagramRoutes(app: FastifyInstance): Promise<void> {
 
     // With the levels nested in it: they'd be orphans otherwise
     const deleted = await deleteDiagram(id);
-    signalProject(app, existing.projectId, ['diagrams']);
+    // (Its comments go too, but for those on shapes that had been moved elsewhere)
+    signalProject(app, existing.projectId, ['diagrams', 'comments']);
     return reply.code(200).send({ message: 'Diagram deleted', deleted });
   });
 

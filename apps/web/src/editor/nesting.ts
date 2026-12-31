@@ -34,6 +34,7 @@ import { makeLabel } from './elementFactory';
 import { freeSpot } from './insertFromLibrary';
 import { cardsInto, giveLevel } from './levels';
 import { makeRoomSince } from './makeRoom';
+import { wasOnce } from './movedShapes';
 import { isNote } from './notes';
 import { colourDrawnShape } from './patternStyle';
 import { settle } from './settle';
@@ -139,6 +140,13 @@ function bringTo(diagramId: string, shapes: MavisElement[]): Map<string, MavisEl
   useElementsStore.setState({ clipboard });
   return new Map(shapes.map((el, i) => [el.id, there[i]]));
 }
+
+/** The changes that make these the ones that went to another diagram, not copies of them. */
+const asMoved = (went: MavisElement[], there: ReadonlyMap<string, MavisElement>) =>
+  went.flatMap((el) => {
+    const copy = there.get(el.id);
+    return copy ? [{ id: copy.id, changes: { was: wasOnce(el) } }] : [];
+  });
 
 /** Links to shapes that went to another diagram go there. */
 function linksFollow(from: string, to: string, moved: ReadonlyMap<string, MavisElement>): void {
@@ -347,6 +355,7 @@ export function nestSelection(): boolean {
     const spot = freeSpot(here, corner, width, height, false, gone);
     const named = frame && !isUnnamed(frame) ? { label: frame.name, runs: frame.runs } : {};
     const card = newCard(here, { ...spot, width, height }, named);
+    if (frame) card.was = wasOnce(frame);
     store().addElement(card);
     giveLevel(card);
     const level = (store().elements.get(card.id) as PortalElement).targetDiagramId;
@@ -381,7 +390,7 @@ export function nestSelection(): boolean {
     for (const [c, outer] of leading) {
       if (places.has(c[outer]!.elementId)) straighten(there.get(c.id) as Connector);
     }
-    store().updateElementsSilent(moves);
+    store().updateElementsSilent([...moves, ...asMoved(of(going), there)]);
 
     // Here: each neighbour joined to the card, once for each thing said
     const said = new Map<string, Set<string>>();
@@ -446,6 +455,7 @@ export function openUp(id: string): boolean {
       zIndex: el.zIndex,
       link: el.link,
       icon: el.icon,
+      was: wasOnce(el),
     },
   );
   const name = getGivenLabel(el, elements)?.replace(/\s+/g, ' ');
@@ -556,6 +566,7 @@ export async function unpack(id: string): Promise<boolean> {
   const [width, height] = [box.width + 2 * FRAME_PADDING, box.height + 2 * FRAME_PADDING];
   const { x, y } = inPlaceOf(card, width, height);
   const frame = store().createElement('frame', here, x, y, width, height) as FrameElement;
+  frame.was = wasOnce(card);
   if (!isUnnamed(card)) Object.assign(frame, { name: card.label, runs: card.runs });
 
   store().beginHistoryBatch();
@@ -604,7 +615,10 @@ export async function unpack(id: string): Promise<boolean> {
     for (const [shape, ends] of joined) joinTo(store().elements.get(shape.id)!, ends);
     linksFollow(level, here, there);
     // Moved, not copied: unless its diagram is opened from somewhere else too
-    if (cardsInto(level).length === 0) store().deleteElements([...there.keys()]);
+    if (cardsInto(level).length === 0) {
+      store().updateElementsSilent(asMoved(coming, there));
+      store().deleteElements([...there.keys()]);
+    }
   } finally {
     store().endHistoryBatch();
   }

@@ -3,6 +3,7 @@ import { useCommentsStore } from '../../stores/commentsStore';
 import { useDiagramStore } from '../../stores/diagramStore';
 import { useToolStore } from '../../stores/toolStore';
 import { relativeTime } from './commentUtils';
+import { useThreads } from './movedThreads';
 import { Avatar } from '../ui/Logo';
 import { PanelHeader } from '../ui/Panel';
 
@@ -14,7 +15,7 @@ type Scope = 'level' | 'all';
  */
 export default function CommentsPanel() {
   const panelOpen = useCommentsStore((s) => s.panelOpen);
-  const threads = useCommentsStore((s) => s.threads);
+  const threads = useThreads();
   const showResolved = useCommentsStore((s) => s.showResolved);
   const activeThreadId = useCommentsStore((s) => s.activeThreadId);
   const diagrams = useDiagramStore((s) => s.diagrams);

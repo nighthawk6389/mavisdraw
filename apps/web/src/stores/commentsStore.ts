@@ -16,6 +16,7 @@ import { goToDiagram, refreshDiagramList } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
 import { useElementsStore } from './elementsStore';
 import { threadAnchor } from '../components/comments/commentUtils';
+import { findShapeNow } from '../editor/findShape';
 import { toast } from './toastStore';
 
 /** Where a new thread will go, while its first comment is being written. */
@@ -210,8 +211,12 @@ export const useCommentsStore = create<CommentsState>((set, get) => ({
       return get().goToThread(threadId);
     }
     set({ pendingThreadId: null, draft: null });
-    if (!(await goToDiagram(thread.diagramId))) return;
-    const at = threadAnchor(thread, useElementsStore.getState().elements);
+    // (Where its shape is by now, if that has gone to another diagram)
+    const shape = thread.elementId && (await findShapeNow(thread.diagramId, thread.elementId));
+    const on = shape ? { diagramId: shape.diagramId, elementId: shape.id } : {};
+    const now = { ...thread, ...on };
+    if (!(await goToDiagram(now.diagramId))) return;
+    const at = threadAnchor(now, useElementsStore.getState().elements);
     getCanvasController()?.centerOn?.(at);
     set({ activeThreadId: threadId, showResolved: get().showResolved || !!thread.resolvedAt });
   },

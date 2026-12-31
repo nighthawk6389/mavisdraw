@@ -155,6 +155,7 @@ export function remapScene(
       diagramId: diagramFor(el.diagramId),
       groupIds: (el.groupIds ?? []).map(groupFor),
     };
+    delete out.was;
     const ref = (id: unknown) => (typeof id === 'string' ? elementIds.get(id) : undefined);
     if (Array.isArray(el.boundElements)) {
       out.boundElements = el.boundElements

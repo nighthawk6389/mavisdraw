@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+  API_URL,
   apiGetDiagram,
   linkIn,
   waitForEmail,
@@ -8,6 +9,7 @@ import {
   getActiveElements,
   screenCenterOf,
   twoPeople,
+  waitForSaved,
 } from './helpers';
 
 const pins = (page: Page) => page.getByTestId('comment-pin');
@@ -161,6 +163,87 @@ test.describe('Comments', () => {
     await a.getByRole('menuitem', { name: 'Delete row' }).click();
     await expect.poll(() => inCell(b, cell.height)).toBe(false);
     await expect(pins(b)).toHaveCount(1);
+    await ctxA.close();
+    await ctxB.close();
+  });
+
+  test('a comment stays on its shape when that goes to another diagram, for everyone', async ({
+    browser,
+  }) => {
+    const { ctxA, ctxB, a, b, owner, project } = await twoPeople(browser, 'editor', {
+      owner: 'Olivia Owner',
+      guest: 'Eli Editor',
+    });
+    const root = project.rootDiagramId;
+    const shape = async (page: Page, type: string) =>
+      (await getActiveElements(page)).find((e) => e.type === type)!;
+    const pick = async (item: string, on: string) => {
+      const at = await screenCenterOf(a, await shape(a, on));
+      await a.mouse.click(at.x, at.y, { button: 'right' });
+      await a.getByRole('menuitem', { name: item, exact: true }).click();
+      await a.keyboard.press('Escape');
+    };
+    /** Whether its pin is at the corner of the shape. */
+    const pinned = async (page: Page, on: string) => {
+      const pin = await pinBox(page);
+      const at = await screenCenterOf(page, await shape(page, on));
+      return Math.abs(pin.x - at.x) < 140 && pin.y < at.y && at.y - pin.y < 140;
+    };
+
+    // Olivia draws a box and a circle, and Eli has something to say of the box
+    await a.keyboard.press('r');
+    await dragOnCanvas(a, { x: 300, y: 260 }, { x: 460, y: 340 });
+    await a.keyboard.press('e');
+    await dragOnCanvas(a, { x: 600, y: 260 }, { x: 700, y: 340 });
+    await expect.poll(async () => (await getActiveElements(b)).length).toBe(2);
+    const box = await shape(b, 'rectangle');
+    const at = await screenCenterOf(b, box);
+    await b.keyboard.press('c');
+    await b.mouse.click(at.x, at.y);
+    await b.getByTestId('comment-input').fill('Two of these, surely?');
+    await b.getByTestId('comment-input').press('Enter');
+    await b.keyboard.press('Escape');
+    await expect(pins(a)).toHaveCount(1);
+
+    // She puts both in a nested diagram: its pin goes with it, on both screens
+    await a.keyboard.press('Escape');
+    await a.keyboard.press('Control+a');
+    await pick('Put in a nested diagram', 'rectangle');
+    await expect(pins(a)).toHaveCount(0);
+    await expect(pins(b)).toHaveCount(0, { timeout: 15_000 });
+    const { targetDiagramId: level } = await shape(b, 'portal');
+    await b.getByRole('button', { name: /^Comments/ }).click();
+    const item = b.getByTestId('comments-panel-item');
+    await expect(item).toContainText('Two of these, surely?');
+    await item.click();
+    await expect(b).toHaveURL(new RegExp(`/d/${level}$`));
+    await expect(b.getByTestId('comment-thread')).toContainText('Two of these, surely?');
+    await expect.poll(() => pinned(b, 'rectangle')).toBe(true);
+
+    // A link to it from before finds it too, in a tab that has only just opened
+    await b.goto(`/p/${project.id}/d/${root}?shape=${box.id}`);
+    await expect(b).toHaveURL(new RegExp(`/d/${level}$`));
+    await expect(pins(b)).toHaveCount(1);
+
+    // Out again, and with the diagram it was in deleted: it's still there to talk about
+    await pick('Replace with what’s inside', 'portal');
+    await expect.poll(() => pinned(a, 'rectangle')).toBe(true);
+    await waitForSaved(a);
+    await b.goto(`/p/${project.id}/d/${root}`);
+    await expect(pins(b)).toHaveCount(1);
+    await expect.poll(async () => (await getActiveElements(b)).length).toBe(3);
+    await expect.poll(() => pinned(b, 'rectangle')).toBe(true);
+    const gone = await ctxA.request.delete(`${API_URL}/api/diagrams/${level}`, {
+      headers: { Authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(gone.status()).toBe(200);
+    await b.reload();
+    await expect(pins(b)).toHaveCount(1);
+    await expect.poll(() => pinned(b, 'rectangle')).toBe(true);
+    await pins(b).click();
+    await b.getByTestId('comment-reply').fill('Two it is.');
+    await b.getByTestId('comment-reply').press('Enter');
+    await expect(b.getByTestId('comment-thread').getByTestId('comment')).toHaveCount(2);
     await ctxA.close();
     await ctxB.close();
   });

@@ -28,6 +28,7 @@ import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/Hi
 import { isLinear } from '../stores/elementBindings';
 import { toast } from '../stores/toastStore';
 import { goToShape, shapeName } from './findShape';
+import { shapeNow } from './movedShapes';
 import { linkedWords, wrappedTextSize, type LinkedWords } from '../utils/textLayout';
 import { parseRoute, projectPath } from '../routing';
 import { isLockedIn } from './styleChanges';
@@ -55,13 +56,16 @@ export function shownLink(
   const link = parseLink(value);
   if (!link) return null;
   if (link.kind === 'web') return { name: linkName(link.url), href: link.url, diagramId: null };
-  const diagram = diagrams.get(link.id);
+  // (Where the shape is now, if it has been moved to another diagram)
+  const shape = link.shape ? shapeNow(link.shape, elements) : undefined;
+  const diagram = diagrams.get(shape?.diagramId ?? link.id) ?? diagrams.get(link.id);
   if (!diagram) return null;
+  const shapeId = shape?.id ?? link.shape;
   return {
     name: linkedShapeName(value, elements) ?? diagram.title,
-    href: shapePath(diagram, link.shape),
+    href: shapePath(diagram, shapeId),
     diagramId: diagram.id,
-    ...(link.shape ? { shapeId: link.shape } : {}),
+    ...(shapeId ? { shapeId } : {}),
   };
 }
 
@@ -70,8 +74,8 @@ function linkedShapeName(
   elements: ReadonlyMap<string, MavisElement>,
 ): string | null {
   const link = value?.includes('#') ? parseLink(value) : null;
-  const shape = link?.kind === 'diagram' && link.shape ? elements.get(link.shape) : undefined;
-  return shape && !shape.isDeleted ? shapeName(shape, elements) : null;
+  const shape = link?.kind === 'diagram' && link.shape ? shapeNow(link.shape, elements) : undefined;
+  return shape ? shapeName(shape, elements) : null;
 }
 
 /** The address of a diagram, opened on one of its shapes. */

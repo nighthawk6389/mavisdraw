@@ -98,6 +98,12 @@ export interface BaseElement {
   componentId?: string;
 
   /**
+   * The ids it had on the diagrams it has been moved from: comments on it and
+   * links to it find it by them. A copy starts without.
+   */
+  was?: string[];
+
+  /**
    * An icon drawn inside the shape, by id (see @mavisdraw/export/library).
    * Unknown ids draw nothing.
    */

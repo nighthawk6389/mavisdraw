@@ -18,6 +18,7 @@ import {
   readPinPositions,
   relativeTime,
 } from './commentUtils';
+import { lookForLost, lostKey, threadNow, useThreads } from './movedThreads';
 import { CloseButton } from '../ui/Panel';
 import IconButton from '../ui/IconButton';
 import { Trash2 } from 'lucide-react';
@@ -33,7 +34,7 @@ const BESIDE_PIN = PIN_SIZE + 6;
  * they were dropped on and travel with it.
  */
 export default function CommentLayer() {
-  const threads = useCommentsStore((s) => s.threads);
+  const threads = useThreads();
   const draft = useCommentsStore((s) => s.draft);
   const activeThreadId = useCommentsStore((s) => s.activeThreadId);
   const pendingThreadId = useCommentsStore((s) => s.pendingThreadId);
@@ -87,11 +88,16 @@ export default function CommentLayer() {
     }
   }, [pendingThreadId, threads]);
 
+  // A shape that isn't here may have gone to a level that hasn't been opened
+  const lost = useElementsStore((s) => lostKey(visible, s.elements));
+  useEffect(() => lookForLost(diagramId, lost), [diagramId, lost]);
+
   // Leaving a diagram closes its popovers
   useEffect(() => {
     const s = useCommentsStore.getState();
     if (s.draft && s.draft.diagramId !== diagramId) s.cancelDraft();
-    const active = s.activeThreadId ? s.threads.get(s.activeThreadId) : undefined;
+    const thread = s.activeThreadId ? s.threads.get(s.activeThreadId) : undefined;
+    const active = thread && threadNow(thread, useElementsStore.getState().elements);
     if (active && active.diagramId !== diagramId) s.openThread(null);
   }, [diagramId]);
 

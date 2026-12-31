@@ -132,9 +132,9 @@ up (`claude plugin marketplace add nighthawk6389/mavisdraw`, then
   you're told.
 - **Viewers** can pan, zoom, select, copy and drill through every level, but can't change anything
   (enforced on the server too).
-- **Comments** (`C`, then click a shape or anywhere): the pin sticks to the shape, `@` mentions a
-  teammate and notifies them, and the Comments panel lists threads on every nested level.
-  Viewers can comment too.
+- **Comments** (`C`, then click a shape or anywhere): the pin sticks to the shape, on
+  another diagram too when it's moved there; `@` mentions a teammate and notifies them, and the
+  Comments panel lists threads on every nested level. Viewers can comment too.
 - **Version history** (`Mod+S`) is shared by everyone on the project. Restoring a version updates
   every open editor live, and the previous state is kept as a backup version. **Compare** shows
   what changed since any version: added, changed and removed shapes are outlined on the canvas, with

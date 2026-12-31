@@ -31,6 +31,7 @@ import {
 import { intoHolders, textById } from '../utils/heldTexts';
 import { cellMover } from './cellShapes';
 import { nextFrameName, UNNAMED_PORTAL } from '../editor/frameName';
+import { wasOnce } from '../editor/movedShapes';
 import { useLayerStore } from './layerStore';
 import { useDiagramStore } from './diagramStore';
 import { componentKeyOf } from '@mavisdraw/llm';
@@ -1396,6 +1397,10 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
           .filter((b) => idMap.has(b.id))
           .map((b) => ({ id: idMap.get(b.id)!, type: b.type })),
       } as MavisElement;
+
+      // Cut and pasted, it's still the one that was there; a copy isn't
+      if (state.elements.get(original.id)?.isDeleted) el.was = wasOnce(original);
+      else delete el.was;
 
       if (el.type === 'arrow' || el.type === 'line' || el.type === 'freedraw') {
         const start = el.startBinding ? idMap.get(el.startBinding.elementId) : undefined;

@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
   diagrams,
@@ -173,7 +173,8 @@ export async function canMoveTo(
 /**
  * Delete a diagram and every level nested in it (their contents, versions and
  * comments go with them): a nested level means nothing without the one it's
- * in. Returns how many diagrams were deleted.
+ * in. Comments on shapes that were moved off them stay, on the shapes.
+ * Returns how many diagrams were deleted.
  */
 export async function deleteDiagram(id: string): Promise<number> {
   return db.transaction(async (tx) => {
@@ -186,9 +187,40 @@ export async function deleteDiagram(id: string): Promise<number> {
       level = children.map((c) => c.id).filter((c) => !doomed.includes(c));
       doomed.push(...level);
     }
+    await commentsToMovedShapes(tx, doomed);
     await tx.delete(diagrams).where(inArray(diagrams.id, doomed));
     return doomed.length;
   });
+}
+
+/**
+ * A shape that went to another diagram is a new one there, which remembers the
+ * ids it had (`was`): put the comments on it there, before the diagram it came
+ * from goes with those still on it.
+ */
+async function commentsToMovedShapes(tx: Pick<typeof db, 'execute'>, from: string[]) {
+  const leaving = sql.join(
+    from.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    UPDATE comment_threads AS thread
+    SET diagram_id = moved.diagram_id, element_id = moved.element_id
+    FROM (
+      SELECT d.id AS diagram_id, d.project_id, el ->> 'id' AS element_id, el -> 'was' AS was
+      FROM diagrams AS d,
+        jsonb_array_elements(
+          CASE WHEN jsonb_typeof(d.elements) = 'array' THEN d.elements ELSE '[]' END
+        ) AS el
+      WHERE d.project_id IN (SELECT project_id FROM diagrams WHERE id IN (${leaving}))
+        AND d.id NOT IN (${leaving})
+        AND el ? 'was'
+        AND el ->> 'isDeleted' IS DISTINCT FROM 'true'
+    ) AS moved
+    WHERE thread.diagram_id IN (${leaving})
+      AND thread.project_id = moved.project_id
+      AND moved.was ? thread.element_id
+  `);
 }
 
 export async function createSnapshot(
