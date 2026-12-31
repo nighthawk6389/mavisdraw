@@ -324,7 +324,7 @@ describe('frames elsewhere', () => {
     store().createBoundText(box, 'Checkout');
     expect(framesInOrder(live(), D).map((f) => f.id)).toEqual([left, right]);
     const diagram = { id: D, title: 'Shop', parentDiagramId: null } as Diagram;
-    const stops = generateTour(new Map([[D, diagram]]), live(), D);
+    const { stops } = generateTour(new Map([[D, diagram]]), live(), D);
     expect(stops.map((s) => [s.title, s.frameId, s.note])).toEqual([
       ['Shop — overview', undefined, 'Checkout'],
       ['Web', left, 'Checkout'],

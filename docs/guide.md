@@ -125,8 +125,9 @@ up (`claude plugin marketplace add nighthawk6389/mavisdraw`, then
   Undo only ever undoes your own changes, and never reverts a property a teammate changed after you.
   What someone draws inside a nested diagram shows on its box for everyone else, wherever they are.
 - **Present** turns the map into a guided tour: **Generate from map** makes one stop per level,
-  top-down, or add views by hand. Arrow keys fly between stops, drilling in and out of levels;
-  everyone else on the project can **Follow** along, wherever they are in the map.
+  top-down, or add views by hand (up to 100 stops). Arrow keys, or a swipe on a phone, fly between
+  stops, drilling in and out of levels; a saved view shows the same part of the map on any screen.
+  Everyone else on the project can **Follow** along, wherever they are in the map.
 - **Offline**: edits made without a connection are kept in the browser — even if you close the tab —
   and saved when you're back. If a teammate changed the same shape meanwhile, theirs is kept and
   you're told.

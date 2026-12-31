@@ -39,18 +39,23 @@ function describe(elements: MavisElement[], diagram: Diagram, childTitles: strin
   return parts.join(' — ');
 }
 
+/** As many as the server keeps. */
+export const MAX_STOPS = 100;
+
 /**
  * A guided walkthrough of the whole map: the top level first, then each
  * nested level depth-first, in the order its portal appears on the parent.
  * Every stop frames its diagram's content; a diagram with frames then has
- * a stop for each of them.
+ * a stop for each of them. A map with more than a tour has room for keeps the
+ * levels nearest the top (`all` false).
  */
 export function generateTour(
   diagrams: Map<string, Diagram>,
   elements: MavisElement[],
   rootId: string,
-): TourStop[] {
+): { stops: TourStop[]; all: boolean } {
   const stops: TourStop[] = [];
+  const depths: number[] = [];
   const seen = new Set<string>();
 
   const portalsOf = (diagramId: string) =>
@@ -97,9 +102,17 @@ export function generateTour(
         ).join(', '),
       });
     }
+    while (depths.length < stops.length) depths.push(depth);
     for (const portal of children) visit(portal.targetDiagramId, depth + 1);
   };
 
   visit(rootId, 0);
-  return stops;
+  if (stops.length <= MAX_STOPS) return { stops, all: true };
+  // (The first of the deepest level there's room for some of)
+  const kept = stops
+    .map((stop, i) => ({ stop, i, depth: depths[i] }))
+    .sort((a, b) => a.depth - b.depth || a.i - b.i)
+    .slice(0, MAX_STOPS)
+    .sort((a, b) => a.i - b.i);
+  return { stops: kept.map(({ stop }) => stop), all: false };
 }

@@ -1,10 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePresentStore } from '../../stores/presentStore';
+
+/** How far a finger goes across for the next stop, or the one before. */
+const SWIPE_PX = 48;
+
+const STEP =
+  'grid size-8 place-items-center rounded-full text-ui-muted hover:bg-ui-hover disabled:opacity-30 coarse:size-11';
 
 /**
  * Full-screen presentation: the editor's chrome is hidden (see App), the
  * canvas can't be edited, and a card shows where we are. Arrow keys / Space
- * / click move between stops; Escape ends (or stops following).
+ * / click / a swipe move between stops; Escape ends (or stops following).
  */
 export default function PresentationOverlay() {
   const presenting = usePresentStore((s) => s.presenting);
@@ -13,6 +20,8 @@ export default function PresentationOverlay() {
   const stops = usePresentStore((s) => s.stops);
   const index = usePresentStore((s) => s.index);
   const active = presenting || following;
+  /** Where a finger came down */
+  const swipe = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -44,11 +53,26 @@ export default function PresentationOverlay() {
     <div className="absolute inset-0 z-40" data-testid="presentation">
       {/* Clicks advance the presenter's slides and never reach the canvas */}
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 touch-none"
+        onPointerDown={(e) => {
+          swipe.current = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : null;
+        }}
+        onPointerUp={(e) => {
+          const from = swipe.current;
+          swipe.current = null;
+          if (!from || !presenting) return;
+          const x = e.clientX - from.x;
+          if (Math.abs(x) < SWIPE_PX || Math.abs(x) < Math.abs(e.clientY - from.y)) return;
+          const { next, prev } = usePresentStore.getState();
+          void (x < 0 ? next() : prev());
+        }}
         onClick={() => presenting && void usePresentStore.getState().next()}
         onWheel={(e) => e.stopPropagation()}
       />
-      <div className="pointer-events-auto absolute bottom-6 left-1/2 w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-ui-border bg-ui-surface/95 px-5 py-3 shadow-xl backdrop-blur">
+      <div
+        data-testid="presentation-card"
+        className="pointer-events-auto absolute bottom-6 left-1/2 w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-ui-border bg-ui-surface px-5 py-3 shadow-xl"
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-medium uppercase tracking-wide text-ui-subtle">
@@ -69,32 +93,38 @@ export default function PresentationOverlay() {
                   type="button"
                   aria-label="Previous stop"
                   disabled={index === 0}
-                  className="rounded-full px-2 py-1 text-ui-muted hover:bg-ui-hover disabled:opacity-30"
+                  className={STEP}
                   onClick={() => void usePresentStore.getState().prev()}
                 >
-                  ‹
+                  <ChevronLeft size={18} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   aria-label="Next stop"
                   disabled={index >= stops.length - 1}
-                  className="rounded-full px-2 py-1 text-ui-muted hover:bg-ui-hover disabled:opacity-30"
+                  className={STEP}
                   onClick={() => void usePresentStore.getState().next()}
                 >
-                  ›
+                  <ChevronRight size={18} aria-hidden="true" />
                 </button>
               </>
             )}
             <button
               type="button"
-              className="ml-2 rounded-full bg-ui-hover px-3 py-1 text-xs text-ui-fg hover:bg-ui-hover"
+              className="ml-2 rounded-full bg-ui-hover px-3 py-1 text-xs text-ui-fg hover:bg-ui-border coarse:h-11 coarse:px-4 coarse:text-sm"
               onClick={() =>
                 presenting
                   ? usePresentStore.getState().end()
                   : usePresentStore.getState().unfollow()
               }
             >
-              {presenting ? 'End (Esc)' : 'Stop following'}
+              {presenting ? (
+                <>
+                  End<span className="coarse:hidden"> (Esc)</span>
+                </>
+              ) : (
+                'Stop following'
+              )}
             </button>
           </div>
         </div>

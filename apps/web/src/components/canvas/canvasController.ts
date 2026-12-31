@@ -1,4 +1,5 @@
 import type { Point, Viewport } from '@mavisdraw/types';
+import type { SavedView } from '../../present/stopView';
 
 /**
  * Imperative handle to the mounted canvas, for UI outside the canvas
@@ -29,12 +30,14 @@ export interface CanvasController {
   /** Pan so a canvas point is in the middle of the screen (zoom unchanged). */
   centerOn?: (point: Point) => void;
   getViewport?: () => Viewport;
+  /** The view, to come back to on a canvas of any size. */
+  saveView?: () => SavedView;
   /** Bring a canvas area into view if it isn't (panning, zooming out only if it must). */
   reveal?: (bounds: { x: number; y: number; width: number; height: number }) => void;
   /** Pan just as far as a canvas area needs to be in view, as a spreadsheet does with a cell. */
   panInto?: (bounds: { x: number; y: number; width: number; height: number }) => void;
-  /** Animate the camera to a viewport (null: frame the diagram's content). */
-  flyTo?: (target: Viewport | null, durationMs?: number) => Promise<void>;
+  /** Animate the camera to a saved view (null: frame the diagram's content). */
+  flyTo?: (target: SavedView | null, durationMs?: number) => Promise<void>;
   /** Animate the camera until this box fills the canvas. */
   flyToBox?: (
     box: { x: number; y: number; width: number; height: number },

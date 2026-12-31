@@ -1,3 +1,4 @@
+import type { SavedView } from '../present/stopView';
 import { API_BASE, absoluteApiBase } from './apiBase';
 
 let accessToken: string | null = null;
@@ -630,8 +631,8 @@ export function apiMarkNotificationsRead(ids?: string[]): Promise<void> {
 export interface TourStop {
   id: string;
   diagramId: string;
-  /** Saved camera; null means "fit the diagram's content". */
-  viewport: { zoom: number; scrollX: number; scrollY: number } | null;
+  /** Saved camera, and its canvas's size; null means "fit the diagram's content". */
+  viewport: SavedView | null;
   /** Show this frame of the diagram, as large as fits (the whole diagram once it's gone). */
   frameId?: string;
   title: string;

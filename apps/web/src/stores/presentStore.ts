@@ -14,7 +14,7 @@ import { useSelectionStore } from './selectionStore';
 import { useCommentsStore } from './commentsStore';
 import { catchUpLevels, ensureDiagramKnown, loadDiagramElements } from '../services/diagramSync';
 import { getCanvasController } from '../components/canvas/canvasController';
-import { generateTour, stopId } from '../present/tour';
+import { generateTour, MAX_STOPS, stopId } from '../present/tour';
 import { frameWithTitle } from '../editor/frames';
 import { toast } from './toastStore';
 
@@ -67,10 +67,11 @@ async function showStop(stop: TourStop): Promise<void> {
   if (diagrams.activeDiagramId !== stop.diagramId) {
     diagrams.navigateToDiagram(stop.diagramId);
     await loadDiagramElements(stop.diagramId).catch(() => undefined);
-    // Let the canvas pick up the new level before moving the camera
-    await new Promise((r) => requestAnimationFrame(r));
-    await new Promise((r) => requestAnimationFrame(r));
   }
+  // Let the canvas pick up the new level before moving the camera, and the
+  // stop's card come up (as tall as its note), which the view stays clear of
+  await new Promise((r) => requestAnimationFrame(r));
+  await new Promise((r) => requestAnimationFrame(r));
   const frame = stop.frameId ? useElementsStore.getState().elements.get(stop.frameId) : undefined;
   const controller = getCanvasController();
   if (frame && !frame.isDeleted) await controller?.flyToBox?.(frameWithTitle(frame));
@@ -104,7 +105,11 @@ export const usePresentStore = create<PresentState>((set, get) => ({
   addCurrentView: () => {
     const diagramId = useDiagramStore.getState().activeDiagramId;
     const diagram = useDiagramStore.getState().diagrams.get(diagramId);
-    const viewport = getCanvasController()?.getViewport?.() ?? null;
+    if (get().stops.length >= MAX_STOPS) {
+      toast(`A tour has room for ${MAX_STOPS} stops: remove one first.`, 'info');
+      return;
+    }
+    const viewport = getCanvasController()?.saveView?.() ?? null;
     const stop: TourStop = {
       id: stopId(),
       diagramId,
@@ -145,12 +150,14 @@ export const usePresentStore = create<PresentState>((set, get) => ({
     const { diagrams, diagramPath } = useDiagramStore.getState();
     const rootId = diagramPath[0];
     const elements = Array.from(useElementsStore.getState().elements.values());
-    const stops = generateTour(diagrams, elements, rootId);
+    const { stops, all } = generateTour(diagrams, elements, rootId);
     set({ stops });
     saveSoon(stops);
+    const each = `one per level of the map${stops.some((s) => s.frameId) ? ', and one per frame' : ''}`;
     toast(
-      `Tour with ${stops.length} ${stops.length === 1 ? 'stop' : 'stops'} — one per level of the map` +
-        `${stops.some((s) => s.frameId) ? ', and one per frame' : ''}.`,
+      all
+        ? `Tour with ${stops.length} ${stops.length === 1 ? 'stop' : 'stops'} — ${each}.`
+        : `Tour with ${stops.length} stops — the levels nearest the top (there's room for ${MAX_STOPS}).`,
       'success',
     );
   },

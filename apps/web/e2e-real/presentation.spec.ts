@@ -1,5 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
-import { interactiveCanvas, twoPeople } from './helpers';
+import {
+  apiCreateProject,
+  getActiveElements,
+  interactiveCanvas,
+  openProject,
+  registerUser,
+  screenCenterOf,
+  twoPeople,
+} from './helpers';
 
 const activeDiagram = (page: Page) =>
   page.evaluate(() =>
@@ -143,4 +151,85 @@ test('one click turns the map into a guided tour, and the audience follows acros
 
   await ctxA.close();
   await ctxB.close();
+});
+
+test('a view saved as a stop shows the same part of the map on a smaller screen', async ({
+  page,
+  context,
+}) => {
+  const user = await registerUser(context, 'Tova Tour');
+  await apiCreateProject(context.request, user, 'Tour views');
+  await openProject(page, 'Tour views');
+  await pasteMermaid(
+    page,
+    [
+      'flowchart LR',
+      ...Array.from({ length: 9 }, (_, i) => `  s${i}[Step ${i}] --> s${i + 1}[Step ${i + 1}]`),
+      '  subgraph platform [Platform]',
+      '    gw[Gateway] --> svc[Orders]',
+      '  end',
+      '  s9 --> platform',
+    ].join('\n'),
+  );
+  await expect(page.getByTestId('toast').filter({ hasText: 'nested diagram' })).toBeVisible();
+  const root = await activeDiagram(page);
+
+  // The nested diagram is the first stop
+  const card = (await getActiveElements(page)).find((e) => e.type === 'portal')!;
+  await page.waitForTimeout(400); // the view settles round what was pasted
+  const at = await screenCenterOf(page, card);
+  await page.keyboard.press('Escape');
+  await page.mouse.dblclick(at.x, at.y);
+  await expect.poll(() => activeDiagram(page)).not.toBe(root);
+  await page.getByRole('button', { name: 'Present', exact: true }).click();
+  await page.getByRole('button', { name: '+ Add this view' }).click();
+  await page.getByTestId('breadcrumb').getByRole('button', { name: 'Tour views' }).click();
+  await expect.poll(() => activeDiagram(page)).toBe(root);
+
+  // …and close up on part of the long map above it, the second
+  await page.waitForTimeout(600); // zooming back out of it
+  const step = (await getActiveElements(page)).find((e) => e.text === 'Step 5')!;
+  const middle = await screenCenterOf(page, step);
+  await page.mouse.move(middle.x, middle.y);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
+  await page.getByRole('button', { name: '+ Add this view' }).click();
+  await expect(page.getByTestId('tour-stop')).toHaveCount(2);
+  const seen = () =>
+    page.evaluate(() => {
+      const h = (
+        window as unknown as {
+          __MAVISDRAW__: {
+            getActiveElements: () => Array<
+              Record<string, number> & { type: string; text?: string }
+            >;
+            getViewport: () => { zoom: number; scrollX: number; scrollY: number };
+          };
+        }
+      ).__MAVISDRAW__;
+      const { zoom, scrollX } = h.getViewport();
+      const { width } = document.querySelector('canvas')!.getBoundingClientRect();
+      return h
+        .getActiveElements()
+        .filter((e) => e.type === 'text' && /^Step/.test(e.text ?? ''))
+        .filter((e) => e.x * zoom + scrollX > 0 && (e.x + e.width) * zoom + scrollX < width)
+        .map((e) => e.text)
+        .sort();
+    });
+  const picked = await seen();
+  expect(picked).toContain('Step 5');
+  expect(picked).not.toContain('Step 0');
+
+  await page.setViewportSize({ width: 700, height: 600 });
+  await page.getByRole('button', { name: '▶ Present' }).click();
+  await expect(page.getByTestId('presentation-title')).toHaveText('Platform');
+  await expect.poll(() => activeDiagram(page)).not.toBe(root);
+  // Up a level, whose own zoom out of the nested diagram gives way to the stop's view
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('presentation-title')).toHaveText('Tour views');
+  await expect.poll(() => activeDiagram(page)).toBe(root);
+  await expect.poll(seen).toEqual(picked);
+  await page.waitForTimeout(700);
+  expect(await seen()).toEqual(picked);
 });

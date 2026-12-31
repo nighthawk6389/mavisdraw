@@ -4,6 +4,9 @@ import { useDiagramStore } from '../../stores/diagramStore';
 import { usePermissionStore } from '../../stores/permissionStore';
 import { PanelHeader } from '../ui/Panel';
 
+// The card of a stop, before it's needed: the first stop's view stays clear of it
+void import('./PresentationOverlay');
+
 /** Build and run a presentation path through the map's levels. */
 export default function TourPanel() {
   const open = usePresentStore((s) => s.panelOpen);
@@ -87,7 +90,7 @@ export default function TourPanel() {
               )}
               <button
                 type="button"
-                className="text-[11px] text-ui-accent opacity-0 hover:underline group-hover:opacity-100 focus:opacity-100"
+                className="text-[11px] text-ui-accent opacity-0 hover:underline focus:opacity-100 group-hover:opacity-100 coarse:min-h-11 coarse:text-[13px] coarse:opacity-100"
                 onClick={() => void store().start(i)}
               >
                 Present from here
@@ -110,7 +113,7 @@ export default function TourPanel() {
               stop.note && <p className="mt-1 pl-7 text-xs text-ui-muted">{stop.note}</p>
             )}
             {canEdit && (
-              <div className="mt-1 flex gap-2 pl-7 text-[11px] text-ui-subtle">
+              <div className="mt-1 flex gap-2 pl-7 text-[11px] text-ui-subtle coarse:text-[13px] coarse:*:h-11 coarse:*:min-w-11">
                 <button
                   type="button"
                   aria-label="Move up"

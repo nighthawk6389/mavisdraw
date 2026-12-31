@@ -436,8 +436,14 @@ export interface RepoSource {
 export interface TourStop {
   id: string;
   diagramId: string;
-  /** Saved camera; null means "fit the diagram's content". */
-  viewport: { zoom: number; scrollX: number; scrollY: number } | null;
+  /** Saved camera (and the size of the canvas it was); null means "fit the diagram's content". */
+  viewport: {
+    zoom: number;
+    scrollX: number;
+    scrollY: number;
+    width?: number;
+    height?: number;
+  } | null;
   /** Show this frame of the diagram, as large as fits (the whole diagram once it's gone). */
   frameId?: string;
   title: string;

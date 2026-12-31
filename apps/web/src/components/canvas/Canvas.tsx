@@ -96,6 +96,7 @@ import { refreshCardPictures } from '../../editor/cardPicture';
 import { preloadNestedLevels } from '../../editor/preloadLevels';
 import { installUndoReveal } from '../../editor/revealUndo';
 import { installCopiedSystems } from '../../editor/copiedSystems';
+import { boxOfView, zoomOfView } from '../../present/stopView';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
@@ -1152,8 +1153,23 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       invalidate: () => renderer.invalidateStatic(),
       pictureOf: (diagramId) => generateThumbnailForDiagram(diagramId),
       getViewport: () => renderer.getViewport().getViewport(),
-      flyTo: (target, durationMs = 450) =>
-        motion.glideTo(target ?? viewOf(computeElementList(false)), durationMs),
+      saveView: () => {
+        const { width, height } = containerSize();
+        return { ...renderer.getViewport().getViewport(), width, height };
+      },
+      flyTo: (target, durationMs = 450) => {
+        const els = computeElementList(false);
+        if (!target) return motion.glideTo(viewOf(els), durationMs);
+        const { width: w, height: h } = containerSize();
+        const content =
+          els.length > 0 ? contentBounds(els, useElementsStore.getState().elements) : null;
+        const box = boxOfView(target, content);
+        if (!box) return motion.glideTo(target, durationMs);
+        const probe = new ViewportManager();
+        const maxZoom = zoomOfView(target, w, h);
+        probe.zoomToFit(box, w, h, 0, { ...fitFrame(container, w), maxZoom });
+        return motion.glideTo(probe.getViewport(), durationMs);
+      },
       flyToBox: (box, durationMs = 450) => {
         const { width: w, height: h } = containerSize();
         const probe = new ViewportManager();
@@ -2588,14 +2604,16 @@ const sameView = (a: Viewport, b: Viewport): boolean =>
 
 /**
  * Where content is framed when the canvas fits it: clear of the tools on the
- * left (or along the bottom of a phone) and the inspector on the right (with
- * something selected it floats there), and never closer than 150%, so a level
- * with one box isn't shown huge.
+ * left (or along the bottom of a phone), the card of a presentation, and the
+ * inspector on the right (with something selected it floats there), and never
+ * closer than 150%, so a level with one box isn't shown huge.
  */
 function fitFrame(container: HTMLElement, width: number): FitFrame {
   const box = container.getBoundingClientRect();
   const boxOf = (id: string) =>
     document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+  const card = boxOf('presentation-card');
+  if (card) return { bottom: Math.min(box.bottom - card.top, box.height / 2), maxZoom: 1.5 };
   const tools = boxOf('toolbar');
   if (tools && tools.width > tools.height) {
     // A phone: the tools along the bottom, and undo and zoom above them
