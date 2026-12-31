@@ -30,6 +30,46 @@ const orthogonal = (route: [number, number][]) =>
   route.slice(1).every((p, i) => p[0] === route[i][0] || p[1] === route[i][1]);
 const bends = (route: [number, number][]) => route.length - 2;
 
+describe('through a crowd', () => {
+  /** Columns of tables, as a large database is laid out. */
+  const tables = Array.from({ length: 120 }, (_, i) => ({
+    x: Math.floor(i / 12) * 400 + ((i * 7) % 30),
+    y: (i % 12) * 330 + ((i * 13) % 40),
+    width: 260,
+    height: 180 + ((i * 29) % 80),
+  }));
+  const out = (b: ElbowBox): [number, number] => [b.x + b.width + 4, b.y + b.height / 3];
+  const into = (b: ElbowBox): [number, number] => [b.x - 4, b.y + b.height / 2];
+
+  it('goes between them, square, with no more bends than that takes', () => {
+    for (const [i, j] of [
+      [0, 40],
+      [5, 63],
+      [11, 97],
+      [30, 119],
+      [47, 60],
+    ]) {
+      const [a, b] = [tables[i], tables[j]];
+      const others = tables.filter((t) => t !== a && t !== b);
+      const route = routeElbow(out(a), into(b), a, b, others);
+      expect(orthogonal(route)).toBe(true);
+      expect(others.filter((t) => goesThrough(route, t))).toEqual([]);
+      // (Two for each column it goes past, and the two of any connector)
+      const past = Math.floor(j / 12) - Math.floor(i / 12) - 1;
+      expect(bends(route)).toBeLessThanOrEqual(2 + 2 * Math.max(1, past));
+    }
+  });
+
+  it('is the same way every time, whatever was looked for in between', () => {
+    const [a, b, c] = [tables[2], tables[88], tables[31]];
+    const others = tables.filter((t) => t !== a && t !== b);
+    const first = routeElbow(out(a), into(b), a, b, others);
+    routeElbow(out(c), into(b), c, b, tables.slice(40, 44));
+    routeElbow([0, 0], [900, 700]);
+    expect(routeElbow(out(a), into(b), a, b, others)).toEqual(first);
+  });
+});
+
 describe('shapes close together that face each other', () => {
   const left = { x: 0, y: 0, width: 100, height: 60 };
   /** Never back over where it's been: each leg goes on, or turns. */

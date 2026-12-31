@@ -321,8 +321,10 @@ export function labelWidth(
 const LABEL_GAP = 20;
 const sideOf = ([x, y]: [number, number], box: ElbowBox) =>
   getConnectionSide(x, y, box.x, box.y, box.width, box.height);
-/** At most this many other shapes are routed around (the nearest ones). */
+/** At most this many other shapes are routed around to begin with (the nearest ones). */
 const MAX_OBSTACLES = 24;
+/** …and how many times those it runs into are added. */
+const MOST_LOOKS = 12;
 
 /**
  * An elbow route from `start` to `end` (absolute coordinates) that goes
@@ -374,8 +376,7 @@ export function routeElbow(
     });
     const boxes = [reaching(startBox), reaching(endBox)];
     const room = !obstacles.some(
-      (o) =>
-        boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o),
+      (o) => boxes.some((b) => overlaps(b, o)) && !overlaps(startBox, o) && !overlaps(endBox, o),
     );
     if (room && !isVertical(side) && side === sideOf(end, endBox)) {
       const [from, to] = [start, end].map(([x, y]): [number, number] => [x + by, y]);
@@ -397,13 +398,27 @@ export function routeElbow(
   const around = (margin: number, most: number) => {
     const from = startDir ? stepOut(start, startDir, startBox!, margin) : start;
     const to = endDir ? stepOut(end, endDir, endBox!, margin) : end;
-    const others = obstaclesInTheWay(from, to, joined, obstacles, margin - 1, most);
+    const counts = inTheWayOf(from, to, joined, margin - 1);
+    const others = nearestTo(from, to, obstacles.filter(counts), most);
     const route = (past: ElbowBox[]) =>
       routeAroundBoxes(start, from, startDir, end, to, endDir, [...joined, ...past], margin);
-    return (others.length > 0 ? route(others) : null) ?? (margin === usual ? route([]) : null);
+    let way = others.length > 0 ? route(others) : null;
+    // Through a crowd, where not all of them were looked at: those it runs
+    // into are, until there's none
+    for (let look = 0; way && look < MOST_LOOKS; look++) {
+      const seen = new Set(others);
+      const hit = obstacles.filter(
+        (b) => !seen.has(b) && counts(b) && runsThrough(way!, joined, [b]),
+      );
+      if (hit.length === 0) break;
+      others.push(...hit);
+      const next = route(others);
+      if (!next) break;
+      way = next;
+    }
+    return way ?? (margin === usual ? route([]) : null);
   };
-  const route =
-    around(usual, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
+  const route = around(usual, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
   const blocked = runsThrough(route, joined, obstacles);
   /** (One that an end is on, or all but, is nothing to keep away from.) */
   const isClear = (way: [number, number][], by: number) => {
@@ -480,7 +495,8 @@ function runsThrough(
   obstacles: readonly ElbowBox[],
 ): boolean {
   return obstacles.some((b) => {
-    if (b.width <= 0 || b.height <= 0 || joined.some((j) => j === b || overlaps(j, b))) return false;
+    if (b.width <= 0 || b.height <= 0 || joined.some((j) => j === b || overlaps(j, b)))
+      return false;
     return route.slice(1).some(([qx, qy], i) => {
       const [px, py] = route[i];
       return (
@@ -549,7 +565,10 @@ function turnedAt(
     return route.slice(1).some(([qx, qy], i) => {
       const [px, py] = route[i];
       return (
-        Math.max(px, qx) > x0 && Math.min(px, qx) < x1 && Math.max(py, qy) > y0 && Math.min(py, qy) < y1
+        Math.max(px, qx) > x0 &&
+        Math.min(px, qx) < x1 &&
+        Math.max(py, qy) > y0 &&
+        Math.min(py, qy) < y1
       );
     });
   });
@@ -662,34 +681,39 @@ export function elbowLane(
   return Math.abs(a - b) < 0.5 && Math.abs(a) >= 1 ? a : 0;
 }
 
-/**
- * The shapes worth routing around: near the ends' bounding box, not holding
- * either end or the shapes it's on, and not so close to an end that it
- * (within `pad`) couldn't leave. Nearest first, at most `most`.
- */
-function obstaclesInTheWay(
+/** Which shapes a route goes around: not those it joins, nor any that one of its ends is in. */
+function inTheWayOf(
   from: [number, number],
   to: [number, number],
   joined: ElbowBox[],
-  obstacles: readonly ElbowBox[],
   pad: number,
+): (b: ElbowBox) => boolean {
+  const byEnd = (b: ElbowBox, x: number, y: number) =>
+    x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
+  return (b) =>
+    b.width > 0 &&
+    b.height > 0 &&
+    !joined.some((j) => j === b || overlaps(j, b)) &&
+    !byEnd(b, from[0], from[1]) &&
+    !byEnd(b, to[0], to[1]);
+}
+
+/** Those near the straight line between two points, the nearest to its middle first. */
+function nearestTo(
+  from: [number, number],
+  to: [number, number],
+  obstacles: readonly ElbowBox[],
   most: number,
 ): ElbowBox[] {
-  if (obstacles.length === 0) return [];
   const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
   const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
   const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
-  const byEnd = (b: ElbowBox, x: number, y: number) =>
-    x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near: Array<{ box: ElbowBox; d: number }> = [];
   for (const b of obstacles) {
-    if (b.width <= 0 || b.height <= 0) continue;
     if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0) continue;
-    if (joined.some((j) => j === b || overlaps(j, b))) continue;
-    if (byEnd(b, from[0], from[1]) || byEnd(b, to[0], to[1])) continue;
     const d =
       Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) +
       Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
@@ -699,44 +723,145 @@ function obstaclesInTheWay(
   return near.slice(0, most).map((n) => n.box);
 }
 
-/** A* frontier ordered by f (a binary heap). */
-class Frontier<T extends { f: number }> {
-  private items: T[] = [];
-  get size(): number {
-    return this.items.length;
+/** What an A* search has yet to look at, the least cost first (a binary heap, in flat arrays). */
+class Frontier {
+  size = 0;
+  private costs = new Float64Array(1024);
+  private items = new Int32Array(1024);
+  clear(): void {
+    this.size = 0;
   }
-  push(item: T): void {
-    const a = this.items;
-    a.push(item);
-    let i = a.length - 1;
+  /** The least cost there is. */
+  get least(): number {
+    return this.costs[0];
+  }
+  push(item: number, cost: number): void {
+    if (this.size === this.items.length) {
+      const [costs, items] = [this.costs, this.items];
+      this.costs = new Float64Array(this.size * 2);
+      this.items = new Int32Array(this.size * 2);
+      this.costs.set(costs);
+      this.items.set(items);
+    }
+    const { costs, items } = this;
+    let i = this.size++;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (a[parent].f <= a[i].f) break;
-      [a[parent], a[i]] = [a[i], a[parent]];
+      if (costs[parent] <= cost) break;
+      costs[i] = costs[parent];
+      items[i] = items[parent];
       i = parent;
     }
+    costs[i] = cost;
+    items[i] = item;
   }
-  pop(): T | undefined {
-    const a = this.items;
-    const top = a[0];
-    const last = a.pop();
-    if (a.length > 0 && last) {
-      a[0] = last;
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1;
-        const r = l + 1;
-        let m = i;
-        if (l < a.length && a[l].f < a[m].f) m = l;
-        if (r < a.length && a[r].f < a[m].f) m = r;
-        if (m === i) break;
-        [a[m], a[i]] = [a[i], a[m]];
-        i = m;
-      }
+  /** Takes the one with the least cost. */
+  pop(): number {
+    const { costs, items } = this;
+    const top = items[0];
+    const size = --this.size;
+    const cost = costs[size];
+    const item = items[size];
+    let i = 0;
+    for (;;) {
+      let child = 2 * i + 1;
+      if (child >= size) break;
+      if (child + 1 < size && costs[child + 1] < costs[child]) child++;
+      if (costs[child] >= cost) break;
+      costs[i] = costs[child];
+      items[i] = items[child];
+      i = child;
     }
+    costs[i] = cost;
+    items[i] = item;
     return top;
   }
 }
+const frontier = new Frontier();
+
+const leastBendsAt = (d: number, last: number, x: number, y: number) =>
+  ((d * 5 + last + 1) * 3 + x + 1) * 3 + y + 1;
+/**
+ * The fewest bends from heading one way (0–3) to heading another at the end
+ * (-1: any), with somewhere to get to across and down on the way (-1, 0, 1).
+ */
+const LEAST_BENDS = (() => {
+  const table = new Uint8Array(4 * 5 * 9);
+  const fewest = (d: number, last: number, x: number, y: number): number => {
+    let ways = [{ d, x, y }];
+    for (let bends = 0; ; bends++) {
+      // (Going a way gets it there, that way)
+      ways = ways.map((w) => ({
+        d: w.d,
+        x: DIRS[w.d][0] === w.x ? 0 : w.x,
+        y: DIRS[w.d][1] === w.y ? 0 : w.y,
+      }));
+      const there = ways.filter((w) => w.x === 0 && w.y === 0);
+      if (there.some((w) => last < 0 || w.d === last)) return bends;
+      // (Not the way it should at the end is one more, whichever way that is)
+      if (there.length > 0) return bends + 1;
+      ways = ways.flatMap((w) => [1, 3].map((turn) => ({ ...w, d: (w.d + turn) % 4 })));
+    }
+  };
+  for (let d = 0; d < 4; d++) {
+    for (let last = -1; last < 4; last++) {
+      for (const x of [-1, 0, 1]) {
+        for (const y of [-1, 0, 1]) table[leastBendsAt(d, last, x, y)] = fewest(d, last, x, y);
+      }
+    }
+  }
+  return table;
+})();
+
+const SHUT_RIGHT = 1;
+const SHUT_DOWN = 2;
+
+/**
+ * What a search keeps for each point of its grid (five ways of getting to
+ * each): the same arrays every time, larger when one needs that. A big map
+ * has thousands of searches when it's laid out or a group in it is dragged.
+ */
+let scratch = {
+  shut: new Uint8Array(0),
+  best: new Float64Array(0),
+  cameFrom: new Int32Array(0),
+  done: new Uint8Array(0),
+};
+function scratchFor(points: number): typeof scratch {
+  if (scratch.shut.length < points) {
+    scratch = {
+      shut: new Uint8Array(points),
+      best: new Float64Array(points * 5),
+      cameFrom: new Int32Array(points * 5),
+      done: new Uint8Array(points * 5),
+    };
+  }
+  scratch.shut.fill(0, 0, points);
+  scratch.best.fill(Infinity, 0, points * 5);
+  scratch.cameFrom.fill(-1, 0, points * 5);
+  scratch.done.fill(0, 0, points * 5);
+  return scratch;
+}
+
+/** The first of some numbers in order that's over one, or not under it (or how many there are). */
+const firstOver = (sorted: number[], x: number) => {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] > x) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+};
+const firstNotUnder = (sorted: number[], x: number) => {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] >= x) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+};
 
 function routeAroundBoxes(
   start: [number, number],
@@ -763,12 +888,6 @@ function routeAroundBoxes(
   const inside = (x: number, y: number) =>
     walls.some((w) => x > w.x0 && x < w.x1 && y > w.y0 && y < w.y1);
   if (inside(from[0], from[1]) || inside(to[0], to[1])) return null;
-  const crosses = (x1: number, y1: number, x2: number, y2: number) =>
-    walls.some((w) =>
-      y1 === y2
-        ? y1 > w.y0 && y1 < w.y1 && Math.max(x1, x2) > w.x0 && Math.min(x1, x2) < w.x1
-        : x1 > w.x0 && x1 < w.x1 && Math.max(y1, y2) > w.y0 && Math.min(y1, y2) < w.y1,
-    );
 
   // Lines the route may run along: through the end points, along each
   // shape's padded edges, and halfway between neighbouring shapes
@@ -797,6 +916,29 @@ function routeAroundBoxes(
   const fj = Y.indexOf(from[1]);
   const ti = X.indexOf(to[0]);
   const tj = Y.indexOf(to[1]);
+  const [columns, rows] = [X.length, Y.length];
+  const { shut, best, cameFrom, done } = scratchFor(columns * rows);
+  // Which stretches between grid points something's in the way of: marked
+  // once, rather than every shape looked at for every step
+  for (const { x0, y0, x1, y1 } of walls) {
+    const [left, right] = [firstOver(X, x0), firstNotUnder(X, x1)];
+    const [top, bottom] = [firstOver(Y, y0), firstNotUnder(Y, y1)];
+    // (Across, from the last point before the shape; down, likewise)
+    for (let i = Math.max(0, left - 1); i < right; i++) {
+      for (let j = top; j < bottom; j++) shut[i * rows + j] |= SHUT_RIGHT;
+    }
+    for (let i = left; i < right; i++) {
+      for (let j = Math.max(0, top - 1); j < bottom; j++) shut[i * rows + j] |= SHUT_DOWN;
+    }
+  }
+  const isShut = (i: number, j: number, d: number): boolean =>
+    d === 0
+      ? (shut[i * rows + j] & SHUT_RIGHT) !== 0
+      : d === 1
+        ? (shut[i * rows + j] & SHUT_DOWN) !== 0
+        : d === 2
+          ? (shut[(i - 1) * rows + j] & SHUT_RIGHT) !== 0
+          : (shut[i * rows + j - 1] & SHUT_DOWN) !== 0;
 
   // A* over (grid point, direction of travel); cost = length + bends (and
   // a little for running away from the middle)
@@ -804,55 +946,63 @@ function routeAroundBoxes(
   const midY = (from[1] + to[1]) / 2;
   const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
   const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
-  const key = (i: number, j: number, d: number) => (i * Y.length + j) * 5 + (d + 1);
-  const best = new Map<number, number>();
-  const cameFrom = new Map<number, number>();
-  const heuristic = (i: number, j: number) => Math.abs(X[i] - to[0]) + Math.abs(Y[j] - to[1]);
-  type Node = { i: number; j: number; d: number; g: number; f: number };
-  const open = new Frontier<Node>();
-  open.push({ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) });
-  best.set(key(fi, fj, firstDir), 0);
-  let goal: Node | null = null;
-  while (open.size > 0) {
-    const node = open.pop()!;
-    if (node.g > (best.get(key(node.i, node.j, node.d)) ?? Infinity)) continue;
-    if (goal && node.f >= goal.g) break;
-    if (node.i === ti && node.j === tj) {
+  const key = (i: number, j: number, d: number) => (i * rows + j) * 5 + (d + 1);
+  // (At least: what's left across and down, and the bends that takes)
+  const heuristic = (i: number, j: number, d: number) => {
+    const [dx, dy] = [to[0] - X[i], to[1] - Y[j]];
+    const bends = d < 0 ? 0 : LEAST_BENDS[leastBendsAt(d, lastDir, Math.sign(dx), Math.sign(dy))];
+    return Math.abs(dx) + Math.abs(dy) + bends * BEND_COST;
+  };
+  frontier.clear();
+  frontier.push(key(fi, fj, firstDir), heuristic(fi, fj, firstDir));
+  best[key(fi, fj, firstDir)] = 0;
+  let goal = -1;
+  let total = Infinity;
+  while (frontier.size > 0 && frontier.least < total) {
+    const at = frontier.pop();
+    // (Looked at already: the first time was the least it takes to get there)
+    if (done[at]) continue;
+    done[at] = 1;
+    const here = (at % 5) - 1;
+    const cell = (at - here - 1) / 5;
+    const nj = cell % rows;
+    const ni = (cell - nj) / rows;
+    const cost = best[at];
+    if (ni === ti && nj === tj) {
       // Arriving: one more bend unless already heading into the end's side
-      const total = node.g + (lastDir >= 0 && node.d !== lastDir ? BEND_COST : 0);
-      if (!goal || total < goal.g) goal = { ...node, g: total };
+      const all = cost + (lastDir >= 0 && here !== lastDir ? BEND_COST : 0);
+      if (all < total) [goal, total] = [at, all];
       continue;
     }
     for (let d = 0; d < 4; d++) {
       // Never straight back the way it came
-      if (node.d >= 0 && d === (node.d + 2) % 4) continue;
-      const i = node.i + DIRS[d][0];
-      const j = node.j + DIRS[d][1];
-      if (i < 0 || j < 0 || i >= X.length || j >= Y.length) continue;
-      if (inside(X[i], Y[j]) || crosses(X[node.i], Y[node.j], X[i], Y[j])) continue;
-      const length = Math.abs(X[i] - X[node.i]) + Math.abs(Y[j] - Y[node.j]);
+      if (here >= 0 && d === (here + 2) % 4) continue;
+      const i = ni + (d === 0 ? 1 : d === 2 ? -1 : 0);
+      const j = nj + (d === 1 ? 1 : d === 3 ? -1 : 0);
+      if (i < 0 || j < 0 || i >= columns || j >= rows || isShut(ni, nj, d)) continue;
+      const k = key(i, j, d);
+      if (done[k]) continue;
+      const length = Math.abs(X[i] - X[ni]) + Math.abs(Y[j] - Y[nj]);
       const offCentre = d % 2 === 0 ? Math.abs(Y[j] - midY) : Math.abs(X[i] - midX);
       const g =
-        node.g +
+        cost +
         length * (1 + offCentre * OFF_CENTRE_COST) +
-        (node.d >= 0 && d !== node.d ? BEND_COST : 0);
-      const k = key(i, j, d);
-      if (g >= (best.get(k) ?? Infinity)) continue;
-      best.set(k, g);
-      cameFrom.set(k, key(node.i, node.j, node.d));
-      open.push({ i, j, d, g, f: g + heuristic(i, j) });
+        (here >= 0 && d !== here ? BEND_COST : 0);
+      if (g >= best[k]) continue;
+      best[k] = g;
+      cameFrom[k] = at;
+      frontier.push(k, g + heuristic(i, j, d));
     }
   }
-  if (!goal) return null;
+  if (goal < 0) return null;
 
   // Walk back, then drop the points a straight run passes through
   const path: [number, number][] = [];
-  let k: number | undefined = key(goal.i, goal.j, goal.d);
-  while (k !== undefined) {
+  for (let k = goal; k >= 0; k = cameFrom[k]) {
     const cell = Math.floor(k / 5);
-    path.unshift([X[Math.floor(cell / Y.length)], Y[cell % Y.length]]);
-    k = cameFrom.get(k);
+    path.push([X[Math.floor(cell / rows)], Y[cell % rows]]);
   }
+  path.reverse();
   return simplifyRoute([start, ...path, end]);
 }
 
@@ -965,27 +1115,13 @@ function routeBothDirections(
   if (isVertical(startDir) && isVertical(endDir)) {
     // Both vertical: depart vertically, go horizontal, approach vertically
     const midY = (depart[1] + approach[1]) / 2;
-    return [
-      start,
-      depart,
-      [depart[0], midY],
-      [approach[0], midY],
-      approach,
-      end,
-    ];
+    return [start, depart, [depart[0], midY], [approach[0], midY], approach, end];
   }
 
   if (!isVertical(startDir) && !isVertical(endDir)) {
     // Both horizontal: depart horizontally, go vertical, approach horizontally
     const midX = (depart[0] + approach[0]) / 2;
-    return [
-      start,
-      depart,
-      [midX, depart[1]],
-      [midX, approach[1]],
-      approach,
-      end,
-    ];
+    return [start, depart, [midX, depart[1]], [midX, approach[1]], approach, end];
   }
 
   // Mixed: one vertical, one horizontal — L-bend through corner
@@ -1160,7 +1296,12 @@ function clearOfLine(
   { width, height }: { width: number; height: number },
 ): boolean {
   // (Its words don't fill its box to the edges)
-  const words = { x: x - width / 2 + 3, y: y - height / 2 + 2, width: width - 6, height: height - 4 };
+  const words = {
+    x: x - width / 2 + 3,
+    y: y - height / 2 + 2,
+    width: width - 6,
+    height: height - 4,
+  };
   return lengthInside(route, words) === 0;
 }
 
