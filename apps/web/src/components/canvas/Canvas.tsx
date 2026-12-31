@@ -16,7 +16,7 @@ import { renameEverywhere } from '../../services/modelSync';
 import { useToolStore } from '../../stores/toolStore';
 import { pressCanvas, useSelectionStore } from '../../stores/selectionStore';
 import { contentBounds, getVisualBounds, unionVisualBounds } from './HitTesting';
-import { shiftToKeepInView, wasAllInView } from './keepInView';
+import { shiftOutFromUnder, shiftToKeepInView, turnedView, wasAllInView } from './keepInView';
 import {
   createCameraMotion,
   FRAME_MS,
@@ -100,7 +100,7 @@ import { boxOfView, zoomOfView } from '../../present/stopView';
 import ContextMenu, { type ContextMenuState } from './ContextMenu';
 import ZoomControls from './ZoomControls';
 import { shortcutsStandAside } from '../../hooks/useKeyboard';
-import { useCompact } from '../../hooks/useNarrow';
+import { isCompact, useCompact } from '../../hooks/useNarrow';
 import UndoRedoControls from './UndoRedoControls';
 import Minimap from './Minimap';
 import type {
@@ -1506,6 +1506,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     const container = containerRef.current;
     if (!container) return;
     let lastWidth = container.clientWidth;
+    let lastHeight = container.clientHeight;
     let reframed: { from: Viewport; to: Viewport } | null = null;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -1524,7 +1525,14 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           const selected = all.filter((el) => useSelectionStore.getState().selectedIds.has(el.id));
           const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
           const content = all.length > 0 ? unionVisualBounds(all) : null;
-          if (width < lastWidth) {
+          // (Both change: not a keyboard coming up, or a window's edge dragged)
+          const turned =
+            width !== lastWidth && width > height !== lastWidth > lastHeight && isCompact();
+          if (turned) {
+            const before = { width: lastWidth, height: lastHeight };
+            const picked = bounds && onScreen(bounds, vp);
+            void motion.glideTo(turnedView(vp, before, { width, height }, picked), 0);
+          } else if (width < lastWidth) {
             const shift = bounds
               ? shiftToKeepInView(
                   {
@@ -1551,11 +1559,49 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           }
         }
         lastWidth = width;
+        lastHeight = height;
       }
     });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
+
+  // On a phone the style sheet comes up over the canvas's lower part: what's
+  // being styled goes where it can be seen
+  const clearSheet = () => {
+    const container = containerRef.current;
+    const vp = motionRef.current?.destination();
+    if (!container || !vp || !useUIStore.getState().showStylePanel) return;
+    const { elements } = useElementsStore.getState();
+    const selected = [...useSelectionStore.getState().settledSelectedIds]
+      .map((id) => elements.get(id))
+      .filter((el): el is MavisElement => !!el && !el.isDeleted);
+    const bounds = selected.length > 0 ? unionVisualBounds(selected) : null;
+    const sheet = document.querySelector('[data-testid="inspector"]')?.getBoundingClientRect();
+    if (!bounds || !sheet || sheet.height === 0) return;
+    const canvas = container.getBoundingClientRect();
+    const cover = {
+      left: sheet.left - canvas.left,
+      top: sheet.top - canvas.top,
+      right: sheet.right - canvas.left,
+      bottom: sheet.bottom - canvas.top,
+    };
+    const area = { left: 0, top: 0, right: canvas.width, bottom: canvas.height };
+    const { x, y } = shiftOutFromUnder(onScreen(bounds, vp), cover, area);
+    if (x === 0 && y === 0) return;
+    const to = { ...vp, scrollX: vp.scrollX + x, scrollY: vp.scrollY + y };
+    void motionRef.current?.glideTo(to, FRAME_MS);
+  };
+  // (Once it's there to measure)
+  const clearSheetRef = useRef(() => {});
+  clearSheetRef.current = () => requestAnimationFrame(() => setTimeout(clearSheet));
+  useEffect(
+    () =>
+      useUIStore.subscribe((ui, prev) => {
+        if (ui.showStylePanel && !prev.showStylePanel && isCompact()) clearSheetRef.current();
+      }),
+    [],
+  );
 
   // The floating inspector opens on the right once a selection settles: if
   // it would cover what was just selected, the view slides over just enough
@@ -1573,7 +1619,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         const container = containerRef.current;
         if (!renderer || !container || interactionRef.current?.isGestureActive()) return;
         const inset = inspectorInset();
-        if (inset === 0) return;
+        if (inset === 0) {
+          if (isCompact()) clearSheetRef.current();
+          return;
+        }
         const selected = Array.from(s.settledSelectedIds)
           .map((id) => useElementsStore.getState().elements.get(id))
           .filter((el): el is MavisElement => !!el && !el.isDeleted);
@@ -2602,6 +2651,14 @@ const INSPECTOR_INSET = 240 + 24;
 const sameView = (a: Viewport, b: Viewport): boolean =>
   a.zoom === b.zoom && a.scrollX === b.scrollX && a.scrollY === b.scrollY;
 
+/** Where bounds on the canvas are on screen. */
+const onScreen = (b: NonNullable<ReturnType<typeof unionVisualBounds>>, vp: Viewport) => ({
+  left: b.x * vp.zoom + vp.scrollX,
+  top: b.y * vp.zoom + vp.scrollY,
+  right: (b.x + b.width) * vp.zoom + vp.scrollX,
+  bottom: (b.y + b.height) * vp.zoom + vp.scrollY,
+});
+
 /**
  * Where content is framed when the canvas fits it: clear of the tools on the
  * left (or along the bottom of a phone), the card of a presentation, and the
@@ -2634,6 +2691,8 @@ const fitMargin = (width: number): number => Math.min(64, Math.round(width / 16)
 
 /** How much of the canvas's right side the inspector covers (it shows for a selection). */
 function inspectorInset(): number {
+  // (A phone's comes up from the bottom, when it's asked for)
+  if (isCompact()) return 0;
   const { selectedIds } = useSelectionStore.getState();
   if (!usePermissionStore.getState().canEdit || selectedIds.size === 0) return 0;
   if (useUIStore.getState().showStylePanel) return INSPECTOR_INSET;

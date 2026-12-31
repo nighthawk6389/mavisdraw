@@ -37,3 +37,59 @@ export function wasAllInView(
   const right = left + content.width * viewport.zoom;
   return left >= 0 && right <= oldWidth && right > newWidth - 24;
 }
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * How far to move the view so a sheet that opened over part of the canvas
+ * (`cover`: a phone's, along the bottom, or down the right with it on its
+ * side) doesn't cover the selection: up or left, but never off the canvas.
+ */
+export function shiftOutFromUnder(
+  selection: Box,
+  cover: Box,
+  canvas: Box,
+  margin = 24,
+): { x: number; y: number } {
+  const still = { x: 0, y: 0 };
+  const under =
+    selection.right > cover.left &&
+    selection.left < cover.right &&
+    selection.bottom > cover.top &&
+    selection.top < cover.bottom;
+  if (!under) return still;
+  if (cover.right - cover.left > (canvas.right - canvas.left) * 0.8) {
+    const room = Math.max(0, selection.top - canvas.top - margin);
+    return { x: 0, y: -Math.min(selection.bottom - cover.top + margin, room) };
+  }
+  const room = Math.max(0, selection.left - canvas.left - margin);
+  return { x: -Math.min(selection.right - cover.left + margin, room), y: 0 };
+}
+
+/**
+ * The view after the phone was turned: what was in the middle (or the
+ * selection, if it was on screen) is as far across and down as it was.
+ */
+export function turnedView<V extends { scrollX: number; scrollY: number }>(
+  view: V,
+  before: { width: number; height: number },
+  after: { width: number; height: number },
+  selection: Box | null,
+): V {
+  let at = { x: before.width / 2, y: before.height / 2 };
+  if (selection) {
+    const x = (selection.left + selection.right) / 2;
+    const y = (selection.top + selection.bottom) / 2;
+    if (x > 0 && x < before.width && y > 0 && y < before.height) at = { x, y };
+  }
+  return {
+    ...view,
+    scrollX: view.scrollX + at.x * (after.width / before.width - 1),
+    scrollY: view.scrollY + at.y * (after.height / before.height - 1),
+  };
+}

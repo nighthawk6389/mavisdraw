@@ -167,7 +167,7 @@ canvas:focus-visible {
   .ui-island {
     /* No backdrop blur: it would make the island the containing block of
        its position: fixed tooltips and menus, and clip them */
-    @apply rounded-island border border-ui-border bg-ui-surface/95 shadow-float;
+    @apply rounded-island border border-ui-border bg-ui-surface shadow-float;
   }
   /* Bars of tools: a drag that starts on one doesn't sweep up their letters
      (what's typed in is still text) */
