@@ -170,6 +170,11 @@ export function renameEverywhere(elementId: string) {
   // diagram's title in step too, when another shape opens it (the server
   // renames the rest)
   if (component.detailDiagramId) applyTitles([{ id: component.detailDiagramId, title: name }]);
+  const longest = diagramTitle(name);
+  if (longest.length < name.length) {
+    toast(`Renamed here only: a component’s name is at most ${longest.length} letters`);
+    return;
+  }
   apiUpdateComponent(projectId, key, { name })
     .then(() => useModelStore.getState().refresh())
     .catch((err) => {

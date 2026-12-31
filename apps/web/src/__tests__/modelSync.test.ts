@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MavisElement, ProjectModel, TextElement } from '@mavisdraw/types';
 import { onHistoryApplied, useElementsStore } from '../stores/elementsStore';
 import { useModelStore } from '../stores/modelStore';
-import { shapesWhoseLabelChanged } from '../services/modelSync';
+import { useToastStore } from '../stores/toastStore';
+import { renameEverywhere, shapesWhoseLabelChanged } from '../services/modelSync';
 import { apiUpdateComponent } from '../services/api';
 
 vi.mock('../services/api', async (importOriginal) => ({
@@ -79,5 +80,18 @@ describe('undo and redo of a component label', () => {
     expect(apiUpdateComponent).toHaveBeenLastCalledWith('p1', 'c-api', { name: 'API' });
     store().redo(); // and forward again
     expect(apiUpdateComponent).toHaveBeenLastCalledWith('p1', 'c-api', { name: 'Core API' });
+  });
+});
+
+describe('a name longer than a component’s can be', () => {
+  it('stays on this shape, and says so', () => {
+    const { shape, label } = apiBox();
+    useModelStore.setState({ projectId: 'p1', model: model(shape.id), fetchedAt: 1 });
+    useToastStore.setState({ toasts: [] });
+    store().updateElement(label.id, { text: 'long '.repeat(60) } as Partial<MavisElement>);
+    renameEverywhere(shape.id);
+    expect(apiUpdateComponent).not.toHaveBeenCalled();
+    const [said] = useToastStore.getState().toasts;
+    expect(said.message).toMatch(/Renamed here only: .* at most 25\d letters/);
   });
 });
