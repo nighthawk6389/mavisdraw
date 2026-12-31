@@ -199,7 +199,7 @@ export default function ViewMenu({ onTip }: { onTip: (tip: ToolTip | null) => vo
                 {t.checked ? <Check size={14} strokeWidth={2.25} /> : null}
               </span>
               <span className="flex-1">{t.label}</span>
-              {t.hint && <span className="text-xs text-ui-subtle">{t.hint}</span>}
+              {t.hint && <span className="ui-menu-hint">{t.hint}</span>}
             </button>
           ))}
         </div>

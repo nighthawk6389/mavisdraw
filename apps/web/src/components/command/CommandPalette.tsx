@@ -638,7 +638,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
                   <span className="block truncate text-xs text-ui-subtle">{r.subtitle}</span>
                 )}
               </span>
-              {r.hint && <span className="text-xs text-ui-subtle">{r.hint}</span>}
+              {r.hint && <span className="ui-menu-hint">{r.hint}</span>}
             </li>
           ))}
         </ul>

@@ -95,7 +95,7 @@ export default function PointMenu({
               onClose();
               item.run();
             }}
-            className={`ui-menu-item coarse:h-11 ${item.danger ? 'text-ui-danger' : ''}`}
+            className={`ui-menu-item ${item.danger ? 'text-ui-danger' : ''}`}
           >
             {item.icon && (
               <item.icon
@@ -106,7 +106,7 @@ export default function PointMenu({
               />
             )}
             <span className="flex-1">{item.label}</span>
-            {item.hint && <span className="text-xs text-ui-subtle">{item.hint}</span>}
+            {item.hint && <span className="ui-menu-hint">{item.hint}</span>}
           </button>
         </div>
       ))}

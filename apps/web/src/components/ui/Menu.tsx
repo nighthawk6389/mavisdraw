@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 export interface MenuItem {
   id: string;
   label: string;
-  /** A shortcut or a note, on the right */
+  /** Its keys, on the right */
   hint?: string;
   icon?: LucideIcon;
   run: () => void;
@@ -127,7 +127,7 @@ export default function Menu({
                   />
                 )}
                 <span className="flex-1">{item.label}</span>
-                {item.hint && <span className="text-xs text-ui-subtle">{item.hint}</span>}
+                {item.hint && <span className="ui-menu-hint">{item.hint}</span>}
               </button>
             </div>
           ))}

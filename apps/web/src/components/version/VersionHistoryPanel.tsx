@@ -207,7 +207,7 @@ export default function VersionHistoryPanel() {
                 </div>
               </div>
 
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ml-2">
+              <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 coarse:opacity-100 transition-opacity ml-2">
                 <button
                   onClick={() =>
                     compare?.snapshotId === snapshot.id

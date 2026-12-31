@@ -13,7 +13,8 @@ const KIND_ICON = {
 /**
  * Bottom-center notifications; announced to screen readers. While presenting,
  * at the top: the bottom is the presentation's stop card. On a phone too: the
- * bottom is where its tools are.
+ * bottom is where its tools are (a panel covers those, and has its own at the
+ * top: `ui-toasts-top`).
  */
 export default function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
@@ -29,7 +30,7 @@ export default function Toaster() {
           ? 'top-16'
           : compact
             ? // (Held sideways, to the right: a selection's toolbar fits beside it)
-              'top-14 sm:items-end sm:pl-[376px]'
+              'ui-toasts-top sm:items-end sm:pl-[376px]'
             : 'bottom-6'
       }`}
       role="status"

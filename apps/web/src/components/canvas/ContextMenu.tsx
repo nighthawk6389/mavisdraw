@@ -602,9 +602,11 @@ export default function ContextMenu({
   // was opened from the keyboard: focus-visible). Once: again on a later
   // render, it would take the arrow keys back to the top
   useEffect(() => {
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')
-      ?.focus({ preventScroll: true });
+    const menu = menuRef.current;
+    const first = menu?.querySelector<HTMLButtonElement>('[role^="menuitem"]');
+    // (A finger's menu has no item to start from: it would only look picked)
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    (coarse ? menu : first)?.focus({ preventScroll: true });
   }, []);
 
   // Close on outside click / Escape
@@ -650,12 +652,13 @@ export default function ContextMenu({
     <div
       ref={menuRef}
       role="menu"
+      tabIndex={-1}
       aria-label="Canvas actions"
       data-testid="context-menu"
       onKeyDown={onMenuKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       // No entrance animation (see BACKLOG: with one, a click after "Send to back" picked the shape behind)
-      className="ui-popover absolute z-50 max-h-[calc(100%-16px)] min-w-[230px] overflow-y-auto p-1"
+      className="ui-popover absolute z-50 max-h-[calc(100%-16px)] min-w-[230px] overflow-y-auto p-1 outline-none"
       style={{ left: position.left, top: position.top }}
     >
       {visible.map((item) =>
@@ -678,7 +681,7 @@ export default function ContextMenu({
               {item.checked ? <Check size={14} strokeWidth={2.25} /> : null}
             </span>
             <span className="flex-1">{item.label}</span>
-            {item.hint && <span className="text-xs text-ui-subtle">{item.hint}</span>}
+            {item.hint && <span className="ui-menu-hint">{item.hint}</span>}
           </button>
         ),
       )}

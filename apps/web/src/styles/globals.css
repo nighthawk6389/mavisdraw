@@ -191,6 +191,13 @@ canvas:focus-visible {
   .ui-side-panel {
     @apply flex shrink-0 flex-col overflow-hidden border-ui-border bg-ui-surface max-sm:absolute max-sm:inset-0 max-sm:!z-50 max-sm:!w-full;
   }
+  /* A phone's notices: under the top bar, but not over the buttons of a panel */
+  .ui-toasts-top {
+    @apply top-14;
+  }
+  body:has(.ui-side-panel) .ui-toasts-top {
+    @apply max-sm:bottom-6 max-sm:top-auto;
+  }
   .ui-panel-head {
     @apply flex h-11 shrink-0 items-center gap-1 border-b border-ui-border pl-3 pr-1.5;
   }
@@ -201,7 +208,11 @@ canvas:focus-visible {
   /* ── Menus ─────────────────────────────────────────────────── */
   .ui-menu-item {
     /* Highlights at once, as native menus do (a fade makes arrow keys feel slow) */
-    @apply flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ui-fg outline-none hover:bg-ui-hover focus-visible:bg-ui-hover disabled:pointer-events-none disabled:opacity-50;
+    @apply flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ui-fg outline-none hover:bg-ui-hover focus-visible:bg-ui-hover disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11;
+  }
+  /* The item's keys, on the right (a finger has none) */
+  .ui-menu-hint {
+    @apply text-xs text-ui-subtle coarse:hidden;
   }
   /* A linked shape's badge, over the canvas (components/links) */
   .ui-link-badge {

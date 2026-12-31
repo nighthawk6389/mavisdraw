@@ -388,7 +388,7 @@ function CommentItem({
           {comment.editedAt ? ' · edited' : ''}
         </span>
         {(mine || canModerate) && !editing && (
-          <span className="ml-auto hidden gap-1 group-hover:flex group-focus-within:flex">
+          <span className="ml-auto hidden gap-1 coarse:flex group-hover:flex group-focus-within:flex">
             {mine && (
               <button
                 type="button"
