@@ -31,7 +31,7 @@ import {
   type ConnectionSide,
 } from '@mavisdraw/math';
 import { settle, type SettleEdge } from './settle.js';
-import { rightAngleEnds } from './rightAngle.js';
+import { rightAngleEnds, roomSideBySide } from './rightAngle.js';
 import {
   anchorOnOutline,
   LABEL_PADDING,
@@ -79,6 +79,8 @@ const NODE_TYPES = new Set([
 const MAX_NODE_WIDTH = 240;
 /** A pattern's shape goes wider than that for one long word (`payments.refund-requested`). */
 const MAX_WORD_WIDTH = 360;
+/** The longest a box's side gets for the connectors it shares with another. */
+const LONGEST_SIDE = 420;
 /** The widest words on their own get before they wrap. */
 const MAX_TEXT_WIDTH = 320;
 /** Gap between a connector's end and the outline it's joined to. */
@@ -270,11 +272,20 @@ function midpointOf(path: Point[]): Point {
   return path[0];
 }
 
+/** The widest a connector's words get before they wrap. */
+const MAX_LABEL_WIDTH = 200;
+
+/** How large a connector's label is, wrapped. */
+const labelSize = (text: string, fontSize: number) => {
+  const width = Math.min(MAX_LABEL_WIDTH, estimateTextWidth(text, fontSize) + 10);
+  return { width, height: wrappedLines(text, width, fontSize) * fontSize * 1.25 };
+};
+
 /** What a connector's label takes of it, with a little line each side. */
-const roomForLabel = (text: string) => ({
-  width: estimateTextWidth(text, 14) + 26,
-  height: 14 * 1.25 + 10,
-});
+const roomForLabel = (text: string) => {
+  const { width, height } = labelSize(text, 14);
+  return { width: width + 16, height: height + 10 };
+};
 
 type Ranker = 'network-simplex' | 'tight-tree' | 'longest-path';
 const RANKERS: Ranker[] = ['network-simplex', 'tight-tree', 'longest-path'];
@@ -317,6 +328,21 @@ function layoutLevel(
   });
   g.setDefaultEdgeLabel(() => ({}));
   const free = nodes.filter((n) => !inCells.has(n.id));
+  const links = arrows.map((a, i) => ({
+    from: a.startBinding!.elementId,
+    to: a.endBinding!.elementId,
+    fromTrack: a.startBinding!.track,
+    toTrack: a.endBinding!.track,
+    ...(labelled[i] && { label: roomForLabel(labelled[i]) }),
+  }));
+  // Boxes several connectors join, side by side, have room there for what each says
+  const beside = roomSideBySide(links, direction);
+  for (const n of free) {
+    const isBox = n.type === 'portal' || (n.type === 'rectangle' && !stencilOf(n));
+    const long = isBox ? Math.min(LONGEST_SIDE, beside.get(n.id) ?? 0) : 0;
+    if (direction === 'LR' || direction === 'RL') n.height = Math.max(n.height, long);
+    else n.width = Math.max(n.width, long);
+  }
   for (const n of free) g.setNode(n.id, { width: n.width, height: n.height });
   const loops: SettleEdge[] = [];
   arrows.forEach((a, i) => {
@@ -377,13 +403,7 @@ function layoutLevel(
   // one (the route is a single leg).
   const ends = rightAngleEnds(
     nodes.map((n) => ({ ...boxOf(n), ...(isTable(n) ? { table: n } : { shape: n }) })),
-    arrows.map((a, i) => ({
-      from: a.startBinding!.elementId,
-      to: a.endBinding!.elementId,
-      fromTrack: a.startBinding!.track,
-      toTrack: a.endBinding!.track,
-      ...(labelled[i] && { label: roomForLabel(labelled[i]) }),
-    })),
+    links,
     direction,
   );
   const paths: Point[][] = arrows.map((a, i) => {
@@ -425,8 +445,7 @@ function layoutLevel(
     const label = labelOf(a.id);
     if (label) {
       const mid = midpointOf(path);
-      const width = Math.min(200, estimateTextWidth(label.text, label.fontSize) + 10);
-      const height = wrappedLines(label.text, width, label.fontSize) * label.fontSize * 1.25;
+      const { width, height } = labelSize(label.text, label.fontSize);
       Object.assign(label, { x: mid.x - width / 2, y: mid.y - height / 2, width, height });
     }
   });

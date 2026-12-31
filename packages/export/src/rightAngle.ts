@@ -100,12 +100,80 @@ const LOOP_SIDES: ConnectionSide[] = ['bottom', 'top', 'right', 'left'];
 const LOOP = 70;
 /** Between the ends of several on one side, where it's long enough. */
 const SPREAD = 30;
+/** Between the labels of two that run side by side. */
+const BETWEEN = 8;
 /** On a side shorter than this (a start or end sign's) they'd be a tangle: they meet instead. */
 const SMALL = 40;
 /** An end that's moved so its connector goes straight stays this far from a corner… */
 const CORNER = 0.12;
 /** …and from the next connector on its side. */
 const BESIDE = 18;
+
+type Size = { width: number; height: number };
+
+/**
+ * How far apart several that run side by side between the same two shapes are,
+ * each from the next: enough for their labels to be read as their own. Going
+ * across, those are above each other; going down, the first one's and the last
+ * one's are beside them, out of the others' way, with the rest in between.
+ */
+export function apartFor(labels: Array<Size | undefined>, across: boolean): number[] {
+  const last = labels.length - 1;
+  const half = (k: number, isOutside: boolean) => {
+    const label = labels[k];
+    if (!label || isOutside) return 0;
+    return ((across ? label.height : label.width) + BETWEEN) / 2;
+  };
+  return labels.slice(1).map((_, k) => {
+    const [before, after] = across
+      ? [half(k, false), half(k + 1, false)]
+      : [half(k, k === 0), half(k + 1, k + 1 === last)];
+    return Math.max(SPREAD, before + after);
+  });
+}
+
+/**
+ * …and going down where there's room for more: each on its own line, clear of
+ * the next one's (a little higher or lower than what the next one says).
+ */
+const roomyFor = (labels: Array<Size | undefined>): number[] =>
+  labels
+    .slice(1)
+    .map((label, k) => Math.max(SPREAD, ...[label, labels[k]].map((l) => (l ? l.width / 2 : 0))));
+
+/**
+ * How long a side has to be, per shape, for those side by side between it and
+ * one other to be `apartFor` their labels, with its others on that side. Only
+ * shapes that have any of those.
+ */
+export function roomSideBySide(connectors: LaidConnector[], flow: Flow): Map<string, number> {
+  const across = flow === 'LR' || flow === 'RL';
+  const between = new Map<string, LaidConnector[]>();
+  for (const c of connectors) {
+    if (c.from === c.to) continue;
+    const key = [c.from, c.to].sort().join('\u0000');
+    between.set(key, [...(between.get(key) ?? []), c]);
+  }
+  const room = new Map<string, number>();
+  for (const all of between.values()) {
+    if (all.length < 2 || !all.some((c) => c.label)) continue;
+    const apart = apartFor(
+      all.map((c) => c.label),
+      across,
+    );
+    const whole = apart.reduce((sum, x) => sum + x, 0);
+    const { from, to } = all[0];
+    const others = {
+      [from]: connectors.filter((c) => c.from === from && c.to !== to && c.to !== from).length,
+      [to]: connectors.filter((c) => c.to === to && c.from !== from && c.from !== to).length,
+    };
+    for (const id of [from, to]) {
+      const long = Math.ceil((whole + others[id] * SPREAD) / (1 - 2 * CORNER));
+      room.set(id, Math.max(room.get(id) ?? 0, long));
+    }
+  }
+  return room;
+}
 
 /**
  * Where each connector between laid-out shapes attaches for right-angle
@@ -354,8 +422,44 @@ export function rightAngleEnds(
       loop: true,
     };
   });
+  /** The shape at a connector's other end. */
+  const otherOf = ({ index, end }: SideEnd) => connectors[index][end === 'start' ? 'to' : 'from'];
+  /**
+   * How far each end on a side is from the next (as a part of it): as far as
+   * can be told apart, and more where their labels are beside each other.
+   */
+  const apartOn = (list: SideEnd[], side: ConnectionSide, size: number, corner: number) => {
+    const room = 1 - 2 * corner;
+    const least = Math.min(SPREAD / size, room / Math.max(1, list.length - 1));
+    const wantedBy = (apartEach: (labels: Array<Size | undefined>) => number[]) => {
+      const wanted = list.slice(1).map(() => least);
+      for (let k = 0; k < list.length;) {
+        let until = k + 1;
+        while (until < list.length && otherOf(list[until]) === otherOf(list[k])) until++;
+        const labels = list.slice(k, until).map((e) => connectors[e.index].label);
+        const from = k;
+        if (labels.some(Boolean)) {
+          apartEach(labels).forEach((x, i) => (wanted[from + i] = Math.max(least, x / size)));
+        }
+        k = until;
+      }
+      return { wanted, extra: wanted.reduce((sum, x) => sum + x - least, 0) };
+    };
+    const spare = Math.max(0, room - least * (list.length - 1));
+    if (!horizontal(side)) {
+      const { wanted, extra } = wantedBy(roomyFor);
+      if (extra <= spare) return wanted;
+    }
+    // (What there isn't room for is taken off what's more than the least)
+    const { wanted, extra } = wantedBy((labels) => apartFor(labels, horizontal(side)));
+    const part = extra > spare ? spare / extra : 1;
+    return wanted.map((x) => least + (x - least) * part);
+  };
+  const fix = ({ index, end }: SideEnd, side: ConnectionSide, f: number) => {
+    result[index][end === 'start' ? 'startAnchor' : 'endAnchor'] = anchorAt(side, f);
+  };
   /** Every end that shares a side with others, or that could: where it is along it. */
-  const placed = new Map<string, { list: SideEnd[]; at: number[] }>();
+  const placed = new Map<string, { list: SideEnd[]; at: number[]; apart: number[] }>();
   for (const [key, list] of onSide) {
     const side = key.slice(key.indexOf('\u0000') + 1) as ConnectionSide;
     list.sort((p, q) => (horizontal(side) ? p.toward.y - q.toward.y : p.toward.x - q.toward.x));
@@ -365,76 +469,187 @@ export function rightAngleEnds(
     const size = Math.max(1, horizontal(side) ? box.height : box.width);
     const meet = size < SMALL && list.every((e) => e.end === list[0].end);
     const apart = meet
-      ? 0
-      : Math.min(SPREAD / size, (1 - 2 * cornerOf(box, side)) / Math.max(1, list.length - 1));
-    const at = list.map((_, k) => 0.5 + (k - (list.length - 1) / 2) * apart);
-    placed.set(key, { list, at });
-    if (list.length < 2) continue;
-    list.forEach((entry, k) => {
-      if (entry.end === 'start') result[entry.index].startAnchor = anchorAt(side, at[k]);
-      else result[entry.index].endAnchor = anchorAt(side, at[k]);
-    });
+      ? list.slice(1).map(() => 0)
+      : apartOn(list, side, size, cornerOf(box, side));
+    const whole = apart.reduce((sum, x) => sum + x, 0);
+    let next = 0.5 - whole / 2;
+    const at = list.map((_, k) => (k > 0 ? (next += apart[k - 1]) : next));
+    placed.set(key, { list, at, apart });
+    if (list.length > 1) list.forEach((entry, k) => fix(entry, side, at[k]));
   }
   if (!flow) return result;
 
   // ── Along the flow: straight where they nearly are, and the rest in lanes
   const settled = new Set<string>();
-  /** Moves an end along its side to `to` (an x or y), when nothing's there. */
-  const slide = (index: number, end: 'start' | 'end', to: number, move: boolean): boolean => {
-    const id = end === 'start' ? connectors[index].from : connectors[index].to;
-    const side = end === 'start' ? result[index].fromSide : result[index].toSide;
-    const entry = placed.get(`${id}\u0000${side}`);
-    const k = entry?.list.findIndex((e) => e.index === index && e.end === end) ?? -1;
-    if (!entry || k < 0 || settled.has(`${index} ${end}`)) return false;
+  const stays = (e: SideEnd | undefined) => !!e && settled.has(`${e.index} ${e.end}`);
+  const sideOf = ({ index, end }: SideEnd): [string, ConnectionSide] =>
+    end === 'start'
+      ? [connectors[index].from, result[index].fromSide]
+      : [connectors[index].to, result[index].toSide];
+  /** A side's start and length, along it, and how near its corners ends come. */
+  const reachOf = ([id, side]: [string, ConnectionSide]) => {
     const box = byId.get(id)!;
     const [origin, size] = horizontal(side) ? [box.y, box.height] : [box.x, box.width];
-    const f = (to - origin) / size;
-    const room = BESIDE / size;
-    const corner = cornerOf(box, side);
-    const from = k > 0 ? entry.at[k - 1] + room : corner;
-    const until = k < entry.at.length - 1 ? entry.at[k + 1] - room : 1 - corner;
-    if (f < from || f > until) return false;
+    return { origin, size, corner: cornerOf(box, side) };
+  };
+  /** The ends on the same side as one, and which it is of them. */
+  const besideEnd = (e: SideEnd) => {
+    const entry = placed.get(sideOf(e).join('\u0000'));
+    const k = entry?.list.findIndex((x) => x.index === e.index && x.end === e.end) ?? -1;
+    return entry && k >= 0 ? { entry, k } : null;
+  };
+  /**
+   * Moves ends that are next to each other on one side to `to` (each its x or
+   * y), where there's room: those beside them that aren't where they'll stay
+   * make some.
+   */
+  const slide = (ends: SideEnd[], to: number[], move: boolean): boolean => {
+    const at = besideEnd(ends[0]);
+    if (!at || ends.some(stays)) return false;
+    const { entry, k } = at;
+    const { origin, size, corner } = reachOf(sideOf(ends[0]));
+    // (Where they meet, there's only that one spot)
+    if (entry.apart.length > 0 && entry.apart.every((x) => x === 0)) {
+      return to.every((x) => Math.abs((x - origin) / size - entry.at[k]) * size < 0.5);
+    }
+    /** Where they'd all be, the others that far apart at least; null when they can't. */
+    const spreadBy = (apart: number[]): number[] | null => {
+      const places = [...entry.at];
+      to.forEach((x, i) => (places[k + i] = (x - origin) / size));
+      for (const [from, way] of [
+        [k, -1],
+        [k + ends.length - 1, 1],
+      ]) {
+        for (let j = from + way; j >= 0 && j < places.length; j += way) {
+          const nearest = places[j - way] + way * apart[Math.min(j, j - way)];
+          if (way * (places[j] - nearest) >= -1e-6) break;
+          if (stays(entry.list[j])) return null;
+          places[j] = nearest;
+        }
+      }
+      return places.every((f) => f > corner - 1e-6 && f < 1 - corner + 1e-6) ? places : null;
+    };
+    const places =
+      spreadBy(entry.apart) ?? spreadBy(entry.apart.map((x) => Math.min(x, BESIDE / size)));
+    if (!places) return false;
     if (!move) return true;
-    entry.at[k] = f;
-    if (end === 'start') result[index].startAnchor = anchorAt(side, f);
-    else result[index].endAnchor = anchorAt(side, f);
+    places.forEach((f, j) => {
+      if (f !== entry.at[j]) fix(entry.list[j], sideOf(ends[0])[1], f);
+    });
+    entry.at = places;
     return true;
   };
-  const isTracked = (index: number) => {
-    const { fromTrack, toTrack } = connectors[index];
-    return {
-      start: !!(fromTrack && sides[index].startAnchor),
-      end: !!(toTrack && sides[index].endAnchor),
-    };
-  };
+
   const axisOf = (index: number) => (horizontal(result[index].fromSide) ? 'y' : 'x');
-  connectors.forEach((c, index) => {
-    if (c.from === c.to || !isStraightOver(result[index])) return;
-    const axis = axisOf(index);
-    const [a, b] = [pointOf(index, 'start', result[index]), pointOf(index, 'end', result[index])];
-    const clear = !boxes.some(
-      (o) => o.id !== c.from && o.id !== c.to && crossesLine(o, a, b, axis),
-    );
-    if (!clear) return;
-    if (Math.abs(a[axis] - b[axis]) >= 0.5) {
-      const tracked = isTracked(index);
-      const middle = (a[axis] + b[axis]) / 2;
-      if (!tracked.end && slide(index, 'end', a[axis], false)) slide(index, 'end', a[axis], true);
-      else if (!tracked.start && slide(index, 'start', b[axis], false))
-        slide(index, 'start', b[axis], true);
-      else if (
-        !tracked.start &&
-        !tracked.end &&
-        slide(index, 'start', middle, false) &&
-        slide(index, 'end', middle, false)
-      ) {
-        slide(index, 'start', middle, true);
-        slide(index, 'end', middle, true);
-      } else return;
-    }
-    settled.add(`${index} start`);
-    settled.add(`${index} end`);
+  const levelOf = (e: SideEnd) => pointOf(e.index, e.end, result[e.index])[axisOf(e.index)];
+  const otherEnd = ({ index, end }: SideEnd): SideEnd => ({
+    ...{ index, toward: { x: 0, y: 0 } },
+    end: end === 'start' ? 'end' : 'start',
   });
+  const isFacing = (index: number) =>
+    connectors[index].from !== connectors[index].to && isStraightOver(result[index]);
+  /** Some that go side by side between the same two shapes, or one: its ends at either. */
+  type Bundle = [SideEnd[], SideEnd[]];
+  const alone = (index: number): Bundle => {
+    const start: SideEnd = { index, end: 'start', toward: { x: 0, y: 0 } };
+    return [[start], [otherEnd(start)]];
+  };
+  const bundles: Bundle[] = [];
+  const bundled = new Set<number>();
+  for (const { list } of placed.values()) {
+    for (let k = 0, until = 1; k < list.length; k = until, until++) {
+      while (until < list.length && otherOf(list[until]) === otherOf(list[k])) until++;
+      const here = list.slice(k, until);
+      if (here.length < 2 || here.some((e) => bundled.has(e.index) || !isFacing(e.index))) continue;
+      // (Side by side at the other shape too, in the same order)
+      const there = here.map(otherEnd);
+      const at = besideEnd(there[0]);
+      if (!there.every((e, i) => at?.entry.list[at.k + i]?.index === e.index)) continue;
+      bundles.push([here, there]);
+      for (const { index } of here) bundled.add(index);
+    }
+  }
+  connectors.forEach((_, index) => {
+    if (isFacing(index) && !bundled.has(index)) bundles.push(alone(index));
+  });
+
+  /** How far apart those of a bundle could be: as each shape has it, or what both have room for. */
+  const gapsOf = ([here, there]: Bundle, room: number): number[][] => {
+    if (here.length < 2) return [[]];
+    const [a, b] = [here, there].map((ends) => {
+      const { entry, k } = besideEnd(ends[0])!;
+      const { size } = reachOf(sideOf(ends[0]));
+      return entry.apart.slice(k, k + ends.length - 1).map((x) => x * size);
+    });
+    const [most, least] = [Math.max, Math.min].map((pick) => a.map((x, i) => pick(x, b[i])));
+    const whole = least.reduce((sum, x) => sum + x, 0);
+    const fitted = least.map((x) => Math.max(BESIDE, (x * room) / Math.max(1, whole)));
+    return [most, least, ...(whole > room ? [fitted] : [])];
+  };
+  /** Whether nothing's in the way of some that go straight, each at a level. */
+  const isClear = (ends: SideEnd[], levels: number[]) =>
+    ends.every(({ index }, i) => {
+      const { from, to } = connectors[index];
+      const axis = axisOf(index);
+      const [p, q] = (['start', 'end'] as const).map((end) => ({
+        ...pointOf(index, end, result[index]),
+        [axis]: levels[i],
+      }));
+      return !boxes.some((o) => o.id !== from && o.id !== to && crossesLine(o, p, q, axis));
+    });
+  /** Makes those of a bundle straight, where they can be. */
+  const straighten = (bundle: Bundle): boolean => {
+    const [here, there] = bundle;
+    const at = bundle.map((ends) => ends.map(levelOf));
+    if (at[0].every((x, i) => Math.abs(x - at[1][i]) < 0.5)) return isClear(here, at[0]);
+    const [a, b] = [here, there].map((ends) => {
+      const { origin, size, corner } = reachOf(sideOf(ends[0]));
+      return [origin + size * corner, origin + size * (1 - corner)];
+    });
+    const [low, high] = [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+    for (const gaps of gapsOf(bundle, high - low)) {
+      const offsets = gaps.reduce((all, gap) => [...all, all[all.length - 1] + gap], [0]);
+      const whole = offsets[offsets.length - 1];
+      if (whole > high - low + 0.01) continue;
+      // (Where they are at one shape, at the other, or halfway: as near as both reach)
+      const [p, q] = at.map(
+        (xs) => xs.reduce((sum, x, i) => sum + x - offsets[i], 0) / offsets.length,
+      );
+      for (const start of [p, q, (p + q) / 2]) {
+        const to = offsets.map((x) => Math.min(high - whole, Math.max(low, start)) + x);
+        if (!isClear(here, to) || !slide(here, to, false) || !slide(there, to, false)) continue;
+        slide(here, to, true);
+        slide(there, to, true);
+        return true;
+      }
+    }
+    return false;
+  };
+  /** One at a table's row or column stays there: the other end can come to it. */
+  const straightenTracked = ([[start], [end]]: Bundle): boolean => {
+    const [from, to] = [levelOf(start), levelOf(end)];
+    if (isClear([start], [from])) {
+      if (Math.abs(from - to) < 0.5 || slide([end], [from], true)) return true;
+    }
+    return isClear([start], [to]) && slide([start], [to], true);
+  };
+  const offBy = ([here, there]: Bundle) =>
+    here.reduce((sum, e, i) => sum + Math.abs(levelOf(e) - levelOf(there[i])), 0) / here.length;
+  // (The straightest first: they stay as they are, and the others move for them)
+  const inOrder = bundles.map((bundle) => ({ bundle, off: offBy(bundle) }));
+  inOrder.sort((p, q) => p.off - q.off);
+  for (const { bundle } of inOrder) {
+    const isTracked = bundle.some((ends) => !besideEnd(ends[0]));
+    const parts =
+      isTracked || bundle[0].length < 2
+        ? [bundle]
+        : [bundle, ...bundle[0].map((e) => alone(e.index))];
+    for (const part of parts) {
+      if (part[0].some(stays)) continue;
+      if (!(isTracked ? straightenTracked(part) : straighten(part))) continue;
+      for (const e of part.flat()) settled.add(`${e.index} ${e.end}`);
+    }
+  }
 
   // One alone in the middle keeps a fixed point where the editor would glue it elsewhere
   connectors.forEach((c, index) => {

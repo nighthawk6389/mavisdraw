@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeElbow } from '@mavisdraw/math';
 import { lanesFor, passAlong, passFor, type Run } from '../channels';
-import { rightAngleEnds, type Flow, type LaidBox } from '../rightAngle';
+import { apartFor, rightAngleEnds, roomSideBySide, type Flow, type LaidBox } from '../rightAngle';
 
 const run = (y0: number, y1: number): Run => ({ left: { x: 0, y: y0 }, right: { x: 200, y: y1 } });
 
@@ -228,6 +228,81 @@ describe('where connectors attach along a layout’s flow', () => {
     const [route] = routes([at('a', 0, 0), at('b', 400, 25)], [['a', 'b']]);
     expect(route).toHaveLength(2);
     expect(route[0][1]).toBeCloseTo(route[1][1]);
+  });
+
+  it('a request and its reply are both straight, when others have room to move for them', () => {
+    const boxes = [at('reader', 60, -200), at('scheduler', 0, 0), at('executor', -80, 260)];
+    boxes.push(at('blocked', 140, 260));
+    const drawn = routes(
+      boxes,
+      [
+        ['reader', 'scheduler'],
+        ['scheduler', 'executor'],
+        ['executor', 'scheduler'],
+        ['scheduler', 'blocked'],
+      ],
+      'TB',
+    );
+    expect(drawn.map((r) => r.length)).toEqual([2, 2, 2, 2]);
+    const [there, back, other] = drawn.slice(1).map((r) => r[0][0]);
+    expect(back - there).toBeGreaterThanOrEqual(18);
+    expect(other - back).toBeGreaterThanOrEqual(18);
+  });
+
+  it('several side by side are as far apart as what each says needs, where there’s room', () => {
+    const label = { width: 150, height: 60 };
+    const links = [0, 1, 2].map(() => ({ from: 'a', to: 'b', label }));
+    const levels = (height: number) =>
+      rightAngleEnds([at('a', 0, 0, height), at('b', 600, 0, height)], links, 'LR').map(
+        (e) => e.startAnchor![1] * height,
+      );
+    const roomy = levels(roomSideBySide(links, 'LR').get('a')!);
+    expect(roomy[1] - roomy[0]).toBeGreaterThan(60);
+    expect(roomy[2] - roomy[1]).toBeGreaterThan(60);
+    // (as far as the side goes, otherwise)
+    const tight = levels(100);
+    expect(tight[1] - tight[0]).toBeCloseTo(38);
+    expect(tight[2]).toBeLessThan(90);
+  });
+
+  it('those side by side stay as far apart when they’re moved to go straight', () => {
+    // (One is lower than the other, and has another connector below them)
+    const label = { width: 150, height: 40 };
+    const links = [0, 1, 2, 3].map(() => ({ from: 'a', to: 'b', label }));
+    const all = [...links, { from: 'a', to: 'c' }];
+    const room = roomSideBySide(all, 'LR');
+    // (with room for that one too)
+    expect(room.get('a')).toBeGreaterThan(room.get('b')!);
+    const [a, b] = [at('a', 0, -10, room.get('a')), at('b', 600, 0, room.get('b'))];
+    const ends = rightAngleEnds([a, b, at('c', 600, 300)], all, 'LR').slice(0, 4);
+    const from = ends.map((e) => a.y + e.startAnchor![1] * a.height);
+    const to = ends.map((e) => b.y + e.endAnchor![1] * b.height);
+    from.forEach((y, i) => expect(y).toBeCloseTo(to[i]));
+    from.slice(1).forEach((y, i) => expect(y - from[i]).toBeGreaterThan(label.height));
+  });
+
+  it('down the page, where there’s room, each has its words on its own line', () => {
+    const label = { width: 100, height: 20 };
+    const links = [
+      { from: 'a', to: 'b', label },
+      { from: 'b', to: 'a', label },
+    ];
+    const ends = rightAngleEnds([at('a', 0, 0), at('b', 0, 300)], links, 'TB');
+    const [there, back] = [ends[0].startAnchor![0] * 200, ends[1].endAnchor![0] * 200];
+    // (Half of what the other says is all that's between them)
+    expect(back - there).toBeGreaterThanOrEqual(50);
+  });
+
+  it('down the page, the first’s and the last’s words are beside them, out of the way', () => {
+    const label = { width: 150, height: 20 };
+    expect(apartFor([label, label], false)).toEqual([30]);
+    const [before, after] = apartFor([label, label, label], false);
+    expect(before).toBeGreaterThan(75);
+    expect(after).toBe(before);
+    // Nothing asks for more of those with nothing said on them, or on their own
+    expect(roomSideBySide([{ from: 'a', to: 'b', label }], 'TB').size).toBe(0);
+    const unsaid = [1, 2, 3].map(() => ({ from: 'a', to: 'b' }));
+    expect(roomSideBySide(unsaid, 'LR').size).toBe(0);
   });
 
   it('a fan: no two run along each other, and none cross', () => {

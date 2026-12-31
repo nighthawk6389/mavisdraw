@@ -12,7 +12,7 @@ import { parseMermaid } from '@mavisdraw/compat';
 import { useElementsStore } from '../stores/elementsStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { importMermaidGraph } from '../import/mermaidImport';
-import { computeElbowPoints } from '../components/canvas/HitTesting';
+import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 import { looksLikeMermaid } from '../import/diagramAsCode';
 import { wrappedTextSize } from '../utils/textLayout';
 
@@ -150,6 +150,34 @@ describe('what a Mermaid flowchart is drawn as', () => {
       Array.from({ length: 60 }, (_, i) => `s${i}[Service ${i}] --> bus[Bus]`).join('\n'),
     );
     expect(many.named('Bus').height).toBeLessThan(500);
+  });
+
+  it('boxes joined by several that each say something have room for all of it', async () => {
+    // (How n8n's evaluations talk to the instance they're of)
+    const { arrows, labelOf } = await draw(`
+      H[Eval CLI] -->|sim-admin: seed worlds, issue credentials, faults| N[Eval instance]
+      H -->|thread-sim: bind the build thread to its tenant| N
+      H -->|execute-with-llm-mock with sim: credentials, trigger items| N
+      H -->|sim-admin: events, final state| N`);
+    const { elements } = useElementsStore.getState();
+    const boxes = arrows.map((arrow) => {
+      const { width, height } = labelOf(arrow)!;
+      const { x, y } = connectorLabelPoint(arrow, elements);
+      return { left: x - width / 2, right: x + width / 2, top: y - height / 2, y, height };
+    });
+    boxes.forEach((a, i) => {
+      boxes.slice(i + 1).forEach((b) => {
+        const over = a.left < b.right && b.left < a.right;
+        expect(over && Math.abs(a.y - b.y) < (a.height + b.height) / 2).toBe(false);
+      });
+      // …and no other's line goes through it
+      arrows.forEach((arrow, j) => {
+        if (j === i) return;
+        for (const [, y] of computeElbowPoints(arrow, elements)) {
+          expect(Math.abs(arrow.y + y - a.y)).toBeGreaterThan(a.height / 2);
+        }
+      });
+    });
   });
 
   it('straight into a decision, wherever along its side a connector comes', async () => {

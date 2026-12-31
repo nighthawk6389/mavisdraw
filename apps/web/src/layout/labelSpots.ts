@@ -53,11 +53,21 @@ function sizeOf(label: TextElement, connector: Parameters<typeof connectorLabelR
   return wrappedTextSize(text, room, fontSize, fontFamily, lineHeight, runs);
 }
 
+/** The paper round a label's words, which hides any line behind it. */
+const PAPER = { x: 6, y: 2 };
+
 /** What being off its line is worth: rather on it, unless that's on something else's too. */
 const OFF_LINE = 6;
 
 /** Where a connector's label goes: along it (the usual place when unset), and how far off it. */
 export type LabelSpot = Pick<LinearElement, 'labelPosition' | 'labelOffset'>;
+
+/** A spot looked at: the room its label has there, and what's against it. */
+interface Spot {
+  at: LabelSpot;
+  box: Box;
+  cost: number;
+}
 
 /** Right beside a line there, on either side: by which way it goes at that point. */
 function besideAt(route: Point[], t: number, label: TextElement, wraps: boolean): LabelSpot[] {
@@ -105,20 +115,29 @@ function lengthIn(a: Point, b: Point, box: Box): number {
   return to > from ? Math.hypot(b.x - a.x, b.y - a.y) * (to - from) : 0;
 }
 
-/** The part of a route its arrowheads are drawn on: from each end to so far along its first leg. */
-function headsOf(connector: LinearElement, route: Point[]): Array<[Point, Point]> {
+/** How much of an end with no arrowhead is to be seen, to tell which shape it's from. */
+const TAIL = 12;
+
+/**
+ * The part of a route at each of its ends that's to be seen, from its tip to
+ * so far along its first leg, and what covering it costs: an arrowhead, or
+ * enough of the line to see where it's from.
+ */
+function endsOf(connector: LinearElement, route: Point[]): Array<[Point, Point, number]> {
   const { startArrowhead, endArrowhead, strokeWidth } = connector;
   const along = (tip: Point, next: Point, reach: number): [Point, Point] => {
     const length = Math.hypot(next.x - tip.x, next.y - tip.y) || 1;
     const t = Math.min(1, reach / length);
     return [tip, { x: tip.x + (next.x - tip.x) * t, y: tip.y + (next.y - tip.y) * t }];
   };
-  const reach = [startArrowhead, endArrowhead].map((head) => headReach(head, strokeWidth));
   const last = route.length - 1;
   return [
-    ...(reach[0] ? [along(route[0], route[1], reach[0])] : []),
-    ...(reach[1] ? [along(route[last], route[last - 1], reach[1])] : []),
-  ];
+    [startArrowhead, route[0], route[1]] as const,
+    [endArrowhead, route[last], route[last - 1]] as const,
+  ].map(([head, tip, next]) => {
+    const reach = headReach(head, strokeWidth);
+    return [...along(tip, next, reach || TAIL), reach ? 20 : 7];
+  });
 }
 
 /**
@@ -154,72 +173,119 @@ export function labelSpots(
     return label && { ...label, ...sizeOf(label, { points: c.points }) };
   });
 
-  const placed = new Map<number, { at: LabelSpot; box: Box; cost: number }>();
-  /** Puts one where it's clearest, amid those placed so far: whether that's somewhere else. */
-  const place = (i: number): boolean => {
-    const [connector, label] = [connectors[i], labels[i]!];
-    const heads = headsOf(connector, routes[i]);
-    const boxAt = ({ labelPosition, labelOffset }: LabelSpot): Box => {
-      const at = connectorLabelPoint({ ...connector, labelPosition, labelOffset }, elements);
-      const { width, height } = label;
-      return { x: at.x - width / 2, y: at.y - height / 2, width, height };
+  /** What there is against a label being there, but for the other labels. */
+  const against = (i: number, box: Box, { labelOffset }: LabelSpot): number => {
+    let total = 0;
+    const paper = {
+      ...{ x: box.x - PAPER.x, y: box.y - PAPER.y },
+      ...{ width: box.width + PAPER.x * 2, height: box.height + PAPER.y * 2 },
     };
-    const cost = (box: Box, { labelOffset }: LabelSpot) => {
-      let total = 0;
-      for (const s of shapes) if (meet(box, s, 4)) total += 100;
-      for (const [j, other] of placed) if (j !== i && meet(box, other.box, 4)) total += 50;
-      for (const [tip, back] of heads) if (segmentCrossesRect(tip, back, box)) total += 20;
-      routes.forEach((route, j) => {
-        // (its own line, too, when it's not on it)
-        if (j === i && !labelOffset) return;
-        let hidden = 0;
-        for (let k = 1; k < route.length; k++) hidden += lengthIn(route[k - 1], route[k], box);
-        // (one just crossed is easier to follow behind it than one along it)
-        if (hidden > 0) total += 10 + Math.min(10, hidden / 12);
-      });
-      if (labelOffset) return total + OFF_LINE;
-      // Its own line running along its edge: hidden there, so better elsewhere
-      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      const back = connectorLabelBackdrop(connector, box, at, elements);
-      if (back.width > box.width + 13 || back.height > box.height + 5) total += 5;
-      return total;
+    for (const s of shapes) if (meet(box, s, 4)) total += 100;
+    for (const [tip, back, worth] of endsOf(connectors[i], routes[i])) {
+      if (segmentCrossesRect(tip, back, box)) total += worth;
+    }
+    routes.forEach((route, j) => {
+      // (its own line, too, when it's not on it)
+      if (j === i && !labelOffset) return;
+      const over = j === i ? box : paper;
+      let hidden = 0;
+      for (let k = 1; k < route.length; k++) hidden += lengthIn(route[k - 1], route[k], over);
+      // (one just crossed is easier to follow behind it than one along it)
+      if (hidden > 0) total += 10 + Math.min(10, hidden / 12);
+    });
+    if (labelOffset) return total + OFF_LINE;
+    // Its own line running along its edge: hidden there, so better elsewhere
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const back = connectorLabelBackdrop(connectors[i], box, at, elements);
+    if (back.width > box.width + 13 || back.height > box.height + 5) total += 5;
+    return total;
+  };
+  /** The spots there are for each, on its line and beside it, each looked at once. */
+  const spots = labels.map((label, i) => {
+    if (!label) return null;
+    const connector = connectors[i];
+    const look = (all: LabelSpot[]) => {
+      const seen: Spot[] = [];
+      return function* (): Generator<Spot> {
+        for (let k = 0; k < all.length; k++) {
+          if (!seen[k]) {
+            const at = connectorLabelPoint({ ...connector, ...all[k] }, elements);
+            const { width, height } = label;
+            const box = { x: at.x - width / 2, y: at.y - height / 2, width, height };
+            seen[k] = { at: all[k], box, cost: against(i, box, all[k]) };
+          }
+          yield seen[k];
+        }
+      };
     };
-    // Where it's drawn if nobody says: kept unless somewhere else is clearer
-    const was = placed.get(i);
-    let best = was && { ...was, cost: cost(was.box, was.at) };
-    /** Whether one of these is good enough to look no further. */
-    const tryAll = (spots: LabelSpot[], enough: number): boolean =>
-      spots.some((at) => {
-        const box = boxAt(at);
-        const c = cost(box, at);
-        if (!best || c < best.cost) best = { at, box, cost: c };
-        return best.cost <= enough;
-      });
-    if (best && best.cost <= (best.at.labelOffset ? OFF_LINE : 0)) return false;
     const along = spotsOn(routes[i], label);
-    if (!tryAll([{}, ...along.map((labelPosition) => ({ labelPosition }))], 0)) {
-      const above = sizeOf(label, { points: connector.points, labelOffset: [0, -1] });
-      const wraps = Math.abs(above.height - label.height) > 1;
-      if (best!.cost > OFF_LINE) {
-        tryAll(
-          along.flatMap((t) => besideAt(routes[i], t, label, wraps)),
-          OFF_LINE,
-        );
+    const above = sizeOf(label, { points: connector.points, labelOffset: [0, -1] });
+    const wraps = Math.abs(above.height - label.height) > 1;
+    return {
+      // (first where it's drawn if nobody says: kept unless somewhere else is clearer)
+      on: look([
+        { labelPosition: undefined, labelOffset: undefined },
+        ...along.map((labelPosition) => ({ labelPosition, labelOffset: undefined })),
+      ]),
+      beside: look(along.flatMap((t) => besideAt(routes[i], t, label, wraps))),
+    };
+  });
+
+  type Placed = Map<number, Spot>;
+  const costOf = (i: number, spot: Spot, placed: Placed): number => {
+    let total = spot.cost;
+    for (const [j, other] of placed) if (j !== i && meet(spot.box, other.box, 4)) total += 50;
+    return total;
+  };
+  /** Puts one where it's clearest, amid those placed so far: whether that's somewhere else. */
+  const place = (i: number, placed: Placed): boolean => {
+    const was = placed.get(i);
+    let best = was;
+    let least = was ? costOf(i, was, placed) : Infinity;
+    if (was && least <= (was.at.labelOffset ? OFF_LINE : 0)) return false;
+    for (const [from, enough] of [
+      [spots[i]!.on, 0],
+      [spots[i]!.beside, OFF_LINE],
+    ] as const) {
+      for (const spot of from()) {
+        const cost = costOf(i, spot, placed);
+        if (cost < least) [best, least] = [spot, cost];
+        if (least <= enough) break;
       }
+      if (least <= OFF_LINE) break;
     }
     placed.set(i, best!);
-    return best!.at !== was?.at;
+    return best !== was;
   };
+  /** Each in turn; then those in the way of others that came after make room, where they can. */
+  const placeAll = (order: number[]): { placed: Placed; cost: number } => {
+    const placed: Placed = new Map();
+    for (const i of order) place(i, placed);
+    for (let pass = 0; pass < PASSES; pass++) {
+      if (order.filter((i) => place(i, placed)).length === 0) break;
+    }
+    const cost = [...placed].reduce((sum, [i, spot]) => sum + costOf(i, spot, placed), 0);
+    return { placed, cost };
+  };
+
   const said = connectors.map((_, i) => i).filter((i) => labels[i]);
-  for (const i of said) place(i);
-  // The first ones went where they liked: those in the way of others that came
-  // after make room, where they can
-  for (let pass = 0; pass < PASSES; pass++) {
-    if (said.filter(place).length === 0) break;
+  let best = placeAll(said);
+  // Whoever's first has the pick of the spots: where they're scarce, it matters who that is
+  if (best.cost > said.length * OFF_LINE) {
+    const size = (i: number) => labels[i]!.width * labels[i]!.height;
+    const others = [
+      [...said].reverse(),
+      [...said].sort((i, j) => size(j) - size(i)),
+      [...said].sort((i, j) => size(i) - size(j)),
+    ];
+    for (const order of others) {
+      const other = placeAll(order);
+      if (other.cost < best.cost) best = other;
+    }
   }
 
   const result = new Map<string, LabelSpot>();
-  for (const [i, { at }] of placed) {
+  for (const [i, { at }] of best.placed) {
     if (at.labelPosition !== undefined) result.set(connectors[i].id, at);
   }
   return result;

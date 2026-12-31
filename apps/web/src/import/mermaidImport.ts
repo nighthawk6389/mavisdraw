@@ -46,7 +46,7 @@ import { makeLabel, connectElements } from '../editor/elementFactory';
 import { measureText } from '../utils/fonts';
 import { wrappedTextSize } from '../utils/textLayout';
 import { boundTextBox, isLinear, reglueArrowEndpoints } from '../stores/elementBindings';
-import { rightAngleEnds } from '@mavisdraw/export/right-angle';
+import { rightAngleEnds, roomSideBySide } from '@mavisdraw/export/right-angle';
 import { colourDrawnShape, colourNewShape } from '../editor/patternStyle';
 import { tableOf } from '../editor/cellPaste';
 import { unionVisualBounds } from '../components/canvas/HitTesting';
@@ -477,7 +477,10 @@ const drawnAlike = (a: LevelEdge | MermaidEdge, b: LevelEdge): boolean =>
 const LINK_PITCH = 22;
 const TALLEST = 420;
 
-/** Boxes that many connectors arrive at (or leave) are longer on that side, to tell them apart. */
+/**
+ * Boxes that many connectors arrive at (or leave) are longer on that side, to
+ * tell them apart; and those several join to one other, for what each says.
+ */
 function roomForLinks(
   entities: Entity[],
   edges: LevelEdge[],
@@ -491,11 +494,22 @@ function roomForLinks(
     leaving.set(from, (leaving.get(from) ?? 0) + 1);
     arriving.set(to, (arriving.get(to) ?? 0) + 1);
   }
+  const forLabels = roomSideBySide(
+    edges
+      .filter((e) => !e.layoutOnly)
+      .map(({ from, to, labels, heads }) => ({
+        ...{ from, to },
+        ...(labels.length > 0 && { label: labelRoom(labels.join(', '), !!heads) }),
+      })),
+    direction,
+  );
   for (const entity of entities) {
     if (entity.table || (entity.kind === 'node' && typeOf(entity.key) !== 'rectangle')) continue;
     const most = Math.max(leaving.get(entity.key) ?? 0, arriving.get(entity.key) ?? 0);
-    if (most < 3) continue;
-    const wanted = Math.min(TALLEST, (most + 1) * LINK_PITCH);
+    const wanted = Math.min(
+      TALLEST,
+      Math.max(most < 3 ? 0 : (most + 1) * LINK_PITCH, forLabels.get(entity.key) ?? 0),
+    );
     if (across) entity.height = Math.max(entity.height, wanted);
     else entity.width = Math.max(entity.width, wanted);
   }
