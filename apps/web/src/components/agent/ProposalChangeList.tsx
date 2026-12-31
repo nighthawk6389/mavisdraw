@@ -396,7 +396,9 @@ export default function ProposalChangeList({
           <div className="flex items-baseline gap-1 text-ui-accent">
             <span className="w-4 shrink-0 text-center font-mono text-xs">&rarr;</span>
             <span className="min-w-0">
-              {endName(conn.fromLabel, conn.fromRow)} &rarr; {endName(conn.toLabel, conn.toRow)}
+              {endName(conn.fromLabel, conn.fromRow)}{' '}
+              {conn.arrow && conn.arrow !== '-->' ? <code>{conn.arrow}</code> : '→'}{' '}
+              {endName(conn.toLabel, conn.toRow)}
               {conn.label && <span className="text-ui-subtle"> ({said(conn)})</span>}
               {(conn.fromComponentId || conn.toComponentId) && (
                 <span className="text-ui-subtle"> — recorded: one end is on another diagram</span>

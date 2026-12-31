@@ -6,6 +6,7 @@ import type {
   RectangleElement,
 } from '@mavisdraw/types';
 import {
+  connectorEnds,
   deserializeScene,
   diagramLink,
   findTarget,
@@ -31,6 +32,7 @@ import {
   tableWords,
   trackName,
   writeTarget,
+  writtenConnector,
   writtenDetails,
   writtenLabel,
   writtenLink,
@@ -64,13 +66,14 @@ export function linksOn(scene: MavisDrawScene, diagramId: string): LinkInfo[] {
     if (el.isDeleted || el.diagramId !== diagramId) continue;
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     const conn = el as LinearElement;
-    if (!conn.startBinding || !conn.endBinding) continue;
+    const { from, to } = connectorEnds(conn);
+    if (!from || !to) continue;
     links.push({
       elementId: el.id,
-      from: conn.startBinding.elementId,
-      to: conn.endBinding.elementId,
-      fromTrack: conn.startBinding.track,
-      toTrack: conn.endBinding.track,
+      from: from.elementId,
+      to: to.elementId,
+      fromTrack: from.track,
+      toTrack: to.track,
     });
   }
   return links;
@@ -108,6 +111,8 @@ interface Edge {
   from: End;
   to: End;
   label?: string;
+  /** How it's drawn, as Markdown writes it. */
+  arrow: string;
   elementId: string;
 }
 
@@ -142,10 +147,12 @@ function edgesOf(
     // (Joined to itself: only a table is, from one row to another)
     if (from === to && !(from.table && a && b && a.id !== b.id)) continue;
     const conn = byId.get(link.elementId) as LinearElement;
+    const ends = connectorEnds(conn);
     edges.push({
-      from: endOf(from, conn.startBinding),
-      to: endOf(to, conn.endBinding),
+      from: endOf(from, ends.from),
+      to: endOf(to, ends.to),
       label: getBoundText(conn, byId)?.trim() || undefined,
+      arrow: writtenConnector(conn),
       elementId: link.elementId,
     });
   }
@@ -720,12 +727,18 @@ export function diffMap(
       to: e.to.elementId,
       elementId: e.elementId,
     });
-    // Those that say what they said first; one labelled differently is the same connector still
+    // Those drawn and labelled as they were first; one that says something else is
+    // the same connector still
     const wasEdge = new Map<Edge, Edge>();
-    for (const alike of [true, false]) {
+    const sameWords = (a: Edge, b: Edge) => key(a.label ?? '') === key(b.label ?? '');
+    for (const alike of [
+      (a: Edge, b: Edge) => a.arrow === b.arrow && sameWords(a, b),
+      sameWords,
+      () => true,
+    ]) {
       for (const e of wantEdges) {
         const between = wasEdge.has(e) ? [] : (unmatched.get(edgeKey(e, 'want')) ?? []);
-        const at = between.findIndex((h) => !alike || key(h.label ?? '') === key(e.label ?? ''));
+        const at = between.findIndex((h) => alike(h, e));
         if (at >= 0) wasEdge.set(e, between.splice(at, 1)[0]);
       }
     }
@@ -736,6 +749,11 @@ export function diffMap(
       const called = `${nameOf(e.from)} → ${nameOf(e.to)}`;
       if (h) {
         const [now, says] = [saysNow(h.elementId).name, saysThen(e.elementId).name];
+        if (h.arrow !== e.arrow) {
+          notes.push(
+            `${called}: how a connector that's there is drawn (\`${h.arrow}\`) can't be changed by a proposal, so \`${e.arrow}\` was left out.`,
+          );
+        }
         if (key(h.label ?? '') !== key(e.label ?? '') || reformatted(now, says)) {
           request.relabel!.push({ ...taken(h), text: says || null });
         }
@@ -752,6 +770,7 @@ export function diffMap(
         ...(e.from.track ? { fromRow: e.from.track.name } : {}),
         ...(e.to.track ? { toRow: e.to.track.name } : {}),
         ...(e.label ? { label: saysThen(e.elementId).name } : {}),
+        ...(e.arrow !== '-->' ? { arrow: e.arrow } : {}),
         ...newLink(called, linkChange(e.elementId, null)),
       });
     }

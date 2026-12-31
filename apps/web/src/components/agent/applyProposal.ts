@@ -14,6 +14,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import {
+  connectorLook,
   deserializeScene,
   findTarget,
   isNote,
@@ -21,6 +22,7 @@ import {
   namedAs,
   nameIn,
   nameKey,
+  readConnector,
   readWrittenLink,
   relabelled,
   writeTarget,
@@ -688,6 +690,8 @@ async function applyTo(
       const toCopy = itself ? fromCopy : { ...toNow, boundElements: [...toNow.boundElements] };
       const arrow = connectElements(diagramId, fromCopy, toCopy);
       if (rightAngled || itself) Object.assign(arrow, { routingMode: 'elbow', autoRoute: false });
+      const look = conn.arrow ? readConnector(conn.arrow) : null;
+      if (look) Object.assign(arrow, connectorLook(look));
       const link = linkTo(conn.link);
       if (link) arrow.link = link;
       const atRow = (binding: ConnectorBinding | null, table: MavisElement, row?: string) => {

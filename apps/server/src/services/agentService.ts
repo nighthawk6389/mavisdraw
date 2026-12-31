@@ -6,6 +6,7 @@ import { nanoid } from 'nanoid';
 import { getTokenForHost, getRepoTree, getFileContent } from './githubService.js';
 import { findLinkedRepo, type LinkedRepo } from './agentRepos.js';
 import {
+  ARROWS_HELP,
   cellNumber,
   labelParts,
   readLabel,
@@ -173,6 +174,7 @@ const proposeChangesSchema = z.object({
         fromRow: z.string().optional().describe('When the source is a table: the row, by its name'),
         toRow: z.string().optional().describe('When the target is a table: the row, by its name'),
         label: z.string().optional().describe('Connection label'),
+        arrow: z.string().max(12).optional().describe(ARROWS_HELP),
       }),
     )
     .optional()

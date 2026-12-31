@@ -5363,6 +5363,42 @@ function colorCalled(written, of) {
 // ../math/dist/boxes.js
 var BOX_CORNER = 12;
 
+// ../llm/src/connector.ts
+var SIGNS = {
+  arrow: ["<", ">"],
+  "triangle-outline": ["<|", "|>"],
+  diamond: ["*", "*"],
+  "diamond-outline": ["o", "o"],
+  bar: ["|", "|"],
+  one: ["||", "||"],
+  many: ["}", "{"],
+  "zero-or-one": ["|o", "o|"],
+  "zero-or-many": ["}o", "o{"],
+  "one-or-many": ["}|", "|{"]
+};
+var either = (side) => Object.values(SIGNS).map((signs) => signs[side]).sort((a, b) => b.length - a.length).map((sign) => sign.replace(/[|*{}]/g, "\\$&")).join("|");
+var CONNECTOR = `(?:${either(0)})?(?:-\\.+-|-{2,}|={2,}|\\.{2,})(?:>+|${either(1)})?`;
+var PARTS = new RegExp(`^(${either(0)})?(-\\.+-|-{2,}|={2,}|\\.{2,})(>+|${either(1)})?$`);
+var headOf = (sign, side) => {
+  if (!sign) return "none";
+  const found = Object.entries(SIGNS).find(([, signs]) => signs[side] === sign);
+  return found?.[0] ?? "arrow";
+};
+function readConnector(written) {
+  const parts = PARTS.exec(written.trim());
+  if (!parts) return null;
+  return { heads: [headOf(parts[1], 0), headOf(parts[3], 1)], dashed: parts[2].includes(".") };
+}
+var connectorLook = ({
+  heads: [startArrowhead, endArrowhead],
+  dashed
+}) => ({
+  type: startArrowhead === "none" && endArrowhead === "none" ? "line" : "arrow",
+  startArrowhead,
+  endArrowhead,
+  strokeStyle: dashed ? "dashed" : "solid"
+});
+
 // ../llm/src/labels.ts
 var isNote = (el) => el.type === "rectangle" && el.stencil === "sticky-note";
 function titleEnd(text) {
@@ -5840,7 +5876,7 @@ function deserializeScene(markdown, outside) {
 var WRITTEN_END = '"([^"]+)"(?:\\s*[\u203A>]\\s*"([^"]+)")?';
 var CONNECTION = new RegExp(
   // (A label can have a link in it, or brackets of its own)
-  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`
+  `^-\\s*${WRITTEN_END}\\s*(${CONNECTOR})(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`
 );
 function readConnection(line2) {
   const found = CONNECTION.exec(line2);
@@ -5850,7 +5886,7 @@ function readConnection(line2) {
     fromLabel: readName(fromLabel),
     toLabel: readName(toLabel),
     label: label || null,
-    heads: arrow === "<-->" ? 2 : arrow.includes(">") ? 1 : 0,
+    look: readConnector(arrow),
     ...fromRow && { fromRow: readName(fromRow) },
     ...toRow && { toRow: readName(toRow) }
   };
@@ -6244,7 +6280,7 @@ var ParseContext = class {
       const arrow = {
         ...baseProps,
         id: arrowId,
-        type: c.heads === 0 ? "line" : "arrow",
+        ...connectorLook(c.look),
         diagramId,
         x: 0,
         y: 0,
@@ -6257,8 +6293,6 @@ var ParseContext = class {
         startBinding: { elementId: fromId, gap: 5, ...rowAt(fromId, c.fromRow) },
         endBinding: { elementId: toId, gap: 5, ...rowAt(toId, c.toRow) },
         routingMode: "straight",
-        startArrowhead: c.heads === 2 ? "arrow" : "none",
-        endArrowhead: c.heads === 0 ? "none" : "arrow",
         ...this.linkOf(c.link)
       };
       elements.push(arrow);

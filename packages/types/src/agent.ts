@@ -174,6 +174,8 @@ export interface ProposedConnection {
   label?: string;
   /** What it says in Markdown, when that has formats. */
   written?: string;
+  /** How it's drawn, as Markdown writes it (`||--o{`), when that's not `-->`. */
+  arrow?: string;
   /** What it opens, as a new shape's `link` says it. */
   link?: string;
   /**

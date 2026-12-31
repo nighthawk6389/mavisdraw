@@ -76,6 +76,14 @@ export {
   linksByShape,
 } from './model.js';
 export { STENCIL_KIND, isStencilId } from './stencils.js';
+export {
+  ARROWS_HELP,
+  connectorEnds,
+  connectorLook,
+  readConnector,
+  writtenConnector,
+  type ConnectorLook,
+} from './connector.js';
 export { checkMarkdown, type MarkdownProblem } from './check.js';
 export {
   diagramLink,

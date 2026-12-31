@@ -23,6 +23,7 @@ import type {
   TextElement,
 } from '@mavisdraw/types';
 import type { MavisDrawScene } from '@mavisdraw/types';
+import { connectorEnds, writtenConnector } from './connector.js';
 import type { WrittenScene } from './deserialize.js';
 import {
   writtenDetails,
@@ -178,11 +179,28 @@ function inCells(
 
 const LINES = new Set(['arrow', 'line', 'freedraw']);
 
-const arrowOf = ({ type, startArrowhead, endArrowhead }: LinearElement) => {
-  if (type !== 'arrow') return '---';
-  const drawn = (head: LinearElement['endArrowhead'] | undefined) => !!head && head !== 'none';
-  return drawn(startArrowhead) && drawn(endArrowhead) ? '<-->' : '-->';
-};
+/** Whose line in a sequence diagram each bar on one is: it says when they're busy, not who. */
+function barsOn(
+  elements: MavisElement[],
+  elementMap: Map<string, MavisElement>,
+): Map<string, MavisElement> {
+  const lines = elements.filter((el) => el.type === 'rectangle' && el.stencil === 'lifeline');
+  const bars = new Map<string, MavisElement>();
+  if (lines.length === 0) return bars;
+  for (const el of elements) {
+    if (el.type !== 'rectangle' || el.stencil || getBoundLabel(el, elementMap)) continue;
+    const [x, y] = [el.x + el.width / 2, el.y + el.height / 2];
+    const on = lines.find(
+      (line) =>
+        el.width < line.width &&
+        Math.abs(x - line.x - line.width / 2) < line.width / 4 &&
+        y > line.y &&
+        y < line.y + line.height,
+    );
+    if (on) bars.set(el.id, on);
+  }
+  return bars;
+}
 
 // ── Internals ───────────────────────────────────────────────
 
@@ -215,7 +233,13 @@ function serializeDiagram(
   const portals: PortalElement[] = [];
   const frames: FrameElement[] = [];
 
+  const bars = barsOn(diagramElements, elementMap);
+  /** What a connector's end is at, by the name it goes by here. */
+  const endAt = (binding: LinearElement['startBinding']) =>
+    binding ? (bars.get(binding.elementId) ?? elementMap.get(binding.elementId)) : undefined;
+
   for (const el of diagramElements) {
+    if (bars.has(el.id)) continue;
     if (el.type === 'arrow' || el.type === 'line') {
       connections.push(el as LinearElement);
     } else if (el.type === 'portal') {
@@ -227,6 +251,11 @@ function serializeDiagram(
     }
   }
 
+  // (What happens in a sequence diagram, in order)
+  if (shapes.some((el) => el.type === 'rectangle' && el.stencil === 'lifeline')) {
+    connections.sort((a, b) => a.y - b.y);
+  }
+
   // Elements section
   if (shapes.length > 0 || portals.length > 0 || frames.length > 0) {
     lines.push(`${headingPrefix}# Elements`);
@@ -234,11 +263,7 @@ function serializeDiagram(
 
     for (const el of shapes) {
       const label = nameLine(el, elementMap);
-      // (A table's row pointing to another of its rows says nothing here)
-      const joined = connections.filter(
-        (c) => c.startBinding?.elementId !== c.endBinding?.elementId,
-      );
-      const connectedTo = getConnections(el.id, joined, elementMap);
+      const connectedTo = getConnections(el, connections, endAt, elementMap);
       let line = `- [${el.type}] "${label}"`;
       // What it stands for: a topic, a cache, a dead-letter queue…
       const pattern = el.type === 'rectangle' ? (el as RectangleElement).stencil : null;
@@ -296,17 +321,17 @@ function serializeDiagram(
       lines.push('');
 
       for (const conn of namedConnections) {
-        const fromEl = conn.startBinding ? elementMap.get(conn.startBinding.elementId) : null;
-        const toEl = conn.endBinding ? elementMap.get(conn.endBinding.elementId) : null;
+        const ends = connectorEnds(conn);
+        const [fromEl, toEl] = [endAt(ends.from), endAt(ends.to)];
         if (!fromEl || !toEl) continue;
 
-        const from = `"${labelLine(fromEl, elementMap)}"${rowOf(conn.startBinding, fromEl)}`;
-        const to = `"${labelLine(toEl, elementMap)}"${rowOf(conn.endBinding, toEl)}`;
+        const from = `"${labelLine(fromEl, elementMap)}"${rowOf(ends.from, fromEl)}`;
+        const to = `"${labelLine(toEl, elementMap)}"${rowOf(ends.to, toEl)}`;
 
         // Check for bound text label on the arrow
         const said = getBoundLabel(conn, elementMap);
         const arrowLabel = said && writtenOnConnection(said);
-        const arrowType = arrowOf(conn);
+        const arrowType = writtenConnector(conn);
 
         if (arrowLabel) {
           lines.push(`- ${from} ${arrowType}[${arrowLabel}] ${to}`);
@@ -384,19 +409,20 @@ export function readWrittenLink(written: string): { title: string; shape?: strin
 export const writeTarget = (to: { title: string; shape?: string }): string =>
   `"${oneLine(to.title)}"` + (to.shape === undefined ? '' : ` › "${writtenName(to.shape)}"`);
 
+/** What it points to, each once (but itself: a table's row can point to another of its rows). */
 function getConnections(
-  elementId: string,
+  el: MavisElement,
   connections: LinearElement[],
+  endAt: (binding: LinearElement['startBinding']) => MavisElement | undefined,
   elementMap: Map<string, MavisElement>,
 ): string[] {
-  const targets: string[] = [];
+  const targets = new Set<string>();
   for (const conn of connections) {
-    if (conn.startBinding?.elementId === elementId && conn.endBinding) {
-      const target = elementMap.get(conn.endBinding.elementId);
-      if (target) targets.push(labelLine(target, elementMap));
-    }
+    const { from, to } = connectorEnds(conn);
+    const target = endAt(to);
+    if (target && target !== el && endAt(from) === el) targets.add(labelLine(target, elementMap));
   }
-  return targets;
+  return Array.from(targets);
 }
 
 function formatGitHubLink(link: GitHubLink): string {

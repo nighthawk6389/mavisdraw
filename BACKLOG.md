@@ -315,6 +315,8 @@ Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, 
 - **One label per connector** (`packages/types`, `packages/compat/src/mermaid/class.ts`, `drawio/import.ts`): how many there are of each at the ends of a UML association (`1`, `0..*`), and draw.io's labels at an end, go in the one label in the middle (`1 places 0..*`). Labels of an end's own would stay beside their shapes.
 - **Relations between classes in different namespaces** (`apps/web/src/import/mermaidImport.ts`): each namespace is a level, so they're drawn between the nested systems, without their UML ends, and such a diagram is exported as a flowchart (Mermaid has no line to a namespace).
 - **Mermaid's other kinds** (`packages/compat/src/mermaid/find.ts`, `OTHER_KINDS`): mind maps, C4 and architecture diagrams would suit the canvas; Gantt charts, pies and the like are charts rather than diagrams. A paste says which kind it can't read.
+- **Sequence diagrams in Markdown are only read well one way** (`packages/llm/src/serialize.ts`): agents get their messages in order between those who take part, but not what a `loop` or `alt` is around, and lifelines written in Markdown are laid out as any other shapes (`packages/export/src/layoutScene.ts`). A layout for a level of lifelines (side by side, a message under another) would let agents draw them. Mermaid does both now.
+- **A proposal can't change how a connector is drawn** (`||--o{`, dashes) once it's there: `propose_map` says so in its notes (`apps/server/src/services/mapDiff.ts`).
 
 ### Testing / CI
 

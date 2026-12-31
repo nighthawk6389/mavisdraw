@@ -29,6 +29,7 @@ import {
   webAddress,
   withCellSize,
 } from '@mavisdraw/math';
+import { CONNECTOR, connectorLook, readConnector, type ConnectorLook } from './connector.js';
 import { labelWith, readDetails, readLabel, readName } from './labelMarkdown.js';
 import { nameIn } from './labels.js';
 import { readWrittenLink } from './serialize.js';
@@ -197,7 +198,7 @@ export function deserializeScene(
 const WRITTEN_END = '"([^"]+)"(?:\\s*[›>]\\s*"([^"]+)")?';
 const CONNECTION = new RegExp(
   // (A label can have a link in it, or brackets of its own)
-  `^-\\s*${WRITTEN_END}\\s*(<-->|--[->]+)(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`,
+  `^-\\s*${WRITTEN_END}\\s*(${CONNECTOR})(?:\\[((?:[^[\\]]|\\[[^[\\]]*\\])*)\\])?\\s*${WRITTEN_END}\\s*$`,
 );
 
 /** A connection as a line of Markdown writes it, or null when it isn't one. */
@@ -209,7 +210,7 @@ export function readConnection(line: string): WrittenConnection | null {
     fromLabel: readName(fromLabel),
     toLabel: readName(toLabel),
     label: label || null,
-    heads: arrow === '<-->' ? 2 : arrow.includes('>') ? 1 : 0,
+    look: readConnector(arrow)!,
     ...(fromRow && { fromRow: readName(fromRow) }),
     ...(toRow && { toRow: readName(toRow) }),
   };
@@ -305,8 +306,7 @@ interface WrittenConnection {
   toLabel: string;
   /** What it says, as it's written. */
   label: string | null;
-  /** How many arrowheads: a line (`---`), an arrow (`-->`) or one both ways (`<-->`). */
-  heads: 0 | 1 | 2;
+  look: ConnectorLook;
   /** The table's row (or column) it's at. */
   fromRow?: string;
   toRow?: string;
@@ -753,7 +753,7 @@ class ParseContext {
       const arrow: LinearElement = {
         ...baseProps,
         id: arrowId,
-        type: c.heads === 0 ? 'line' : 'arrow',
+        ...connectorLook(c.look),
         diagramId,
         x: 0,
         y: 0,
@@ -766,8 +766,6 @@ class ParseContext {
         startBinding: { elementId: fromId, gap: 5, ...rowAt(fromId, c.fromRow) },
         endBinding: { elementId: toId, gap: 5, ...rowAt(toId, c.toRow) },
         routingMode: 'straight',
-        startArrowhead: c.heads === 2 ? 'arrow' : 'none',
-        endArrowhead: c.heads === 0 ? 'none' : 'arrow',
         ...this.linkOf(c.link),
       };
       elements.push(arrow);

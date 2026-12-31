@@ -5,6 +5,7 @@ import type {
   MavisElement,
   PortalElement,
 } from '@mavisdraw/types';
+import { connectorEnds } from './connector.js';
 import { getBoundText, getGivenLabel } from './labels.js';
 
 /**
@@ -85,8 +86,9 @@ export function indexComponents(scene: MavisDrawScene): ComponentInfo[] {
   for (const el of live) {
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     const conn = el as LinearElement;
-    const from = conn.startBinding ? components.get(conn.startBinding.elementId) : undefined;
-    const to = conn.endBinding ? components.get(conn.endBinding.elementId) : undefined;
+    const ends = connectorEnds(conn);
+    const from = ends.from ? components.get(ends.from.elementId) : undefined;
+    const to = ends.to ? components.get(ends.to.elementId) : undefined;
     if (!from || !to || from === to) continue;
     const label = getBoundText(conn, byId) ?? undefined;
     from.outgoing.push(label ? { to: to.label, label } : { to: to.label });

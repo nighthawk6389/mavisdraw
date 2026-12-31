@@ -220,6 +220,25 @@ describe('what labels say', () => {
     });
   });
 
+  it('how a new connection is drawn comes with it; one that’s there stays as it is', () => {
+    const edited = SAID.replace(
+      '- "Web" --> "Gateway"',
+      '- "Web" -.-> "Gateway"\n- "Gateway" ||--o{ "Payments"\n- "Payments" --> "Web"',
+    );
+    const { levels, notes } = diffMap(edited, said, said.rootDiagramId, 'why');
+    const { connections } = built(edited);
+    expect(connections).toContainEqual({
+      fromLabel: 'Gateway',
+      toLabel: 'Payments',
+      arrow: '||--o{',
+    });
+    expect(connections).toContainEqual({ fromLabel: 'Payments', toLabel: 'Web' });
+    expect(levels[0].request.disconnect).toEqual([]);
+    expect(notes).toEqual([
+      expect.stringContaining('"Web" → "Gateway": how a connector that\'s there is drawn (`-->`)'),
+    ]);
+  });
+
   it('of two connections alike, on the one that said it', () => {
     const two = deserializeScene(
       '### Elements\n- [rectangle] "A"\n- [rectangle] "B"\n### Connections\n- "A" -->[reads] "B"\n- "A" -->[writes] "B"',

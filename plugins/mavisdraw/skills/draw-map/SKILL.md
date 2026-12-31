@@ -47,7 +47,7 @@ ask rather than guess.
 | A decision in a flow (not in architecture maps) | `[diamond] "Paid?"` |
 | Facts that aren't a flow: who owns what, ports, environments, a legend | `[table] "Service · Owner"` with a Markdown table indented under it (only when asked for, or it says something the shapes can't). Colour only what means something: `- style row "Search": fill: light red` under its rows |
 | Things sorted by two questions (a board, who runs what where) | a `[table]` with the shapes in its cells: under its rows, `- in "Payments", "Doing": "Refunds"` (row, column, shapes defined on that level) |
-| A database schema (an ER diagram) | a `[table] "Orders"` per entity with its fields as rows, joined at them: `"Orders" › "customer_id" --> "Customers" › "id"` (or to a row of its own table) |
+| A database schema (an ER diagram) | a `[table] "Orders"` per entity with its fields as rows, joined at them (see "Data models" below), or to a row of its own table |
 | The start or end of a flow; its documents and inputs | `[rectangle] "Start" (pattern: pill)`, `document`, `parallelogram` |
 | A few words that aren't a part of it (an assumption, where traffic comes from) | `[text] "EU only for now"`: no box, and a connector can join it (sparingly) |
 
@@ -73,6 +73,9 @@ as well: `(icon: credit-card)`. Icon ids include `server`, `database`, `cloud`, 
 - **One connector per pair and direction,** with a short label (1 to 3 words: the protocol, the
   topic, the call): `-->[gRPC]`, `-->[publishes]`, `-->[SQL]`. Don't label every connector; label
   the ones where the label says something.
+- **Data models say how many of each**, as Mermaid does: one customer to zero or many orders is
+  `"Customers" › "id" ||--o{ "Orders" › "customer_id"`. An end is `||` (one), `o|` (zero or one),
+  `o{` (zero or many) or `|{` (one or many).
 - **Few databases per level.** A database shared by many services pulls lines across the whole
   map. If each service owns its tables, draw each its own `[cylinder]` beside it.
 - **Flow one way.** People and clients come first, then gateways, services, messaging and stores.

@@ -14,6 +14,7 @@ import type {
   StoredRelationship,
   TextElement,
 } from '@mavisdraw/types';
+import { connectorEnds } from './connector.js';
 import { getBoundText, getGivenLabel, isNote, renamedLabel } from './labels.js';
 import { isStencilId, STENCIL_KIND } from './stencils.js';
 
@@ -263,10 +264,9 @@ export function buildProjectModel(
   for (const el of live) {
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     const conn = el as LinearElement;
-    const source = conn.startBinding
-      ? elementComponent.get(conn.startBinding.elementId)
-      : undefined;
-    const target = conn.endBinding ? elementComponent.get(conn.endBinding.elementId) : undefined;
+    const { from, to } = connectorEnds(conn);
+    const source = from ? elementComponent.get(from.elementId) : undefined;
+    const target = to ? elementComponent.get(to.elementId) : undefined;
     if (!source || !target || source === target) continue;
     const r = relationship(source, target);
     r.drawn.push({ diagramId: el.diagramId, elementId: el.id });

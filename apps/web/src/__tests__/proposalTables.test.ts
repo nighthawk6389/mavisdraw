@@ -399,13 +399,17 @@ describe('a table a proposal changes', () => {
     const { id } = table();
     const own = { fromLabel: 'x', toLabel: 'x', fromId: id, toId: id };
     expect(await propose([], [own])).toMatchObject({ connected: 0 });
-    expect(await propose([], [{ ...own, fromRow: from, toRow: to }])).toMatchObject({
-      connected: 1,
-    });
+    const joined = { ...own, fromRow: from, toRow: to, arrow: '||..o{' };
+    expect(await propose([], [joined])).toMatchObject({ connected: 1 });
     const arrow = live().find((el) => (el as LinearElement).startBinding?.elementId === id && (el as LinearElement).endBinding?.elementId === id) as LinearElement; // prettier-ignore
     const { startBinding, endBinding } = arrow;
     expect(anchorSide(startBinding!.anchor!)).toBe(anchorSide(endBinding!.anchor!));
     expect(startBinding!.track!.id).not.toBe(endBinding!.track!.id);
+    expect(arrow).toMatchObject({
+      startArrowhead: 'one',
+      endArrowhead: 'zero-or-many',
+      strokeStyle: 'dashed',
+    });
     expect(table().boundElements.filter((b) => b.id === arrow.id)).toHaveLength(1);
     // Clear of the table
     const xs = computeElbowPoints(arrow, store().elements).map(([x]) => arrow.x + x);

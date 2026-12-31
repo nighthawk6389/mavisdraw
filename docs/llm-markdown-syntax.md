@@ -314,27 +314,48 @@ This sub-heading marks the start of the connection list.
 | Part | Required | Description |
 |------|----------|-------------|
 | `"{from}"` | Yes | Source element label (must match an element in the Elements section) |
-| `-->` | Yes | Directed arrow (creates an arrow element with arrowhead) |
+| `-->` | Yes | How it's drawn: an arrow, or one of [the others](#other-connectors) |
 | `[{label}]` | No | Connection label in square brackets (e.g., `[REST]`, `[gRPC]`, `[HTTP/2]`), with [formats](#formats) and brackets of its own as long as they're in pairs: `[see [the docs](https://…)]` |
 | `"{to}"` | Yes | Target element label |
 
-`<-->` is an arrow both ways. An end at a table can be at one of its rows, called by what its first cell
-says (or any other of its cells), or at a column, by its title; it stays there as the table changes. A
-row can point to another row of its own table as well:
+An end at a table can be at one of its rows, called by what its first cell says (or any other of its
+cells), or at a column, by its title; it stays there as the table changes. A row can point to another row
+of its own table as well:
 
 ```markdown
 - "Orders" › "customer_id" -->[belongs to] "Customers" › "id"
 - "Orders" › "parent_id" --> "Orders" › "id"
 ```
 
-#### Line Connections
+#### Other Connectors
 
-```
-- "{from}" --- "{to}"
-- "{from}" ---[{label}] "{to}"
+In place of `-->`, the way Mermaid writes them:
+
+| Written | What it is |
+|---------|------------|
+| `<-->` | An arrow both ways |
+| `---` | A plain line |
+| `-.->`, `<-.->`, `-.-` | The same, dashed |
+| `\|\|--o{` | How many of each a data model joins (crow's feet). An end is `\|\|` (one), `o\|` (zero or one), `o{` (zero or many), `\|{` (one or many) or `{` (many); on the left, the other way round: `\|o`, `}o`, `}\|`, `}` |
+| `--\|>` | Is a kind of (an outlined triangle) |
+| `*--`, `o--` | Is made of, has (a filled or outlined diamond) |
+
+Dashed ones of these have dots: `..|>`, `||..o{`.
+
+```markdown
+- "Customer" ||--o{[places] "Order"
+- "Cat" --|> "Animal"
+- "API" -.->[async] "Billing"
 ```
 
-Same as arrows but uses `---` for undirected lines (no arrowhead).
+An arrow whose only head is where it starts is written the way it points.
+
+#### Sequence Diagrams
+
+Messages between lifelines (`(pattern: lifeline)`) are listed in the order they happen, from one
+lifeline to another; the bars that show when someone is busy aren't listed. What a block (`loop`, `alt`)
+is around isn't said, and Markdown read back is laid out as any other map: to move a sequence diagram
+from one place to another, use Mermaid.
 
 ### Complete Grammar (EBNF-like)
 
@@ -374,7 +395,10 @@ link-line       = "  - link: " , ( address | "\"" , text , "\"" , [ " › \"" , 
 connection-line = "- " , end , " " , arrow , [ "[" , text , "]" ] , " " , end , newline , [ link-line ]
 end             = "\"" , label , "\"" , [ " › \"" , row , "\"" ]
 row             = text  (* a cell of a table's row, or a column's title *)
-arrow           = "-->" | "<-->" | "---"
+arrow           = [ start ] , line , [ end ]
+line            = "--" | "---" | "-.-" | ".."
+start           = "<" | "<|" | "*" | "o" | "|" | "||" | "|o" | "}o" | "}|" | "}"
+end             = ">" | "|>" | "*" | "o" | "|" | "||" | "o|" | "o{" | "|{" | "{"
 
 text            = { any character except newline }
 owner           = { alphanumeric | "-" | "_" }

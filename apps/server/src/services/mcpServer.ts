@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { MavisDrawScene, ModelComponent, ProjectModel } from '@mavisdraw/types';
 import {
+  ARROWS_HELP,
   checkMarkdown,
   componentById,
   deserializeScene,
@@ -787,6 +788,7 @@ export function buildMcpServer(caller: McpCaller, deps: McpDeps): McpServer {
                   .max(PROPOSAL_LIMITS.written)
                   .optional()
                   .describe('A few words: "REST", "publishes", "reads"'),
+                arrow: z.string().max(12).optional().describe(ARROWS_HELP),
                 link: z.string().max(PROPOSAL_LIMITS.link).optional().describe(LINK_HELP),
               }),
             )

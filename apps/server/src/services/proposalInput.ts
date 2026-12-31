@@ -1,9 +1,11 @@
 import {
+  ARROWS_HELP,
   deserializeScene,
   isStencilId,
   isTable,
   labelName,
   nameKey as key,
+  readConnector,
   readLabel,
   STENCIL_KIND,
   tableName,
@@ -102,13 +104,17 @@ export interface ProposalRequest {
   }>;
   /** Tables to add, or to change into what's written. */
   tables?: TableRequest[];
-  /** `fromRow`, `toRow`: the row (or column) of a table that end is at. */
+  /**
+   * `fromRow`, `toRow`: the row (or column) of a table that end is at.
+   * `arrow`: how it's drawn, as Markdown writes it.
+   */
   connect?: Array<{
     from: string;
     to: string;
     fromRow?: string;
     toRow?: string;
     label?: string;
+    arrow?: string;
     link?: string;
   }>;
   /**
@@ -757,6 +763,12 @@ export function buildProposal(
     const conn: ProposedConnection = { fromLabel: from.label, toLabel: to.label };
     const { label, written: formats } = named(c.label ?? '');
     if (label) Object.assign(conn, { label }, formats && { written: formats });
+    const arrow = c.arrow?.trim() || '-->';
+    if (!readConnector(arrow)) {
+      errors.push(
+        `"${from.label}" → "${to.label}": "${arrow}" isn't a way to draw a connector. ${ARROWS_HELP}`,
+      );
+    } else if (arrow !== '-->') conn.arrow = arrow;
     for (const [end, name, id, row] of [
       [from, c.fromRow, 'fromId', 'fromRow'],
       [to, c.toRow, 'toId', 'toRow'],
