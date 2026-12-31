@@ -92,7 +92,7 @@ describe('elementsStore', () => {
       const el = useElementsStore.getState().createElement('portal', 'd1', 0, 0, 80, 80);
       expect(el.type).toBe('portal');
       if (el.type === 'portal') {
-        expect(el.label).toBe('Portal');
+        expect(el.label).toBe('Nested diagram');
         expect(el.portalStyle).toBe('card');
       }
     });

@@ -121,7 +121,7 @@ test.describe('Teams', () => {
     const toolbar = b.getByTestId('toolbar');
     await expect(toolbar.locator('button[aria-label^="Select"]')).toBeVisible();
     await expect(toolbar.locator('button[aria-label^="Hand"]')).toBeVisible();
-    for (const tool of ['Rectangle', 'Ellipse', 'Arrow', 'Text', 'Portal']) {
+    for (const tool of ['Rectangle', 'Ellipse', 'Arrow', 'Text', 'Nested diagram']) {
       await expect(toolbar.locator(`button[aria-label^="${tool}"]`)).toHaveCount(0);
     }
     await expect(b.getByRole('button', { name: 'Share' })).toHaveCount(0);

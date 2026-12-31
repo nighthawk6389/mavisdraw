@@ -81,8 +81,8 @@ describe('naming a level', () => {
     expect(card().label).toBe('Payments');
     expect(titleOf(levelId)).toBe('Payments');
     elements().undo();
-    expect(card().label).toBe('Portal');
-    expect(titleOf(levelId)).toBe('Portal');
+    expect(card().label).toBe('Nested diagram');
+    expect(titleOf(levelId)).toBe('Nested diagram');
   });
 
   it('the top level, which no card opens, is named on its own', async () => {

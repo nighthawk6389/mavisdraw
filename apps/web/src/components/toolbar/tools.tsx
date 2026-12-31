@@ -45,7 +45,7 @@ export const TOOLS: ToolConfig[] = [
   { tool: 'note', icon: <NoteIcon />, label: 'Sticky note', shortcut: 'N' },
   { tool: 'frame', icon: <FrameIcon />, label: 'Frame', shortcut: 'F' },
   { tool: 'table', icon: <TableIcon />, label: 'Table', shortcut: shortcut('Shift+T') },
-  { tool: 'portal', icon: <PortalIcon />, label: 'Portal (a nested diagram)', shortcut: 'O' },
+  { tool: 'portal', icon: <PortalIcon />, label: 'Nested diagram', shortcut: 'O' },
   { tool: 'comment', icon: <CommentIcon />, label: 'Comment', shortcut: 'C' },
 ];
 

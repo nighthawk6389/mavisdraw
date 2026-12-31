@@ -10,6 +10,7 @@ import {
   type PortalCard,
   type Tile,
 } from '@mavisdraw/export/library';
+import { UNNAMED_PORTAL } from '../../editor/frameName';
 import { fontStack } from '../../utils/fonts';
 import { drawName } from '../canvas/drawWords';
 
@@ -178,7 +179,7 @@ export function renderPortal(
     pen.tile(card.tile, iconById(element.icon) ? element.icon! : PORTAL_ICON);
   }
 
-  const name = nameText(element.label ? element : { ...element, label: 'Portal' });
+  const name = nameText(element.label ? element : { ...element, label: UNNAMED_PORTAL });
   drawName(ctx, name, card.name.x, card.name.y, card.name.width);
 
   ctx.save();

@@ -147,11 +147,11 @@ export default function PortalProperties() {
       className="ui-island flex w-60 max-sm:w-full animate-slide-in-right flex-col gap-3 p-3"
       data-testid="portal-properties"
       role="group"
-      aria-label="Portal"
+      aria-label="Nested diagram"
     >
-      <SectionTitle>Portal</SectionTitle>
+      <SectionTitle>Nested diagram</SectionTitle>
 
-      <Field label="Label">
+      <Field label="Name">
         <input
           type="text"
           className="ui-input h-8 px-2.5"
@@ -160,7 +160,7 @@ export default function PortalProperties() {
           // Renamed everywhere it appears once you're done typing
           onBlur={() => renameEverywhere(selectedPortal.id)}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          placeholder="Portal label"
+          placeholder="What it’s called"
         />
       </Field>
 
@@ -201,7 +201,7 @@ export default function PortalProperties() {
               className={`${action} ui-btn-secondary`}
               onClick={handleCreateChildDiagram}
             >
-              Create a child diagram
+              Give it a diagram
             </button>
             <Field label="Or open into one that exists">
               <Select

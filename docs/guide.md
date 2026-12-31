@@ -25,7 +25,7 @@ can drill into. On an empty map, the bar at the bottom (or ⌘K → *Insert a te
 
 ## Boxes that open
 
-The **Portal** tool (`O`) draws a box that holds a diagram of its own. Double-click it, or select it and
+The **Nested diagram** tool (`O`) draws a box that holds a diagram of its own. Double-click it, or select it and
 press `Enter`, to go in; there can be more of them inside, as deep as you need. The box lists what's in
 it, so the level above stays readable. The path at the top of the window says where you are and takes you
 back, and so does `Mod+↑`. Every level has its own address to share, and `Mod+K` finds a shape on any of
@@ -182,8 +182,8 @@ and a page shown in the drawing a box that opens it.
 ## Diagram as code
 
 Paste a Mermaid diagram (from a README, PR or design doc) straight onto the canvas, or use
-**Search → Import…**, or import a `.mmd` file. In a flowchart, every `subgraph` becomes a portal you can
-drill into, links that cross subgraphs are drawn between the right portals, and every level is
+**Search → Import…**, or import a `.mmd` file. In a flowchart, every `subgraph` becomes a nested diagram
+you can open, links that cross subgraphs are drawn between the right ones, and every level is
 auto-laid out — a flat README diagram becomes a navigable, multi-level map. A group with no name (one
 that's only there to place things) is opened up where it is.
 
@@ -233,7 +233,7 @@ and a README image that stays current, with a dark-theme variant. See [embeds.md
 |-----|--------|
 | `?` | Every shortcut on one page |
 | `V` / `H` | Select / Hand (pan) tool |
-| `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `N` `F` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Sticky note, Frame, Portal, Comment |
+| `R` `E` `D` `B` `U` `L` `A` `P` `X` `T` `N` `F` `O` `C` | Rectangle, Ellipse, Diamond, Datastore, Queue, Line, Arrow, Pen, Eraser, Text, Sticky note, Frame, Nested diagram, Comment |
 | `Q` | Keep the tool after drawing |
 | `A` / `L`, then click, click… | Draw a connector point by point; double-click, `Enter` or `Escape` ends it (a drag draws a straight one) |
 | `Space` (hold) | Temporary pan |
@@ -258,7 +258,7 @@ and a README image that stays current, with a dark-theme variant. See [embeds.md
 | `Delete` / `Backspace` | Delete selected (labels go with their shape; what's in a frame stays, unless you pick "Delete frame and contents" in its menu) |
 | `Mod+A` / `Escape` | Select all / deselect |
 | `Mod+K` | Search: jump to any shape or diagram at any depth, or run a command |
-| `Enter` | Drill into the selected portal, or edit the selected shape's / connector's label or frame's name |
+| `Enter` | Open the selected nested diagram, or edit the selected shape's / connector's label or frame's name |
 | `Tab` while writing on a sticky note | Another note beside it, in rows inside a frame |
 | `Tab` / `Enter` in a table's cell | The next cell / the one below; past the last one, a new row (`Shift+Enter`: a new line in the cell) |
 | `Mod+D` with a table's rows, columns or cells picked | Copy the rows or columns beside themselves; fill the cells from the first |

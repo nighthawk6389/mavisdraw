@@ -89,7 +89,7 @@ A new pattern is coloured by what it is, so a map reads at a glance:
 | Clients   | person, web app, mobile app                                                                          | `#7048e8` | `#f3f0ff` |
 | External  | external system                                                                                      | `#868e96` | `#f8f9fa` |
 | Failure   | dead-letter queue                                                                                    | `#e03131` | `#fff5f5` |
-| Systems   | a nested system (Portal, O)                                                                          | `#0c8599` | `#f3fbfc` |
+| Systems   | a nested diagram (O)                                                                                 | `#0c8599` | `#f3fbfc` |
 
 A shape drawn with its tool, or read from Mermaid, is coloured too, unless you've picked colours for
 what you draw. Toned shapes have a finer outline (1.5) than a plain one (2), as their fill already

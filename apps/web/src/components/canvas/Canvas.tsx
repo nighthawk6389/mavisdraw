@@ -2546,7 +2546,7 @@ function nameEditorStyles(
 
 /** A nested system or a frame as it's drawn while its name is written: the editor shows that. */
 const withoutName = (el: Named): Named =>
-  // (One with none at all is drawn as "Portal")
+  // (One with none at all is drawn as "Nested diagram")
   isFrame(el) ? { ...el, name: '' } : { ...el, label: ' ' };
 
 /** A table as it's drawn while one of its cells is written in: the editor shows those words. */

@@ -13,8 +13,12 @@ export function nextFrameName(elements: Iterable<MavisElement>, diagramId: strin
 }
 
 /** What a nested system is called until it's given a name. */
-export const UNNAMED_PORTAL = 'Portal';
+export const UNNAMED_PORTAL = 'Nested diagram';
+/** …and what they used to be. */
+const WAS_UNNAMED = 'Portal';
 
 /** Whether it still has the name it was drawn with, not one that it's been given. */
 export const isUnnamed = (el: Named): boolean =>
-  isFrame(el) ? !el.name || /^Frame \d+$/.test(el.name) : !el.label || el.label === UNNAMED_PORTAL;
+  isFrame(el)
+    ? !el.name || /^Frame \d+$/.test(el.name)
+    : !el.label || el.label === UNNAMED_PORTAL || el.label === WAS_UNNAMED;

@@ -156,7 +156,7 @@ test.describe('Portal and Drill-down', () => {
 
   test('drawing a portal creates a child diagram in the tree', async ({ page }) => {
     // Draw a portal element
-    await toolbarButton(page, 'Portal').click();
+    await toolbarButton(page, 'Nested diagram').click();
     const canvas = page.locator('canvas').last();
     const box = (await canvas.boundingBox())!;
 
@@ -185,7 +185,7 @@ test.describe('Portal and Drill-down', () => {
   test('no errors after drawing a portal', async ({ page }) => {
     const errors = collectErrors(page);
 
-    await toolbarButton(page, 'Portal').click();
+    await toolbarButton(page, 'Nested diagram').click();
     const canvas = page.locator('canvas').last();
     const box = (await canvas.boundingBox())!;
 

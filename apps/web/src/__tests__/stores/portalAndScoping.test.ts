@@ -42,7 +42,7 @@ describe('portal creation flow', () => {
 
     expect(el.type).toBe('portal');
     if (el.type === 'portal') {
-      expect(el.label).toBe('Portal');
+      expect(el.label).toBe('Nested diagram');
       expect(el.portalStyle).toBe('card');
       expect(el.targetDiagramId).toBe('');
       expect(el.thumbnailDataUrl).toBeNull();

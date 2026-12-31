@@ -21,7 +21,10 @@ const elements = (page: Page) =>
 const the = async (page: Page, type: string) =>
   (await elements(page)).find((el) => el.type === type)!;
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-const portalName = (page: Page) => page.getByRole('textbox', { name: 'Name', exact: true });
+const portalName = (page: Page) =>
+  page
+    .locator('.mavis-canvas-editor')
+    .and(page.getByRole('textbox', { name: 'Name', exact: true }));
 const frameName = (page: Page) => page.getByRole('textbox', { name: 'Frame name' });
 const bar = (page: Page) => page.getByTestId('text-format-bar');
 

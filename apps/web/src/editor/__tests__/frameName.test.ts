@@ -9,7 +9,7 @@ describe('isUnnamed', () => {
   it('knows the names shapes are drawn with from ones people gave them', () => {
     expect([frame(''), frame('Frame 1'), frame('Frame 12')].every(isUnnamed)).toBe(true);
     expect([frame('Frames'), frame('Frame 1b'), frame('Edge')].some(isUnnamed)).toBe(false);
-    expect([card(''), card('Portal')].every(isUnnamed)).toBe(true);
+    expect([card(''), card('Nested diagram'), card('Portal')].every(isUnnamed)).toBe(true);
     expect([card('Portal API'), card('Payments')].some(isUnnamed)).toBe(false);
   });
 });

@@ -205,7 +205,7 @@ test.describe('Portal Element', () => {
   test('portal creation works without errors', async ({ page }) => {
     const errors = collectErrors(page);
 
-    await toolButton(page, 'Portal').click();
+    await toolButton(page, 'Nested diagram').click();
     const box = (await getCanvasBox(page))!;
 
     await page.mouse.move(box.x + 200, box.y + 200);
