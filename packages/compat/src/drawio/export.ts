@@ -194,7 +194,7 @@ function elementToMxCell(
     case 'image':
       return imageToMxCell(el, parent);
     case 'freedraw':
-      return null; // draw.io doesn't support freedraw
+      return drawingToMxCell(el as LinearElement);
     default:
       return null;
   }
@@ -577,6 +577,36 @@ function textToMxCell(el: TextElement, parent: string): string {
 
 const OUTLINED = new Set<Arrowhead>(['triangle-outline', 'diamond-outline', 'circle']);
 
+/** A pen drawing: a line by each of its points, as smooth as here, and marked to be read as one. */
+function drawingToMxCell(el: LinearElement): string | null {
+  const { points } = el;
+  if (points.length < 2) return null;
+  const at = ([x, y]: [number, number]) =>
+    `x="${Math.round((el.x + x) * 10) / 10}" y="${Math.round((el.y + y) * 10) / 10}"`;
+  const styles = new Map([
+    ['curved', '1'],
+    ['endArrow', 'none'],
+    ['startArrow', 'none'],
+    ['html', '1'],
+    ['mavisdraw', 'drawing'],
+    ['strokeColor', el.strokeColor],
+    ['strokeWidth', String(el.strokeWidth)],
+  ]);
+  dashes(styles, el);
+  if (el.opacity < 100) styles.set('opacity', String(el.opacity));
+  const between = points.slice(1, -1).map((p) => `<mxPoint ${at(p)} />`);
+  return (
+    `        <mxCell id="${el.id}" value="" ` +
+    `style="${buildDrawioStyle(styles)}" edge="1" parent="1">\n` +
+    `          <mxGeometry relative="1" as="geometry">\n` +
+    `            <mxPoint ${at(points[0])} as="sourcePoint" />\n` +
+    `            <mxPoint ${at(points.at(-1)!)} as="targetPoint" />\n` +
+    (between.length > 0 ? `            <Array as="points">${between.join('')}</Array>\n` : '') +
+    `          </mxGeometry>\n` +
+    `        </mxCell>`
+  );
+}
+
 function linearToMxCell(
   el: LinearElement,
   boundTextMap: Map<string, TextElement>,
@@ -598,6 +628,7 @@ function linearToMxCell(
   styles.set('strokeColor', el.strokeColor);
   styles.set('strokeWidth', String(el.strokeWidth));
   dashes(styles, el);
+  if (el.opacity < 100) styles.set('opacity', String(el.opacity));
 
   // Arrowheads
   if (el.type === 'arrow') {

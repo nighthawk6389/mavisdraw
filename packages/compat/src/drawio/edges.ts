@@ -485,6 +485,21 @@ function withoutStraights(path: XY[]): XY[] {
   });
 }
 
+/** One drawn by hand here, back as that: by the points it was drawn by. */
+function asDrawn(connector: LinearElement, path: XY[]): LinearElement {
+  const { x, y } = connector;
+  return {
+    ...connector,
+    type: 'freedraw',
+    points: path.map((p): [number, number] => [p.x - x, p.y - y]),
+    startBinding: null,
+    endBinding: null,
+    routingMode: 'straight',
+    startArrowhead: 'none',
+    endArrowhead: 'none',
+  };
+}
+
 export function connectorFor(
   id: string,
   diagramId: string,
@@ -522,7 +537,7 @@ export function connectorFor(
           : {}),
     };
   };
-  return {
+  const connector: LinearElement = {
     ...blank(id, diagramId),
     ...hand(style),
     type: 'arrow',
@@ -543,4 +558,7 @@ export function connectorFor(
     startArrowhead: mapArrowhead(style.get('startArrow'), style.get('startFill') !== '0'),
     endArrowhead: mapArrowhead(style.get('endArrow'), style.get('endFill') !== '0'),
   };
+  return style.get('mavisdraw') === 'drawing' && !from && !to
+    ? asDrawn(connector, path)
+    : connector;
 }
