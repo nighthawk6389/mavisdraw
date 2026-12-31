@@ -13,7 +13,7 @@ import type {
 import { FRAME_STROKE, webLink } from '@mavisdraw/math';
 import { ungrouped } from '../groups';
 import { isFilled, joined, loopShape, routingOf, wayOf } from './lines';
-import { readNote, restored, withLabelsBeside } from './pieces';
+import { isShapeNote, readNote, restored, withLabelsBeside } from './pieces';
 import type { ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   fontOf,
@@ -57,7 +57,7 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
     }
   }
 
-  const arrows: Array<[LinearElement, ExcalidrawElement]> = [];
+  const arrows: Array<[id: string, given: ExcalidrawElement]> = [];
 
   for (const excEl of data.elements) {
     if (excEl.isDeleted) continue;
@@ -68,12 +68,12 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
     if (note === 'body' || note === 'piece') continue;
     const read = convertElement(excEl, newId, diagramId, idMap, data.files);
     const converted =
-      typeof note === 'object' && note
+      isShapeNote(note)
         ? restored(read, note, looksOf(bodies.get(excEl.groupIds?.[0])))
         : read;
     elements.push(...converted);
     const [first] = converted;
-    if (first?.type === 'arrow' || first?.type === 'line') arrows.push([first, excEl]);
+    if (first?.type === 'arrow' || first?.type === 'line') arrows.push([first.id, excEl]);
   }
 
   elements = withLabelsBeside(elements, data.elements, (id) => idMap.get(id));
@@ -84,7 +84,8 @@ export function importFromExcalidraw(data: ExcalidrawFile): {
 
   // Arrows onto their shapes, now that every shape is there
   const byId = new Map(elements.map((el) => [el.id, el]));
-  for (const [arrow, { startBinding, endBinding }] of arrows) {
+  for (const [id, { startBinding, endBinding }] of arrows) {
+    const arrow = byId.get(id) as LinearElement;
     for (const [end, given] of [['start', startBinding], ['end', endBinding]] as const) {
       const shape = given && byId.get(idMap.get(given.elementId) ?? '');
       if (shape) arrow[`${end}Binding`] = joined(arrow, end, given, shape);

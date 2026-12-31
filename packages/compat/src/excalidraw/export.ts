@@ -10,7 +10,7 @@ import { drawnRoute } from '@mavisdraw/export/library';
 import { curveSegments, evaluateBezier, frameOfEach, webLink } from '@mavisdraw/math';
 import { withoutLabelsBeside, withoutSystems, type ContentsOf } from '../standIns';
 import { withoutTables } from '../tables';
-import { withoutOtherShapes } from './pieces';
+import { labelNote, withoutOtherShapes } from './pieces';
 import type { ExcalidrawBinding, ExcalidrawFile, ExcalidrawElement } from './types';
 import {
   FONT_FAMILY_REVERSE,
@@ -37,9 +37,11 @@ export function exportToExcalidraw(
   const { elements, notes } = withoutOtherShapes(
     withoutLabelsBeside(withoutSystems(withoutTables(given), contentsOf)),
   );
+  const all = new Map(given.map((el) => [el.id, el]));
   for (const el of given) {
-    const holder = el.type === 'text' && el.containerId ? notes.get(el.containerId) : undefined;
-    if (typeof holder === 'object' && holder.labelSide) notes.set(el.id, 'label');
+    const holder = el.type === 'text' && el.containerId ? all.get(el.containerId) : undefined;
+    const note = holder && labelNote(holder, notes.get(holder.id));
+    if (note) notes.set(el.id, note);
   }
   // Excalidraw keeps which frame each thing is in (and has none in another)
   const frameOf = frameOfEach(elements);

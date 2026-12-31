@@ -657,6 +657,69 @@ describe('connectors and shapes in a file for Excalidraw', () => {
     expect(text).toMatchObject({ containerId: shape.id, groupIds: [] });
   });
 
+  it('a label beside its line, on it again when it’s back', () => {
+    const line = (id: string, y: number, more: object) =>
+      make({
+        id,
+        type: 'arrow',
+        x: 0,
+        y,
+        width: 300,
+        height: 0,
+        points: [[0, 0], [300, 0]],
+        startBinding: null,
+        endBinding: null,
+        routingMode: 'straight',
+        startArrowhead: 'none',
+        endArrowhead: 'arrow',
+        boundElements: [{ id: `${id}-words`, type: 'text' }],
+        ...more,
+      }); // prettier-ignore
+    const said = (id: string, y: number) =>
+      make({
+        id: `${id}-words`,
+        type: 'text',
+        x: 100,
+        y: y - 24,
+        width: 100,
+        height: 18,
+        text: `${id} says`,
+        fontSize: 14,
+        fontFamily: 'sans-serif',
+        lineHeight: 1.25,
+        textAlign: 'center',
+        verticalAlign: 'middle',
+        containerId: id,
+      });
+    const file = exportToExcalidraw([
+      rect('from', -120, -30),
+      line('one', 0, {
+        labelOffset: [0, -15],
+        startBinding: { elementId: 'from', gap: 0, anchor: [1, 0.5] },
+      }),
+      said('one', 0),
+      line('two', 100, { labelOffset: [4, 20], labelPosition: 0.25 }),
+      said('two', 100),
+    ]);
+    expect(file.elements.filter((e) => e.containerId)).toEqual([]);
+    const back = importFromExcalidraw(JSON.parse(JSON.stringify(file))).elements;
+    const [from, one, first, two, second] = back;
+    expect(one).toMatchObject({ labelOffset: [0, -15], groupIds: [] });
+    expect((one as LinearElement).startBinding?.elementId).toBe(from.id);
+    expect('labelPosition' in one).toBe(false);
+    expect(two).toMatchObject({ labelOffset: [4, 20], labelPosition: 0.25, groupIds: [] });
+    expect([first, second].map((el) => (el as TextElement).containerId)).toEqual([one.id, two.id]);
+    expect(one.boundElements).toEqual([{ id: first.id, type: 'text' }]);
+
+    // Taken off its line there, or with a place that's none: words of their own
+    const placeless = { mavisdraw: { type: 'label', labelOffset: ['x'] } };
+    for (const change of [{ groupIds: [] }, { customData: placeless }]) {
+      const edited = file.elements.map((e) => (e.type === 'text' ? { ...e, ...change } : e));
+      const loose = importFromExcalidraw({ ...file, elements: edited }).elements;
+      expect(loose.filter((el) => el.type === 'text' && el.containerId)).toEqual([]);
+    }
+  });
+
   it('notes that aren’t ours, or say nothing we have, are left alone', () => {
     const odd = [
       { mavisdraw: { type: 'portal', targetDiagramId: 'x' } },

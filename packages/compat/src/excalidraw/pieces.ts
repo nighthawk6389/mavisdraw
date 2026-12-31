@@ -41,8 +41,22 @@ interface ShapeNote {
   icon?: string;
   labelSide?: LabelSide;
 }
+/** What's noted on a connector's label that stands beside its line: where that is. */
+type LineLabel = { type: 'label' } & Pick<LinearElement, 'labelOffset' | 'labelPosition'>;
 /** What's noted on an element: what it stands for, or what part it is of that. */
-export type Note = ShapeNote | 'body' | 'piece' | 'label';
+export type Note = ShapeNote | LineLabel | 'body' | 'piece' | 'label';
+
+export const isShapeNote = (note: Note | null | undefined): note is ShapeNote =>
+  typeof note === 'object' && note !== null && note.type !== 'label';
+
+/** What to note on a label that isn't in its shape, or on its line; null for one that is. */
+export function labelNote(holder: MavisElement, note: Note | undefined): Note | null {
+  if (holder.type === 'arrow' || holder.type === 'line') {
+    const { labelOffset, labelPosition } = holder;
+    return labelOffset ? { type: 'label', labelOffset, labelPosition } : null;
+  }
+  return isShapeNote(note) && note.labelSide ? 'label' : null;
+}
 
 /** The types a note can say: those that are only a box, whatever's drawn in it. */
 const TYPES = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'cylinder', 'queue']);
@@ -204,7 +218,9 @@ export function withoutOtherShapes(elements: readonly MavisElement[]) {
 export function readNote({ customData }: ExcalidrawElement): Note | null {
   const said = customData?.mavisdraw as Note | undefined;
   if (said === 'body' || said === 'piece' || said === 'label') return said;
-  if (typeof said !== 'object' || said === null || !TYPES.has(said.type)) return null;
+  if (typeof said !== 'object' || said === null) return null;
+  if (said.type === 'label') return readLineLabel(said as LineLabel);
+  if (!isShapeNote(said) || !TYPES.has(said.type)) return null;
   const { type, stencil, icon } = said;
   const side = labelSideOf(said) as LabelSide | null;
   return {
@@ -212,6 +228,16 @@ export function readNote({ customData }: ExcalidrawElement): Note | null {
     ...(type === 'rectangle' && stencilById(stencil) ? { stencil } : {}),
     ...(iconById(icon) ? { icon } : {}),
     ...(side ? { labelSide: side } : {}),
+  };
+}
+
+function readLineLabel({ labelOffset: by, labelPosition: at }: LineLabel): LineLabel | null {
+  if (!Array.isArray(by) || by.length !== 2 || !by.every(Number.isFinite)) return null;
+  const labelPosition = Number.isFinite(at) ? Math.min(1, Math.max(0, at!)) : undefined;
+  return {
+    type: 'label',
+    labelOffset: [by[0], by[1]],
+    ...(labelPosition !== undefined && { labelPosition }),
   };
 }
 
@@ -237,25 +263,43 @@ export function restored(
   return [{ ...plain, ...body, ...more, ...box, type: note.type } as MavisElement];
 }
 
-/** Elements with the labels that go beside their shapes on them again, not only in a group with them. */
+/** Elements with the labels that go beside them on them again, not only in a group with them. */
 export function withLabelsBeside(
   elements: MavisElement[],
   given: readonly ExcalidrawElement[],
   idOf: (id: string) => string | undefined,
 ): MavisElement[] {
-  const labels = given.filter((el) => el.type === 'text' && readNote(el) === 'label');
+  /** By the group each is in with what it's a label of. */
+  const labels = new Map<string, { id: string; line: LineLabel | null }>();
+  for (const { id, type, groupIds = [], customData } of given) {
+    const note =
+      type === 'text' && customData ? readNote({ customData } as ExcalidrawElement) : null;
+    if (note === null || isShapeNote(note) || note === 'body' || note === 'piece') continue;
+    if (groupIds[0]) labels.set(groupIds[0], { id, line: note === 'label' ? null : note });
+  }
+  if (labels.size === 0) return elements;
+  const byId = new Map(elements.map((el) => [el.id, el]));
   const holders = new Map<string, string>();
+  const lines = new Map<string, LineLabel>();
   for (const { id, groupIds = [] } of given) {
-    const el = elements.find((e) => e.id === idOf(id)) as RectangleElement | undefined;
-    if (!el?.labelSide) continue;
-    const label = labels.find((l) => groupIds.includes(l.groupIds?.[0]));
-    const [text, shape] = [label && idOf(label.id), idOf(id)];
-    if (text && shape && !holders.has(text)) holders.set(text, shape);
+    const el = byId.get(idOf(id) ?? '');
+    if (!el) continue;
+    const isLine = el.type === 'arrow' || el.type === 'line';
+    if (!isLine && !(el as RectangleElement).labelSide) continue;
+    const label = groupIds.map((group) => labels.get(group)).find((l) => l && !!l.line === isLine);
+    const text = label && idOf(label.id);
+    if (!text || holders.has(text)) continue;
+    holders.set(text, el.id);
+    if (label.line) lines.set(el.id, label.line);
   }
   const labelOf = new Map([...holders].map(([text, shape]) => [shape, text]));
   return elements.map((el) => {
     const text = labelOf.get(el.id);
-    if (text) return { ...el, boundElements: [...el.boundElements, { id: text, type: 'text' }] };
+    if (text) {
+      const { type: _label, ...place } = lines.get(el.id) ?? { type: 'label' };
+      const boundElements = [...el.boundElements, { id: text, type: 'text' as const }];
+      return { ...el, ...place, boundElements } as MavisElement;
+    }
     if (el.type !== 'text' || !holders.has(el.id)) return el;
     const { autoResize: _own, ...label } = el;
     return { ...label, containerId: holders.get(el.id)! };
