@@ -26,6 +26,7 @@ function str(value: string | null | undefined): string {
 
 function identifiers() {
   const used = new Set<string>();
+  const last = new Map<string, number>();
   return (name: string): string => {
     let base = name
       .toLowerCase()
@@ -35,7 +36,11 @@ function identifiers() {
     if (!base) base = 'element';
     if (/^[0-9]/.test(base)) base = `e_${base}`;
     let ident = base;
-    for (let n = 2; used.has(ident); n++) ident = `${base}_${n}`;
+    // (On from the last number it got: thousands may be called the same)
+    for (let n = last.get(base) ?? 2; used.has(ident); n++) {
+      ident = `${base}_${n}`;
+      last.set(base, n);
+    }
     used.add(ident);
     return ident;
   };

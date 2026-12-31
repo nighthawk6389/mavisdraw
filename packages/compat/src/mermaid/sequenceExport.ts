@@ -8,6 +8,7 @@ import type {
 import { hexColour } from '../html';
 import { lineWords } from './lineWords';
 import { KIND_ICONS, type FragmentKind, type ParticipantKind } from './sequence';
+import { unusedNames } from './unused';
 
 /**
  * A diagram of lifelines as Mermaid's own kind for those
@@ -336,14 +337,14 @@ const declared = ({ id, name, kind }: Person) =>
 /** Everyone, with an id made of their name. */
 function named(lifelines: RectangleElement[], saidOn: (el: MavisElement) => string): Person[] {
   const used = new Set<string>();
+  const unused = unusedNames(used);
   return lifelines.map((el, i) => {
     const name = saidOn(el) || `Lifeline ${i + 1}`;
     const base = name
       .replace(/[^\p{L}\p{N}]+/gu, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 32);
-    let id = !base || RESERVED.test(base) ? `${base}_` : base;
-    for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+    const id = unused(!base || RESERVED.test(base) ? `${base}_` : base, base);
     used.add(id);
     const kind = (Object.entries(KIND_ICONS) as [ParticipantKind, string][]).find(
       ([, icon]) => icon === el.icon,

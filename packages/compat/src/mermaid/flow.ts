@@ -27,6 +27,7 @@ import {
   type MermaidShape,
 } from './parse';
 import { openUnnamedGroups } from './unnamed';
+import { unusedNames } from './unused';
 
 const HEADER =
   /(?:graph|flowchart(?:-elk)?)(?:[ \t]+(TB|TD|BT|LR|RL|[<>^v]))?[ \t]*(?=[;\n]|%%|$)/iy;
@@ -362,6 +363,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
   if (!header) reader.fail('Expected "graph" or "flowchart" header');
   graph.direction = directionOf(header[1]);
 
+  const unused = unusedNames(graph.subgraphs);
   /** The subgraphs we're in. */
   const stack: Array<{ id: string; at: number }> = [];
   const looks = new Looks();
@@ -416,8 +418,7 @@ export function parseMermaidFlowchart(text: string): MermaidGraph {
     const [, name, label] = /^([^\s["]+)\s*\[([\s\S]+)\]$/.exec(written) ?? [];
     const { text: title, runs } = readFlowLabel(label ?? written);
     const id = name ?? (/^[\p{L}\p{N}_-]+$/u.test(written) ? written : slug(title));
-    let unique = id;
-    for (let n = 2; graph.subgraphs.has(unique); n++) unique = `${id}_${n}`;
+    const unique = unused(id);
     const parent = stack.at(-1)?.id ?? null;
     graph.subgraphs.set(unique, {
       id: unique,

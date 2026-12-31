@@ -12,6 +12,7 @@ import type { ErField } from './er';
 import { joinRows, MANY, type Entity, type Relation } from './erRows';
 import { word } from './erWord';
 import { withRows, type JoinedRows } from './joins';
+import { unusedNames } from './unused';
 
 /**
  * A diagram of a database's tables as Mermaid's own kind for those
@@ -120,15 +121,15 @@ export function exportEr(
   const entities = new Map<string, Written>();
   const connectors: Array<{ arrow: LinearElement; label: string | null }> = [];
   const used = new Set<string>();
+  const unused = unusedNames(used);
   const visited = new Set<string>();
   let evidence = false;
 
   const idFor = (name: string) => {
-    let id =
-      oneLine(name)
-        .replace(/["%\\]/g, ' ')
-        .trim() || 'table';
-    for (let n = 2; used.has(id); n++) id = `${name}_${n}`;
+    const plain = oneLine(name)
+      .replace(/["%\\]/g, ' ')
+      .trim();
+    const id = unused(plain || 'table');
     used.add(id);
     return id;
   };

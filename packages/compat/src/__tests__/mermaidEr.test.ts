@@ -338,6 +338,16 @@ describe('writing one', () => {
       ['Line Item_2', 'class'],
     ]);
   });
+
+  it('keeps two tables with quotes in one name apart', () => {
+    const named = (id: string) => table(id, [['The "best" items'], ['id']]);
+    const one = { startArrowhead: 'one', endArrowhead: 'one' } as const;
+    const { nodes, edges } = parseMermaidEr(
+      written(named('a'), named('b'), ...connector(['a'], ['b'], one)),
+    );
+    expect(nodes.size).toBe(2);
+    expect(edges[0].from).not.toBe(edges[0].to);
+  });
 });
 
 describe('a flowchart with tables in it', () => {

@@ -11,6 +11,7 @@ import {
   type MermaidEdge,
   type MermaidGraph,
 } from './parse';
+import { unusedNames } from './unused';
 
 /**
  * Parser for Mermaid's entity relationship diagrams (`erDiagram`): the
@@ -122,6 +123,7 @@ export function parseMermaidEr(text: string): MermaidGraph {
     edges: [],
     subgraphs: new Map(),
   };
+  const unused = unusedNames(graph.subgraphs);
   const stack: string[] = [];
   const relations: Array<MermaidEdge & { heads: [Arrowhead, Arrowhead] }> = [];
   let sawHeader = false;
@@ -179,8 +181,7 @@ export function parseMermaidEr(text: string): MermaidGraph {
     if (sub) {
       const titled = /^("[^"]+"|\S+)\s*\[(.+)\]$/.exec(sub[1].trim());
       const id = slug(plain(titled ? titled[1] : sub[1].trim()));
-      let unique = id;
-      for (let n = 2; graph.subgraphs.has(unique); n++) unique = `${id}_${n}`;
+      const unique = unused(id);
       const title = cleanLabel(titled ? titled[2] : sub[1]);
       const parent = stack.at(-1) ?? null;
       graph.subgraphs.set(unique, { id: unique, title, parent, direction: 'LR' });

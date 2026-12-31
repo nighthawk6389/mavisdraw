@@ -31,6 +31,7 @@ import { exportEr } from './erExport';
 import { FRAME_CLASS, ICON_CLASS } from './flow';
 import { withRows, type JoinedRows } from './joins';
 import { exportSequence } from './sequenceExport';
+import { unusedNames } from './unused';
 
 export interface MermaidExportOptions {
   /** Flow direction; by default, the way the top level's connectors mostly run. */
@@ -313,6 +314,7 @@ export function exportToMermaid(
 
   // Readable ids from names, unique across the whole file
   const used = new Set<string>();
+  const unused = unusedNames(used);
   const idOf = new Map<string, string>();
   const idFor = (el: MavisElement, name: string) => {
     let base =
@@ -326,8 +328,7 @@ export function exportToMermaid(
     if (['end', 'subgraph', 'graph', 'flowchart', 'style', 'class', 'click'].includes(base)) {
       base = `${base}_`;
     }
-    let id = base;
-    for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+    const id = unused(base);
     used.add(id);
     idOf.set(el.id, id);
     return id;

@@ -20,6 +20,7 @@ import {
 } from '@mavisdraw/math';
 import { hexColour } from '../html';
 import { lineWords } from './lineWords';
+import { unusedNames } from './unused';
 
 /**
  * A diagram of classes as Mermaid's own kind for those (`classDiagram`):
@@ -132,14 +133,14 @@ export function exportClasses(
   const looks: string[] = [];
   const idOf = new Map<string, string>();
   const used = new Set<string>();
+  const unused = unusedNames(used);
   const visited = new Set<string>();
   let evidence = false;
 
   const named = (name: string) => {
     const id = /^([\p{L}_][\p{L}\p{N}_]*)((?:<.*>)?)$/u.exec(name);
     const base = id?.[1] ?? name.replace(/`/g, "'");
-    let unique = base;
-    for (let n = 2; used.has(unique); n++) unique = `${base}_${n}`;
+    const unique = unused(base);
     used.add(unique);
     const written = id && !RESERVED.test(unique) ? unique : `\`${unique}\``;
     const type = unique === base && id?.[2] ? tildes(name).slice(base.length) : '';

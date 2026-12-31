@@ -209,6 +209,7 @@ describe('a Mermaid flowchart', () => {
       chain: `A${many(' --> A')}`,
       tags: `A["${many('<a ')}"]`,
       nested: many('subgraph a\n', 3000),
+      groups: many('subgraph a\nend\n', 10_000),
     })) {
       const from = performance.now();
       try {
