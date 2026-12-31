@@ -190,6 +190,20 @@ describe('a copy of a nested system', () => {
     expect(links).toContain(diagramLink(inside(now.get('Rules')!)));
   });
 
+  it('put in itself is another one, with what was in it before', () => {
+    store().copyElements(['pay', 'pg']);
+    const names = [...on('payments').keys()];
+    for (let i = 0; i < 2; i++) {
+      const [card] = store().pasteElements('payments') as PortalElement[];
+      expect(key(card)).toBe(card.id);
+      expect(['', 'payments']).not.toContain(card.targetDiagramId);
+      // (The second time the first copy is in it too)
+      const were = [...names, ...(i ? ['Payments'] : [])];
+      expect([...on(card.targetDiagramId).keys()].sort()).toEqual(were.sort());
+      expect(live().some((el) => el.type === 'portal' && !el.targetDiagramId)).toBe(false);
+    }
+  });
+
   it('that’s called off (Escape in an Alt-drag) leaves nothing behind', () => {
     const [levels, els] = [diagrams().size, live().length];
     store().beginHistoryBatch();

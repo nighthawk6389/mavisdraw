@@ -107,7 +107,7 @@ function placed({ diagrams, elements }: CopiedLevels, tops: ReadonlySet<string>)
 }
 
 /** Give new systems a copy of what's in those they were copied from. */
-function fill({ systems, components, levels }: CopiedSystems, record: boolean): void {
+function fill({ systems, components, pasted, levels }: CopiedSystems, record: boolean): void {
   const store = useElementsStore.getState();
   const { diagrams } = useDiagramStore.getState();
   // (Gone, or opened and given a level of its own, while the contents loaded)
@@ -119,8 +119,10 @@ function fill({ systems, components, levels }: CopiedSystems, record: boolean): 
   if (!here) return;
   const tops = new Set(empty.map(({ of }) => of));
   const within = empty.every(({ of }) => diagrams.has(of));
+  const before = new Map(store.elements);
+  for (const id of pasted) before.delete(id);
   const inside: (CopiedLevels & { shared?: ReadonlySet<string> }) | undefined = within
-    ? insideOf([...tops], diagrams, store.elements)
+    ? insideOf([...tops], diagrams, before)
     : levels;
   if (!inside || inside.diagrams.length === 0) return;
 

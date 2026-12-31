@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Diagram, LinearElement, MavisElement, TableElement } from '@mavisdraw/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  Diagram,
+  LinearElement,
+  MavisElement,
+  PortalElement,
+  TableElement,
+} from '@mavisdraw/types';
 import { insertTracks, removeTracks, tableLayout } from '@mavisdraw/math';
 import { parseMermaid } from '@mavisdraw/compat';
 import { computeElbowPoints } from '../components/canvas/HitTesting';
 import * as actions from '../editor/actions';
+import { installCopiedSystems } from '../editor/copiedSystems';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
@@ -12,10 +19,16 @@ import { useSelectionStore } from '../stores/selectionStore';
 
 /**
  * Anything done in any order leaves a map whole: connectors and labels on
- * what they belong to, and undo and redo that come back to exactly what was.
+ * what they belong to, a level of its own in every nested system, and undo
+ * and redo that come back to exactly what was.
  */
 
-vi.mock('../services/diagramSync', () => ({ registerNewDiagram: vi.fn() }));
+vi.mock('../services/diagramSync', () => ({
+  registerNewDiagram: vi.fn(),
+  forgetNewDiagram: vi.fn(),
+  isDiagramLoaded: () => true,
+  loadDiagramElements: vi.fn(),
+}));
 
 const MAP = `flowchart LR
   web[Web app] --> gw{Gateway}
@@ -49,7 +62,19 @@ function broken(): string[] {
     return el && !el.isDeleted ? el : null;
   };
   const wrong: string[] = [];
+  const { diagrams } = useDiagramStore.getState();
+  const opens = new Map<string, string>();
   for (const el of live()) {
+    if (el.type === 'portal') {
+      const { id, label, diagramId, targetDiagramId } = el as PortalElement;
+      const component = el.componentId ?? id;
+      if (!diagrams.has(targetDiagramId)) wrong.push(`${label} opens nothing`);
+      if (targetDiagramId === diagramId) wrong.push(`${label} opens where it is`);
+      // (The same system shown on several levels opens into the same one)
+      if ((opens.get(targetDiagramId) ?? component) !== component)
+        wrong.push(`${label} opens another one’s level`);
+      opens.set(targetDiagramId, component);
+    }
     const box = [el.x, el.y, el.width, el.height];
     if (!box.every(Number.isFinite)) wrong.push(`${el.type} at ${box.join()}`);
     for (const { id } of el.boundElements) {
@@ -231,7 +256,9 @@ const EDITS: Record<string, (random: Random) => void> = {
     }),
 };
 
+let uninstall: () => void;
 beforeEach(async () => {
+  uninstall = installCopiedSystems();
   useElementsStore.setState({ elements: new Map(), clipboard: null });
   useDiagramStore.setState({
     diagrams: new Map([['root', { id: 'root', title: 'Root', layers: [] } as unknown as Diagram]]),
@@ -242,6 +269,8 @@ beforeEach(async () => {
   await importMermaidGraph(parseMermaid(TABLES), { x: 0, y: 900 });
   useElementsStore.setState({ history: [], historyIndex: -1 });
 });
+
+afterEach(() => uninstall());
 
 describe('a map after any edits, in any order', () => {
   it.each([1, 2, 3, 4])('is whole, and undone and redone exactly (%i)', (seed) => {

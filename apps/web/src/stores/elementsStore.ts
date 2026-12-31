@@ -217,6 +217,8 @@ export interface CopiedSystems {
   systems: Array<{ id: string; of: string }>;
   /** What each component copied is in its copy. */
   components: ReadonlyMap<string, string>;
+  /** All that was pasted: not in a system it was pasted in, as copied. */
+  pasted: ReadonlySet<string>;
   /** What was copied with them. */
   levels?: CopiedLevels;
 }
@@ -1424,7 +1426,9 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     clipData.elements.forEach((original, i) => {
       const copy = newElements[i];
       const key = componentKeyOf({ ...original, isDeleted: false } as MavisElement, clipById);
-      const same = !!key && !onTarget.has(key);
+      const target = original.type === 'portal' ? original.targetDiagramId : null;
+      // (Put in itself, it would open where it is)
+      const same = !!key && !onTarget.has(key) && target !== diagramId;
       if (same) {
         copy.componentId = key;
         onTarget.add(key);
@@ -1435,7 +1439,6 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       if (copy.type === 'portal') {
         // The same component opens into the same diagram (if it's in this
         // project); a new one has a copy of what's in it
-        const target = (original as PortalElement).targetDiagramId;
         const shared = same && target && useDiagramStore.getState().diagrams.has(target);
         copy.targetDiagramId = shared ? target : '';
         if (target && !shared) systems.push({ id: copy.id, of: target });
@@ -1452,7 +1455,8 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
     });
     if (systems.length === 0) return newElements;
 
-    fillSystems?.({ systems, components, levels: clipData.levels });
+    const pasted = new Set(newElements.map((el) => el.id));
+    fillSystems?.({ systems, components, pasted, levels: clipData.levels });
     const { elements } = get();
     return newElements.map((el) => elements.get(el.id) ?? el);
   },
