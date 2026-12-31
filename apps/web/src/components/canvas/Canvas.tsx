@@ -157,6 +157,13 @@ const DRILL_DOWN_DURATION = 300; // ms
 /** How long a name can be. */
 const NAME_LENGTH = 200;
 
+/** Focus back to the words being written, unless a field has it by now. */
+function focusAgain(editor: HTMLElement | null): void {
+  const active = document.activeElement;
+  if (active && active !== document.body && !active.closest('canvas')) return;
+  editor?.focus({ preventScroll: true });
+}
+
 /** Shapes that take a text label inside them. */
 const LABELLED_SHAPES = new Set<string>([
   'rectangle',
@@ -450,6 +457,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
    * typed before the editor is re-focused a frame later are lost.
    */
   const editorOpenedByPressRef = useRef(false);
+  /** Something has been pressed since the editor opened: only that leaves it for nowhere. */
+  const pressedSinceOpenRef = useRef(false);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // The editor is open but briefly lost focus: the click that opened it
@@ -492,8 +501,15 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       e.preventDefault();
       e.stopImmediatePropagation();
     };
+    const onPress = () => {
+      pressedSinceOpenRef.current = true;
+    };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', onPress, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onPress, true);
+    };
   }, []);
 
   const startTextEditing = useCallback(
@@ -526,6 +542,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
         }),
       );
       editorOpenedByPressRef.current = true;
+      pressedSinceOpenRef.current = false;
 
       // A table's cell: it's picked too, and stays so once it's written
       const inTable = parseCellTextId(element.id);
@@ -625,6 +642,17 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     }, 150);
   }, []);
 
+  /**
+   * Focus went to nothing at all, and nobody pressed anything: on a busy
+   * computer that's the click that opened the editor, long after it. (A
+   * phone's keyboard has a key to be done with it.)
+   */
+  const leftForNothing = (to: Element | null) =>
+    !to &&
+    !pressedSinceOpenRef.current &&
+    document.hasFocus() &&
+    !window.matchMedia?.('(pointer: coarse)').matches;
+
   const finalizeTextEdit = useCallback((reason: 'blur' | 'explicit' | 'cancel' = 'explicit') => {
     if (!textEditState || committedEditRef.current === textEditState) return;
 
@@ -633,7 +661,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
     // Escape, clicking elsewhere) are never ignored.
     const elapsed = Date.now() - textEditStartTimeRef.current;
     if (reason === 'blur' && elapsed < 150) {
-      requestAnimationFrame(() => textEditorRef.current?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => focusAgain(textEditorRef.current));
       return;
     }
 
@@ -2433,7 +2461,10 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
             onBlur={(e) => {
               // (To its own toolbar, for a link's address: it's still being written)
               const to = e.relatedTarget as Element | null;
-              if (!to?.closest('[data-keeps-text-editor]')) finalizeTextEdit('blur');
+              if (to?.closest('[data-keeps-text-editor]')) return;
+              const editor = e.currentTarget;
+              if (leftForNothing(to)) requestAnimationFrame(() => focusAgain(editor));
+              else finalizeTextEdit('blur');
             }}
           />
         </div>
