@@ -83,15 +83,33 @@ function liveElementsByDiagram(elements: Map<string, MavisElement>): Map<string,
   return byDiagram;
 }
 
+/**
+ * What the server has on a diagram that was deleted here, or moved to another.
+ * A shape that isn't here at all is neither: whatever the reason it's missing,
+ * a save doesn't take that as deleting it.
+ */
+export function deletedHere(diagramId: string, elements: Map<string, MavisElement>): string[] {
+  const gone: string[] = [];
+  for (const id of savedElements.get(diagramId)?.keys() ?? []) {
+    const el = elements.get(id);
+    if (el && (el.isDeleted || el.diagramId !== diagramId)) gone.push(id);
+  }
+  return gone;
+}
+
 /** Whether a diagram, with these elements on it, differs from what the server has. */
-function isDirty(diagram: Diagram, live: MavisElement[]): boolean {
+function isDirty(
+  diagram: Diagram,
+  live: MavisElement[],
+  elements: Map<string, MavisElement>,
+): boolean {
   // (also a level that isn't loaded: renamed from the list of levels)
   if (hasUnsavedMeta(diagram)) return true;
   const saved = savedElements.get(diagram.id);
   // Never seen by the server or by a load, and nothing in it: nothing to save
   if (!saved && live.length === 0) return false;
-  if (!saved || saved.size !== live.length) return true;
-  return live.some((el) => saved.get(el.id) !== el.version);
+  if (!saved || live.some((el) => saved.get(el.id) !== el.version)) return true;
+  return saved.size !== live.length && deletedHere(diagram.id, elements).length > 0;
 }
 
 /** What of one diagram is still to be saved, as it is now (null: nothing). */
@@ -104,7 +122,7 @@ export function unsavedDiagram(
   if (!diagram) return null;
   const live: MavisElement[] = [];
   for (const el of elements.values()) if (el.diagramId === id && !el.isDeleted) live.push(el);
-  return isDirty(diagram, live) ? { diagram, elements: live } : null;
+  return isDirty(diagram, live, elements) ? { diagram, elements: live } : null;
 }
 
 /** Diagrams whose elements or metadata differ from what the server has. */
@@ -120,7 +138,7 @@ export function findDirtyDiagrams(
     const diagram = diagrams.get(id);
     if (!diagram) continue;
     const live = byDiagram.get(id) ?? [];
-    if (isDirty(diagram, live)) dirty.push({ diagram, elements: live });
+    if (isDirty(diagram, live, elements)) dirty.push({ diagram, elements: live });
   }
   return dirty;
 }

@@ -184,3 +184,45 @@ describe('REST saves after a teammate changed the diagram', () => {
     expect(useElementsStore.getState().history.length).toBe(before);
   });
 });
+
+describe('what a save deletes', () => {
+  const unsaved = () => findDirtyDiagrams(store(), new Map([[D, diagram]]));
+
+  it('is never a shape that’s merely missing here', async () => {
+    // The store came up empty (it did, swapped by a dev server for a new one)
+    useElementsStore.setState({ elements: new Map() });
+    expect(unsaved()).toEqual([]);
+
+    put(el('F', 1));
+    expect(unsaved()).toHaveLength(1);
+    await saveNow();
+    expect(server.map((e) => e.id).sort()).toEqual(['E', 'F']);
+    // …and what was missing is here again
+    expect(store().get('E')).toMatchObject({ version: 5 });
+  });
+
+  it('is what was deleted, or moved to another diagram', async () => {
+    server.push(el('M', 1));
+    put(el('M', 1));
+    recordSaved(D, [el('E', 5), el('M', 1)]);
+    useElementsStore.getState().deleteElements(['E']);
+    put({ ...el('M', 2), diagramId: 'elsewhere' } as MavisElement);
+    expect(unsaved()).toHaveLength(1);
+    await saveNow();
+    expect(server).toEqual([]);
+    expect(unsaved()).toEqual([]);
+  });
+
+  it('is what was called off after it was saved: a text emptied, a copy let go of', async () => {
+    put(el('draft', 1));
+    useElementsStore.getState().discardElements(['draft']);
+    expect(store().has('draft')).toBe(false);
+
+    put(el('draft', 1));
+    await saveNow();
+    useElementsStore.getState().discardElements(['draft']);
+    expect(unsaved()).toHaveLength(1);
+    await saveNow();
+    expect(server.map((e) => e.id)).toEqual(['E']);
+  });
+});

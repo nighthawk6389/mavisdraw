@@ -73,6 +73,7 @@ import {
 } from '../editor/arrange';
 import { zIndexesFor } from '../editor/stacking';
 import { LABEL_PADDING } from '@mavisdraw/export/library';
+import { savedVersions } from '../services/saveTracker';
 
 export { getBindingEdgePoint } from './elementBindings';
 export type { HistoryEntry } from './history';
@@ -251,7 +252,7 @@ interface ElementsState {
   updateElementSilent: (id: string, updates: Partial<MavisElement>) => void;
   deleteElement: (id: string) => void;
   deleteElements: (ids: string[]) => void;
-  /** Remove elements from the map entirely (for never-committed drafts). */
+  /** Remove elements that came to nothing: a text left empty, a copy called off. */
   discardElements: (ids: string[]) => void;
 
   // Bulk operations
@@ -732,7 +733,12 @@ export const useElementsStore = create<ElementsState>((set, get) => ({
       for (const id of ids) {
         const el = next.get(id);
         if (!el) continue;
-        next.delete(id);
+        // (Saved meanwhile, it's deleted: only that takes it off the server)
+        if (savedVersions(el.diagramId)?.has(id)) {
+          next.set(id, { ...el, isDeleted: true, version: el.version + 1, updatedAt: Date.now() });
+        } else {
+          next.delete(id);
+        }
         changed = true;
         // Drop back-references from the label's container
         if (el.type === 'text' && el.containerId) {

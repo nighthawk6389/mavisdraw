@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import type { Diagram, MavisElement } from '@mavisdraw/types';
 import { diagramTitle } from '@mavisdraw/math';
 import {
+  deletedHere,
   findDirtyDiagrams,
   isMetaDirty,
   recordSaved,
@@ -84,10 +85,11 @@ export async function saveDiagram(diagram: Diagram, elements: MavisElement[]): P
   // from the server, so an old copy can never overwrite a teammate's newer
   // edit (and deletes are sent explicitly rather than implied by absence)
   const liveIds = new Set(elements.map((el) => el.id));
+  const deleted = deletedHere(diagram.id, useElementsStore.getState().elements);
   const body = {
     elements,
     baseVersions: base ? Object.fromEntries(base) : {},
-    deletedIds: base ? Array.from(base.keys()).filter((id) => !liveIds.has(id)) : [],
+    deletedIds: deleted.filter((id) => !liveIds.has(id)),
     ...meta,
   };
   let response;
