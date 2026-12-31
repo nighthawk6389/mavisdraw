@@ -163,6 +163,13 @@ describe('colours and widths', () => {
     expect(inkChange(get(box), '#1971c2')).toEqual({ strokeColor: '#1971c2' });
   });
 
+  it('a colour for the outline of a shape that has none gives it one', () => {
+    const { box } = labelled('pay now');
+    store().updateElement(box, { strokeWidth: 0 });
+    expect(inkChange(get(box), '#1971c2')).toEqual({ strokeColor: '#1971c2', strokeWidth: 2 });
+    expect(inkChange(get(box), 'transparent')).toEqual({ strokeColor: 'transparent' });
+  });
+
   it('a name in a colour of its own leaves the outline as it is', () => {
     const portal = store().createElement('portal', D, 0, 0, 200, 120);
     store().addElement({ ...portal, label: 'Billing', strokeColor: '#1971c2' } as MavisElement);

@@ -216,11 +216,18 @@ export function highlightTexts(highlight: string | null, texts = selectedTexts()
   return reformat(texts, (t) => formatted(formatRange(textRuns(t), { highlight })));
 }
 
+/** How wide an outline is unless someone picks another ("Normal" in the style panel). */
+const OUTLINE = 2;
+
 /**
  * A colour for all of a text: words given one of their own take it too, as
- * in Figma or a document.
+ * in Figma or a document. A shape drawn without an outline gets one: a colour
+ * picked for it would do nothing.
  */
 export function inkChange(el: MavisElement, strokeColor: string): Partial<MavisElement> {
+  if (el.type !== 'text' && el.strokeWidth === 0 && strokeColor !== 'transparent') {
+    return { strokeColor, strokeWidth: OUTLINE };
+  }
   if (el.type !== 'text' || !el.runs?.some((r) => r?.color)) return { strokeColor };
   const { runs } = formatted(formatRange(textRuns(el), { color: null }));
   return { strokeColor, runs } as Partial<TextElement> as Partial<MavisElement>;
