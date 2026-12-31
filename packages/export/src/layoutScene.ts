@@ -30,7 +30,8 @@ import {
   type CellShape,
   type ConnectionSide,
 } from '@mavisdraw/math';
-import { settle, type SettleEdge } from './settle.js';
+import { layOutLayers } from './layers.js';
+import { settle, type LaidOut, type SettleEdge } from './settle.js';
 import { rightAngleEnds, roomSideBySide } from './rightAngle.js';
 import {
   anchorOnOutline,
@@ -355,14 +356,14 @@ function layoutLevel(
     }
     g.setEdge(from, to, text ? { ...roomForLabel(text), labelpos: 'c' } : {}, `e${i}`);
   });
-  dagre.layout(g);
+  layOutLayers(dagre, g, direction);
 
   const settled = settle(
     free.map((n) => ({
       id: n.id,
       width: n.width,
       height: n.height,
-      ...(g.node(n.id) as Point),
+      ...(g.node(n.id) as LaidOut),
     })),
     [
       ...g.edges().map((e) => {

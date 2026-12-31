@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { routeElbow } from '@mavisdraw/math';
-import { lanesFor, passAlong, passFor, type Run } from '../channels';
+import { lanesFor, passAlong, passFor, passThrough, type Run } from '../channels';
 import { apartFor, rightAngleEnds, roomSideBySide, type Flow, type LaidBox } from '../rightAngle';
 
 const run = (y0: number, y1: number): Run => ({ left: { x: 0, y: y0 }, right: { x: 200, y: y1 } });
@@ -114,6 +114,52 @@ describe('ways past a column', () => {
     ];
     expect(passFor(between, [...wall(150, 90, 130), ...wall(300, -50, -10)], [])).toBeNull();
     expect(passFor(between, [...wall(150, 90, 130), ...wall(300, 90, 130)], [])).not.toBeNull();
+  });
+
+  it('through one gap in each of several columns, up or down between them', () => {
+    const wall = (x: number, from: number, to: number) => [
+      { x, y: from - 500, width: 100, height: 500 },
+      { x, y: to, width: 100, height: 500 },
+    ];
+    const boxes = [...wall(150, 90, 130), ...wall(350, -50, -10), ...wall(550, -50, -10)];
+    const over: Run = { left: { x: 0, y: 40 }, right: { x: 800, y: 60 } };
+    const pass = passThrough(over, boxes, [])!;
+    // (The last two in one go: they have the same gap)
+    expect(pass.heights).toHaveLength(2);
+    const [first, second] = pass.heights;
+    expect(first).toBeGreaterThan(100);
+    expect(first).toBeLessThan(120);
+    expect(second).toBeGreaterThan(-40);
+    expect(second).toBeLessThan(-20);
+    expect(pass.rooms).toEqual([
+      [10, 140],
+      [260, 340],
+      [660, 790],
+    ]);
+    // Beside whichever others go through there
+    const beside = passThrough(over, boxes, [{ y: first, from: 0, to: 800 }])!;
+    expect(Math.abs(beside.heights[0] - first)).toBeGreaterThanOrEqual(6);
+    // Columns too near each other to turn between are as one: round them both
+    const near = [...wall(150, 90, 130), ...wall(265, -50, -10)];
+    const round = passThrough(over, near, [])!;
+    expect(round.heights).toHaveLength(1);
+    expect(round.heights[0]).toBeGreaterThan(630);
+  });
+
+  it('of ways as long, the one level with the end that fewer others share', () => {
+    // From one up at the left to one down at the right: any gap between is as short
+    const boxes = column(200, [0, 130, 260, 390, 520, 650]);
+    const down: Run = { left: { x: 0, y: 40 }, right: { x: 500, y: 560 } };
+    const [byRight] = passFor({ ...down, by: 'right' }, boxes, [])!.heights;
+    const [byLeft] = passFor({ ...down, by: 'left' }, boxes, [])!.heights;
+    expect(byRight).toBeGreaterThan(470);
+    expect(byRight).toBeLessThan(520);
+    expect(byLeft).toBeGreaterThan(80);
+    expect(byLeft).toBeLessThan(130);
+    const more = [...boxes, ...boxes.map((b) => ({ ...b, x: 350 }))];
+    const through = passThrough({ ...down, by: 'right' }, more, [])!;
+    expect(through.heights).toHaveLength(1);
+    expect(through.heights[0]).toBeGreaterThan(470);
   });
 
   it('a way found with several turns is kept, clear of the others', () => {

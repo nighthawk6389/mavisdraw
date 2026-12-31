@@ -15,7 +15,15 @@ export interface SettleNode {
   y: number;
   width: number;
   height: number;
+  /**
+   * Where it was across the flow with everything alike in one layer, when
+   * that's since been spread over several (see `layOutLayers`).
+   */
+  was?: number;
 }
+
+/** What a layout says of a shape: where its middle is, and where it was (see `was`). */
+export type LaidOut = Pick<SettleNode, 'x' | 'y' | 'was'>;
 
 export interface SettleEdge {
   from: string;
@@ -31,6 +39,10 @@ const BESIDE = 50;
 /** …between a shape and a connector going past it, and between two of those. */
 const PAST = 24;
 const PASSING = 14;
+/** Connectors going past a column each have room of their own when they're no more than this… */
+const MOST_PAST = 24;
+/** …and otherwise share this many lanes, between two shapes. */
+const MOST_LANES = 3;
 /** Between two columns, at least; and round a label between them. */
 const COLUMN = 80;
 const ROUND_LABEL = 70;
@@ -51,6 +63,8 @@ interface Item {
   size: number;
   at: number;
   joined: Array<{ item: Item; weight: number }>;
+  /** Where it was before its layer was spread; a connector's, by the shape it's by. */
+  was?: number;
 }
 
 interface Laid {
@@ -59,6 +73,7 @@ interface Laid {
   cross: number;
   long: number;
   wide: number;
+  was?: number;
 }
 
 /** A connector across a gap, between a shape on its left and one on its right. */
@@ -97,6 +112,7 @@ export function settle(
         cross: across ? n.y : n.x,
         long: across ? n.width : n.height,
         wide: across ? n.height : n.width,
+        was: n.was,
       })),
       group.edges.map((e) => ({
         from: e.from,
@@ -150,7 +166,11 @@ export function settle(
   return result;
 }
 
-function groupsOf(nodes: SettleNode[], edges: SettleEdge[]) {
+/** The shapes joined to one another, directly or not, with what joins them. */
+export function groupsOf<E extends Pick<SettleEdge, 'from' | 'to'>>(
+  nodes: SettleNode[],
+  edges: E[],
+) {
   const parent = new Map(nodes.map((n) => [n.id, n.id]));
   const rootOf = (id: string): string => {
     let at = id;
@@ -162,7 +182,7 @@ function groupsOf(nodes: SettleNode[], edges: SettleEdge[]) {
   };
   const real = edges.filter((e) => e.from !== e.to && parent.has(e.from) && parent.has(e.to));
   for (const e of real) parent.set(rootOf(e.from), rootOf(e.to));
-  const groups = new Map<string, { nodes: SettleNode[]; edges: SettleEdge[] }>();
+  const groups = new Map<string, { nodes: SettleNode[]; edges: E[] }>();
   for (const n of nodes) {
     const root = rootOf(n.id);
     if (!groups.has(root)) groups.set(root, { nodes: [], edges: [] });
@@ -189,7 +209,7 @@ function settleGroup(
     let last = columns[columns.length - 1];
     if (!last || n.main - last.main > 1)
       columns.push((last = { main: n.main, long: 0, items: [] }));
-    const item: Item = { id: n.id, size: n.wide, at: n.cross, joined: [] };
+    const item: Item = { id: n.id, size: n.wide, at: n.cross, joined: [], was: n.was };
     last.long = Math.max(last.long, n.long);
     last.items.push(item);
     itemOf.set(n.id, item);
@@ -211,6 +231,8 @@ function settleGroup(
     });
   /** Where each turns: the gap after this column. */
   const turnsIn: Turning[][] = columns.map(() => []);
+  /** What's joined to what across each gap, those going past included. */
+  const links: Array<[Item, Item]>[] = columns.map(() => []);
   for (const { left, right, points, label } of spans) {
     const [from, to] = [columnOf.get(left)!, columnOf.get(right)!];
     const [a, b] = [itemOf.get(left)!, itemOf.get(right)!];
@@ -220,20 +242,35 @@ function settleGroup(
     a.joined.push({ item: b, weight });
     b.joined.push({ item: a, weight });
     const straightFrom = byLeft ? b : a;
+    let last = a;
     for (let c = from + 1; c < to; c++) {
       const past: Item = {
         id: null,
         size: 2,
         at: crossAt(points, columns[c].main) ?? (a.at + b.at) / 2,
         joined: [{ item: straightFrom, weight: 4 }],
+        was: straightFrom.was,
       };
       columns[c].items.push(past);
+      links[c - 1].push([last, past]);
+      last = past;
+      straightFrom.joined.push({ item: past, weight: 1 });
     }
+    links[to - 1].push([last, b]);
+  }
+
+  if (nodes.some((n) => n.was !== undefined)) {
+    inOrder(
+      columns.map((column) => column.items),
+      links,
+    );
   }
 
   // Together to begin with, in order; then each by what it's joined to
-  for (const { items } of columns) {
-    items.sort((a, b) => a.at - b.at);
+  const into = new Map<Item, Item>();
+  for (const column of columns) {
+    column.items.sort((a, b) => a.at - b.at);
+    const items = (column.items = bundled(column.items, into));
     let at = 0;
     items.forEach((item, i) => {
       if (i > 0) at += apart(items[i - 1], item);
@@ -241,6 +278,9 @@ function settleGroup(
     });
     const middle = at / 2;
     for (const item of items) item.at -= middle;
+  }
+  for (const item of into.size > 0 ? itemOf.values() : []) {
+    for (const other of item.joined) other.item = into.get(other.item) ?? other.item;
   }
   const passes = Math.min(24, 8 + columns.length * 2);
   for (let pass = 0; pass < passes; pass++) {
@@ -260,6 +300,105 @@ function settleGroup(
     main += column.long / 2 + plain + extraFor(turning);
   });
   return at;
+}
+
+/** How many times it goes over them all to have fewer connectors cross. */
+const SWEEPS = 8;
+
+/**
+ * Puts what's in columns in the order that has fewest connectors cross: as
+ * it's laid out, as it was before its layers were spread, or that improved by
+ * going back and forth, each item to the middle of what it's joined to. With
+ * as few either way, those of one shape stay in the order they were: the
+ * connectors to what's further on go between what's nearer.
+ */
+function inOrder(columns: Item[][], links: Array<[Item, Item]>[]): void {
+  const before = new Map<Item, Item[]>();
+  const after = new Map<Item, Item[]>();
+  const add = (to: Map<Item, Item[]>, item: Item, other: Item) => {
+    const list = to.get(item);
+    if (list) list.push(other);
+    else to.set(item, [other]);
+  };
+  for (const [a, b] of links.flat()) {
+    add(after, a, b);
+    add(before, b, a);
+  }
+  const number = () => columns.forEach((items) => items.forEach((item, i) => (item.at = i)));
+  const crossings = () => links.reduce((sum, across) => sum + crossingsIn(across), 0);
+  let best: { order: Item[][]; crossings: number } | null = null;
+  const keep = () => {
+    number();
+    const now = crossings();
+    if (!best || now < best.crossings) best = { order: columns.map((c) => [...c]), crossings: now };
+  };
+
+  const laid = columns.map((items) => [...items].sort((a, b) => a.at - b.at));
+  for (const items of columns) items.sort((a, b) => (a.was ?? a.at) - (b.was ?? b.at));
+  keep();
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    const onwards = sweep % 2 === 0;
+    const joined = onwards ? before : after;
+    for (const items of onwards ? columns : [...columns].reverse()) {
+      const middle = new Map(
+        items.map((item) => {
+          const others = joined.get(item);
+          if (!others) return [item, item.at];
+          return [item, others.reduce((sum, o) => sum + o.at, 0) / others.length];
+        }),
+      );
+      // (Those joined to nothing on that side stay where they are among the rest)
+      const moving = items.filter((item) => joined.has(item));
+      moving.sort((a, b) => middle.get(a)! - middle.get(b)! || a.at - b.at);
+      let next = 0;
+      items.forEach((item, i) => {
+        if (joined.has(item)) items[i] = moving[next++];
+      });
+      items.forEach((item, i) => (item.at = i));
+    }
+    keep();
+  }
+  laid.forEach((items, c) => columns[c].splice(0, items.length, ...items));
+  keep();
+  best!.order.forEach((items, c) => columns[c].splice(0, items.length, ...items));
+  number();
+}
+
+/** How many of the connectors in a gap cross, by the order of what they join. */
+function crossingsIn(links: Array<[Item, Item]>): number {
+  const sorted = [...links].sort((p, q) => p[0].at - q[0].at || p[1].at - q[1].at);
+  // (How many so far end at each place, summed as a tree)
+  const size = Math.max(0, ...links.map(([, b]) => b.at)) + 2;
+  const ended = new Int32Array(size + 1);
+  let crossings = 0;
+  sorted.forEach(([, b], i) => {
+    let above = 0;
+    for (let k = b.at + 1; k > 0; k -= k & -k) above += ended[k];
+    crossings += i - above;
+    for (let k = b.at + 1; k <= size; k += k & -k) ended[k]++;
+  });
+  return crossings;
+}
+
+/**
+ * A column's items, in order, with the connectors that go past it between the
+ * same two shapes as one when they're many: they share a few lanes there, and
+ * the shapes aren't kept apart to have each go straight.
+ */
+function bundled(items: Item[], into: Map<Item, Item>): Item[] {
+  if (items.filter((item) => !item.id).length <= MOST_PAST) return items;
+  const result: Item[] = [];
+  for (const item of items) {
+    const last = result[result.length - 1];
+    if (item.id || !last || last.id) {
+      result.push(item);
+      continue;
+    }
+    last.size = Math.min(last.size + PASSING, MOST_LANES * PASSING);
+    last.joined.push(...item.joined);
+    into.set(item, last);
+  }
+  return result;
 }
 
 /**

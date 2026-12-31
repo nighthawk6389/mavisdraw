@@ -1,6 +1,7 @@
 import type { LinearElement, MavisElement, Point, TextElement } from '@mavisdraw/types';
+import { layOutLayers } from '@mavisdraw/export/layers';
 import { rightAngleEnds, type LaidBox } from '@mavisdraw/export/right-angle';
-import { settle } from '@mavisdraw/export/settle';
+import { settle, type LaidOut } from '@mavisdraw/export/settle';
 import {
   connectorLabelRoom,
   frameOfEach,
@@ -74,10 +75,10 @@ export async function computeLayout(
     );
   });
 
-  dagre.layout(g);
+  layOutLayers(dagre, g, direction);
 
   return settle(
-    nodes.map((n) => ({ ...n, ...(g.node(n.id) as Point) })),
+    nodes.map((n) => ({ ...n, ...(g.node(n.id) as LaidOut) })),
     [
       ...g.edges().map((e) => {
         const { points } = g.edge(e) as { points?: Point[] };

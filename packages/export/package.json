@@ -51,6 +51,14 @@
       "types": "./src/rightAngle.ts",
       "default": "./src/rightAngle.ts"
     },
+    "./layers": {
+      "node": {
+        "types": "./dist/layers.d.ts",
+        "default": "./dist/layers.js"
+      },
+      "types": "./src/layers.ts",
+      "default": "./src/layers.ts"
+    },
     "./settle": {
       "node": {
         "types": "./dist/settle.d.ts",

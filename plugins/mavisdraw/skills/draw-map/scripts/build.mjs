@@ -3709,6 +3709,7 @@ var overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y
 var LABEL_GAP = 20;
 var sideOf = ([x, y], box) => getConnectionSide(x, y, box.x, box.y, box.width, box.height);
 var MAX_OBSTACLES = 24;
+var MOST_LOOKS = 12;
 function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, label = 0, turns) {
   if (canTurn(turns) && !lane && startBox && endBox) {
     const laid = turnedAt(start, end, startBox, endBox, obstacles, turns);
@@ -3750,9 +3751,22 @@ function routeElbow(start, end, startBox, endBox, obstacles = [], lane = 0, labe
   const around = (margin, most) => {
     const from = startDir ? stepOut(start, startDir, startBox, margin) : start;
     const to = endDir ? stepOut(end, endDir, endBox, margin) : end;
-    const others = obstaclesInTheWay(from, to, joined2, obstacles, margin - 1, most);
+    const counts = inTheWayOf(from, to, joined2, margin - 1);
+    const others = nearestTo(from, to, obstacles.filter(counts), most);
     const route2 = (past) => routeAroundBoxes(start, from, startDir, end, to, endDir, [...joined2, ...past], margin);
-    return (others.length > 0 ? route2(others) : null) ?? (margin === usual2 ? route2([]) : null);
+    let way = others.length > 0 ? route2(others) : null;
+    for (let look = 0; way && look < MOST_LOOKS; look++) {
+      const seen = new Set(others);
+      const hit = obstacles.filter((b) => !seen.has(b) && counts(b) && runsThrough(way, joined2, [b]));
+      if (hit.length === 0)
+        break;
+      others.push(...hit);
+      const next = route2(others);
+      if (!next)
+        break;
+      way = next;
+    }
+    return way ?? (margin === usual2 ? route2([]) : null);
   };
   const route = around(usual2, MAX_OBSTACLES) ?? calculateElbowRoute(start, end, startDir, endDir);
   const blocked = runsThrough(route, joined2, obstacles);
@@ -3896,25 +3910,20 @@ function offsetRoute(route, lane, along, start, end) {
   moved[moved.length - 1] = end;
   return simplifyRoute(moved);
 }
-function obstaclesInTheWay(from, to, joined2, obstacles, pad, most) {
-  if (obstacles.length === 0)
-    return [];
+function inTheWayOf(from, to, joined2, pad) {
+  const byEnd = (b, x, y) => x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
+  return (b) => b.width > 0 && b.height > 0 && !joined2.some((j) => j === b || overlaps(j, b)) && !byEnd(b, from[0], from[1]) && !byEnd(b, to[0], to[1]);
+}
+function nearestTo(from, to, obstacles, most) {
   const x0 = Math.min(from[0], to[0]) - OBSTACLE_REACH;
   const x1 = Math.max(from[0], to[0]) + OBSTACLE_REACH;
   const y0 = Math.min(from[1], to[1]) - OBSTACLE_REACH;
   const y1 = Math.max(from[1], to[1]) + OBSTACLE_REACH;
-  const byEnd = (b, x, y) => x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad;
   const cx = (from[0] + to[0]) / 2;
   const cy = (from[1] + to[1]) / 2;
   const near = [];
   for (const b of obstacles) {
-    if (b.width <= 0 || b.height <= 0)
-      continue;
     if (b.x > x1 || b.x + b.width < x0 || b.y > y1 || b.y + b.height < y0)
-      continue;
-    if (joined2.some((j) => j === b || overlaps(j, b)))
-      continue;
-    if (byEnd(b, from[0], from[1]) || byEnd(b, to[0], to[1]))
       continue;
     const d = Math.max(0, Math.abs(b.x + b.width / 2 - cx) - b.width / 2) + Math.max(0, Math.abs(b.y + b.height / 2 - cy) - b.height / 2);
     near.push({ box: b, d });
@@ -3923,45 +3932,136 @@ function obstaclesInTheWay(from, to, joined2, obstacles, pad, most) {
   return near.slice(0, most).map((n) => n.box);
 }
 var Frontier = class {
-  items = [];
-  get size() {
-    return this.items.length;
+  size = 0;
+  costs = new Float64Array(1024);
+  items = new Int32Array(1024);
+  clear() {
+    this.size = 0;
   }
-  push(item) {
-    const a = this.items;
-    a.push(item);
-    let i = a.length - 1;
+  /** The least cost there is. */
+  get least() {
+    return this.costs[0];
+  }
+  push(item, cost) {
+    if (this.size === this.items.length) {
+      const [costs2, items2] = [this.costs, this.items];
+      this.costs = new Float64Array(this.size * 2);
+      this.items = new Int32Array(this.size * 2);
+      this.costs.set(costs2);
+      this.items.set(items2);
+    }
+    const { costs, items } = this;
+    let i = this.size++;
     while (i > 0) {
       const parent = i - 1 >> 1;
-      if (a[parent].f <= a[i].f)
+      if (costs[parent] <= cost)
         break;
-      [a[parent], a[i]] = [a[i], a[parent]];
+      costs[i] = costs[parent];
+      items[i] = items[parent];
       i = parent;
     }
+    costs[i] = cost;
+    items[i] = item;
   }
+  /** Takes the one with the least cost. */
   pop() {
-    const a = this.items;
-    const top = a[0];
-    const last = a.pop();
-    if (a.length > 0 && last) {
-      a[0] = last;
-      let i = 0;
-      for (; ; ) {
-        const l = 2 * i + 1;
-        const r = l + 1;
-        let m = i;
-        if (l < a.length && a[l].f < a[m].f)
-          m = l;
-        if (r < a.length && a[r].f < a[m].f)
-          m = r;
-        if (m === i)
-          break;
-        [a[m], a[i]] = [a[i], a[m]];
-        i = m;
-      }
+    const { costs, items } = this;
+    const top = items[0];
+    const size = --this.size;
+    const cost = costs[size];
+    const item = items[size];
+    let i = 0;
+    for (; ; ) {
+      let child = 2 * i + 1;
+      if (child >= size)
+        break;
+      if (child + 1 < size && costs[child + 1] < costs[child])
+        child++;
+      if (costs[child] >= cost)
+        break;
+      costs[i] = costs[child];
+      items[i] = items[child];
+      i = child;
     }
+    costs[i] = cost;
+    items[i] = item;
     return top;
   }
+};
+var frontier = new Frontier();
+var leastBendsAt = (d, last, x, y) => ((d * 5 + last + 1) * 3 + x + 1) * 3 + y + 1;
+var LEAST_BENDS = (() => {
+  const table = new Uint8Array(4 * 5 * 9);
+  const fewest = (d, last, x, y) => {
+    let ways = [{ d, x, y }];
+    for (let bends = 0; ; bends++) {
+      ways = ways.map((w) => ({
+        d: w.d,
+        x: DIRS[w.d][0] === w.x ? 0 : w.x,
+        y: DIRS[w.d][1] === w.y ? 0 : w.y
+      }));
+      const there = ways.filter((w) => w.x === 0 && w.y === 0);
+      if (there.some((w) => last < 0 || w.d === last))
+        return bends;
+      if (there.length > 0)
+        return bends + 1;
+      ways = ways.flatMap((w) => [1, 3].map((turn) => ({ ...w, d: (w.d + turn) % 4 })));
+    }
+  };
+  for (let d = 0; d < 4; d++) {
+    for (let last = -1; last < 4; last++) {
+      for (const x of [-1, 0, 1]) {
+        for (const y of [-1, 0, 1])
+          table[leastBendsAt(d, last, x, y)] = fewest(d, last, x, y);
+      }
+    }
+  }
+  return table;
+})();
+var SHUT_RIGHT = 1;
+var SHUT_DOWN = 2;
+var scratch = {
+  shut: new Uint8Array(0),
+  best: new Float64Array(0),
+  cameFrom: new Int32Array(0),
+  done: new Uint8Array(0)
+};
+function scratchFor(points) {
+  if (scratch.shut.length < points) {
+    scratch = {
+      shut: new Uint8Array(points),
+      best: new Float64Array(points * 5),
+      cameFrom: new Int32Array(points * 5),
+      done: new Uint8Array(points * 5)
+    };
+  }
+  scratch.shut.fill(0, 0, points);
+  scratch.best.fill(Infinity, 0, points * 5);
+  scratch.cameFrom.fill(-1, 0, points * 5);
+  scratch.done.fill(0, 0, points * 5);
+  return scratch;
+}
+var firstOver = (sorted, x) => {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = low + high >> 1;
+    if (sorted[middle] > x)
+      high = middle;
+    else
+      low = middle + 1;
+  }
+  return low;
+};
+var firstNotUnder = (sorted, x) => {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = low + high >> 1;
+    if (sorted[middle] >= x)
+      high = middle;
+    else
+      low = middle + 1;
+  }
+  return low;
 };
 function routeAroundBoxes(start, from, startDir, end, to, endDir, boxes, margin) {
   if (boxes.length === 0)
@@ -3976,7 +4076,6 @@ function routeAroundBoxes(start, from, startDir, end, to, endDir, boxes, margin)
   const inside = (x, y) => walls.some((w) => x > w.x0 && x < w.x1 && y > w.y0 && y < w.y1);
   if (inside(from[0], from[1]) || inside(to[0], to[1]))
     return null;
-  const crosses = (x1, y1, x2, y2) => walls.some((w) => y1 === y2 ? y1 > w.y0 && y1 < w.y1 && Math.max(x1, x2) > w.x0 && Math.min(x1, x2) < w.x1 : x1 > w.x0 && x1 < w.x1 && Math.max(y1, y2) > w.y0 && Math.min(y1, y2) < w.y1);
   const xs = /* @__PURE__ */ new Set([from[0], to[0], (from[0] + to[0]) / 2]);
   const ys = /* @__PURE__ */ new Set([from[1], to[1], (from[1] + to[1]) / 2]);
   for (const b of boxes) {
@@ -4005,59 +4104,80 @@ function routeAroundBoxes(start, from, startDir, end, to, endDir, boxes, margin)
   const fj = Y.indexOf(from[1]);
   const ti = X.indexOf(to[0]);
   const tj = Y.indexOf(to[1]);
+  const [columns, rows] = [X.length, Y.length];
+  const { shut, best, cameFrom, done } = scratchFor(columns * rows);
+  for (const { x0, y0, x1, y1 } of walls) {
+    const [left, right] = [firstOver(X, x0), firstNotUnder(X, x1)];
+    const [top, bottom] = [firstOver(Y, y0), firstNotUnder(Y, y1)];
+    for (let i = Math.max(0, left - 1); i < right; i++) {
+      for (let j = top; j < bottom; j++)
+        shut[i * rows + j] |= SHUT_RIGHT;
+    }
+    for (let i = left; i < right; i++) {
+      for (let j = Math.max(0, top - 1); j < bottom; j++)
+        shut[i * rows + j] |= SHUT_DOWN;
+    }
+  }
+  const isShut = (i, j, d) => d === 0 ? (shut[i * rows + j] & SHUT_RIGHT) !== 0 : d === 1 ? (shut[i * rows + j] & SHUT_DOWN) !== 0 : d === 2 ? (shut[(i - 1) * rows + j] & SHUT_RIGHT) !== 0 : (shut[i * rows + j - 1] & SHUT_DOWN) !== 0;
   const midX = (from[0] + to[0]) / 2;
   const midY = (from[1] + to[1]) / 2;
   const firstDir = startDir ? DIR_OF_SIDE[startDir] : -1;
   const lastDir = endDir ? (DIR_OF_SIDE[endDir] + 2) % 4 : -1;
-  const key = (i, j, d) => (i * Y.length + j) * 5 + (d + 1);
-  const best = /* @__PURE__ */ new Map();
-  const cameFrom = /* @__PURE__ */ new Map();
-  const heuristic = (i, j) => Math.abs(X[i] - to[0]) + Math.abs(Y[j] - to[1]);
-  const open = new Frontier();
-  open.push({ i: fi, j: fj, d: firstDir, g: 0, f: heuristic(fi, fj) });
-  best.set(key(fi, fj, firstDir), 0);
-  let goal = null;
-  while (open.size > 0) {
-    const node = open.pop();
-    if (node.g > (best.get(key(node.i, node.j, node.d)) ?? Infinity))
+  const key = (i, j, d) => (i * rows + j) * 5 + (d + 1);
+  const heuristic = (i, j, d) => {
+    const [dx, dy] = [to[0] - X[i], to[1] - Y[j]];
+    const bends = d < 0 ? 0 : LEAST_BENDS[leastBendsAt(d, lastDir, Math.sign(dx), Math.sign(dy))];
+    return Math.abs(dx) + Math.abs(dy) + bends * BEND_COST;
+  };
+  frontier.clear();
+  frontier.push(key(fi, fj, firstDir), heuristic(fi, fj, firstDir));
+  best[key(fi, fj, firstDir)] = 0;
+  let goal = -1;
+  let total = Infinity;
+  while (frontier.size > 0 && frontier.least < total) {
+    const at = frontier.pop();
+    if (done[at])
       continue;
-    if (goal && node.f >= goal.g)
-      break;
-    if (node.i === ti && node.j === tj) {
-      const total = node.g + (lastDir >= 0 && node.d !== lastDir ? BEND_COST : 0);
-      if (!goal || total < goal.g)
-        goal = { ...node, g: total };
+    done[at] = 1;
+    const here = at % 5 - 1;
+    const cell = (at - here - 1) / 5;
+    const nj = cell % rows;
+    const ni = (cell - nj) / rows;
+    const cost = best[at];
+    if (ni === ti && nj === tj) {
+      const all = cost + (lastDir >= 0 && here !== lastDir ? BEND_COST : 0);
+      if (all < total)
+        [goal, total] = [at, all];
       continue;
     }
     for (let d = 0; d < 4; d++) {
-      if (node.d >= 0 && d === (node.d + 2) % 4)
+      if (here >= 0 && d === (here + 2) % 4)
         continue;
-      const i = node.i + DIRS[d][0];
-      const j = node.j + DIRS[d][1];
-      if (i < 0 || j < 0 || i >= X.length || j >= Y.length)
+      const i = ni + (d === 0 ? 1 : d === 2 ? -1 : 0);
+      const j = nj + (d === 1 ? 1 : d === 3 ? -1 : 0);
+      if (i < 0 || j < 0 || i >= columns || j >= rows || isShut(ni, nj, d))
         continue;
-      if (inside(X[i], Y[j]) || crosses(X[node.i], Y[node.j], X[i], Y[j]))
+      const k = key(i, j, d);
+      if (done[k])
         continue;
-      const length = Math.abs(X[i] - X[node.i]) + Math.abs(Y[j] - Y[node.j]);
+      const length = Math.abs(X[i] - X[ni]) + Math.abs(Y[j] - Y[nj]);
       const offCentre = d % 2 === 0 ? Math.abs(Y[j] - midY) : Math.abs(X[i] - midX);
-      const g = node.g + length * (1 + offCentre * OFF_CENTRE_COST) + (node.d >= 0 && d !== node.d ? BEND_COST : 0);
-      const k2 = key(i, j, d);
-      if (g >= (best.get(k2) ?? Infinity))
+      const g = cost + length * (1 + offCentre * OFF_CENTRE_COST) + (here >= 0 && d !== here ? BEND_COST : 0);
+      if (g >= best[k])
         continue;
-      best.set(k2, g);
-      cameFrom.set(k2, key(node.i, node.j, node.d));
-      open.push({ i, j, d, g, f: g + heuristic(i, j) });
+      best[k] = g;
+      cameFrom[k] = at;
+      frontier.push(k, g + heuristic(i, j, d));
     }
   }
-  if (!goal)
+  if (goal < 0)
     return null;
   const path = [];
-  let k = key(goal.i, goal.j, goal.d);
-  while (k !== void 0) {
+  for (let k = goal; k >= 0; k = cameFrom[k]) {
     const cell = Math.floor(k / 5);
-    path.unshift([X[Math.floor(cell / Y.length)], Y[cell % Y.length]]);
-    k = cameFrom.get(k);
+    path.push([X[Math.floor(cell / rows)], Y[cell % rows]]);
   }
+  path.reverse();
   return simplifyRoute([start, ...path, end]);
 }
 function simplifyRoute(points) {
@@ -4128,25 +4248,11 @@ function routeBothDirections(start, end, startDir, endDir) {
   const approach = departPoint(end, endDir);
   if (isVertical(startDir) && isVertical(endDir)) {
     const midY = (depart[1] + approach[1]) / 2;
-    return [
-      start,
-      depart,
-      [depart[0], midY],
-      [approach[0], midY],
-      approach,
-      end
-    ];
+    return [start, depart, [depart[0], midY], [approach[0], midY], approach, end];
   }
   if (!isVertical(startDir) && !isVertical(endDir)) {
     const midX = (depart[0] + approach[0]) / 2;
-    return [
-      start,
-      depart,
-      [midX, depart[1]],
-      [midX, approach[1]],
-      approach,
-      end
-    ];
+    return [start, depart, [midX, depart[1]], [midX, approach[1]], approach, end];
   }
   if (isVertical(startDir)) {
     const corner = [depart[0], approach[1]];
@@ -6511,6 +6617,8 @@ function packRows(blocks, asIs, loose = 0) {
 var BESIDE = 50;
 var PAST = 24;
 var PASSING2 = 14;
+var MOST_PAST = 24;
+var MOST_LANES = 3;
 var COLUMN = 80;
 var ROUND_LABEL = 70;
 var LANE = 20;
@@ -6537,7 +6645,8 @@ function settle(shapes, edges, direction) {
         main: across ? n.x : n.y,
         cross: across ? n.y : n.x,
         long: across ? n.width : n.height,
-        wide: across ? n.height : n.width
+        wide: across ? n.height : n.width,
+        was: n.was
       })),
       group.edges.map((e) => ({
         from: e.from,
@@ -6615,7 +6724,7 @@ function settleGroup(nodes, edges) {
     let last = columns[columns.length - 1];
     if (!last || n.main - last.main > 1)
       columns.push(last = { main: n.main, long: 0, items: [] });
-    const item = { id: n.id, size: n.wide, at: n.cross, joined: [] };
+    const item = { id: n.id, size: n.wide, at: n.cross, joined: [], was: n.was };
     last.long = Math.max(last.long, n.long);
     last.items.push(item);
     itemOf.set(n.id, item);
@@ -6631,6 +6740,7 @@ function settleGroup(nodes, edges) {
     return { ...e, left, right };
   });
   const turnsIn = columns.map(() => []);
+  const links = columns.map(() => []);
   for (const { left, right, points, label } of spans) {
     const [from, to] = [columnOf.get(left), columnOf.get(right)];
     const [a, b] = [itemOf.get(left), itemOf.get(right)];
@@ -6640,18 +6750,32 @@ function settleGroup(nodes, edges) {
     a.joined.push({ item: b, weight });
     b.joined.push({ item: a, weight });
     const straightFrom = byLeft ? b : a;
+    let last = a;
     for (let c = from + 1; c < to; c++) {
       const past = {
         id: null,
         size: 2,
         at: crossAt(points, columns[c].main) ?? (a.at + b.at) / 2,
-        joined: [{ item: straightFrom, weight: 4 }]
+        joined: [{ item: straightFrom, weight: 4 }],
+        was: straightFrom.was
       };
       columns[c].items.push(past);
+      links[c - 1].push([last, past]);
+      last = past;
+      straightFrom.joined.push({ item: past, weight: 1 });
     }
+    links[to - 1].push([last, b]);
   }
-  for (const { items } of columns) {
-    items.sort((a, b) => a.at - b.at);
+  if (nodes.some((n) => n.was !== void 0)) {
+    inOrder(
+      columns.map((column) => column.items),
+      links
+    );
+  }
+  const into = /* @__PURE__ */ new Map();
+  for (const column of columns) {
+    column.items.sort((a, b) => a.at - b.at);
+    const items = column.items = bundled(column.items, into);
     let at2 = 0;
     items.forEach((item, i) => {
       if (i > 0) at2 += apart(items[i - 1], item);
@@ -6659,6 +6783,9 @@ function settleGroup(nodes, edges) {
     });
     const middle = at2 / 2;
     for (const item of items) item.at -= middle;
+  }
+  for (const item of into.size > 0 ? itemOf.values() : []) {
+    for (const other of item.joined) other.item = into.get(other.item) ?? other.item;
   }
   const passes = Math.min(24, 8 + columns.length * 2);
   for (let pass = 0; pass < passes; pass++) {
@@ -6676,6 +6803,84 @@ function settleGroup(nodes, edges) {
     main2 += column.long / 2 + plain + extraFor(turning);
   });
   return at;
+}
+var SWEEPS = 8;
+function inOrder(columns, links) {
+  const before = /* @__PURE__ */ new Map();
+  const after = /* @__PURE__ */ new Map();
+  const add = (to, item, other) => {
+    const list = to.get(item);
+    if (list) list.push(other);
+    else to.set(item, [other]);
+  };
+  for (const [a, b] of links.flat()) {
+    add(after, a, b);
+    add(before, b, a);
+  }
+  const number = () => columns.forEach((items) => items.forEach((item, i) => item.at = i));
+  const crossings2 = () => links.reduce((sum, across) => sum + crossingsIn(across), 0);
+  let best = null;
+  const keep = () => {
+    number();
+    const now = crossings2();
+    if (!best || now < best.crossings) best = { order: columns.map((c) => [...c]), crossings: now };
+  };
+  const laid = columns.map((items) => [...items].sort((a, b) => a.at - b.at));
+  for (const items of columns) items.sort((a, b) => (a.was ?? a.at) - (b.was ?? b.at));
+  keep();
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    const onwards = sweep % 2 === 0;
+    const joined2 = onwards ? before : after;
+    for (const items of onwards ? columns : [...columns].reverse()) {
+      const middle = new Map(
+        items.map((item) => {
+          const others = joined2.get(item);
+          if (!others) return [item, item.at];
+          return [item, others.reduce((sum, o) => sum + o.at, 0) / others.length];
+        })
+      );
+      const moving = items.filter((item) => joined2.has(item));
+      moving.sort((a, b) => middle.get(a) - middle.get(b) || a.at - b.at);
+      let next = 0;
+      items.forEach((item, i) => {
+        if (joined2.has(item)) items[i] = moving[next++];
+      });
+      items.forEach((item, i) => item.at = i);
+    }
+    keep();
+  }
+  laid.forEach((items, c) => columns[c].splice(0, items.length, ...items));
+  keep();
+  best.order.forEach((items, c) => columns[c].splice(0, items.length, ...items));
+  number();
+}
+function crossingsIn(links) {
+  const sorted = [...links].sort((p, q) => p[0].at - q[0].at || p[1].at - q[1].at);
+  const size = Math.max(0, ...links.map(([, b]) => b.at)) + 2;
+  const ended = new Int32Array(size + 1);
+  let crossings2 = 0;
+  sorted.forEach(([, b], i) => {
+    let above = 0;
+    for (let k = b.at + 1; k > 0; k -= k & -k) above += ended[k];
+    crossings2 += i - above;
+    for (let k = b.at + 1; k <= size; k += k & -k) ended[k]++;
+  });
+  return crossings2;
+}
+function bundled(items, into) {
+  if (items.filter((item) => !item.id).length <= MOST_PAST) return items;
+  const result = [];
+  for (const item of items) {
+    const last = result[result.length - 1];
+    if (item.id || !last || last.id) {
+      result.push(item);
+      continue;
+    }
+    last.size = Math.min(last.size + PASSING2, MOST_LANES * PASSING2);
+    last.joined.push(...item.joined);
+    into.set(item, last);
+  }
+  return result;
 }
 function roomForLabels(turning) {
   const said = turning.filter((t) => t.label.long > 0);
@@ -6753,6 +6958,130 @@ function place2(items) {
   }
 }
 
+// ../export/src/layers.ts
+var SCREEN = { width: 1400, height: 850 };
+var READABLE = 0.4;
+var EASY = 0.5;
+var MUCH2 = 1.3;
+var BESIDE2 = 50;
+var PASSING3 = 14;
+var seenAt = (long, wide, across) => across ? Math.min(SCREEN.width / long, SCREEN.height / wide) : Math.min(SCREEN.width / wide, SCREEN.height / long);
+function layOutLayers(dagre2, graph, direction) {
+  dagre2.layout(graph);
+  const across = direction === "LR" || direction === "RL";
+  const nodes = graph.nodes().map((id) => ({ ...graph.node(id), id }));
+  const edges = graph.edges().map((e) => ({ from: e.v, to: e.w, e }));
+  let changed = false;
+  for (const group of groupsOf(nodes, edges)) {
+    const layers = spreadLayers(group.nodes, group.edges, across);
+    if (!layers) continue;
+    changed = true;
+    for (const n of group.nodes) graph.node(n.id).was = across ? n.y : n.x;
+    for (const { from, to, e } of group.edges) {
+      const minlen = Math.abs(layers.get(to) - layers.get(from));
+      graph.edge(e).minlen = minlen;
+    }
+  }
+  if (changed) dagre2.layout(graph);
+}
+function spreadLayers(nodes, edges, across) {
+  if (nodes.length < 8) return null;
+  const mainOf = (n) => across ? n.x : n.y;
+  const sorted = [...nodes].sort((a, b) => mainOf(a) - mainOf(b));
+  const shapes = [];
+  const middles = [];
+  for (const n of sorted) {
+    if (middles.length === 0 || mainOf(n) - middles[middles.length - 1] > 1)
+      middles.push(mainOf(n));
+    shapes.push({
+      id: n.id,
+      long: across ? n.width : n.height,
+      wide: across ? n.height : n.width,
+      layer: middles.length - 1,
+      cross: across ? n.y : n.x
+    });
+  }
+  if (middles.length < 2) return null;
+  const byId = new Map(shapes.map((s) => [s.id, s]));
+  const before = new Map(shapes.map((s) => [s.id, []]));
+  const after = new Map(shapes.map((s) => [s.id, []]));
+  for (const { from, to } of edges) {
+    const [a, b] = [byId.get(from), byId.get(to)];
+    if (a.layer === b.layer) return null;
+    const [first, second] = a.layer < b.layer ? [a, b] : [b, a];
+    before.get(second.id).push(first);
+    after.get(first.id).push(second);
+  }
+  const depth = /* @__PURE__ */ new Map();
+  for (const s of [...shapes].reverse()) {
+    depth.set(s.id, Math.max(0, ...after.get(s.id).map((n) => depth.get(n.id) + 1)));
+  }
+  const longOf = (list) => Math.max(0, ...list.map((s) => s.long));
+  const now = layersOf(shapes, (s) => s.layer);
+  const gap = Math.max(
+    80,
+    now.slice(1).reduce((sum, layer, i) => {
+      const half = (longOf(layer) + longOf(now[i])) / 2;
+      return sum + middles[i + 1] - middles[i] - half;
+    }, 0) / (now.length - 1)
+  );
+  const sizeOf = (layers, at) => {
+    const long = layers.reduce((sum, layer) => sum + longOf(layer) + gap, -gap);
+    const past = layers.map(() => 0);
+    for (const [id, nexts] of after) {
+      for (const next of nexts) for (let l = at(byId.get(id)) + 1; l < at(next); l++) past[l] += 1;
+    }
+    const wide = layers.map(
+      (layer, l) => layer.reduce((sum, s) => sum + s.wide + BESIDE2, -BESIDE2) + past[l] * PASSING3
+    );
+    return seenAt(long, Math.max(...wide), across);
+  };
+  const asIs = sizeOf(now, (s) => s.layer);
+  if (asIs >= READABLE) return null;
+  const within = (most) => {
+    const placed2 = /* @__PURE__ */ new Map();
+    let left = [...shapes].sort((a, b) => depth.get(b.id) - depth.get(a.id) || a.cross - b.cross);
+    for (let layer = 0; left.length > 0; layer++) {
+      const isReady = (s) => s.layer <= layer && before.get(s.id).every((b) => (placed2.get(b.id) ?? layer) < layer);
+      const ready = left.filter(isReady);
+      const here = /* @__PURE__ */ new Set();
+      let room = most + BESIDE2;
+      for (let i = 0, next = 0; i < ready.length && room > 0; i = next) {
+        while (next < ready.length && depth.get(ready[next].id) === depth.get(ready[i].id)) next++;
+        const alike = ready.slice(i, next);
+        const all = alike.reduce((sum, s) => sum + s.wide + BESIDE2, 0);
+        const share = Math.min(1, room / all);
+        let owed = share < 1 ? 0.5 : 1;
+        for (const s of alike) {
+          owed += share;
+          if (owed < 1 || here.size > 0 && s.wide + BESIDE2 > room) continue;
+          owed -= 1;
+          here.add(s);
+          room -= s.wide + BESIDE2;
+        }
+      }
+      if (here.size === 0 && ready.length > 0) here.add(ready[0]);
+      for (const s of here) placed2.set(s.id, layer);
+      left = left.filter((s) => !here.has(s));
+    }
+    return placed2;
+  };
+  const widest = Math.max(...now.map((l) => l.reduce((sum, s) => sum + s.wide + BESIDE2, -BESIDE2)));
+  let best = null;
+  for (let most = widest * 0.8; most > widest / 40 && !(best && best.seen >= EASY); most *= 0.8) {
+    const at = within(most);
+    const layerOf = (s) => at.get(s.id);
+    const seen = sizeOf(layersOf(shapes, layerOf), layerOf);
+    if (!best || seen > best.seen) best = { at, seen };
+  }
+  return best && best.seen >= asIs * MUCH2 ? best.at : null;
+}
+function layersOf(shapes, at) {
+  const layers = [];
+  for (const s of shapes) (layers[at(s)] ??= []).push(s);
+  return Array.from(layers, (l) => l ?? []);
+}
+
 // ../export/src/channels.ts
 var CLEAR = 10;
 var LANE2 = 26;
@@ -6792,6 +7121,8 @@ var TIGHT = 7;
 var FARTHEST = 150;
 var ON_ANOTHER = 600;
 var CLOSE_TO = 40;
+var JOG = 200;
+var OFF_LEVEL = 0.02;
 function crowding(y, from, to, levels) {
   let cost = 0;
   for (const l of levels) {
@@ -6815,7 +7146,8 @@ function passFor(run2, boxes, levels, before) {
       heights.add(b.y + b.height + CLEAR + 1 + k * TIGHT);
     }
   }
-  const away = (y) => Math.abs(left.y - y) + Math.abs(right.y - y);
+  const level = run2.by && run2[run2.by].y;
+  const away = (y) => Math.abs(left.y - y) + Math.abs(right.y - y) + (level === void 0 ? 0 : Math.abs(level - y) * OFF_LEVEL);
   let best = null;
   for (const y of [...heights].sort((a, b) => away(a) - away(b) || a - b)) {
     if (y < low || y > high) continue;
@@ -6828,6 +7160,104 @@ function passFor(run2, boxes, levels, before) {
     if (!best || cost < best.cost) best = { pass: { heights: [y], rooms: [off, back] }, cost };
   }
   return best?.pass ?? null;
+}
+function passThrough(run2, boxes, levels, before) {
+  const { left, right } = run2;
+  let [start, end] = [left.x + CLEAR, right.x - CLEAR];
+  const columns = [];
+  for (const b of [...boxes].sort((p, q) => p.x - q.x)) {
+    const [x0, x1] = [b.x - CLEAR, b.x + b.width + CLEAR];
+    if (x1 <= left.x || x0 >= right.x) continue;
+    const beside = (y) => y > b.y - CLEAR && y < b.y + b.height + CLEAR;
+    if (x0 <= left.x || x1 >= right.x) {
+      if (beside(x0 <= left.x ? left.y : right.y)) return null;
+      if (x0 <= left.x) start = Math.max(start, x1);
+      else end = Math.min(end, x0);
+      continue;
+    }
+    const last = columns[columns.length - 1];
+    if (last && x0 < last.to + 1) {
+      last.to = Math.max(last.to, x1);
+      last.boxes.push(b);
+    } else columns.push({ from: x0, to: x1, boxes: [b] });
+  }
+  if (columns.length === 0) return null;
+  const rooms = [...columns, null].map((column, c) => [
+    c === 0 ? start : columns[c - 1].to,
+    column ? column.from : end
+  ]);
+  if (rooms.some(([a, b]) => b - a < 1)) return null;
+  const every = /* @__PURE__ */ new Set([left.y, right.y, ...before?.heights ?? []]);
+  for (const { boxes: inIt } of columns) {
+    for (const b of inIt) {
+      for (let k = 0; k < 5; k++) {
+        every.add(b.y - CLEAR - 1 - k * TIGHT);
+        every.add(b.y + b.height + CLEAR + 1 + k * TIGHT);
+      }
+    }
+  }
+  const heights = Float64Array.from(every).sort();
+  const kept = new Set(before?.heights);
+  const level = run2.by && run2[run2.by].y;
+  const between = (low, high, each) => {
+    let i = 0;
+    for (let step = heights.length; step > 0; step >>= 1) {
+      while (i + step <= heights.length && heights[i + step - 1] <= low) i += step;
+    }
+    for (; i < heights.length && heights[i] < high; i++) each(i);
+  };
+  let cost = heights.map((y) => Math.abs(y - left.y) + (y === left.y ? 0 : JOG));
+  const from = [];
+  columns.forEach((column, c) => {
+    const cameFrom = Int32Array.from(heights, (_, i) => i);
+    if (c > 0) {
+      const next = cost.slice();
+      for (const way of [1, -1]) {
+        let best = -1;
+        for (let i = way > 0 ? 0 : heights.length - 1; i >= 0 && i < heights.length; i += way) {
+          const over = best < 0 ? Infinity : cost[best] + Math.abs(heights[i] - heights[best]);
+          if (over + JOG < next[i]) [next[i], cameFrom[i]] = [over + JOG, best];
+          if (cost[i] <= over) best = i;
+        }
+      }
+      cost = next;
+    }
+    from.push(cameFrom);
+    for (const b of column.boxes) {
+      between(b.y - CLEAR, b.y + b.height + CLEAR, (i) => cost[i] = Infinity);
+    }
+    const [x0, x1] = [rooms[c][0], rooms[c + 1][1]];
+    for (const l of levels) {
+      if (Math.min(l.to, x1) - Math.max(l.from, x0) <= CLEAR) continue;
+      between(l.y - TRACK3 + 1, l.y + TRACK3 - 1, (i) => {
+        cost[i] += Math.abs(heights[i] - l.y) < TIGHT - 1 ? ON_ANOTHER : CLOSE_TO;
+      });
+    }
+    heights.forEach((y, i) => {
+      if (level !== void 0) cost[i] += Math.abs(y - level) * OFF_LEVEL;
+      if (kept.has(y)) cost[i] -= TRACK3;
+    });
+  });
+  let at = -1;
+  let least = Infinity;
+  heights.forEach((y, i) => {
+    const all = cost[i] + Math.abs(y - right.y) + (y === right.y ? 0 : JOG);
+    if (all < least) [at, least] = [i, all];
+  });
+  if (at < 0) return null;
+  const through = [];
+  for (let c = columns.length - 1; c >= 0; c--) {
+    through[c] = heights[at];
+    at = from[c][at];
+  }
+  const pass = { heights: [], rooms: [] };
+  [...through, right.y].forEach((y, c) => {
+    if (y === (c === 0 ? left.y : through[c - 1])) return;
+    pass.rooms.push(rooms[c]);
+    pass.heights.push(y);
+  });
+  pass.heights.pop();
+  return pass.heights.length > 0 ? pass : null;
 }
 function passAlong(route, boxes, levels) {
   if (route.length < 6 || route.length % 2 !== 0) return null;
@@ -6895,7 +7325,7 @@ function lanesFor(runs, boxesOf) {
     } else gaps.push({ room: [...room], members: [index] });
   }
   for (const { room, members } of gaps) {
-    const order2 = inOrder(members, runs);
+    const order2 = inOrder2(members, runs);
     const before = /* @__PURE__ */ new Map();
     const after = /* @__PURE__ */ new Map();
     order2.forEach((m, k) => {
@@ -6921,7 +7351,7 @@ function lanesFor(runs, boxesOf) {
 }
 var width = ([a, b]) => b - a;
 var overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
-function inOrder(members, runs) {
+function inOrder2(members, runs) {
   const start = [...members].sort(
     (a, b) => runs[a].left.y - runs[b].left.y || runs[a].right.y - runs[b].right.y
   );
@@ -9525,7 +9955,7 @@ var SPREAD = 30;
 var BETWEEN2 = 8;
 var SMALL = 40;
 var CORNER2 = 0.12;
-var BESIDE2 = 18;
+var BESIDE3 = 18;
 function apartFor(labels, across) {
   const last = labels.length - 1;
   const half = (k, isOutside) => {
@@ -9632,11 +10062,22 @@ function rightAngleEnds(boxes, connectors, flow) {
   };
   const isStraightOver = (r) => OPPOSITE2[r.fromSide] === r.toSide;
   const horizontal = (side) => side === "left" || side === "right";
+  const joinedTo = /* @__PURE__ */ new Map();
+  for (const { from, to } of connectors) {
+    for (const id of /* @__PURE__ */ new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
+  }
   const runOf = (index, result2) => {
     const turned = (p) => horizontal(result2.fromSide) ? p : { x: p.y, y: p.x };
     const a = turned(pointOf(index, "start", result2));
     const b = turned(pointOf(index, "end", result2));
-    return a.x <= b.x ? { left: a, right: b, backwards: false } : { left: b, right: a, backwards: true };
+    const { from, to } = connectors[index];
+    const more = joinedTo.get(from) - joinedTo.get(to);
+    const backwards = a.x > b.x;
+    const [left, right] = backwards ? [b, a] : [a, b];
+    return {
+      ...{ left, right, backwards },
+      ...more !== 0 && { by: more > 0 === backwards ? "left" : "right" }
+    };
   };
   const turnedOver = (b) => ({
     ...b,
@@ -9671,7 +10112,7 @@ function rightAngleEnds(boxes, connectors, flow) {
       });
       const length = ({ run: { left, right } }) => right.x - left.x + Math.abs(right.y - left.y);
       for (const { index, run: run2, others } of blocked.sort((a, b) => length(a) - length(b))) {
-        const pass = passFor(run2, others, levels, before?.get(index)) ?? passAlong(wayRound(index, run2, way, others), others, levels);
+        const pass = passFor(run2, others, levels, before?.get(index)) ?? passThrough(run2, others, levels, before?.get(index)) ?? passAlong(wayRound(index, run2, way, others), others, levels);
         if (!pass) continue;
         result2.set(index, pass);
         pass.heights.forEach((y, k) => {
@@ -9837,7 +10278,7 @@ function rightAngleEnds(boxes, connectors, flow) {
       }
       return places2.every((f2) => f2 > corner - 1e-6 && f2 < 1 - corner + 1e-6) ? places2 : null;
     };
-    const places = spreadBy(entry.apart) ?? spreadBy(entry.apart.map((x) => Math.min(x, BESIDE2 / size)));
+    const places = spreadBy(entry.apart) ?? spreadBy(entry.apart.map((x) => Math.min(x, BESIDE3 / size)));
     if (!places) return false;
     if (!move) return true;
     places.forEach((f2, j) => {
@@ -9858,21 +10299,21 @@ function rightAngleEnds(boxes, connectors, flow) {
     return [[start], [otherEnd(start)]];
   };
   const bundles = [];
-  const bundled = /* @__PURE__ */ new Set();
+  const bundled2 = /* @__PURE__ */ new Set();
   for (const { list } of placed2.values()) {
     for (let k = 0, until = 1; k < list.length; k = until, until++) {
       while (until < list.length && otherOf(list[until]) === otherOf(list[k])) until++;
       const here = list.slice(k, until);
-      if (here.length < 2 || here.some((e) => bundled.has(e.index) || !isFacing(e.index))) continue;
+      if (here.length < 2 || here.some((e) => bundled2.has(e.index) || !isFacing(e.index))) continue;
       const there = here.map(otherEnd);
       const at = besideEnd(there[0]);
       if (!there.every((e, i) => at?.entry.list[at.k + i]?.index === e.index)) continue;
       bundles.push([here, there]);
-      for (const { index } of here) bundled.add(index);
+      for (const { index } of here) bundled2.add(index);
     }
   }
   connectors.forEach((_, index) => {
-    if (isFacing(index) && !bundled.has(index)) bundles.push(alone(index));
+    if (isFacing(index) && !bundled2.has(index)) bundles.push(alone(index));
   });
   const gapsOf = ([here, there], room) => {
     if (here.length < 2) return [[]];
@@ -9883,7 +10324,7 @@ function rightAngleEnds(boxes, connectors, flow) {
     });
     const [most, least] = [Math.max, Math.min].map((pick) => a.map((x, i) => pick(x, b[i])));
     const whole = least.reduce((sum, x) => sum + x, 0);
-    const fitted = least.map((x) => Math.max(BESIDE2, x * room / Math.max(1, whole)));
+    const fitted = least.map((x) => Math.max(BESIDE3, x * room / Math.max(1, whole)));
     return [most, least, ...whole > room ? [fitted] : []];
   };
   const isClear = (ends, levels) => ends.every(({ index }, i) => {
@@ -9929,9 +10370,9 @@ function rightAngleEnds(boxes, connectors, flow) {
     return isClear([start], [to]) && slide([start], [to], true);
   };
   const offBy = ([here, there]) => here.reduce((sum, e, i) => sum + Math.abs(levelOf(e) - levelOf(there[i])), 0) / here.length;
-  const inOrder2 = bundles.map((bundle) => ({ bundle, off: offBy(bundle) }));
-  inOrder2.sort((p, q) => p.off - q.off);
-  for (const { bundle } of inOrder2) {
+  const inOrder3 = bundles.map((bundle) => ({ bundle, off: offBy(bundle) }));
+  inOrder3.sort((p, q) => p.off - q.off);
+  for (const { bundle } of inOrder3) {
     const isTracked = bundle.some((ends) => !besideEnd(ends[0]));
     const parts = isTracked || bundle[0].length < 2 ? [bundle] : [bundle, ...bundle[0].map((e) => alone(e.index))];
     for (const part of parts) {
@@ -9947,10 +10388,6 @@ function rightAngleEnds(boxes, connectors, flow) {
     if (!r.startAnchor && r.fromSide !== leaving) r.startAnchor = anchorAt(r.fromSide, 0.5);
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
   });
-  const joinedTo = /* @__PURE__ */ new Map();
-  for (const { from, to } of connectors) {
-    for (const id of /* @__PURE__ */ new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
-  }
   const past = passes(result, planned);
   for (const way of ["y", "x"]) {
     const all = way === "y" ? boxes : boxes.map(turnedOver);
@@ -9959,14 +10396,13 @@ function rightAngleEnds(boxes, connectors, flow) {
     );
     const parts = mine.flatMap((index) => {
       const run2 = runOf(index, result[index]);
-      const { from, to, label } = connectors[index];
-      const byEnd = joinedTo.get(from) - joinedTo.get(to);
-      const on = byEnd > 0 === run2.backwards ? "left" : "right";
+      const { label } = connectors[index];
+      const on = run2.by;
       const needs = (way === "y" ? label?.width : label?.height) ?? 0;
-      const labelled = (side) => label && byEnd !== 0 && on === side ? { label: { on, needs } } : {};
+      const labelled = (side) => label && on === side ? { label: { on, needs } } : {};
       const { left, right } = run2;
       const pass = past.get(index);
-      if (!pass) return [{ index, run: { left, right, ...labelled(on) } }];
+      if (!pass) return [{ index, run: { left, right, ...on && labelled(on) } }];
       const heights = [left.y, ...pass.heights, right.y];
       return pass.rooms.map(([start, end], k) => {
         const [isFirst, isLast] = [k === 0, k === pass.rooms.length - 1];
@@ -10222,7 +10658,7 @@ function layoutLevel(nodes, arrows, labelOf, direction, ranker, origin, inCells)
     }
     g.setEdge(from, to, text ? { ...roomForLabel(text), labelpos: "c" } : {}, `e${i}`);
   });
-  dagre.layout(g);
+  layOutLayers(dagre, g, direction);
   const settled = settle(
     free.map((n) => ({
       id: n.id,

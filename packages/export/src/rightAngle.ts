@@ -15,6 +15,7 @@ import {
   lanesFor,
   passAlong,
   passFor,
+  passThrough,
   wayAcross,
   type Level,
   type Pass,
@@ -271,14 +272,23 @@ export function rightAngleEnds(
   const isStraightOver = (r: RightAngle) => OPPOSITE[r.fromSide] === r.toSide;
   const horizontal = (side: ConnectionSide) => side === 'left' || side === 'right';
 
+  const joinedTo = new Map<string, number>();
+  for (const { from, to } of connectors) {
+    for (const id of new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
+  }
   /** A connector between facing sides, left to right (one going down: turned over). */
   const runOf = (index: number, result: RightAngle): Run & { backwards: boolean } => {
     const turned = (p: Point): Point => (horizontal(result.fromSide) ? p : { x: p.y, y: p.x });
     const a = turned(pointOf(index, 'start', result));
     const b = turned(pointOf(index, 'end', result));
-    return a.x <= b.x
-      ? { left: a, right: b, backwards: false }
-      : { left: b, right: a, backwards: true };
+    const { from, to } = connectors[index];
+    const more = joinedTo.get(from)! - joinedTo.get(to)!;
+    const backwards = a.x > b.x;
+    const [left, right] = backwards ? [b, a] : [a, b];
+    return {
+      ...{ left, right, backwards },
+      ...(more !== 0 && { by: more > 0 === backwards ? 'left' : 'right' }),
+    };
   };
   const turnedOver = (b: LaidBox): LaidBox => ({
     ...b,
@@ -321,6 +331,7 @@ export function rightAngleEnds(
       for (const { index, run, others } of blocked.sort((a, b) => length(a) - length(b))) {
         const pass =
           passFor(run, others, levels, before?.get(index)) ??
+          passThrough(run, others, levels, before?.get(index)) ??
           passAlong(wayRound(index, run, way, others), others, levels);
         if (!pass) continue;
         result.set(index, pass);
@@ -660,10 +671,6 @@ export function rightAngleEnds(
     if (!r.endAnchor && r.toSide !== arriving) r.endAnchor = anchorAt(r.toSide, 0.5);
   });
 
-  const joinedTo = new Map<string, number>();
-  for (const { from, to } of connectors) {
-    for (const id of new Set([from, to])) joinedTo.set(id, (joinedTo.get(id) ?? 0) + 1);
-  }
   const past = passes(result, planned);
   // (worked out as if everything went across: down is the same, turned over)
   for (const way of ['y', 'x'] as const) {
@@ -679,16 +686,15 @@ export function rightAngleEnds(
     // (one that goes past something turns twice or more: as that many, end to end)
     const parts = mine.flatMap((index): Array<{ index: number; run: Run }> => {
       const run = runOf(index, result[index]);
-      const { from, to, label } = connectors[index];
+      const { label } = connectors[index];
       // (Its label is by whichever end has fewer connectors: see elbowLabelPoint)
-      const byEnd = joinedTo.get(from)! - joinedTo.get(to)!;
-      const on = byEnd > 0 === run.backwards ? 'left' : 'right';
+      const on = run.by;
       const needs = (way === 'y' ? label?.width : label?.height) ?? 0;
       const labelled = (side: 'left' | 'right') =>
-        label && byEnd !== 0 && on === side ? { label: { on, needs } as const } : {};
+        label && on === side ? { label: { on, needs } } : {};
       const { left, right } = run;
       const pass = past.get(index);
-      if (!pass) return [{ index, run: { left, right, ...labelled(on) } }];
+      if (!pass) return [{ index, run: { left, right, ...(on && labelled(on)) } }];
       const heights = [left.y, ...pass.heights, right.y];
       return pass.rooms.map(([start, end], k) => {
         const [isFirst, isLast] = [k === 0, k === pass.rooms.length - 1];

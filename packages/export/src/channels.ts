@@ -5,6 +5,11 @@ export interface Run {
   right: { x: number; y: number };
   /** What its label needs of its first stretch (`left`) or its last, when it's on one. */
   label?: { on: 'left' | 'right'; needs: number };
+  /**
+   * The end that fewer others share: of ways just as long, the one level with
+   * it the longest, so several to one shape part by that rather than all along.
+   */
+  by?: 'left' | 'right';
 }
 
 interface Box {
@@ -81,6 +86,10 @@ const FARTHEST = 150;
 /** What not being on top of another is worth going out of the way for; or not so near one. */
 const ON_ANOTHER = 600;
 const CLOSE_TO = 40;
+/** What not going up or down once more, between two columns, is worth going out of the way for. */
+const JOG = 200;
+/** What being off the level of the end it's by costs: only ever decides between equals. */
+const OFF_LEVEL = 0.02;
 
 /** What going along at a height costs for the others already there. */
 function crowding(y: number, from: number, to: number, levels: readonly Level[]): number {
@@ -122,7 +131,11 @@ export function passFor(
       heights.add(b.y + b.height + CLEAR + 1 + k * TIGHT);
     }
   }
-  const away = (y: number) => Math.abs(left.y - y) + Math.abs(right.y - y);
+  const level = run.by && run[run.by].y;
+  const away = (y: number) =>
+    Math.abs(left.y - y) +
+    Math.abs(right.y - y) +
+    (level === undefined ? 0 : Math.abs(level - y) * OFF_LEVEL);
   let best: { pass: Pass; cost: number } | null = null;
   for (const y of [...heights].sort((a, b) => away(a) - away(b) || a - b)) {
     if (y < low || y > high) continue;
@@ -135,6 +148,122 @@ export function passFor(
     if (!best || cost < best.cost) best = { pass: { heights: [y], rooms: [off, back] }, cost };
   }
   return best?.pass ?? null;
+}
+
+/**
+ * The shortest way through the columns between a run's ends when there's no
+ * gap that goes past all of them: through one gap in each, up or down between
+ * the columns, beside whichever others go through there. Null when there's no
+ * room between two columns (or they aren't columns).
+ */
+export function passThrough(
+  run: Run,
+  boxes: Box[],
+  levels: readonly Level[],
+  before?: Pass,
+): Pass | null {
+  const { left, right } = run;
+  let [start, end] = [left.x + CLEAR, right.x - CLEAR];
+  const columns: Array<{ from: number; to: number; boxes: Box[] }> = [];
+  for (const b of [...boxes].sort((p, q) => p.x - q.x)) {
+    const [x0, x1] = [b.x - CLEAR, b.x + b.width + CLEAR];
+    if (x1 <= left.x || x0 >= right.x) continue;
+    // (In the same column as an end: it's past those before it turns)
+    const beside = (y: number) => y > b.y - CLEAR && y < b.y + b.height + CLEAR;
+    if (x0 <= left.x || x1 >= right.x) {
+      if (beside(x0 <= left.x ? left.y : right.y)) return null;
+      if (x0 <= left.x) start = Math.max(start, x1);
+      else end = Math.min(end, x0);
+      continue;
+    }
+    const last = columns[columns.length - 1];
+    if (last && x0 < last.to + 1) {
+      last.to = Math.max(last.to, x1);
+      last.boxes.push(b);
+    } else columns.push({ from: x0, to: x1, boxes: [b] });
+  }
+  if (columns.length === 0) return null;
+  /** Where it may turn: before each column, and after the last. */
+  const rooms = [...columns, null].map((column, c): [number, number] => [
+    c === 0 ? start : columns[c - 1].to,
+    column ? column.from : end,
+  ]);
+  if (rooms.some(([a, b]) => b - a < 1)) return null;
+
+  const every = new Set([left.y, right.y, ...(before?.heights ?? [])]);
+  for (const { boxes: inIt } of columns) {
+    for (const b of inIt) {
+      for (let k = 0; k < 5; k++) {
+        every.add(b.y - CLEAR - 1 - k * TIGHT);
+        every.add(b.y + b.height + CLEAR + 1 + k * TIGHT);
+      }
+    }
+  }
+  const heights = Float64Array.from(every).sort();
+  const kept = new Set(before?.heights);
+  const level = run.by && run[run.by].y;
+  const between = (low: number, high: number, each: (i: number) => void) => {
+    let i = 0;
+    for (let step = heights.length; step > 0; step >>= 1) {
+      while (i + step <= heights.length && heights[i + step - 1] <= low) i += step;
+    }
+    for (; i < heights.length && heights[i] < high; i++) each(i);
+  };
+  /** The least it takes to be past a column at each height, and the height before that. */
+  let cost = heights.map((y) => Math.abs(y - left.y) + (y === left.y ? 0 : JOG));
+  const from: Int32Array[] = [];
+  columns.forEach((column, c) => {
+    const cameFrom = Int32Array.from(heights, (_, i) => i);
+    if (c > 0) {
+      // (Up or down from wherever's nearest, all told: once from each end)
+      const next = cost.slice();
+      for (const way of [1, -1]) {
+        let best = -1;
+        for (let i = way > 0 ? 0 : heights.length - 1; i >= 0 && i < heights.length; i += way) {
+          const over = best < 0 ? Infinity : cost[best] + Math.abs(heights[i] - heights[best]);
+          if (over + JOG < next[i]) [next[i], cameFrom[i]] = [over + JOG, best];
+          if (cost[i] <= over) best = i;
+        }
+      }
+      cost = next;
+    }
+    from.push(cameFrom);
+    for (const b of column.boxes) {
+      between(b.y - CLEAR, b.y + b.height + CLEAR, (i) => (cost[i] = Infinity));
+    }
+    const [x0, x1] = [rooms[c][0], rooms[c + 1][1]];
+    for (const l of levels) {
+      if (Math.min(l.to, x1) - Math.max(l.from, x0) <= CLEAR) continue;
+      between(l.y - TRACK + 1, l.y + TRACK - 1, (i) => {
+        cost[i] += Math.abs(heights[i] - l.y) < TIGHT - 1 ? ON_ANOTHER : CLOSE_TO;
+      });
+    }
+    heights.forEach((y, i) => {
+      if (level !== undefined) cost[i] += Math.abs(y - level) * OFF_LEVEL;
+      if (kept.has(y)) cost[i] -= TRACK;
+    });
+  });
+  let at = -1;
+  let least = Infinity;
+  heights.forEach((y, i) => {
+    const all = cost[i] + Math.abs(y - right.y) + (y === right.y ? 0 : JOG);
+    if (all < least) [at, least] = [i, all];
+  });
+  if (at < 0) return null;
+  const through: number[] = [];
+  for (let c = columns.length - 1; c >= 0; c--) {
+    through[c] = heights[at];
+    at = from[c][at];
+  }
+  // Where it goes on at the same height there's nothing to say
+  const pass: Pass = { heights: [], rooms: [] };
+  [...through, right.y].forEach((y, c) => {
+    if (y === (c === 0 ? left.y : through[c - 1])) return;
+    pass.rooms.push(rooms[c]);
+    pass.heights.push(y);
+  });
+  pass.heights.pop();
+  return pass.heights.length > 0 ? pass : null;
 }
 
 /**
