@@ -14,7 +14,7 @@ import { useDiagramStore } from '../stores/diagramStore';
 import { importMermaidGraph } from '../import/mermaidImport';
 import { computeElbowPoints, connectorLabelPoint } from '../components/canvas/HitTesting';
 import { looksLikeMermaid } from '../import/diagramAsCode';
-import { wrappedTextSize } from '../utils/textLayout';
+import { widestWord, wrappedTextSize } from '../utils/textLayout';
 
 vi.mock('../services/diagramSync', () => ({ registerNewDiagram: vi.fn() }));
 
@@ -136,6 +136,22 @@ describe('what a Mermaid flowchart is drawn as', () => {
     const wide = named('GetOrCreatePersonsByDistinctIds');
     expect(wide.width).toBeGreaterThan(named('Short').width);
     expect(named('x'.repeat(90)).width).toBeLessThan(600);
+  });
+
+  it('a long name isn’t broken in a decision or a circle either', async () => {
+    const { all, labelOf } = await draw(`
+      a{/apis/apps/v1/deployments} --> b{Is checkEngineV2EligibilityOfWorkflow set?}
+      b --> c((Lifecycle events: workflowExecuteBeforeAll))
+      c --> d{Remote online?}`);
+    const shapes = all.filter((el) => el.type === 'diamond' || el.type === 'ellipse');
+    expect(shapes).toHaveLength(4);
+    for (const shape of shapes) {
+      const label = labelOf(shape)!;
+      expect(widestWord(label), label.text).toBeLessThanOrEqual(labelRoom(shape).width);
+      expect(label.fontSize).toBeGreaterThanOrEqual(14);
+      expect(shape.width, label.text).toBeLessThan(700);
+    }
+    expect(labelOf(shapes[3])!.fontSize).toBe(20);
   });
 
   it('a box many connectors meet is taller, so each arrives apart from the others', async () => {

@@ -110,14 +110,25 @@ function cardSize(name: string): { width: number; height: number } {
   return { width: Math.min(WIDEST_CARD, Math.max(width, wanted)), height };
 }
 const LABEL_FONT = 20;
-/** A box is widened for a long name (`GetOrCreatePersonsByDistinctIds`) up to this, not to break it. */
-const WIDEST_WORD = 400;
-/** How wide the longest word of a label is, when it's long enough to matter. */
-function longestWord(label: string): number {
-  const long = label.split(/\s+/).filter((word) => word.length > 18);
-  if (long.length === 0) return 0;
+/**
+ * A shape is widened for a long name (`GetOrCreatePersonsByDistinctIds`) up to
+ * this, not to break it. In one like a diamond, which is twice as wide as its
+ * words, a longer one is smaller first.
+ */
+const WIDEST_WORD = { box: 400, inscribed: 280 };
+const SMALLEST_LABEL = 14;
+/** How wide a label's longest word gets in a shape, if it's long enough to matter, and its size. */
+function longestWord(label: string, type: string): { width: number; fontSize: number } {
+  const long = label.split(/\s+/).filter((word) => word.length > 12);
   const widths = long.map((word) => measureText(word, LABEL_FONT, preferredFont(), 1.25).width);
-  return Math.min(WIDEST_WORD, Math.ceil(Math.max(...widths)) + 1);
+  const wanted = Math.ceil(Math.max(0, ...widths)) + 1;
+  if (labelShare(type) === 1) {
+    return { width: Math.min(WIDEST_WORD.box, wanted), fontSize: LABEL_FONT };
+  }
+  const fits = Math.floor((LABEL_FONT * WIDEST_WORD.inscribed) / wanted);
+  const fontSize = Math.min(LABEL_FONT, Math.max(SMALLEST_LABEL, fits));
+  const width = Math.ceil((wanted * fontSize) / LABEL_FONT) + 1;
+  return { width: Math.min(WIDEST_WORD.box, width), fontSize };
 }
 /** Notes (free text beside what they're about) are smaller than labels. */
 const NOTE_FONT = 16;
@@ -249,8 +260,9 @@ function nodeSize(
   if (!node.label && labelShare(type) < 1) return { width: 48, height: 48 };
   // As wide as its words, or wrapped (sooner in a shape that holds fewer: it's larger for them)
   const share = labelShare(type);
-  const room = share === 1 ? Math.max(252, longestWord(node.label)) : 170;
-  const text = wrappedTextSize(node.label, room, LABEL_FONT, preferredFont(), 1.25, node.runs);
+  const word = longestWord(node.label, type);
+  const room = Math.max(share === 1 ? 252 : 170, word.width);
+  const text = wrappedTextSize(node.label, room, word.fontSize, preferredFont(), 1.25, node.runs);
   let width = Math.max(140, text.width + 48);
   let height = Math.max(70, text.height + 36);
   if (share < 1) {
@@ -669,7 +681,8 @@ async function buildLevel(
     created.push(shape);
     if (!entity.label) continue;
     const runs = extras?.part === 'self' ? [{ text: entity.label, bold: true }] : node?.runs;
-    const label = makeLabel(diagramId, shape, entity.label, LABEL_FONT, runs);
+    const { fontSize } = longestWord(entity.label, type);
+    const label = makeLabel(diagramId, shape, entity.label, fontSize, runs);
     if (node?.style?.color) label.strokeColor = node.style.color;
     shape.boundElements = [{ id: label.id, type: 'text' }];
     created.push(label);
