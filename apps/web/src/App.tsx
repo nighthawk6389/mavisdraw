@@ -45,6 +45,7 @@ import PortalProperties from './components/elements/PortalProperties';
 import ImportHandler from './components/export/ImportHandler';
 import CommentsPanel from './components/comments/CommentsPanel';
 import PresenterBanner from './components/present/PresenterBanner';
+import OffMapNotice from './components/navigation/OffMapNotice';
 import { usePresentStore } from './stores/presentStore';
 import { useRepoStore } from './repo/repoStore';
 import GitHubConnectDialog from './components/github/GitHubConnectDialog';
@@ -289,6 +290,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
           )}
           {!inPresentation && <EmptyCanvasHint />}
           <PresenterBanner />
+          {!inPresentation && <OffMapNotice />}
           {inPresentation && (
             <Suspense fallback={null}>
               <PresentationOverlay />
