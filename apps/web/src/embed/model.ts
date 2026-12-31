@@ -63,7 +63,8 @@ export interface View {
   scale: number;
 }
 
-export const MIN_SCALE = 0.1;
+/** (As far as the editor goes: a wide map fits a phone at under 10%) */
+export const MIN_SCALE = 0.02;
 export const MAX_SCALE = 4;
 
 const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));

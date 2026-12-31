@@ -56,6 +56,8 @@ describe('embed viewer', () => {
     expect(view.scale).toBe(1.5);
     expect(view.x).toBe((832 - 600) / 2);
     expect(fitView(4000, 1000, 832, 432).scale).toBeCloseTo(0.2);
+    // A map as wide as Kafka's, on a phone: all of it, with room at the sides
+    expect(fitView(4480, 1700, 390, 580).x).toBeCloseTo(16);
   });
 
   it('brings a shape into the middle at a size to read, or as much of it as fits', () => {
