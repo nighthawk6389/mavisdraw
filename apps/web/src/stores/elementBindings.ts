@@ -904,7 +904,8 @@ export function carryBends(
     if (!binding || !ids.has(binding.elementId)) return null;
     const [was, now] = [before.get(binding.elementId), next.get(binding.elementId)];
     if (!was || !now || now.isDeleted) return null;
-    if (was.width !== now.width || was.height !== now.height || was.angle !== now.angle) return null;
+    if (was.width !== now.width || was.height !== now.height || was.angle !== now.angle)
+      return null;
     const by: [number, number] = [now.x - was.x, now.y - was.y];
     return by[0] || by[1] ? by : null;
   };
@@ -1148,11 +1149,7 @@ function rerouteAround(
   if (!from || !to || !arrow.startBinding || !arrow.endBinding) return false;
   const startBinding = arrow.startBinding;
   const endBinding = arrow.endBinding;
-  const endTowards = (
-    shape: MavisElement,
-    binding: ConnectorBinding,
-    toward: Point,
-  ) =>
+  const endTowards = (shape: MavisElement, binding: ConnectorBinding, toward: Point) =>
     binding.anchor
       ? anchoredPoint(shape, binding.anchor, binding.gap)
       : getBindingEdgePoint(shape, toward.x, toward.y, binding.gap);
@@ -1314,6 +1311,15 @@ export function attachEnd(
       ...(elbowTurns?.length && was?.elementId !== binding.elementId ? { elbowTurns: [] } : {}),
     }),
   );
+  // The shape it was on forgets it, unless its other end is there
+  const other = endpoint === 'start' ? endBinding : startBinding;
+  const left = was && was.elementId !== binding.elementId && next.get(was.elementId);
+  if (left && other?.elementId !== left.id && left.boundElements.some((b) => b.id === arrowId)) {
+    next.set(
+      left.id,
+      bump(left, { boundElements: left.boundElements.filter((b) => b.id !== arrowId) }),
+    );
+  }
   const target = next.get(binding.elementId);
   if (target && !target.boundElements.some((b) => b.id === arrowId)) {
     next.set(
