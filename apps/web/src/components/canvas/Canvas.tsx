@@ -186,18 +186,8 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
   const [textField, setTextField] = useState<RichTextField | null>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const interactionRef = useRef<InteractionManager | null>(null);
+  /** Zooming into a nested diagram, which opens at the end of it. */
   const animatingRef = useRef(false);
-  /** The zoom out of a level just left, and where it ends. We're already there: it can be cut short. */
-  const settlingRef = useRef<{ frame: number; target: Viewport } | null>(null);
-  /** Stop that zoom, if it's playing; returns the view it was heading for. */
-  const stopSettling = useCallback((): Viewport | null => {
-    const settling = settlingRef.current;
-    if (!settling) return null;
-    cancelAnimationFrame(settling.frame);
-    settlingRef.current = null;
-    animatingRef.current = false;
-    return settling.target;
-  }, []);
 
   // Text editing state
   const [textEditState, setTextEditState] = useState<TextEditState | null>(null);
@@ -787,14 +777,13 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       if (!renderer || !container) return;
       // Still zooming out of the level just left: that gives way (on its way
       // into another level already: this is a stray click)
-      const restingView = stopSettling();
       if (animatingRef.current) return;
 
       const viewport = renderer.getViewport();
       const currentDiagramId = activeDiagramIdRef.current;
 
       // Save current viewport
-      saveViewport(currentDiagramId, restingView ?? viewport.getViewport());
+      saveViewport(currentDiagramId, motionRef.current?.destination() ?? viewport.getViewport());
 
       refreshCardPictures(currentDiagramId, () => generateThumbnailForDiagram(currentDiagramId));
 
@@ -873,7 +862,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
 
       requestAnimationFrame(animate);
     },
-    [clearSelection, navigateToDiagram, saveViewport, generateThumbnailForDiagram, stopSettling],
+    [clearSelection, navigateToDiagram, saveViewport, generateThumbnailForDiagram],
   );
 
   const startTextEditingRef = useRef(startTextEditing);
@@ -910,7 +899,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       return;
     }
 
-    saveViewport(previous, stopSettling() ?? viewport.getViewport());
+    saveViewport(previous, motionRef.current?.destination() ?? viewport.getViewport());
     refreshCardPictures(previous, () => generateThumbnailForDiagram(previous));
     // Keep a selection made for the destination (e.g. ⌘K jump); drop the rest
     const selection = useSelectionStore.getState().selectedIds;
@@ -946,38 +935,19 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
           ) as PortalElement | undefined)
         : undefined;
 
-    if (!portal || animatingRef.current) {
-      viewport.setViewport(target);
-      renderer.invalidateStatic();
-      return;
-    }
+    viewport.setViewport(target);
+    renderer.invalidateStatic();
+    if (!portal || animatingRef.current) return;
 
     const insideZoom = Math.min(w / portal.width, h / portal.height) * 0.8;
-    const start = {
+    viewport.setViewport({
       zoom: insideZoom,
       scrollX: w / 2 - (portal.x + portal.width / 2) * insideZoom,
       scrollY: h / 2 - (portal.y + portal.height / 2) * insideZoom,
-    };
-    animatingRef.current = true;
-    const startTime = performance.now();
-    const step = (time: number) => {
-      const t = Math.min((time - startTime) / DRILL_DOWN_DURATION, 1);
-      const ease = 1 - Math.pow(1 - t, 3);
-      viewport.setViewport({
-        scrollX: start.scrollX + (target.scrollX - start.scrollX) * ease,
-        scrollY: start.scrollY + (target.scrollY - start.scrollY) * ease,
-        zoom: start.zoom + (target.zoom - start.zoom) * ease,
-      });
-      renderer.invalidateStatic();
-      if (t < 1) {
-        settlingRef.current = { frame: requestAnimationFrame(step), target };
-      } else {
-        settlingRef.current = null;
-        animatingRef.current = false;
-      }
-    };
-    settlingRef.current = { frame: requestAnimationFrame(step), target };
-  }, [activeDiagramId, saveViewport, generateThumbnailForDiagram, stopSettling]);
+    });
+    // (We're already there: a pan, or a jump to a shape, takes over)
+    void motionRef.current?.glideTo(target, DRILL_DOWN_DURATION);
+  }, [activeDiagramId, saveViewport, generateThumbnailForDiagram]);
 
 
   // ─── Initialize renderer + interaction manager ────────────
@@ -1192,7 +1162,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       },
       reveal: (bounds) => {
         const { width: w, height: h } = containerSize();
-        const vp = renderer.getViewport().getViewport();
+        const vp = motion.destination();
         const frame = fitFrame(container, w);
         const margin = 48;
         // Already in view, clear of the tools and the inspector: leave it be
@@ -1222,7 +1192,7 @@ export default function Canvas({ interactionManagerRef }: CanvasProps) {
       },
       centerOn: (point: Point) => {
         const { width: w, height: h } = containerSize();
-        const vp = renderer.getViewport().getViewport();
+        const vp = motion.destination();
         void motion.glideTo(
           {
             ...vp,
