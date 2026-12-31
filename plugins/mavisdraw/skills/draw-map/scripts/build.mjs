@@ -4601,6 +4601,21 @@ function trackRange(table, from, to) {
     columns: between(layout.columns, from.column, to.column)
   };
 }
+function keptByTable() {
+  const kept = /* @__PURE__ */ new WeakMap();
+  return (table, given, workOut) => {
+    const from = [table.rows, table.columns, ...given];
+    const by = table.cells ?? table.columns;
+    const known = kept.get(by);
+    if (known?.from.length === from.length && known.from.every((v, i) => v === from[i])) {
+      return known.found;
+    }
+    const found = workOut();
+    kept.set(by, { from, found });
+    return found;
+  };
+}
+var keptLines = keptByTable();
 
 // ../math/dist/contents.js
 var isLinear = (el) => el.type === "line" || el.type === "arrow" || el.type === "freedraw";
@@ -4775,15 +4790,15 @@ function mergeCells(table, among) {
     return null;
   const all = area.rows.flatMap((row) => area.columns.map((column) => ({ row, column })));
   const [first] = all.map((c) => cellKey(c.row, c.column));
-  const written = all.flatMap(({ row, column }) => {
+  const written2 = all.flatMap(({ row, column }) => {
     const cell = table.cells[cellKey(row, column)];
     return cell?.text && !isCovered(table, row, column) ? [cell] : [];
   });
-  const runs = written.flatMap((cell, i) => [
+  const runs = written2.flatMap((cell, i) => [
     ...i > 0 ? [{ text: "\n" }] : [],
     ...textRuns(cell)
   ]);
-  const { text: _text, runs: _runs, ...wrote } = written[0] ?? { text: "" };
+  const { text: _text, runs: _runs, ...wrote } = written2[0] ?? { text: "" };
   const cells = { ...table.cells };
   for (const { row, column } of all)
     delete cells[cellKey(row, column)];
@@ -4958,13 +4973,19 @@ function cellText(table, at) {
   known.set(id, text);
   return text;
 }
+var written = /* @__PURE__ */ new WeakMap();
 function writtenCells(table) {
+  const known = written.get(table);
+  if (known)
+    return known;
   const { rows, columns } = tableLayout(table);
-  return rows.flatMap(({ id: row }) => columns.flatMap(({ id: column }) => {
+  const found = rows.flatMap(({ id: row }) => columns.flatMap(({ id: column }) => {
     const said = table.cells?.[cellKey(row, column)]?.text && !isCovered(table, row, column);
     const text = said ? cellText(table, { row, column }) : null;
     return text?.text.trim() ? [{ cell: { row, column }, text }] : [];
   }));
+  written.set(table, found);
+  return found;
 }
 function tableWords(table) {
   const { rows, columns } = tableLayout(table);
@@ -4973,6 +4994,7 @@ function tableWords(table) {
     return typeof text === "string" && !isCovered(table, r.id, c.id) ? text : "";
   }));
 }
+var keptFills = keptByTable();
 
 // ../math/dist/tableEnds.js
 var acrossRows = (side) => side === "left" || side === "right";
@@ -5161,7 +5183,7 @@ var INLINE = new RegExp([
   "\\[([^[\\]]+)\\]\\(((?:[^\\s()]|\\([^\\s()]*\\))+)\\)"
 ].join("|"), "u");
 var WRITTEN_MARKS = /&#(38|42|96|126|91|93|95|60|94);/g;
-function markdownWords(written) {
+function markdownWords(written2) {
   const runs = [];
   const read = (text, look) => {
     let rest = text;
@@ -5188,7 +5210,7 @@ function markdownWords(written) {
     if (rest)
       runs.push({ ...look, text: rest });
   };
-  read(written, {});
+  read(written2, {});
   return formatted(runs.map((run2) => ({
     ...run2,
     text: run2.text.replace(WRITTEN_MARKS, (_, code) => String.fromCharCode(Number(code)))
@@ -5347,8 +5369,8 @@ var BACKGROUND_COLORS = [
   { value: "#ffffff", name: "White" }
 ];
 var OTHERWISE = { gray: "grey", purple: "violet", cyan: "teal" };
-function colorCalled(written, of) {
-  const said = written.trim().toLowerCase();
+function colorCalled(written2, of) {
+  const said = written2.trim().toLowerCase();
   const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(said);
   if (short)
     return `#${short.slice(1).map((digit) => digit + digit).join("")}`;
@@ -5384,8 +5406,8 @@ var headOf = (sign, side) => {
   const found = Object.entries(SIGNS).find(([, signs]) => signs[side] === sign);
   return found?.[0] ?? "arrow";
 };
-function readConnector(written) {
-  const parts = PARTS.exec(written.trim());
+function readConnector(written2) {
+  const parts = PARTS.exec(written2.trim());
   if (!parts) return null;
   return { heads: [headOf(parts[1], 0), headOf(parts[3], 1)], dashed: parts[2].includes(".") };
 }
@@ -5436,12 +5458,12 @@ function nameIn(el, text) {
 // ../llm/src/labelMarkdown.ts
 var LINE_BREAKS = /<br\s*\/?>/gi;
 var oneLine = (text) => text.replace(/\s+/g, " ").replace(/"/g, "'").trim();
-function readLabel(written) {
-  return markdownWords(written.trim().replace(LINE_BREAKS, "\n"));
+function readLabel(written2) {
+  return markdownWords(written2.trim().replace(LINE_BREAKS, "\n"));
 }
-function readName(written) {
-  const plain = /[*_~`[&<]/.test(written) ? readLabel(written).text : written;
-  return oneLine(plain) || oneLine(written);
+function readName(written2) {
+  const plain = /[*_~`[&<]/.test(written2) ? readLabel(written2).text : written2;
+  return oneLine(plain) || oneLine(written2);
 }
 var nameKey = (name) => readName(name).toLowerCase();
 var readDetails = (lines) => lines.map(markdownWords);
@@ -5525,14 +5547,14 @@ function leftOut({ rows, wide }) {
 }
 function gridFrom(rows, aligned, id) {
   const areas = writtenAreas(rows);
-  const written = areas.map(
+  const written2 = areas.map(
     (row) => row.map(({ words }, c) => {
       const side = aligned?.[c];
       return { ...markdownWords(words), ...side && side !== "left" ? { textAlign: side } : {} };
     })
   );
   const bold = (cell) => textRuns(cell).every((run2) => run2.bold || !run2.text.trim());
-  const [titles, ...body] = written;
+  const [titles, ...body] = written2;
   const header = titles.some((cell) => cell.text.trim());
   const lines = header ? [titles.map((cell) => inBold(cell, true)), ...body] : body;
   const grid = newGrid(
@@ -5620,16 +5642,16 @@ function readLook(line2) {
   const read = (known) => {
     const look = {};
     for (const part of said.split(",")) {
-      const [, name, written] = /^\s*([\w-]+)\s*(?::\s*|\s+|$)(.*?)\s*$/.exec(part) ?? [];
+      const [, name, written2] = /^\s*([\w-]+)\s*(?::\s*|\s+|$)(.*?)\s*$/.exec(part) ?? [];
       const key = name?.toLowerCase();
       const of = key && Object.hasOwn(known, key) ? known[key] : void 0;
       if (!of) {
         problems.push(`"${part.trim()}" isn't one of ${Object.keys(known).join(", ")}`);
         continue;
       }
-      const words = written.toLowerCase().replace(/^"(.*)"$/, "$1");
+      const words = written2.toLowerCase().replace(/^"(.*)"$/, "$1");
       const value = of.read(words) ?? (USUAL.has(words) || words === "no" ? null : void 0);
-      if (value === void 0) problems.push(`${key} is ${of.help}, not "${written}"`);
+      if (value === void 0) problems.push(`${key} is ${of.help}, not "${written2}"`);
       else look[of.field] = value;
     }
     return look;
@@ -5660,7 +5682,7 @@ function readSizes(axis, said) {
   }
   return { look: { of: "sizes", axis, sizes }, problems };
 }
-function looksOn(table, written) {
+function looksOn(table, written2) {
   const { rows, columns } = tableLayout(table);
   const missing = [];
   const idOf = (axis, name) => {
@@ -5670,7 +5692,7 @@ function looksOn(table, written) {
     return id ?? null;
   };
   const looks = noLooks();
-  for (const said of written) {
+  for (const said of written2) {
     if (said.of === "table") Object.assign(looks.table, said.look);
     else if (said.of === "sizes") {
       for (const { name, size } of said.sizes) {
@@ -5772,10 +5794,10 @@ function withLook(table, look) {
 var withLooks = (table, looks) => withLook(table, { ...looks, cells: Object.fromEntries(saidOfCells(table, looks.cells)) });
 
 // ../llm/src/serialize.ts
-function readWrittenLink(written) {
-  const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written);
+function readWrittenLink(written2) {
+  const both = /^"([^"]+)"\s*[›>]\s*"([^"]+)"$/.exec(written2);
   if (both) return { title: both[1], shape: readName(both[2]) };
-  const title = /^"(.+)"$/.exec(written)?.[1];
+  const title = /^"(.+)"$/.exec(written2)?.[1];
   return title === void 0 ? null : { title };
 }
 
@@ -5982,18 +6004,18 @@ var ParseContext = class {
     }
     Object.assign(this.last, { rows, aligned });
   }
-  putInCell(written) {
+  putInCell(written2) {
     const last = this.last;
-    if (last && "type" in last && last.type === "table") (last.inCells ??= []).push(written);
+    if (last && "type" in last && last.type === "table") (last.inCells ??= []).push(written2);
   }
-  addLook(written) {
+  addLook(written2) {
     const last = this.last;
-    if (last && "type" in last && last.type === "table") (last.looks ??= []).push(written);
+    if (last && "type" in last && last.type === "table") (last.looks ??= []).push(written2);
   }
-  addPortal(written, targetTitle) {
+  addPortal(written2, targetTitle) {
     const id = genId();
-    const label = readName(written);
-    const name = readLabel(written);
+    const label = readName(written2);
+    const name = readLabel(written2);
     const portal = {
       id,
       label,
@@ -6011,17 +6033,17 @@ var ParseContext = class {
     const portal = this.portals.find((p) => p.id === this.lastPortalId);
     if (portal) portal.githubLink = link;
   }
-  addConnection(written) {
-    const connection = { ...written, diagramId: this.currentDiagramId };
+  addConnection(written2) {
+    const connection = { ...written2, diagramId: this.currentDiagramId };
     this.connections.push(connection);
     this.last = connection;
   }
   /** A link as an element keeps it; nothing for what isn't an address or a diagram here. */
-  linkOf(written) {
-    if (!written) return {};
-    const to = readWrittenLink(written);
+  linkOf(written2) {
+    if (!written2) return {};
+    const to = readWrittenLink(written2);
     if (!to) {
-      const url = webAddress(written);
+      const url = webAddress(written2);
       return url ? { link: url } : {};
     }
     const called = [
@@ -6098,10 +6120,10 @@ var ParseContext = class {
     }
     const tablesNamed = new Set(this.shapes.filter((s) => s.type === "table").map((s) => s.id));
     const inCells = /* @__PURE__ */ new Set();
-    const cellsOf2 = (s) => (s.inCells ?? []).map((written) => ({
-      written,
+    const cellsOf2 = (s) => (s.inCells ?? []).map((written2) => ({
+      written: written2,
       // (A shape is in one cell, and a table isn't in another's)
-      ids: written.names.flatMap((name) => {
+      ids: written2.names.flatMap((name) => {
         const id = labelToId.get(s.diagramId)?.get(name);
         if (!id || inCells.has(id) || tablesNamed.has(id)) return [];
         inCells.add(id);
@@ -6155,8 +6177,8 @@ var ParseContext = class {
           looksSaid.set(s.id, looks);
           table = withLooks(table, looks);
         }
-        const cells = held.get(s.id).flatMap(({ written, ids }) => {
-          const cell = cellNamed(table, written);
+        const cells = held.get(s.id).flatMap(({ written: written2, ids }) => {
+          const cell = cellNamed(table, written2);
           return cell && ids.length > 0 ? [{ cell, ids }] : [];
         });
         for (const { cell, ids } of cells) {
@@ -6437,8 +6459,8 @@ function checkMarkdown(markdown, outside) {
     if (section === "elements") {
       const el = /^-\s*\[(\w[\w-]*)\]\s*"([^"]+)"(.*)$/.exec(text);
       if (!el) return;
-      const [, type, written, rest] = el;
-      const name = readName(written);
+      const [, type, written2, rest] = el;
+      const name = readName(written2);
       lastTable = type === "table" ? name : null;
       lastGrid = null;
       textless = type === "portal" ? `"${name}" is a system, which has no room for text under its name` : type === "table" ? `"${name}" is a table: text goes in its cells` : null;
@@ -6452,15 +6474,15 @@ function checkMarkdown(markdown, outside) {
       if (type === "table") {
         let next = i + 1;
         while (/^\s*(-\s*link:.*)?$/.test(lines[next] ?? "-")) next += 1;
-        const written2 = markdownTableAt(lines, next);
-        const rows = written2?.rows ?? [];
-        const missing = written2 && leftOut(written2);
+        const written3 = markdownTableAt(lines, next);
+        const rows = written3?.rows ?? [];
+        const missing = written3 && leftOut(written3);
         if (missing) {
           problems.push({ line: line2, message: `"${name}": ${missing}; the rest is left out` });
         }
         let n = 0;
-        if (written2 && !missing) {
-          lastGrid = gridFrom(rows, written2.aligned, () => `${++n}`);
+        if (written3 && !missing) {
+          lastGrid = gridFrom(rows, written3.aligned, () => `${++n}`);
         }
         const words = rows.flat().map((w) => readName(w));
         tables[levels.length - 1].set(name, new Set(words));

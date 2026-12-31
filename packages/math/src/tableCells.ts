@@ -6,6 +6,7 @@ import {
   finiteOr,
   firstCell,
   isCovered,
+  keptByTable,
   mergedCells,
   TABLE,
   tableLayout,
@@ -109,16 +110,23 @@ export function cellChange(change: Partial<TextElement>): Partial<TableCell> {
   return out;
 }
 
+type WrittenCell = { cell: CellRef; text: TextElement };
+const written = new WeakMap<TableElement, readonly WrittenCell[]>();
+
 /** The cells with words in them, row by row: what search, links and exports read. */
-export function writtenCells(table: TableElement): { cell: CellRef; text: TextElement }[] {
+export function writtenCells(table: TableElement): readonly WrittenCell[] {
+  const known = written.get(table);
+  if (known) return known;
   const { rows, columns } = tableLayout(table);
-  return rows.flatMap(({ id: row }) =>
+  const found = rows.flatMap(({ id: row }) =>
     columns.flatMap(({ id: column }) => {
       const said = table.cells?.[cellKey(row, column)]?.text && !isCovered(table, row, column);
       const text = said ? cellText(table, { row, column }) : null;
       return text?.text.trim() ? [{ cell: { row, column }, text }] : [];
     }),
   );
+  written.set(table, found);
+  return found;
 }
 
 /** Its words, row by row: '' where a cell is empty, or merged into another. */
@@ -187,8 +195,14 @@ export interface CellPaint {
   fill: string;
 }
 
+const keptFills = keptByTable<readonly CellPaint[]>();
+
 /** What's behind the cells: those next to each other in one colour as one, so no seams show. */
-export function tableFills(table: TableElement): CellPaint[] {
+export function tableFills(table: TableElement): readonly CellPaint[] {
+  return keptFills(table, [table.backgroundColor, table.striped], () => findFills(table));
+}
+
+function findFills(table: TableElement): CellPaint[] {
   const { rows, columns } = tableLayout(table);
   const merged = mergedCells(table);
   const paints: CellPaint[] = [];

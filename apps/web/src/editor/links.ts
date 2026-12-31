@@ -304,12 +304,20 @@ export interface WordSpot {
 const linkedCells = new WeakMap<TableElement, TextElement[]>();
 const NO_TEXTS: readonly TextElement[] = [];
 
-const hasLink = (text: TextElement) => !!text.runs?.some?.((r) => r?.link);
+const hasLink = (text: Pick<TextElement, 'runs'>) => !!text.runs?.some?.((r) => r?.link);
+/** Whether any of a table's cells has: the same cells, wherever the table's dragged to. */
+const anyLinked = new WeakMap<NonNullable<TableElement['cells']>, boolean>();
 
 /** The texts an element is on the canvas, those with links in them. */
 function linkedTexts(el: MavisElement): readonly TextElement[] {
   if (el.type === 'text') return hasLink(el) ? [el] : NO_TEXTS;
-  if (!isTable(el)) return NO_TEXTS;
+  if (!isTable(el) || !el.cells) return NO_TEXTS;
+  let linked = anyLinked.get(el.cells);
+  if (linked === undefined) {
+    linked = Object.values(el.cells).some((cell) => !!cell && hasLink(cell));
+    anyLinked.set(el.cells, linked);
+  }
+  if (!linked) return NO_TEXTS;
   let cells = linkedCells.get(el);
   if (!cells) {
     cells = writtenCells(el).flatMap(({ text }) => (hasLink(text) ? [text] : []));

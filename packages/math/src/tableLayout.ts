@@ -384,8 +384,35 @@ export interface TableLine {
 export const hasEdge = (table: Partial<Pick<TableElement, 'lines'>>): boolean =>
   table.lines !== 'none';
 
+/**
+ * Something worked out from a table, kept while what it's worked out from
+ * (`from`) stays: a table's drawn for every frame that anything on its
+ * diagram moves in, itself too.
+ */
+export function keptByTable<T>(): (table: Tracks, from: readonly unknown[], workOut: () => T) => T {
+  const kept = new WeakMap<object, { from: readonly unknown[]; found: T }>();
+  return (table, given, workOut) => {
+    const from = [table.rows, table.columns, ...given];
+    const by = table.cells ?? table.columns;
+    const known = kept.get(by);
+    if (known?.from.length === from.length && known.from.every((v, i) => v === from[i])) {
+      return known.found;
+    }
+    const found = workOut();
+    kept.set(by, { from, found });
+    return found;
+  };
+}
+const keptLines = keptByTable<readonly TableLine[]>();
+
 /** The lines between cells that are drawn, not the edge round them: none through a merged cell. */
-export function tableLines(table: Grid & Partial<Pick<TableElement, 'lines'>>): TableLine[] {
+export function tableLines(
+  table: Grid & Partial<Pick<TableElement, 'lines'>>,
+): readonly TableLine[] {
+  return keptLines(table, [table.lines], () => findLines(table));
+}
+
+function findLines(table: Grid & Partial<Pick<TableElement, 'lines'>>): TableLine[] {
   const { rows, columns, width, height } = tableLayout(table);
   const drawn = (axis: 'rows' | 'columns') => ['all', axis].includes(table.lines ?? 'all');
   const found = mergedCells(table);
