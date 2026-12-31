@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { mockAuthAndOpenEditor } from './helpers/auth';
+import { viewIsStill } from './helpers/canvas';
 import { choose } from './helpers/select';
 
 /** A database's tables: from Mermaid's `erDiagram` and back to one, and drawn by hand. */
@@ -177,5 +178,40 @@ test.describe('Data models', () => {
     await page.keyboard.type('database table');
     await palette.getByRole('option', { name: /Database table/ }).click();
     await expect.poll(async () => (await tables(page)).has('table_name')).toBe(true);
+  });
+
+  test('a big one is laid out to be seen whole, and there’s room to step back further', async ({
+    page,
+  }) => {
+    // Everything in it belongs to an account: one column of them would be 9,000 px high
+    const names = Array.from({ length: 60 }, (_, i) => `account_thing_${i}`);
+    const fields = '{\n    bigint id PK\n    bigint account_id FK\n  }';
+    const model = names.map((n) => `  ${n} ${fields}\n  accounts ||--o{ ${n} : has`).join('\n');
+    await pasteText(page, `erDiagram\n  accounts ${fields}\n${model}\n`);
+    await expect(page.getByTestId('toast')).toContainText('Imported 61 tables from Mermaid');
+    await viewIsStill(page);
+
+    const canvas = (await page.locator('canvas').last().boundingBox())!;
+    const drawn = Array.from((await tables(page)).values());
+    expect(drawn).toHaveLength(61);
+    for (const t of drawn) {
+      const [left, top] = await onPage(page, t.x, t.y);
+      const [right, bottom] = await onPage(page, t.x + t.width, t.y + t.height);
+      expect(left).toBeGreaterThanOrEqual(canvas.x);
+      expect(top).toBeGreaterThanOrEqual(canvas.y);
+      expect(right).toBeLessThanOrEqual(canvas.x + canvas.width);
+      expect(bottom).toBeLessThanOrEqual(canvas.y + canvas.height);
+    }
+    const spread = (at: 'x' | 'y', size: 'width' | 'height') =>
+      Math.max(...drawn.map((t) => t[at] + t[size])) - Math.min(...drawn.map((t) => t[at]));
+    expect(spread('y', 'height') / spread('x', 'width')).toBeLessThan(2);
+
+    const zoom = page.getByRole('button', { name: 'Zoom out' });
+    const at = () =>
+      page.evaluate(
+        () => (window as unknown as { __MAVISDRAW__: Hooks }).__MAVISDRAW__.getViewport().zoom,
+      );
+    for (let i = 0; i < 40 && (await at()) > 0.05; i++) await zoom.click();
+    expect(await at()).toBeLessThanOrEqual(0.05);
   });
 });

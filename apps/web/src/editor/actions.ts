@@ -12,6 +12,7 @@ import {
   type DistributeDirection,
   type ZOrderAction,
 } from '../stores/elementsStore';
+import { MIN_ZOOM } from '../components/canvas/ViewportManager';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useUIStore } from '../stores/uiStore';
@@ -154,7 +155,7 @@ function steppedAnchor(at: Point | undefined): Point | undefined {
     lastPaste = { x: at.x, y: at.y, repeats: 0 };
   }
   const zoom = getCanvasController()?.getViewport?.().zoom ?? 1;
-  const step = (20 / Math.max(0.1, zoom)) * lastPaste.repeats;
+  const step = (20 / Math.max(MIN_ZOOM, zoom)) * lastPaste.repeats;
   return { x: at.x + step, y: at.y + step };
 }
 

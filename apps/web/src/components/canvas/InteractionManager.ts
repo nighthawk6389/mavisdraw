@@ -43,7 +43,7 @@ import {
   type Axis,
   type CellRef,
 } from '@mavisdraw/math';
-import type { ViewportManager } from './ViewportManager';
+import { MIN_ZOOM, type ViewportManager } from './ViewportManager';
 import {
   hitTestElements,
   hitTestSelectionBox,
@@ -902,7 +902,7 @@ export class InteractionManager {
     }
 
     // Hit radius in canvas units: ~18 screen pixels so handles are easy to click at any zoom
-    const zoom = Math.max(0.1, viewport.getViewport().zoom);
+    const zoom = Math.max(MIN_ZOOM, viewport.getViewport().zoom);
     const handleRadius = 18 / zoom;
 
     // Middle mouse button or space+click = pan
@@ -1427,7 +1427,7 @@ export class InteractionManager {
 
       case 'lasso': {
         const last = this.lassoPath[this.lassoPath.length - 1];
-        const zoom = Math.max(0.1, viewport.getViewport().zoom);
+        const zoom = Math.max(MIN_ZOOM, viewport.getViewport().zoom);
         // A point every couple of screen pixels is plenty
         if (!last || Math.hypot(canvasPoint.x - last.x, canvasPoint.y - last.y) * zoom >= 2) {
           // Grows in place (copying it every point made long lassos quadratic)
@@ -2001,7 +2001,7 @@ export class InteractionManager {
    * shape takes its label; locked shapes are left alone.
    */
   private eraseAlong(from: Point, to: Point): void {
-    const zoom = Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    const zoom = Math.max(MIN_ZOOM, this.callbacks.getViewport().getViewport().zoom);
     const radius = ERASER_RADIUS_PX / zoom;
     const step = ERASER_STEP_PX / zoom;
     const elements = this.callbacks.getElements();
@@ -2361,7 +2361,7 @@ export class InteractionManager {
 
   /** The line between two rows or columns of it under a point. */
   private dividerUnder(table: TableElement, point: Point, zoom: number) {
-    const reach = DIVIDER_PX / Math.max(0.1, zoom);
+    const reach = DIVIDER_PX / Math.max(MIN_ZOOM, zoom);
     const at = fromCorner(table, point);
     return dividerAt(table, at.x, at.y, reach);
   }
@@ -2710,7 +2710,7 @@ export class InteractionManager {
       );
     if (!label || !label.text) return false;
     const at = connectorLabelPoint(linear, map);
-    const pad = 4 / Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    const pad = 4 / Math.max(MIN_ZOOM, this.callbacks.getViewport().getViewport().zoom);
     if (
       Math.abs(canvasPoint.x - at.x) > label.width / 2 + pad ||
       Math.abs(canvasPoint.y - at.y) > label.height / 2 + pad
@@ -3072,7 +3072,7 @@ export class InteractionManager {
   /** What a connector's end at this point attaches to (Ctrl/Cmd: nothing, placed freely). */
   private endTarget(p: Point, exclude: Set<string>): EndTarget | null {
     if (!this.isSnapEnabled()) return null;
-    const zoom = Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    const zoom = Math.max(MIN_ZOOM, this.callbacks.getViewport().getViewport().zoom);
     return endTargetAt(p, this.callbacks.getElements(), exclude, zoom);
   }
 
@@ -3206,17 +3206,19 @@ export class InteractionManager {
 
   /** Connection dots are drawn the same size at any zoom: so is where they answer. */
   private anchorHitRadius(): number {
-    return ANCHOR_HIT_PX / Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    return ANCHOR_HIT_PX / Math.max(MIN_ZOOM, this.callbacks.getViewport().getViewport().zoom);
   }
 
   /** How far outside the outline the dots sit, in canvas units. */
   private anchorDotOffset(): number {
-    return ANCHOR_DOT_OFFSET_PX / Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    const { zoom } = this.callbacks.getViewport().getViewport();
+    return ANCHOR_DOT_OFFSET_PX / Math.max(MIN_ZOOM, zoom);
   }
 
   /** How close to a shape the pointer has to be for its dots to show (screen pixels). */
   private anchorProximity(): number {
-    return ANCHOR_PROXIMITY_PX / Math.max(0.1, this.callbacks.getViewport().getViewport().zoom);
+    const { zoom } = this.callbacks.getViewport().getViewport();
+    return ANCHOR_PROXIMITY_PX / Math.max(MIN_ZOOM, zoom);
   }
 
   // ─── Snapping ──────────────────────────────────────────────

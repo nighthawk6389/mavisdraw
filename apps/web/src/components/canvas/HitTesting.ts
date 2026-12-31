@@ -10,6 +10,7 @@ import type {
 } from '@mavisdraw/types';
 import { turnAbout } from '../../stores/shapeOutline';
 import { frameTitleBox } from './frameTitle';
+import { MIN_ZOOM } from './ViewportManager';
 import {
   labelSideOf,
   outlineExit,
@@ -53,7 +54,7 @@ let hitZoom = 1;
  */
 export function setHitTestZoom(zoom: number): void {
   hitZoom = zoom;
-  HIT_TOLERANCE = HIT_TOLERANCE_PX / Math.max(0.1, zoom);
+  HIT_TOLERANCE = HIT_TOLERANCE_PX / Math.max(MIN_ZOOM, zoom);
 }
 
 export type ResizeHandle =

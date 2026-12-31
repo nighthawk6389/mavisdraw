@@ -24,6 +24,13 @@ export interface FitFrame {
   maxZoom?: number;
 }
 
+/**
+ * How far out it zooms: far enough that all of a very large map fits (a
+ * database of a hundred tables is some 15,000 across), and how close.
+ */
+export const MIN_ZOOM = 0.02;
+const MAX_ZOOM = 10;
+
 export class ViewportManager {
   private scrollX = 0;
   private scrollY = 0;
@@ -31,9 +38,6 @@ export class ViewportManager {
 
   /** Called after every change of view (the render loop wakes on it). */
   onChange: (() => void) | null = null;
-
-  private readonly MIN_ZOOM = 0.1;
-  private readonly MAX_ZOOM = 10;
 
   /**
    * Return a snapshot of the current viewport state.
@@ -52,7 +56,7 @@ export class ViewportManager {
   setViewport(v: Viewport): void {
     this.scrollX = v.scrollX;
     this.scrollY = v.scrollY;
-    this.zoom = Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, v.zoom));
+    this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.zoom));
     this.onChange?.();
   }
 
@@ -110,8 +114,8 @@ export class ViewportManager {
 
     // 2. Apply zoom (clamped)
     const newZoom = Math.max(
-      this.MIN_ZOOM,
-      Math.min(this.MAX_ZOOM, this.zoom * factor),
+      MIN_ZOOM,
+      Math.min(MAX_ZOOM, this.zoom * factor),
     );
     this.zoom = newZoom;
 
@@ -159,8 +163,8 @@ export class ViewportManager {
     const zoomX = availableWidth / Math.max(bounds.width, 1);
     const zoomY = availableHeight / Math.max(bounds.height, 1);
     const newZoom = Math.max(
-      this.MIN_ZOOM,
-      Math.min(frame.maxZoom ?? this.MAX_ZOOM, this.MAX_ZOOM, Math.min(zoomX, zoomY)),
+      MIN_ZOOM,
+      Math.min(frame.maxZoom ?? MAX_ZOOM, MAX_ZOOM, Math.min(zoomX, zoomY)),
     );
 
     // Center the bounds in the area
