@@ -3,6 +3,8 @@ import { computeElementsBounds } from './utils/bounds.js';
 
 /** Between one level and the next in a picture of several. */
 const LEVEL_GAP = 96;
+/** How wide such a picture is for its height, before what the rows leave empty. */
+const PICTURE_SHAPE = 2;
 /** A level's name, above it. */
 const TITLE = { size: 28, lineHeight: 1.25, gap: 24 };
 
@@ -35,10 +37,19 @@ export function levelsBelow(rootDiagramId: string, elements: Iterable<MavisEleme
   return [...found];
 }
 
+/** A level's shapes, with its name above them. */
+export function withHeading(id: string, level: MavisElement[], name: string): MavisElement[] {
+  const bounds = computeElementsBounds(level.filter((el) => !el.isDeleted));
+  if (!bounds) return level;
+  return [heading(id, name, bounds.x, bounds.y - TITLE.gap), ...level];
+}
+
 /**
- * Several levels as one picture: one under another, each with its name above
- * it. (Every level is drawn around the same origin, so as they are they'd
- * cover each other.) One level alone stays where it is, without a heading.
+ * Several levels as one picture, each with its name above it: the first on
+ * top, then the rest in rows, read like a page. (Every level is drawn around
+ * the same origin, so as they are they'd cover each other; and one under
+ * another, dozens make a column too long to draw or look at.) One level alone
+ * stays where it is, without a heading.
  */
 export function stackLevels(
   levels: string[],
@@ -50,30 +61,43 @@ export function stackLevels(
   const drawn = [...byLevel].filter(([, level]) => level.length > 0);
   if (drawn.length < 2) return drawn.flatMap(([, level]) => level);
 
+  const parts = drawn.map(([id, level]) => {
+    const shapes = withHeading(id, level, nameOf(id));
+    return { shapes, box: computeElementsBounds(shapes)! };
+  });
+  const area = parts.reduce(
+    (sum, { box }) => sum + (box.width + LEVEL_GAP) * (box.height + LEVEL_GAP),
+    0,
+  );
+  const room = Math.max(...parts.map(({ box }) => box.width), Math.sqrt(area * PICTURE_SHAPE));
   const out: MavisElement[] = [];
-  let top = 0;
-  for (const [id, level] of drawn) {
-    const bounds = computeElementsBounds(level)!;
-    const title = heading(id, nameOf(id), top);
-    const dx = -bounds.x;
-    const dy = top + title.height + TITLE.gap - bounds.y;
-    out.push(title, ...level.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy })));
-    top += title.height + TITLE.gap + bounds.height + LEVEL_GAP;
-  }
+  let [left, top, tallest] = [0, 0, 0];
+  parts.forEach(({ shapes, box }, i) => {
+    if (i === 1 || (left > 0 && left + box.width > room)) {
+      top += tallest + LEVEL_GAP;
+      [left, tallest] = [0, 0];
+    }
+    const [dx, dy] = [left - box.x, top - box.y];
+    for (const el of shapes) out.push({ ...el, x: el.x + dx, y: el.y + dy });
+    left += box.width + LEVEL_GAP;
+    tallest = Math.max(tallest, box.height);
+  });
   return out;
 }
 
-function heading(diagramId: string, name: string, y: number): TextElement {
+/** A level's name, its foot at `bottom`. */
+function heading(diagramId: string, name: string, x: number, bottom: number): TextElement {
   // (On one line, whatever it's called)
   const text = name.replace(/\s+/g, ' ').trim() || 'Untitled';
+  const height = TITLE.size * TITLE.lineHeight;
   return {
     id: `level-${diagramId}`,
     type: 'text',
     diagramId,
-    x: 0,
-    y,
+    x,
+    y: bottom - height,
     width: Math.ceil(text.length * TITLE.size * 0.62),
-    height: TITLE.size * TITLE.lineHeight,
+    height,
     angle: 0,
     opacity: 100,
     strokeColor: '#1e1e1e',

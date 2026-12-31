@@ -18,6 +18,9 @@ function exportRenderer(): CanvasRenderer {
   return offscreen;
 }
 
+/** Round what's drawn, unless it's asked otherwise. */
+export const PNG_PADDING = 24;
+
 export interface PngOptions {
   renderMode: RenderMode;
   scale?: number;
@@ -29,7 +32,7 @@ export interface PngOptions {
   canvasStyle?: CanvasStyle;
 }
 
-/** Render elements (one diagram, or several stacked) to a PNG blob exactly as they look on the canvas. */
+/** Render elements (one diagram, or several in one picture) to a PNG blob exactly as they look on the canvas. */
 export async function renderElementsToPng(
   elements: MavisElement[],
   options: PngOptions,
@@ -48,7 +51,7 @@ export async function renderElementsToPng(
       includeNestedDiagrams: false,
       renderMode: options.renderMode,
       embedScene: !!options.embedScene,
-      padding: options.padding ?? 24,
+      padding: options.padding ?? PNG_PADDING,
     },
     (ctx, element, mode) => renderer.renderElement(ctx, element, mode),
     options.background ?? undefined,

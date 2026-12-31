@@ -14,6 +14,13 @@ function pdfText(pdf: Buffer): string {
   return [text, ...parts].join('\n');
 }
 
+/** The names in a PDF's bookmarks. */
+export function pdfBookmarks(pdf: Buffer): string[] {
+  return [...pdfText(pdf).matchAll(/\/Title <feff([0-9a-f]+)>\s*\/Parent/gi)].map(([, hex]) =>
+    Buffer.from(hex, 'hex').swap16().toString('utf16le'),
+  );
+}
+
 /** What the links in a PDF open, in order: an address, or "page" for another page of it. */
 export function pdfLinks(pdf: Buffer): string[] {
   return pdfText(pdf)

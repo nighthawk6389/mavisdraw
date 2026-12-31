@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MavisElement } from '@mavisdraw/types';
-import { leftOut } from '../components/export/leftOut';
+import { leftOut, tooLong } from '../components/export/leftOut';
 
 const el = (id: string, type: string, extra: object = {}) =>
   ({ id, type, diagramId: 'd', x: 0, y: 0, width: 50, height: 50, ...extra }) as MavisElement;
@@ -58,4 +58,9 @@ describe('what a format has no place for, said in the export dialog', () => {
     );
     expect(leftOut('mermaid', others, flowchart)).toBeNull();
   });
+});
+
+it('a Mermaid file longer than Mermaid draws is said to be', () => {
+  expect(tooLong('x'.repeat(50_000))).toBeNull();
+  expect(tooLong('x'.repeat(62_002))).toMatch(/up to 50,000 characters .* this is 62,002\./);
 });

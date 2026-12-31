@@ -188,6 +188,11 @@ A draw.io file written here has every shape's icon and picture in it, too.
 From Excalidraw, a closed line with a fill becomes a shape with that outline, a sticky note a sticky note,
 and a page shown in the drawing a box that opens it.
 
+**Export** (`Mod+Shift+E`) can take the nested diagrams along. A PDF has a page for each, by name, with
+bookmarks, and pressing a nested diagram goes to its page. A PNG or SVG has them all in one picture,
+each under its name. A very large PNG comes out at the sharpest a browser can draw, which the dialog
+says beforehand; an SVG has no such limit.
+
 ## Diagram as code
 
 Paste a Mermaid diagram (from a README, PR or design doc) straight onto the canvas, or use

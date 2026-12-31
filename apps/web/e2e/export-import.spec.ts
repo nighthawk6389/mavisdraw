@@ -5,7 +5,7 @@ import { mockAuthAndOpenEditor } from './helpers/auth';
 import { hook, onPage, viewIsStill } from './helpers/canvas';
 import { choose } from './helpers/select';
 import { fromMore } from './helpers/topBar';
-import { pdfLinks } from './helpers/pdf';
+import { pdfBookmarks, pdfLinks } from './helpers/pdf';
 
 function toolButton(page: Page, titlePrefix: string) {
   return page.getByTestId('toolbar').locator(`button[aria-label^="${titlePrefix}"]`);
@@ -93,9 +93,7 @@ test.describe('Export Dialog', () => {
     await expect(page.getByTestId('export-format')).toHaveText('draw.io (.drawio)');
   });
 
-  test('nested diagrams: a page each in the PDF, one under another in a picture', async ({
-    page,
-  }) => {
+  test('nested diagrams: a page each in the PDF, all in one picture', async ({ page }) => {
     const box = (await getCanvasBox(page))!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.evaluate(() => {
@@ -131,6 +129,8 @@ test.describe('Export Dialog', () => {
     await dialog.getByRole('button', { name: 'Next page' }).click();
     await expect(pageName).toHaveText('Page 2 of 2: Checkout Backend');
     expect(await drawing()).toContain('gRPC');
+    // (Each has its name on it)
+    expect(await drawing()).toContain('Checkout Backend');
     // In the file, pressing the nested system goes to its page
     const pdfOf = async () => {
       const saving = page.waitForEvent('download');
@@ -139,9 +139,12 @@ test.describe('Export Dialog', () => {
       await page.keyboard.press('Control+Shift+E');
       return pdf;
     };
-    expect(pdfLinks(await pdfOf())).toEqual(['page']);
+    const pdf = await pdfOf();
+    expect(pdfLinks(pdf)).toEqual(['page']);
+    expect(pdfBookmarks(pdf)).toEqual(['Root Diagram', 'Checkout Backend']);
     await nested.uncheck();
-    expect(pdfLinks(await pdfOf())).toEqual([]);
+    const single = await pdfOf();
+    expect([pdfLinks(single), pdfBookmarks(single)]).toEqual([[], []]);
     // (Opened again, it starts from everything)
     await nested.uncheck();
     await expect(pageName).toHaveCount(0);
@@ -173,6 +176,34 @@ test.describe('Export Dialog', () => {
       return all;
     }, svg);
     expect(tops[1]).toBeGreaterThan(tops[0] + 60);
+  });
+
+  test('a picture larger than a browser can draw says how sharp it’ll be, and is', async ({
+    page,
+  }) => {
+    await page.evaluate(async () => {
+      const { useElementsStore } = await import('/src/stores/elementsStore.ts');
+      const { useDiagramStore } = await import('/src/stores/diagramStore.ts');
+      const store = useElementsStore.getState();
+      const here = useDiagramStore.getState().activeDiagramId;
+      for (const x of [0, 8000]) {
+        store.addElement(store.createElement('rectangle', here, x, 0, 200, 100));
+      }
+    });
+    await page.keyboard.press('Control+Shift+E');
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    await choose(page.getByTestId('export-format'), 'PNG Image');
+    const hint = page.getByTestId('export-sharpness');
+    const scale = dialog.getByRole('combobox', { name: 'Scale' });
+    await choose(scale, '1x');
+    await expect(hint).toHaveCount(0);
+    await choose(scale, '3x');
+    await expect(hint).toContainText('it’ll be 1.9x');
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+    const png = fs.readFileSync((await (await downloading).path())!);
+    expect(png.readUInt32BE(16)).toBeGreaterThan(8248 * 1.9);
+    expect(png.readUInt32BE(16)).toBeLessThanOrEqual(16_384);
   });
 
   test('nested systems and pictures go to Excalidraw, and come back', async ({ page }) => {

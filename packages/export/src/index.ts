@@ -1,8 +1,8 @@
 export { exportToMavisDrawFile, importMavisDrawFile, createMavisDrawBlob } from './json';
-export { exportToPng, importFromPng, hasMavisDrawScene } from './png';
+export { exportToPng, importFromPng, hasMavisDrawScene, sharpestPng } from './png';
 export { exportToSvg } from './svg';
 export { exportToPdf, type PdfLink } from './pdf';
-export { levelsBelow, stackLevels } from './levels.js';
+export { levelsBelow, stackLevels, withHeading } from './levels.js';
 export { embedPngTextChunk, extractPngTextChunk } from './utils/png-metadata';
 export type { RenderElementCallback } from './png';
 export { renderSvgMarkup, safeColor, escapeXml, type SvgMarkupOptions } from './svgMarkup.js';

@@ -63,6 +63,19 @@ function kindsLeftOut(
   ];
 }
 
+/** The longest text Mermaid draws, unless the page it's on allows more (its `maxTextSize`). */
+const MERMAID_LIMIT = 50_000;
+
+/** Said of a Mermaid file most of what draws them won't take. Null when it's fine. */
+export function tooLong(mermaid: string): string | null {
+  if (mermaid.length <= MERMAID_LIMIT) return null;
+  const [limit, length] = [MERMAID_LIMIT, mermaid.length].map((n) => n.toLocaleString('en'));
+  return (
+    `Mermaid draws up to ${limit} characters unless a page sets it to more, and this is ${length}. ` +
+    'For less, export without the nested diagrams, or from inside one of them.'
+  );
+}
+
 const FILE: Partial<Record<ExportFormat, string>> = {
   miro: 'A Miro file',
   mermaid: 'Mermaid',

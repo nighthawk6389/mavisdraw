@@ -14,9 +14,16 @@ import {
   exportToMavisDrawFile,
   createMavisDrawBlob,
 } from '@mavisdraw/export';
-import { exportToSvg, exportToPdf, levelsBelow, stackLevels } from '@mavisdraw/export';
+import {
+  exportToSvg,
+  exportToPdf,
+  levelsBelow,
+  sharpestPng,
+  stackLevels,
+  withHeading,
+} from '@mavisdraw/export';
 import { portalContents } from '@mavisdraw/export/portal-contents';
-import { renderElementsToPng } from '../../utils/exportImage';
+import { PNG_PADDING, renderElementsToPng } from '../../utils/exportImage';
 import { measureWords, whenFontsReady } from '../../utils/fonts';
 import { CanvasRenderer } from '../canvas/CanvasRenderer';
 import { sortByStacking } from '../../stores/elementsStore';
@@ -30,7 +37,7 @@ import { serializeScene, toStructurizrDsl } from '@mavisdraw/llm';
 import { useModelStore } from '../../stores/modelStore';
 import { componentLinks } from '../../editor/links';
 import { pdfLinks, withComponentLink } from './exportLinks';
-import { leftOut } from './leftOut';
+import { leftOut, tooLong } from './leftOut';
 import { toast } from '../../stores/toastStore';
 import { downloadBlob } from '../../utils/download';
 import type { ExportFormat, MavisElement } from '@mavisdraw/types';
@@ -160,7 +167,7 @@ export default function ExportDialog() {
       const ofComponents = componentLinks(useModelStore.getState().model);
       const linked = (els: typeof allElements) =>
         els.map((el) => withComponentLink(el, ofComponents));
-      // For what has no pages: one under another
+      // For what has no pages: all in one picture
       const stacked = () =>
         stackLevels(levels, levelElements, (id) => diagramById.get(id)?.title ?? '');
       // For what keeps a whole project: all of it, or this diagram alone
@@ -390,12 +397,14 @@ export default function ExportDialog() {
     const all = useElementsStore.getState().elements.values();
     const shown = levels.map((l) => l.id);
     const names = new Map(levels.map((l) => [l.id, l.title]));
-    const drawn = stackLevels(
+    let drawn = stackLevels(
       includeNested && !paged ? shown : shown.slice(page, page + 1),
       all,
       (id) => names.get(id) ?? '',
     );
     if (drawn.length === 0) return null;
+    // (A page has its name on it, if there are others)
+    if (paged && levels.length > 1) drawn = withHeading(shown[page], drawn, levels[page].title);
     const ofComponents = componentLinks(useModelStore.getState().model);
     const svg = exportToSvg(
       drawn,
@@ -417,7 +426,10 @@ export default function ExportDialog() {
         measure: measureWords,
       },
     );
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    return {
+      src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+      sharpest: sharpestPng(drawn, PNG_PADDING),
+    };
   }, [
     showExportDialog,
     isImage,
@@ -442,9 +454,11 @@ export default function ExportDialog() {
     const inFile = includeNested ? nested.filter((id) => !removed.has(id)) : [activeDiagramId];
     const byDiagram = new Map<string, MavisElement[]>(inFile.map((id) => [id, []]));
     for (const el of elements.values()) byDiagram.get(el.diagramId)?.push(el);
-    return leftOut(format, [...byDiagram.values()].flat(), () =>
-      exportToMermaid(activeDiagramId, byDiagram),
-    );
+    let text: string | undefined;
+    const mermaid = () => (text ??= exportToMermaid(activeDiagramId, byDiagram));
+    const said = leftOut(format, [...byDiagram.values()].flat(), mermaid);
+    const long = format === 'mermaid' ? tooLong(mermaid()) : null;
+    return [said, long].filter(Boolean).join(' ') || null;
   }, [showExportDialog, format, includeNested, levels, activeDiagramId]);
 
   if (!showExportDialog) return null;
@@ -479,7 +493,7 @@ export default function ExportDialog() {
 
           {preview && (
             <ExportPreview
-              src={preview}
+              src={preview.src}
               pages={
                 paged
                   ? { titles: levels.map((l) => l.title), current: page, onChange: setPreviewPage }
@@ -526,6 +540,16 @@ export default function ExportDialog() {
                   options={SCALES}
                   onChange={(v) => setScale(Number(v))}
                 />
+                {preview && preview.sharpest < scale && (
+                  <p
+                    data-testid="export-sharpness"
+                    className="mt-1.5 text-xs leading-relaxed text-ui-muted"
+                  >
+                    At {scale}x this picture is larger than a browser can draw, so it’ll be{' '}
+                    {Math.max(0.1, Math.floor(preview.sharpest * 10) / 10)}x. An SVG stays sharp at
+                    any size.
+                  </p>
+                )}
               </div>
               <label className="flex items-center gap-2 text-sm text-ui-fg">
                 <input

@@ -81,6 +81,33 @@ describe('several levels in one picture', () => {
     expect(elements[0]).toMatchObject({ x: 500, y: 300 });
   });
 
+  it('many are laid out like a page: the first on top, the rest in rows', () => {
+    const ids = Array.from({ length: 41 }, (_, i) => (i === 0 ? 'top' : `l${i}`));
+    const shapes = ids.map((id, i) =>
+      el(`${id}-box`, id, {
+        x: i * 7,
+        y: -i,
+        width: i === 0 ? 1200 : 400 + (i % 3) * 60,
+        height: 300,
+      }),
+    );
+    const out = stackLevels(ids, shapes, (id) => id);
+    const whole = computeElementsBounds(out)!;
+    expect(whole.width / whole.height).toBeGreaterThan(0.9);
+    expect(whole.width / whole.height).toBeLessThan(2);
+    const boxes = ids.map((id) => computeElementsBounds(out.filter((e) => e.diagramId === id))!);
+    // None over another, and each after the one before: beside it, or in the next row
+    boxes.forEach((a, i) => {
+      for (const b of boxes.slice(i + 1)) {
+        expect(b.y >= a.y + a.height || b.x >= a.x + a.width || a.x >= b.x + b.width).toBe(true);
+      }
+      const next = boxes[i + 1];
+      if (next) expect(next.y > a.y || (next.y === a.y && next.x > a.x)).toBe(true);
+    });
+    expect(boxes[1].y).toBeGreaterThan(boxes[0].y + boxes[0].height);
+    expect(boxes[1].y).toBe(boxes[2].y);
+  });
+
   it('one level alone is just itself', () => {
     expect(stackLevels(['root'], elements, () => 'x')).toEqual([elements[0]]);
     expect(stackLevels(['root', 'blank'], elements, () => 'x')).toEqual([elements[0]]);

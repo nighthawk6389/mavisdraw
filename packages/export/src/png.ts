@@ -32,6 +32,12 @@ export function largestScale(bounds: { width: number; height: number }, padding:
   return Math.min((MAX_SIDE - 1) / Math.max(w, h), Math.sqrt(MAX_AREA / (w * h)));
 }
 
+/** The most a picture of these can be scaled up by: asked for more, it comes out at this. */
+export function sharpestPng(elements: MavisElement[], padding: number): number {
+  const bounds = computeElementsBounds(elements.filter((el) => !el.isDeleted));
+  return bounds ? largestScale(bounds, padding) : Infinity;
+}
+
 /**
  * Export elements to a PNG Blob.
  *
