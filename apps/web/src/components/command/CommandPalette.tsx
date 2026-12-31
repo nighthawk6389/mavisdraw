@@ -55,6 +55,8 @@ const EDITING_COMMANDS = new Set([
   'cmd-reverse',
   'cmd-group',
   'cmd-frame',
+  'cmd-nest',
+  'cmd-unpack',
   'cmd-ungroup',
   'cmd-lock',
   'cmd-duplicate',
@@ -256,6 +258,21 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         kind: 'command',
         title: 'Put in a frame (selection)',
         run: () => void actions.frameSelection(),
+      },
+      {
+        id: 'cmd-nest',
+        kind: 'command',
+        title: 'Put in a nested diagram (selection)',
+        subtitle: 'A single box becomes one, with a diagram of its own',
+        run: () => actions.nestingOffered()?.run(),
+      },
+      {
+        id: 'cmd-unpack',
+        kind: 'command',
+        title: 'Replace nested diagram with what’s inside (selection)',
+        run: () => {
+          for (const id of useSelectionStore.getState().selectedIds) void actions.unpack(id);
+        },
       },
       ...(
         [

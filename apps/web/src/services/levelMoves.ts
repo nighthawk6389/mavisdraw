@@ -70,7 +70,10 @@ function cardsChanged(
   return levels;
 }
 
-/** How long after something loads (or a teammate changes it) levels are looked over. */
+/**
+ * How long after something loads, a teammate changes it, or a card comes or
+ * goes (others may be somewhere else for that) levels are all looked over.
+ */
 const LOOK_OVER = 4000;
 
 /**
@@ -106,6 +109,7 @@ export function followMovedLevels(): () => void {
     }
     const levels = cardsChanged(prev.elements, state.elements);
     if (levels.length === 0) return;
+    looking ??= setTimeout(lookOver, LOOK_OVER);
     if (touched.size === 0) onceSettled(() => queueMicrotask(settle));
     for (const id of levels) touched.add(id);
   });

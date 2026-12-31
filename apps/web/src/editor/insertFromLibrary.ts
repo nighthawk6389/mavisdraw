@@ -148,6 +148,8 @@ export function freeSpot(
   width: number,
   height: number,
   besideTables = false,
+  /** What's about to go: not in the way */
+  going?: ReadonlySet<string>,
 ): { x: number; y: number } {
   const gap = 40;
   // Boxes (lines can have negative sizes); labels sit inside their shapes,
@@ -158,6 +160,7 @@ export function freeSpot(
       (e) =>
         e.diagramId === diagramId &&
         !e.isDeleted &&
+        !going?.has(e.id) &&
         e.type !== 'text' &&
         e.type !== 'frame' &&
         !(isTable(e) && !besideTables && cellUnder(e, middle.x, middle.y)),

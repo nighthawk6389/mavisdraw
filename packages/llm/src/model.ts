@@ -154,6 +154,14 @@ export function buildProjectModel(
     shapes.set(key, list);
   }
   const storedById = new Map(stored.components.map((c) => [c.id, c]));
+  // Without a name anywhere it's plain drawing still, if on several levels
+  for (const [id, els] of shapes) {
+    if (storedById.has(id) || els.some((el) => el.type === 'portal' || getGivenLabel(el, byId))) {
+      continue;
+    }
+    shapes.delete(id);
+    for (const el of els) elementComponent.delete(el.id);
+  }
 
   const components = new Map<string, ModelComponent>();
   for (const [id, els] of shapes) {

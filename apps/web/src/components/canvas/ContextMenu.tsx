@@ -188,6 +188,14 @@ function buildItems(
         hint: 'Double-click',
         run: () => getCanvasController()?.openPortal?.(single.id),
       });
+      if (!locked) {
+        items.push({
+          kind: 'item',
+          id: 'unpack',
+          label: 'Replace with what’s inside',
+          run: () => void actions.unpack(single.id),
+        });
+      }
       sep('s-portal');
     }
 
@@ -421,6 +429,8 @@ function buildItems(
       label: 'Put in a frame',
       run: () => void actions.frameSelection(),
     });
+    const nesting = actions.nestingOffered();
+    if (nesting) items.push({ kind: 'item', id: 'nest', ...nesting });
     if (actions.canGroup()) {
       items.push({ kind: 'item', id: 'group', label: 'Group', hint: shortcut('Mod+G'), run: actions.group });
     }

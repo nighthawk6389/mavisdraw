@@ -89,7 +89,8 @@ export function insideOf(
   for (const el of inside.elements) {
     const key = componentKeyOf(el, elements);
     if (!key) continue;
-    if (el.type === 'portal' && levels.has((el as PortalElement).targetDiagramId)) parts.add(key);
+    // (One that isn't gone into still opens what it did: it's still that one)
+    if (el.type === 'portal') (levels.has(el.targetDiagramId) ? parts : shared).add(key);
     else if (elsewhere.has(key)) shared.add(key);
   }
   // (A part of them is that wherever its neighbours show it)

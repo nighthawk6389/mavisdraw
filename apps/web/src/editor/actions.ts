@@ -58,6 +58,7 @@ import { giveLevel } from './levels';
 import { settle } from './settle';
 
 export { deleteWithContents, frameSelection } from './frames';
+export { nestingOffered, unpack } from './nesting';
 import { completeCopy } from './copiedSystems';
 import { turnedAbout } from '../components/canvas/gestures/transform';
 import { flipChanges, type FlipAxis } from './flip';

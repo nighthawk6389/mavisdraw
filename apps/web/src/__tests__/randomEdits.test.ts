@@ -11,7 +11,9 @@ import { parseMermaid } from '@mavisdraw/compat';
 import { computeElbowPoints } from '../components/canvas/HitTesting';
 import * as actions from '../editor/actions';
 import { installCopiedSystems } from '../editor/copiedSystems';
+import { canOpenUp, nestSelection, openUp, unpack } from '../editor/nesting';
 import { importMermaidGraph } from '../import/mermaidImport';
+import { followMovedLevels, movedLevels } from '../services/levelMoves';
 import { useDiagramStore } from '../stores/diagramStore';
 import { useElementsStore } from '../stores/elementsStore';
 import { sameElementContent } from '../stores/history';
@@ -27,7 +29,9 @@ vi.mock('../services/diagramSync', () => ({
   registerNewDiagram: vi.fn(),
   forgetNewDiagram: vi.fn(),
   isDiagramLoaded: () => true,
-  loadDiagramElements: vi.fn(),
+  isUpToDate: () => true,
+  catchUp: vi.fn(async () => {}),
+  saveMoves: vi.fn(),
 }));
 
 const MAP = `flowchart LR
@@ -109,6 +113,8 @@ function broken(): string[] {
       }
     }
   }
+  const astray = movedLevels(diagrams.keys(), diagrams, elements, () => true);
+  for (const id of astray.keys()) wrong.push(`${diagrams.get(id)!.title} isn’t where its card is`);
   return wrong;
 }
 
@@ -160,7 +166,7 @@ function onTable(random: Random, change: (table: TableElement) => Partial<TableE
   if (changes) store().updateElement(table.id, changes as Partial<MavisElement>);
 }
 
-const EDITS: Record<string, (random: Random) => void> = {
+const EDITS: Record<string, (random: Random) => unknown> = {
   drag: (random) => {
     const picked = pick(random);
     store().beginHistoryBatch();
@@ -247,6 +253,21 @@ const EDITS: Record<string, (random: Random) => void> = {
     const [from] = pick(random, shapes(), 1);
     if (from) actions.addConnectedShape({ x: 1, y: 0 });
   },
+  'put in a nested diagram': (random) => {
+    pick(random);
+    nestSelection();
+  },
+  'make a box a nested diagram': (random) => {
+    const el = one(random, shapes().filter(canOpenUp));
+    if (el) openUp(el.id);
+  },
+  'replace with what’s inside': (random) => {
+    const card = one(
+      random,
+      shapes().filter((el) => el.type === 'portal'),
+    );
+    return card && unpack(card.id);
+  },
   'add a row': (random) =>
     onTable(random, (table) => insertTracks(table, 'row', 1, [`row${random()}`])),
   'remove a row': (random) =>
@@ -256,9 +277,16 @@ const EDITS: Record<string, (random: Random) => void> = {
     }),
 };
 
-let uninstall: () => void;
+/** Levels follow their cards: at once, or when they're next looked over. */
+async function settled(): Promise<void> {
+  await Promise.resolve();
+  vi.advanceTimersByTime(5000);
+}
+
+let uninstall: Array<() => void>;
 beforeEach(async () => {
-  uninstall = installCopiedSystems();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  uninstall = [installCopiedSystems(), followMovedLevels()];
   useElementsStore.setState({ elements: new Map(), clipboard: null });
   useDiagramStore.setState({
     diagrams: new Map([['root', { id: 'root', title: 'Root', layers: [] } as unknown as Diagram]]),
@@ -270,10 +298,13 @@ beforeEach(async () => {
   useElementsStore.setState({ history: [], historyIndex: -1 });
 });
 
-afterEach(() => uninstall());
+afterEach(() => {
+  uninstall.forEach((fn) => fn());
+  vi.useRealTimers();
+});
 
 describe('a map after any edits, in any order', () => {
-  it.each([1, 2, 3, 4])('is whole, and undone and redone exactly (%i)', (seed) => {
+  it.each([1, 2, 3, 4])('is whole, and undone and redone exactly (%i)', async (seed) => {
     const random = seeded(seed);
     const start = store().elements;
     expect(broken()).toEqual([]);
@@ -281,7 +312,8 @@ describe('a map after any edits, in any order', () => {
     for (let i = 0; i < 60; i++) {
       const name = one(random, Object.keys(EDITS))!;
       const before = store().elements;
-      EDITS[name](random);
+      await EDITS[name](random);
+      await settled();
       done.push(name);
       const after = store().elements;
       expect({ done, broken: broken() }).toEqual({ done, broken: [] });
@@ -293,6 +325,7 @@ describe('a map after any edits, in any order', () => {
       expect({ done, unlike: unlike(after, store().elements) }).toEqual({ done, unlike: [] });
     }
     while (store().canUndo()) store().undo();
+    await settled();
     expect(unlike(start, store().elements)).toEqual([]);
     expect(broken()).toEqual([]);
   });

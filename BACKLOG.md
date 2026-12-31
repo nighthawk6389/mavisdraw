@@ -317,6 +317,7 @@ Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, 
 - **Mermaid's other kinds** (`packages/compat/src/mermaid/find.ts`, `OTHER_KINDS`): mind maps, C4 and architecture diagrams would suit the canvas; Gantt charts, pies and the like are charts rather than diagrams. A paste says which kind it can't read.
 - **Sequence diagrams in Markdown are only read well one way** (`packages/llm/src/serialize.ts`): agents get their messages in order between those who take part, but not what a `loop` or `alt` is around, and lifelines written in Markdown are laid out as any other shapes (`packages/export/src/layoutScene.ts`). A layout for a level of lifelines (side by side, a message under another) would let agents draw them. Mermaid does both now.
 - **A proposal can't change how a connector is drawn** (`||--o{`, dashes) once it's there: `propose_map` says so in its notes (`apps/server/src/services/mapDiff.ts`).
+- **Comments stay behind when a shape goes to another diagram** (`apps/web/src/editor/nesting.ts`, cut and paste in `editor/actions.ts`): a thread is on a diagram and a shape's id, and the shape gets a new one there. The thread is still in the Comments panel and its pin where the shape was. Links to a shape follow it into or out of a nested diagram, but not when it's cut and pasted.
 
 ### Testing / CI
 

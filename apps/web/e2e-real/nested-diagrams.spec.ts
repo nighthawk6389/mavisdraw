@@ -354,4 +354,94 @@ test.describe('Levels are named, listed and deleted together, for everyone', () 
     await expect.poll(look, { timeout: 15_000 }).not.toBe(empty);
     expect(saves).toEqual([]);
   });
+
+  test('a selection goes into a level of its own, and out again, with a teammate in it', async ({
+    browser,
+  }) => {
+    const { a: maya, b: dev, ctxA, owner, project } = await twoPeople(browser, 'editor');
+    const shapes = async (page: Page) =>
+      (await getActiveElements(page))
+        .filter((e) => e.type !== 'arrow' && !e.containerId)
+        .map((e) => e.type)
+        .sort();
+    const arrows = async (page: Page) =>
+      (await getActiveElements(page)).filter((e) => e.type === 'arrow').length;
+    const card = async (page: Page) =>
+      (await getActiveElements(page)).find((e) => e.type === 'portal')!;
+    const notice = dev.getByTestId('off-map-notice');
+    const pick = async (item: string, at: { x: number; y: number }) => {
+      await maya.mouse.click(at.x, at.y, { button: 'right' });
+      await maya.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+
+    // Web → API → Orders
+    for (const x of [100, 400, 640]) {
+      await maya.keyboard.press('r');
+      await dragOnCanvas(maya, { x, y: 200 }, { x: x + 120, y: 270 });
+      await maya.keyboard.press('Escape');
+    }
+    for (const x of [160, 460]) {
+      await maya.keyboard.press('a');
+      await dragOnCanvas(maya, { x, y: 235 }, { x: x + (x === 160 ? 300 : 240), y: 235 });
+      await maya.keyboard.press('Escape');
+    }
+    await expect.poll(() => arrows(dev)).toBe(2);
+    const box = (await interactiveCanvas(maya).boundingBox())!;
+    await maya.mouse.click(box.x + 460, box.y + 235);
+    await maya.keyboard.down('Shift');
+    await maya.mouse.click(box.x + 700, box.y + 235);
+    await maya.keyboard.up('Shift');
+    await pick('Put in a nested diagram', { x: box.x + 460, y: box.y + 235 });
+    await maya.keyboard.type('Core');
+    await maya.keyboard.press('Enter');
+
+    // The teammate has the box, and goes in: it's all there, and what they add stays
+    await expect.poll(() => shapes(dev)).toEqual(['portal', 'rectangle']);
+    const { targetDiagramId: level } = await card(dev);
+    const at = await screenCenterOf(dev, await card(dev));
+    await dev.mouse.dblclick(at.x, at.y);
+    await expect.poll(() => activeDiagramId(dev)).toBe(level);
+    await expect.poll(() => shapes(dev)).toEqual(['rectangle', 'rectangle', 'rectangle']);
+    await expect.poll(() => arrows(dev)).toBe(2);
+    await dev.keyboard.press('e');
+    await dragOnCanvas(dev, { x: 300, y: 560 }, { x: 420, y: 640 });
+    await dev.keyboard.press('Escape');
+    const saved = async () => {
+      const { diagram } = await apiGetDiagram(ctxA.request, owner, level as string);
+      return (diagram?.elements ?? []).filter((e) => e.type === 'ellipse').length;
+    };
+    await expect.poll(saved, { timeout: 15_000 }).toBe(1);
+    const levels = await apiListDiagrams(ctxA.request, owner, project.id);
+    expect(levels.find((d) => d.id === level)).toMatchObject({
+      ...{ title: 'Core', parentDiagramId: project.rootDiagramId },
+    });
+    await expect(notice).toHaveCount(0);
+
+    // Out again, with what the teammate drew; they're told their diagram isn't on the map
+    await maya.keyboard.press('Escape');
+    await pick('Replace with what’s inside', await screenCenterOf(maya, await card(maya)));
+    await expect
+      .poll(() => shapes(maya))
+      .toEqual(['ellipse', 'frame', 'rectangle', 'rectangle', 'rectangle']);
+    await expect.poll(() => arrows(maya)).toBe(2);
+    await expect(notice).toContainText('Core was taken off the map', { timeout: 15_000 });
+    // Undone, it's back; and gone again when it's redone
+    await maya.keyboard.press('Escape');
+    await maya.keyboard.press('Control+z');
+    await expect.poll(() => shapes(maya)).toEqual(['portal', 'rectangle']);
+    await expect(notice).toHaveCount(0, { timeout: 15_000 });
+    await maya.keyboard.press('Control+Shift+z');
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    await notice.getByRole('button', { name: /^Go to / }).click();
+    await expect.poll(() => activeDiagramId(dev)).toBe(project.rootDiagramId);
+    await expect(notice).toHaveCount(0);
+
+    // And it's how it is after a reload
+    await waitForSaved(maya);
+    await maya.reload();
+    await expect
+      .poll(() => shapes(maya).catch(() => []))
+      .toEqual(['ellipse', 'frame', 'rectangle', 'rectangle', 'rectangle']);
+    await expect.poll(() => arrows(maya)).toBe(2);
+  });
 });

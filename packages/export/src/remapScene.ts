@@ -2,6 +2,35 @@ import type { Diagram, MavisElement, PortalElement } from '@mavisdraw/types';
 import { diagramLink, parseLink } from '@mavisdraw/math';
 
 /**
+ * An element with its links, and those of its words, changed to what `to`
+ * says (undefined: to none). The same one when that changes nothing.
+ */
+export function relinked(el: MavisElement, to: (link: unknown) => unknown): MavisElement {
+  let changed = false;
+  const linkOf = <T extends object>(of: T): T => {
+    if (!('link' in of) || of.link === undefined) return of;
+    const { link, ...rest } = of;
+    const goes = to(link);
+    if (goes === link) return of;
+    changed = true;
+    return (goes === undefined ? rest : { ...of, link: goes }) as T;
+  };
+  const wordsOf = <T extends object>(of: T): T =>
+    'runs' in of && Array.isArray(of.runs)
+      ? { ...of, runs: of.runs.map((run) => (run && typeof run === 'object' ? linkOf(run) : run)) }
+      : of;
+  let out = wordsOf(linkOf(el));
+  if (out.type === 'table') {
+    const cells = Object.entries(out.cells ?? {});
+    out = {
+      ...out,
+      cells: Object.fromEntries(cells.map(([key, cell]) => [key, cell && wordsOf(cell)])),
+    };
+  }
+  return changed ? out : el;
+}
+
+/**
  * Bring an imported file's diagrams and elements into the open project.
  *
  * A file (a .mavisdraw export, Excalidraw, draw.io, a PNG with a scene) keeps
@@ -118,14 +147,6 @@ export function remapScene(
     return copy && diagramLink(copy, link.shape && elementIds.get(link.shape));
   };
 
-  /** Linked words go to the copies too. */
-  const runFor = (run: unknown): unknown => {
-    if (!run || typeof run !== 'object' || !('link' in run)) return run;
-    const { link, ...words } = run as { link: unknown };
-    const goes = linkFor(link);
-    return goes === undefined ? words : { ...words, link: goes };
-  };
-
   const elements = file.elements.map((el) => {
     const source = el as unknown as Record<string, unknown>;
     const out: Record<string, unknown> = {
@@ -156,21 +177,8 @@ export function remapScene(
       const leadsOut = options.within && inside && !diagramIds.has(inside);
       out.targetDiagramId = leadsOut ? inside : insideOf(el as PortalElement);
     }
-    if (source.link !== undefined) {
-      const link = linkFor(source.link);
-      if (link === undefined) delete out.link;
-      else out.link = link;
-    }
-    if (Array.isArray(source.runs)) out.runs = source.runs.map(runFor);
-    if (el.type === 'table') {
-      out.cells = Object.fromEntries(
-        Object.entries(el.cells ?? {}).map(([key, cell]) => [
-          key,
-          Array.isArray(cell?.runs) ? { ...cell, runs: cell.runs.map(runFor) } : cell,
-        ]),
-      );
-    }
-    return out as unknown as MavisElement;
+    // (Linked words go to the copies too)
+    return relinked(out as unknown as MavisElement, linkFor);
   });
 
   // Its shapes know the connectors that join them, whatever the file says

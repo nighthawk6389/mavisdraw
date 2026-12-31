@@ -31,6 +31,13 @@ it, so the level above stays readable. The path at the top of the window says wh
 back, and so does `Mod+↑`. Every level has its own address to share, and `Mod+K` finds a shape on any of
 them.
 
+A diagram that has grown too big gets levels the same way. Right-click a selection, or a frame, and pick
+**Put in a nested diagram**: it moves into a diagram of its own, a box with its name stands in its place, and
+the arrows that led to it lead to the box. Inside, what it works with is shown around it in grey. On a single
+shape it's **Make it a nested diagram**: the same thing, with its arrows, now one that opens. **Replace with
+what's inside**, on a box that opens, puts it all back in a frame. If someone does that, or deletes the box,
+while you're in its diagram, a note at the top says so and takes you back.
+
 Copy a box and its diagram is copied with it, and everything nested in that; cut it and paste it on another
 level, and its diagram moves there.
 
