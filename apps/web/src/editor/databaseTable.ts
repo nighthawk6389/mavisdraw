@@ -1,11 +1,14 @@
 import type { TableElement } from '@mavisdraw/types';
 import type { ErField } from '@mavisdraw/compat';
-import { scaleTable } from '@mavisdraw/math';
+import { scaleTable, tableLayout } from '@mavisdraw/math';
+import { cellWidthNeeded, fitTable } from '../utils/tableFit';
 import type { PastedCell } from './cellClipboard';
 import { tableOf } from './cellPaste';
 
 /** The least one is across: when only its name is known, connectors still have room. */
 const NARROWEST = 120;
+/** …and the most its name is given to be on one line (63 letters is as long as Postgres has). */
+const LONGEST_NAME = 640;
 
 /**
  * A table of a database (an entity of a data model): its name over its
@@ -26,8 +29,12 @@ export function databaseTable(name: string, fields: readonly ErField[]): TableEl
   });
   const cells = [title, ...fields.map((field) => columns.map((said) => ({ text: said(field) })))];
   const table = tableOf(cells, { x: 0, y: 0 }, true);
-  if (table.width >= NARROWEST) return table;
-  return { ...table, ...scaleTable(table, NARROWEST, table.height) };
+  // Its name on one line, however short what's under it is
+  const { rows, columns: across } = tableLayout(table);
+  const named = cellWidthNeeded(table, { row: rows[0].id, column: across[0].id }, LONGEST_NAME);
+  const least = Math.max(NARROWEST, named);
+  if (table.width >= least) return table;
+  return fitTable({ ...table, ...scaleTable(table, least, table.height) });
 }
 
 /** What a new one says, until someone writes theirs. */

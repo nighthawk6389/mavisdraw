@@ -141,19 +141,24 @@ export function fitTable(
   return settledTable(fitted === table.rows ? table : { ...table, rows: fitted });
 }
 
+/** How wide a cell has to be for its longest line (`most` across, at most): 0 with no words. */
+export function cellWidthNeeded(table: TableElement, cell: CellRef, most = 480): number {
+  const text = cellText(table, cell);
+  if (!text?.text) return 0;
+  const { fontSize, fontFamily, lineHeight, runs } = text;
+  const { width } = wrappedTextSize(text.text, most, fontSize, fontFamily, lineHeight, runs);
+  // (A little more than measured, so rounding never wraps the last word)
+  return Math.ceil(width) + 2 * cellSpace(table).padX + 2;
+}
+
 /** How wide a column has to be for its longest line, within reason (not one it shares with others). */
 export function widthNeeded(table: TableElement, column: string): number {
   let width = 0;
   for (const { id: row } of tableLayout(table).rows) {
     if ((mergedCells(table).get(cellKey(row, column))?.columns.length ?? 1) > 1) continue;
-    const text = cellText(table, { row, column });
-    if (!text?.text) continue;
-    const { fontSize, fontFamily, lineHeight, runs } = text;
-    const { width: own } = wrappedTextSize(text.text, 480, fontSize, fontFamily, lineHeight, runs);
-    width = Math.max(width, own);
+    width = Math.max(width, cellWidthNeeded(table, { row, column }));
   }
-  // (A little more than measured, so rounding never wraps the last word)
-  return width ? Math.ceil(width) + 2 * cellSpace(table).padX + 2 : TABLE.column;
+  return width || TABLE.column;
 }
 
 /**

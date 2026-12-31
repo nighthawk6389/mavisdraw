@@ -93,6 +93,22 @@ describe('a data model as tables', () => {
     expect(tags.width).toBeGreaterThanOrEqual(120);
   });
 
+  it('is as wide as its name, however short what’s under it is', async () => {
+    const fields = '{\n    int id PK\n  }';
+    await importModel(
+      `erDiagram\n  link ${fields}\n  agent_execution_message_attachment_links ${fields}\n`,
+    );
+    const [short, long] = tables();
+    // On one line: no higher than the other's
+    expect(tableLayout(long).rows.map((r) => r.size)).toEqual(
+      tableLayout(short).rows.map((r) => r.size),
+    );
+    expect(long.width).toBeGreaterThan(short.width + 60);
+    // Shared by its columns, not all the last one's
+    const wide = (t: typeof long) => tableLayout(t).columns.map((c) => c.size);
+    wide(long).forEach((size, i) => expect(size).toBeGreaterThan(wide(short)[i]));
+  });
+
   it('is joined at the rows, by how many there are of each', async () => {
     await importModel();
     expect(joins()).toEqual([
