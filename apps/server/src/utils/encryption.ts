@@ -16,9 +16,11 @@ function getEncryptionKey(): Buffer {
   return buf;
 }
 
-/** Encrypt plaintext. Returns `iv:authTag:ciphertext` in hex. */
-export function encrypt(plaintext: string): string {
-  const key = getEncryptionKey();
+/**
+ * Encrypt plaintext, with the key for GitHub's tokens unless another is
+ * given. Returns `iv:authTag:ciphertext` in hex.
+ */
+export function encrypt(plaintext: string, key = getEncryptionKey()): string {
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv(ALGORITHM, key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -27,8 +29,7 @@ export function encrypt(plaintext: string): string {
 }
 
 /** Decrypt a value produced by `encrypt`. */
-export function decrypt(encrypted: string): string {
-  const key = getEncryptionKey();
+export function decrypt(encrypted: string, key = getEncryptionKey()): string {
   const [ivHex, authTagHex, ciphertextHex] = encrypted.split(':');
   if (!ivHex || !authTagHex || !ciphertextHex) {
     throw new Error('Invalid encrypted value format');

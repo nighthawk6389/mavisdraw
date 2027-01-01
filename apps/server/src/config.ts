@@ -53,6 +53,15 @@ export interface Config {
     /** One GitHub Enterprise Server, if configured. Only this host is ever contacted besides github.com. */
     enterprise: GitHubHostConfig | null;
   };
+  /** Reading people's Miro boards: with a token they paste, or by signing in with an app there. */
+  miro: {
+    apiUrl: string;
+    webUrl: string;
+    /** The Miro app people sign in with (empty: they can only paste a token). */
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+  };
   /** The GitHub App behind pull-request map checks (null when not set up). */
   githubApp: GitHubAppConfig | null;
   /** Single sign-on through an OpenID Connect provider (null when not set up). */
@@ -176,6 +185,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       'GITHUB_TOKEN_ENCRYPTION_KEY must be 64 hex characters when GitHub is configured',
     );
   }
+
+  if (!env.MIRO_CLIENT_ID !== !env.MIRO_CLIENT_SECRET) {
+    problems.push('Signing in with Miro needs MIRO_CLIENT_ID and MIRO_CLIENT_SECRET together');
+  }
+  const miroUrl = (name: string, usual: string): string => {
+    const url = originOf(env[name]);
+    if (env[name] && !url) problems.push(`${name} is not a valid URL`);
+    if (isProduction && url && !url.startsWith('https://')) problems.push(`${name} must use https`);
+    return url || usual;
+  };
 
   // GitHub App (PR checks): all three secrets, or none
   const appParts = [env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_APP_WEBHOOK_SECRET];
@@ -334,6 +353,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         clientSecret: env.GITHUB_CLIENT_SECRET ?? '',
       },
       enterprise,
+    },
+    miro: {
+      apiUrl: miroUrl('MIRO_API_URL', 'https://api.miro.com'),
+      webUrl: miroUrl('MIRO_WEB_URL', 'https://miro.com'),
+      clientId: env.MIRO_CLIENT_ID ?? '',
+      clientSecret: env.MIRO_CLIENT_SECRET ?? '',
+      redirectUri: env.MIRO_REDIRECT_URI ?? `${appUrl}/oauth/miro/callback.html`,
     },
     githubApp,
     oidc,

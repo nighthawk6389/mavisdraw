@@ -134,6 +134,13 @@
       "when": 1798472296353,
       "tag": "0018_embed_component_links",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798805725787,
+      "tag": "0019_miro_connections",
+      "breakpoints": true
     }
   ]
 }

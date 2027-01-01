@@ -483,6 +483,26 @@ export const githubConnections = pgTable(
   ],
 );
 
+// ── Miro connections ────────────────────────────────────────
+
+/** A person's Miro, for bringing its boards here: one each. Tokens are encrypted. */
+export const miroConnections = pgTable('miro_connections', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  accessToken: text('access_token').notNull(),
+  refreshToken: text('refresh_token'),
+  /** When the access token runs out; null for one that doesn't. */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  /** They signed in with Miro, rather than pasted a token. */
+  signedIn: boolean('signed_in').notNull().default(false),
+  /** Whose it is, as Miro calls them and their team. */
+  person: text('person'),
+  team: text('team'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const githubConnectionsRelations = relations(githubConnections, ({ one }) => ({
   user: one(users, {
     fields: [githubConnections.userId],

@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { loadConfig, parseTrustProxy } from '../config.js';
 
 const strong = 'x'.repeat(40);
+const base = {
+  NODE_ENV: 'production',
+  JWT_SECRET: strong,
+  COOKIE_SECRET: strong,
+  DATABASE_URL: 'x',
+  CORS_ORIGIN: 'y',
+};
 
 describe('configuration', () => {
   it('development works with no setup', () => {
@@ -45,13 +52,6 @@ describe('configuration', () => {
   });
 
   it('GitHub in production needs a token encryption key; enterprise needs its own app', () => {
-    const base = {
-      NODE_ENV: 'production',
-      JWT_SECRET: strong,
-      COOKIE_SECRET: strong,
-      DATABASE_URL: 'x',
-      CORS_ORIGIN: 'y',
-    };
     expect(loadConfig({ ...base, GITHUB_CLIENT_ID: 'id' }).problems.join()).toMatch(
       /GITHUB_TOKEN_ENCRYPTION_KEY/,
     );
@@ -67,6 +67,27 @@ describe('configuration', () => {
         GITHUB_TOKEN_ENCRYPTION_KEY: 'a'.repeat(64),
       }).problems.join(),
     ).toMatch(/https/);
+  });
+
+  it('reads Miro with no settings, and takes half an app or a plain address for a mistake', () => {
+    expect(loadConfig(base).config.miro).toMatchObject({
+      apiUrl: 'https://api.miro.com',
+      clientId: '',
+    });
+    expect(loadConfig({ ...base, MIRO_CLIENT_ID: 'a' }).problems.join()).toMatch(
+      /MIRO_CLIENT_SECRET/,
+    );
+    expect(loadConfig({ ...base, MIRO_API_URL: 'http://api.miro.com' }).problems.join()).toMatch(
+      /MIRO_API_URL must use https/,
+    );
+    const ok = loadConfig({
+      ...base,
+      MIRO_CLIENT_ID: 'a',
+      MIRO_CLIENT_SECRET: 'b',
+      MIRO_API_URL: 'https://api.eu01.miro.com/',
+    });
+    expect(ok.problems).toEqual([]);
+    expect(ok.config.miro.apiUrl).toBe('https://api.eu01.miro.com');
   });
 
   it('SMTP needs a server URL and a sender', () => {

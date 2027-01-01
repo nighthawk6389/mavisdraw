@@ -27,6 +27,14 @@ describe('encryption', () => {
     expect(decrypt(b)).toBe(plaintext);
   });
 
+  it('can be told which key to use', () => {
+    const [mine, other] = [Buffer.alloc(32, 1), Buffer.alloc(32, 2)];
+    const encrypted = encrypt('secret', mine);
+    expect(decrypt(encrypted, mine)).toBe('secret');
+    expect(() => decrypt(encrypted, other)).toThrow();
+    expect(() => decrypt(encrypted)).toThrow();
+  });
+
   it('throws on invalid encrypted format', () => {
     expect(() => decrypt('not-valid')).toThrow('Invalid encrypted value format');
   });
