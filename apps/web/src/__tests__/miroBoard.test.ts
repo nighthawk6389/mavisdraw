@@ -93,12 +93,15 @@ describe('reading a board', () => {
       if (asked === 2) throw new ApiError('Miro isn’t answering', 502);
       return page([{ id: '1' }]);
     });
-    const { board } = read();
+    const { board, progress } = read();
     await vi.advanceTimersByTimeAsync(19_000);
     expect(asked).toBe(1);
+    // (And says that it's waiting, for as long as it is)
+    expect(progress.at(-1)).toMatchObject({ waiting: true });
     await vi.advanceTimersByTimeAsync(5_000);
     expect((await board).items).toHaveLength(1);
     expect(asked).toBe(3);
+    expect(progress.at(-1)).toEqual({ reading: 'board', done: 1, total: 1 });
   });
 
   it('gives up on what it can’t read, and at once when it’s called off', async () => {

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { patiently } from '../../import/miroBoard';
 import { miroBoardIn } from '../../import/miroLink';
 import { ApiError } from '../../services/api';
 import { apiGetMiroBoard, apiListMiroBoards, type MiroBoardSummary } from '../../services/miro';
@@ -20,7 +21,7 @@ export default function MiroBoards({
 }: {
   link: string;
   chosen: MiroBoardSummary | null;
-  onChoose: (board: MiroBoardSummary | null) => void;
+  onChoose: Dispatch<SetStateAction<MiroBoardSummary | null>>;
   /** Miro no longer takes the connection there is. */
   onDisconnected: () => void;
 }) {
@@ -33,12 +34,17 @@ export default function MiroBoards({
     const look = async () => {
       const board = miroBoardIn(query);
       try {
-        const boards = board
-          ? [await apiGetMiroBoard(board, ask.signal)]
-          : await apiListMiroBoards(query.trim(), ask.signal);
+        const boards = await patiently(
+          async () =>
+            board
+              ? [await apiGetMiroBoard(board, ask.signal)]
+              : apiListMiroBoards(query.trim(), ask.signal),
+          ask.signal,
+        );
         setFound({ query, boards, error: null });
-        // (A link is a choice already)
-        onChoose(board ? boards[0] : null);
+        // A link is a choice already. One made while this was looking stays, if
+        // it's among what was found
+        onChoose((now) => (board ? boards[0] : (boards.find(({ id }) => id === now?.id) ?? null)));
       } catch (err) {
         if (ask.signal.aborted) return;
         if (err instanceof ApiError && err.statusCode === 409) onDisconnected();

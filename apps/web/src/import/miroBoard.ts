@@ -17,6 +17,8 @@ export interface MiroProgress {
   done: number;
   /** Null until Miro has said. */
   total: number | null;
+  /** Miro has asked for a pause: it goes on by itself. */
+  waiting?: boolean;
 }
 
 interface Options {
@@ -41,8 +43,15 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', stop, { once: true });
   });
 
-/** Ask, and again when Miro wants a pause or didn't answer. */
-async function patiently<T>(ask: () => Promise<T>, signal: AbortSignal): Promise<T> {
+/**
+ * Ask, and again when Miro wants a pause or didn't answer. `onPause` hears
+ * when a pause starts, and when it's over.
+ */
+export async function patiently<T>(
+  ask: () => Promise<T>,
+  signal: AbortSignal,
+  onPause?: (pausing: boolean) => void,
+): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
       return await ask();
@@ -52,23 +61,28 @@ async function patiently<T>(ask: () => Promise<T>, signal: AbortSignal): Promise
       const again = status === 429 ? tries < TRIES : status >= 500 && tries < 3;
       if (!again) throw err;
       const seconds = (err as ApiError).retryAfter ?? tries;
+      if (status === 429) onPause?.(true);
       await wait(seconds * 1000, signal);
+      if (status === 429) onPause?.(false);
     }
   }
 }
+
+type Ask = <T>(ask: () => Promise<T>) => Promise<T>;
 
 /** All of a part of a board, page after page. */
 async function readPart<T>(
   id: string,
   part: MiroPart,
   signal: AbortSignal,
+  asking: Ask,
   onPage?: (read: number, total: number | null) => void,
 ): Promise<T[]> {
   const all: T[] = [];
   let cursor: string | null = null;
   const seen = new Set<string>();
   do {
-    const page = await patiently(() => apiGetMiroPart(id, part, cursor, signal), signal);
+    const page = await asking(() => apiGetMiroPart(id, part, cursor, signal));
     all.push(...(page.data as T[]));
     onPage?.(all.length, page.total);
     // (One that comes round again would never end)
@@ -97,6 +111,19 @@ export async function readMiroBoard(
   { id, name }: { id: string; name: string },
   { signal, onProgress }: Options,
 ): Promise<MiroBoard> {
+  // How far it is, and whether any of what's being asked for has to wait
+  let last: MiroProgress = { reading: 'board', done: 0, total: null };
+  let pauses = 0;
+  const say = (progress: MiroProgress) => {
+    last = progress;
+    onProgress?.(pauses > 0 ? { ...last, waiting: true } : last);
+  };
+  const asking: Ask = (ask) =>
+    patiently(ask, signal, (pausing) => {
+      pauses += pausing ? 1 : -1;
+      say(last);
+    });
+
   const counts = { items: [0, null], connectors: [0, null] } as Record<
     'items' | 'connectors',
     [number, number | null]
@@ -105,14 +132,19 @@ export async function readMiroBoard(
     counts[part] = [read, total];
     const [[items, allItems], [arrows, allArrows]] = [counts.items, counts.connectors];
     const total2 = allItems === null || allArrows === null ? null : allItems + allArrows;
-    onProgress?.({ reading: 'board', done: items + arrows, total: total2 });
+    say({ reading: 'board', done: items + arrows, total: total2 });
   };
   const [items, shapes, connectors, groups, mindMap] = await Promise.all([
-    readPart<MiroBoardItem>(id, 'items', signal, counted('items')),
-    readPart<MiroBoardItem>(id, 'shapes', signal),
-    readPart<MiroBoardConnector>(id, 'connectors', signal, counted('connectors')),
-    readPart<{ id?: unknown; data?: { items?: unknown }; items?: unknown }>(id, 'groups', signal),
-    readPart<MiroMindNode>(id, 'mind-map', signal),
+    readPart<MiroBoardItem>(id, 'items', signal, asking, counted('items')),
+    readPart<MiroBoardItem>(id, 'shapes', signal, asking),
+    readPart<MiroBoardConnector>(id, 'connectors', signal, asking, counted('connectors')),
+    readPart<{ id?: unknown; data?: { items?: unknown }; items?: unknown }>(
+      id,
+      'groups',
+      signal,
+      asking,
+    ),
+    readPart<MiroMindNode>(id, 'mind-map', signal, asking),
   ]);
 
   const all = withShapeNames(items, shapes);
@@ -127,7 +159,7 @@ export async function readMiroBoard(
         : [];
     }),
     mindMap,
-    pictures: await readPictures(id, all, { signal, onProgress }),
+    pictures: await readPictures(id, all, { signal, asking, say }),
   };
 }
 
@@ -135,7 +167,7 @@ export async function readMiroBoard(
 async function readPictures(
   id: string,
   items: MiroBoardItem[],
-  { signal, onProgress }: Options,
+  { signal, asking, say }: { signal: AbortSignal; asking: Ask; say: (p: MiroProgress) => void },
 ): Promise<Map<string, string>> {
   const wanted = items.flatMap((item) => {
     const url = item?.type === 'image' ? item.data?.imageUrl : null;
@@ -143,21 +175,21 @@ async function readPictures(
   });
   const pictures = new Map<string, string>();
   let done = 0;
-  const say = () => onProgress?.({ reading: 'pictures', done, total: wanted.length });
-  if (wanted.length > 0) say();
+  const sayDone = () => say({ reading: 'pictures', done, total: wanted.length });
+  if (wanted.length > 0) sayDone();
   const queue = wanted.values();
   const fetchSome = async () => {
     // (Each takes the next there is)
     for (const { item, url } of queue) {
       try {
-        const picture = await patiently(() => apiGetMiroPicture(id, url, signal), signal);
+        const picture = await asking(() => apiGetMiroPicture(id, url, signal));
         pictures.set(item, await readAsDataUrl(picture));
       } catch (err) {
         signal.throwIfAborted();
         console.warn('A picture on the Miro board can’t be read:', err);
       }
       done++;
-      say();
+      sayDone();
     }
   };
   await Promise.all(Array.from({ length: PICTURES_AT_ONCE }, fetchSome));

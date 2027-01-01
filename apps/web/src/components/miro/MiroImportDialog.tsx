@@ -27,6 +27,8 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
   const [known, setKnown] = useState<Known>('asking');
   const [board, setBoard] = useState<MiroBoardSummary | null>(null);
   const [progress, setProgress] = useState<MiroProgress | null>(null);
+  /** The name of the board that's coming, or came. */
+  const [bringing, setBringing] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [came, setCame] = useState<{ shapes: number; behind: string[] } | null>(null);
   const reading = useRef<AbortController | null>(null);
@@ -61,9 +63,14 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
     const stop = new AbortController();
     reading.current = stop;
     setError(null);
+    setBringing(board.name);
     setProgress({ reading: 'board', done: 0, total: null });
     try {
-      const read = await readMiroBoard(board, { signal: stop.signal, onProgress: setProgress });
+      const read = await readMiroBoard(board, {
+        signal: stop.signal,
+        // (Until this is over: some of it may be answered after the rest failed)
+        onProgress: (now) => reading.current === stop && setProgress(now),
+      });
       const result = await importMiroBoard(read);
       if (stop.signal.aborted) return;
       if (!result) setError('There’s nothing on this board yet.');
@@ -74,6 +81,8 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
       if (err instanceof ApiError && err.statusCode === 409) disconnected();
       setError(said(err));
     } finally {
+      // (Whatever it was still asking for)
+      stop.abort();
       if (reading.current === stop) {
         reading.current = null;
         setProgress(null);
@@ -106,7 +115,7 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
 
         <div className="px-5 py-4">
           {came ? (
-            <Came {...came} board={board!.name} onClose={onClose} />
+            <Came {...came} board={bringing} onClose={onClose} />
           ) : known === 'asking' ? (
             <p className="text-sm text-ui-subtle">Checking whether Miro is connected…</p>
           ) : known === 'unknown' ? (
@@ -151,16 +160,16 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
                   Disconnect
                 </button>
               </p>
-              {progress ? (
-                <Progress {...progress} board={board!.name} />
-              ) : (
+              {progress && <Progress {...progress} board={bringing} />}
+              {/* (Kept as it is meanwhile: stopped, what they'd searched for and chosen is there) */}
+              <div hidden={!!progress}>
                 <MiroBoards
                   link={link}
                   chosen={board}
                   onChoose={setBoard}
                   onDisconnected={disconnected}
                 />
-              )}
+              </div>
               {error && (
                 <p className="mt-3 text-sm text-ui-danger" role="alert">
                   {error}
@@ -195,7 +204,7 @@ export default function MiroImportDialog({ link, onClose }: { link: string; onCl
   );
 }
 
-function Progress({ board, reading, done, total }: MiroProgress & { board: string }) {
+function Progress({ board, reading, done, total, waiting }: MiroProgress & { board: string }) {
   const share = total ? Math.min(1, done / total) : 0;
   const of = total ? ` of ${total.toLocaleString()}` : '';
   const what = reading === 'pictures' ? 'pictures' : 'shapes and arrows';
@@ -217,6 +226,9 @@ function Progress({ board, reading, done, total }: MiroProgress & { board: strin
       </div>
       <p className="mt-2 text-xs tabular-nums text-ui-subtle">
         {done > 0 || total ? `${done.toLocaleString()}${of} ${what}` : 'Opening the board…'}
+      </p>
+      <p className="text-xs text-ui-subtle empty:hidden" aria-live="polite">
+        {waiting && 'Miro asked for a short pause. The import will go on by itself.'}
       </p>
     </div>
   );
