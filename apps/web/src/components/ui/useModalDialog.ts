@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -28,17 +28,24 @@ export function useModalDialog(
     close.current = onClose;
   });
 
-  useEffect(() => {
+  // Before it's on screen: keys pressed as it appears are for it. (An effect
+  // comes later when its code was still loading, and they'd go nowhere)
+  const returnTo = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
-    const returnTo = document.activeElement as HTMLElement | null;
+    returnTo.current = document.activeElement as HTMLElement | null;
     if (!dialog.contains(document.activeElement)) {
       // Its first field, to type in; else itself, which says its name. Not
       // its first button: that's Close, whose tooltip would cover the title
       const first = focusableIn(dialog)[0];
       (first?.matches('input, textarea, select') ? first : dialog).focus();
     }
+  }, [ref, open]);
 
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!open || !dialog) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && close.current) {
         event.preventDefault();
@@ -68,7 +75,8 @@ export function useModalDialog(
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
-      if (returnTo && document.contains(returnTo)) returnTo.focus();
+      const back = returnTo.current;
+      if (back && document.contains(back)) back.focus();
     };
   }, [ref, open]);
 }

@@ -437,6 +437,34 @@ test.describe('Living architecture map', () => {
     await expect.poll(() => h.selected(page)).toEqual([dbLabel.containerId]);
   });
 
+  test('search has the keys from the moment it shows, and gives them back', async ({ page }) => {
+    // (What has focus as soon as it's on the page: keys pressed then go there)
+    await page.evaluate(() => {
+      const seen: (string | null)[] = [];
+      Object.assign(window, { seen });
+      let there = false;
+      new MutationObserver(() => {
+        const shown = !!document.querySelector('[role=dialog][aria-label="Command palette"]');
+        if (shown && !there) seen.push(document.activeElement!.getAttribute('role'));
+        there = shown;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const search = page.getByRole('button', { name: 'Search' });
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    // The first time its code is loaded; the second it's there already
+    for (let time = 0; time < 2; time++) {
+      await search.click();
+      await expect(palette).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+    }
+    await expect(search).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { seen: unknown }).seen)).toEqual([
+      'combobox',
+      'combobox',
+    ]);
+  });
+
   test('the command palette runs the Mermaid importer', async ({ page }) => {
     await page.getByRole('button', { name: 'Search' }).click();
     await expect(page.getByRole('combobox', { name: /Search shapes/ })).toBeFocused();

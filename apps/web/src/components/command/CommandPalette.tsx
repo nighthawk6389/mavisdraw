@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useElementsStore } from '../../stores/elementsStore';
 import { removedLevels } from '../../editor/removedLevels';
 import { useDiagramStore } from '../../stores/diagramStore';
@@ -92,11 +92,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const diagrams = useDiagramStore((s) => s.diagrams);
 
   // Search the whole hierarchy: load diagrams that haven't been opened yet
-  useEffect(() => {
+  useEffect(() => loadEveryLevel(), []);
+  // (The caret after what was typed already)
+  useLayoutEffect(() => {
     const input = inputRef.current;
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
-    loadEveryLevel();
   }, []);
 
   const commands = useMemo<Omit<Result, 'score'>[]>(
@@ -545,8 +546,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   // On screen: what was typed while loading is ours now. React can render
   // the palette a while before it shows it, and until then the loading box
   // still takes keys, so look again: more letters, or Enter, may have come
-  // since the render (an Enter lost there left the palette sitting open)
-  useEffect(() => {
+  // since the render (an Enter lost there left the palette sitting open). It
+  // has the keys from then on: an effect would come after it's on screen
+  useLayoutEffect(() => {
     // Once: StrictMode runs this twice, and the second would find it cleared
     if (tookDraft.current) return;
     tookDraft.current = true;
