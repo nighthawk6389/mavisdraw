@@ -10,7 +10,7 @@ const MAX_STORED_EDGE = 1600;
 /** Longest edge of the element when first placed on the canvas. */
 const MAX_PLACED_EDGE = 400;
 
-function readAsDataUrl(blob: Blob): Promise<string> {
+export function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
@@ -29,10 +29,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /** Downscale very large images so they don't bloat saves and sync traffic. */
-function downscale(img: HTMLImageElement, dataUrl: string, type: string): string {
+function downscale(
+  img: HTMLImageElement,
+  dataUrl: string,
+  type: string,
+  edge = MAX_STORED_EDGE,
+): string {
   const longest = Math.max(img.naturalWidth, img.naturalHeight);
-  if (longest <= MAX_STORED_EDGE) return dataUrl;
-  const scale = MAX_STORED_EDGE / longest;
+  if (longest <= edge) return dataUrl;
+  const scale = edge / longest;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(img.naturalWidth * scale);
   canvas.height = Math.round(img.naturalHeight * scale);
@@ -44,22 +49,49 @@ function downscale(img: HTMLImageElement, dataUrl: string, type: string): string
 }
 
 /**
- * Elements from another app's file with their pictures no larger than those
- * put in here. One that can't be read stays as it was.
+ * The most a file's pictures come to together, in characters as stored. They
+ * go to the server in one message, which takes 16 MB with all the rest.
  */
-export const withSmallerPictures = (elements: MavisElement[]): Promise<MavisElement[]> =>
-  Promise.all(
-    elements.map(async (el) => {
-      if (el.type !== 'image' || !el.imageUrl) return el;
-      try {
-        const type = /^data:([^;,]+)/.exec(el.imageUrl)?.[1] ?? '';
-        const imageUrl = downscale(await loadImage(el.imageUrl), el.imageUrl, type);
-        return imageUrl === el.imageUrl ? el : { ...el, imageUrl };
-      } catch {
-        return el;
-      }
-    }),
-  );
+const MOST_TOGETHER = 10_000_000;
+/** One that small isn't worth making smaller. */
+const SMALL = 40_000;
+const EDGES = [MAX_STORED_EDGE, 1000, 640, 400, 240];
+
+/**
+ * Elements from another app's file with their pictures no larger than those
+ * put in here, or smaller still when there are a great many. One that can't
+ * be read stays as it was.
+ */
+export async function withSmallerPictures(
+  elements: MavisElement[],
+  most = MOST_TOGETHER,
+): Promise<MavisElement[]> {
+  let made = elements;
+  for (const edge of EDGES) {
+    made = [];
+    // (One by one: decoded, a picture is far larger than it's stored)
+    for (const el of elements) made.push(await withPictureOf(el, edge));
+    if (picturesIn(made) <= most) break;
+  }
+  return made;
+}
+
+const picturesIn = (elements: MavisElement[]): number =>
+  elements.reduce((sum, el) => sum + (el.type === 'image' ? el.imageUrl.length : 0), 0);
+
+async function withPictureOf(el: MavisElement, edge: number): Promise<MavisElement> {
+  if (el.type !== 'image' || !el.imageUrl) return el;
+  if (edge < MAX_STORED_EDGE && el.imageUrl.length < SMALL) return el;
+  try {
+    const type = /^data:([^;,]+)/.exec(el.imageUrl)?.[1] ?? '';
+    const imageUrl = downscale(await loadImage(el.imageUrl), el.imageUrl, type, edge);
+    return imageUrl.length < el.imageUrl.length || edge === MAX_STORED_EDGE
+      ? { ...el, imageUrl }
+      : el;
+  } catch {
+    return el;
+  }
+}
 
 /** A picture as it goes on the canvas: stored no larger than needed, and its size there. */
 async function readPicture(file: Blob) {
