@@ -48,6 +48,11 @@ const githubAppKey = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 
+/** A stand-in for Miro (e2e-real/fake-miro.mjs), for bringing its boards over. */
+const MIRO_PORT = process.env.E2E_MIRO_PORT ?? '3104';
+const MIRO_URL = `http://localhost:${MIRO_PORT}`;
+const MIRO_APP = { id: 'e2e-miro', secret: 'e2e-miro-secret' };
+
 /** The API's settings, shared by both ways of running it. */
 const serverEnv = {
   HOST: '127.0.0.1',
@@ -73,6 +78,10 @@ const serverEnv = {
   GITHUB_APP_SLUG: 'mavisdraw-e2e',
   GITHUB_APP_WEB_URL: GITHUB_URL,
   GITHUB_APP_API_URL: `${GITHUB_URL}/api/v3`,
+  MIRO_API_URL: MIRO_URL,
+  MIRO_WEB_URL: MIRO_URL,
+  MIRO_CLIENT_ID: MIRO_APP.id,
+  MIRO_CLIENT_SECRET: MIRO_APP.secret,
   // Single sign-on against the fake provider (fake-github.mjs, /oidc)
   OIDC_ISSUER: `${GITHUB_URL}/oidc`,
   OIDC_CLIENT_ID: 'e2e-oidc',
@@ -119,6 +128,17 @@ export default defineConfig({
         FAKE_GITHUB_APP_ID: '424242',
         FAKE_GITHUB_APP_PUBLIC_KEY: githubAppKey.publicKey,
         FAKE_GITHUB_APP_SLUG: 'mavisdraw-e2e',
+      },
+    },
+    {
+      command: 'node e2e-real/fake-miro.mjs',
+      url: `${MIRO_URL}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+      env: {
+        FAKE_MIRO_PORT: MIRO_PORT,
+        FAKE_MIRO_CLIENT_ID: MIRO_APP.id,
+        FAKE_MIRO_CLIENT_SECRET: MIRO_APP.secret,
       },
     },
     {

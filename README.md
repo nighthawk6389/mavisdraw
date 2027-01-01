@@ -82,9 +82,10 @@ claude plugin install mavisdraw@mavisdraw
 
 ## Take it with you
 
-Paste a Mermaid flowchart and each `subgraph` becomes a box that opens. Import from draw.io and
-Excalidraw, and export to both, or to Mermaid, Structurizr, SVG, PNG and PDF. Embed a live map in your
-docs, or put one in a README as a picture that keeps itself current. [Embeds](docs/embeds.md)
+Paste a Mermaid flowchart and each `subgraph` becomes a box that opens. Import from draw.io,
+Excalidraw and [Miro](docs/miro.md), and export to draw.io, Excalidraw, Mermaid, Structurizr, SVG,
+PNG and PDF. Embed a live map in your docs, or put one in a README as a picture that keeps itself
+current. [Embeds](docs/embeds.md)
 
 On a phone, the whole editor works by touch.
 
@@ -126,6 +127,7 @@ pnpm run dev    # http://localhost:3000
 - [Coding agents](docs/mcp.md): MCP, sign-in, limits, and the Claude Code plugin
 - [Embeds](docs/embeds.md): live maps in docs, wikis and READMEs
 - [Pattern shapes](docs/patterns.md): the notation, and what each shape means
+- [Miro boards](docs/miro.md): bringing them over, and what stays behind
 - [Self-hosting](docs/self-hosting.md): your own server, with [single sign-on](docs/sso.md)
 - [Deploying](docs/deploying.md): Docker, Render, or by hand, and running it
 - [Development](docs/development.md): project layout, scripts and tests

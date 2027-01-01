@@ -41,7 +41,7 @@ MavisDraw went from empty repo to a broad full-stack diagramming app in **~2 wee
 | `apps/server`     | 2,740        | 942        | Fastify 5, Drizzle/Postgres, Hocuspocus (Y.js), GitHub OAuth, AI agent | 21 unit + Docker integration suite |
 | `packages/math`   | 1,327        | 1,763      | Geometry, Bézier, elbow routing                                        | 227                                |
 | `packages/export` | 1,085        | 307        | PNG (with embedded scene), SVG, PDF (raster), JSON                     | 20                                 |
-| `packages/compat` | 1,676        | 914        | Excalidraw ⇄, draw.io ⇄, Miro →                                        | 49                                 |
+| `packages/compat` | 1,676        | 914        | Excalidraw ⇄, draw.io ⇄, Miro ⇄                                        | 49                                 |
 | `packages/llm`    | 658          | 483        | Markdown topology serialize/deserialize                                | 11                                 |
 | `packages/types`  | 331          | —          | Shared types                                                           | —                                  |
 

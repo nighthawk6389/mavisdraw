@@ -14,6 +14,7 @@ import {
   type GitHubBranch,
   type TreeEntry,
 } from '../services/github';
+import { openSignIn } from '../utils/signInWindow';
 
 interface GitHubState {
   connections: GitHubConnection[];
@@ -86,47 +87,33 @@ export const useGitHubStore = create<GitHubState>((set) => ({
   connect: async (enterpriseUrl?: string) => {
     stopWaiting?.();
     set({ isLoading: true, waiting: false, error: null });
-
-    // Opened at once, still empty: a window opened only after the server has
-    // answered isn't the click's any more, and browsers block it
-    const width = 600;
-    const height = 700;
-    const left = window.screenX + (window.outerWidth - width) / 2;
-    const top = window.screenY + (window.outerHeight - height) / 2;
-    const popup = window.open(
-      '',
-      'github-oauth',
-      `width=${width},height=${height},left=${left},top=${top}`,
+    const signIn = openSignIn(
+      'github',
+      async () => (await apiGetGitHubAuthUrl(enterpriseUrl)).url,
+      (answer) => {
+        stopWaiting = null;
+        set({ waiting: false });
+        if (answer) void useGitHubStore.getState().handleOAuthCallback(answer.code, answer.state);
+        else set({ error: 'GitHub wasn’t connected: permission wasn’t given.' });
+      },
     );
-    if (!popup) {
+    if (!signIn) {
       set({
         isLoading: false,
         error: 'Your browser blocked the GitHub window. Allow pop-ups for this site and try again.',
       });
       return;
     }
+    stopWaiting = () => {
+      signIn.stop();
+      stopWaiting = null;
+      set({ waiting: false });
+    };
     try {
-      const { url } = await apiGetGitHubAuthUrl(enterpriseUrl);
-
-      // Listen for the OAuth callback message from the popup
-      const onMessage = (event: MessageEvent) => {
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.type !== 'github-oauth-callback') return;
-        stopWaiting?.();
-        const { code, state } = event.data as { code?: string; state?: string };
-        if (code && state) void useGitHubStore.getState().handleOAuthCallback(code, state);
-        else set({ error: 'GitHub wasn’t connected: permission wasn’t given.' });
-      };
-      window.addEventListener('message', onMessage);
-      stopWaiting = () => {
-        window.removeEventListener('message', onMessage);
-        stopWaiting = null;
-        set({ waiting: false });
-      };
-      popup.location.href = url;
+      await signIn.opened;
       set({ isLoading: false, waiting: true });
     } catch (err) {
-      popup.close();
+      stopWaiting = null;
       set({
         isLoading: false,
         error: err instanceof Error ? err.message : 'Failed to start GitHub connection',

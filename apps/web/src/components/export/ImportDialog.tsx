@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { importText } from '../../import/importText';
+import { miroBoardIn } from '../../import/miroLink';
+import { useUIStore } from '../../stores/uiStore';
 import { getCanvasController } from '../canvas/canvasController';
 import { useModalDialog } from '../ui/useModalDialog';
 import { chooseImportFile } from './ImportHandler';
@@ -33,8 +35,17 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => areaRef.current?.focus(), []);
 
+  const fromMiro = (link: string) => {
+    onClose();
+    useUIStore.getState().setMiroImport(link);
+  };
+
   const submit = async () => {
     if (!text.trim()) return;
+    if (miroBoardIn(text)) {
+      fromMiro(text.trim());
+      return;
+    }
     setBusy(true);
     const ok = await importText(text);
     setBusy(false);
@@ -93,6 +104,13 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
               }}
             >
               Choose a file…
+            </button>
+            <button
+              type="button"
+              className="text-sm text-ui-accent hover:text-ui-accent-hover"
+              onClick={() => fromMiro('')}
+            >
+              From Miro…
             </button>
             <button
               type="button"

@@ -77,6 +77,14 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 export async function apiFetch<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await apiRequest(path, options);
+  // 204 No Content (deletes, mark-as-read) has no JSON to parse
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+/** A request to our server, signed in; its answer as it comes (a picture, say). */
+export async function apiRequest(path: string, options: RequestInit = {}): Promise<Response> {
   const url = `${API_BASE}${path}`;
   // Only declare a JSON body when there is one: Fastify rejects an empty
   // body sent as application/json (e.g. POST /api/share/:token)
@@ -118,12 +126,10 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
       body.error ?? 'Request failed',
       response.status,
       body.requestId ?? response.headers?.get?.('x-request-id') ?? undefined,
+      typeof body.retryAfter === 'number' ? body.retryAfter : undefined,
     );
   }
-
-  // 204 No Content (deletes, mark-as-read) has no JSON to parse
-  if (response.status === 204) return undefined as T;
-  return response.json();
+  return response;
 }
 
 export class ApiError extends Error {
@@ -132,6 +138,8 @@ export class ApiError extends Error {
     public statusCode: number,
     /** Server request id: quote it in bug reports (it's in the logs and Sentry). */
     public requestId?: string,
+    /** How many seconds to leave before asking again, where the server says. */
+    public retryAfter?: number,
   ) {
     super(message);
     this.name = 'ApiError';

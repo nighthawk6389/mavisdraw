@@ -116,6 +116,13 @@ All optional; see `.env.example` for every setting.
 - **Pull-request checks:** open `<APP_URL>/api/github-app/setup` to create the GitHub App, then add
   the four `GITHUB_APP_*` settings it shows ([details](pr-checks.md)).
 
+## Miro
+
+People can bring their Miro boards over with an access token of their own, with nothing to set up. To
+let them sign in with Miro instead, create a Miro app with redirect address
+`<APP_URL>/oauth/miro/callback.html` and set `MIRO_CLIENT_ID` and `MIRO_CLIENT_SECRET`
+([details](miro.md)).
+
 After changing `.env`: `docker compose up -d` (it recreates what changed).
 
 ## Backups
@@ -135,7 +142,8 @@ docker compose up -d
 ```
 
 Keep a copy of `.env` with the backups:
-- `JWT_SECRET` and `COOKIE_SECRET` sign sessions, and changing them signs everyone out;
+- `JWT_SECRET` and `COOKIE_SECRET` sign sessions, and changing them signs everyone out (`JWT_SECRET`
+  encrypts the Miro connections people made, too);
 - `GITHUB_TOKEN_ENCRYPTION_KEY` encrypts the GitHub connections people made.
 
 ## Upgrading

@@ -325,6 +325,21 @@ Sign-up, first drawing, sample, joining by link, comments, pasting, presenting, 
 - **What Excalidraw files lose** (`packages/compat/src/excalidraw`): an ellipse's arc, and a picture's crop and flip, on the way in; bold words, tables and what's in nested systems, on the way there and back.
 - **draw.io looks that could come closer** (`packages/compat/src/drawio`): rounded corners of elbow connectors, `childLayout=stackLayout` lists as tables, collapsed containers as nested diagrams; groups aren't written.
 
+### Miro boards (docs/miro.md, 2027-01) — what's still open
+
+Built from Miro's API reference and its own client library (`@mirohq/miro-api` 2.2.4), and tested against a stand-in (`apps/web/e2e-real/fake-miro.mjs`): **no real board has been imported yet**. Look at these first when one is (`packages/compat/src/miro`):
+- **Mind maps** come from an experimental endpoint (`/v2-experimental/boards/{id}/mindmap_nodes`) whose answer may have no positions. Without them the map is laid out again below the board (`mindMap.ts`).
+- **What's on top of what** isn't in the API. Larger things go behind smaller ones, frames behind everything; a small shape under a large one comes out on top.
+- **Flowchart shapes' names** are taken from the experimental list of shapes, for any the main list doesn't name.
+- **Sticky notes' size and letters**: the API's documented size is taller (199 × 228) than the square Miro draws, which may be its shadow, and it doesn't say how large the words are.
+- **Groups**: where a group's items are in the answer (`data.items` or `items`; both are read).
+- **Rate limits**: how long to wait is read from `X-RateLimit-Reset` as a time of day, or `Retry-After`; otherwise five seconds.
+
+Not done:
+- Tables, Kanban boards, pen drawings, comments and tags can't be read with the API (or, for tags, only one request per item); the dialog says what stayed behind. An arrow with a loose end is left out: the API doesn't say where it ends.
+- An arrow's own bends aren't given: elbows and curves take our route between the same two spots.
+- One board at a time, and what's changed in Miro afterwards doesn't come along.
+
 ### Testing / CI
 
 - ~~**`two tabs offline each keep their own edits` is flaky**~~ — fixed, and it was the app: the live socket only noticed a lost network after 30 s without a message (Hocuspocus' own check), so the editor said "live" meanwhile; in the test, the second tab's hand-closed socket could hang in its closing handshake once the browser was offline. The store now closes the connection when the browser goes offline (as the provider does when it gives up) and reconnects as soon as it's back (`collaborationStore.ts`); `e2e-real/offline.spec.ts` checks both.

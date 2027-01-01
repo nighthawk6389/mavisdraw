@@ -62,6 +62,9 @@ services:
       # Pull request checks (optional, see docs/pr-checks.md): GITHUB_APP_ID,
       # GITHUB_APP_SLUG, GITHUB_APP_WEBHOOK_SECRET, GITHUB_APP_PRIVATE_KEY
       # (from https://<this service>/api/github-app/setup)
+      # Signing in with Miro to import boards (optional, see docs/miro.md):
+      # MIRO_CLIENT_ID, MIRO_CLIENT_SECRET, with redirect address
+      # <this service>/oauth/miro/callback.html
       # Error reporting (optional): SENTRY_DSN, and VITE_SENTRY_DSN for the
       # browser (read when the app is built, so deploy again after setting it)
       # Email (invites, @mentions): MAIL_PROVIDER=resend|postmark, MAIL_FROM,

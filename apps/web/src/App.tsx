@@ -25,6 +25,10 @@ const PresentationOverlay = lazyPanel(
 );
 const CommandPalette = lazyPanel(() => import('./components/command/CommandPalette'), 'Search');
 const ImportDialog = lazyPanel(() => import('./components/export/ImportDialog'), 'Mermaid import');
+const MiroImportDialog = lazyPanel(
+  () => import('./components/miro/MiroImportDialog'),
+  'Miro import',
+);
 const ProposalsPanel = lazyPanel(() => import('./components/agent/ProposalsPanel'), 'Proposals');
 const AgentAccessDialog = lazyPanel(
   () => import('./components/agent/AgentAccessDialog'),
@@ -147,6 +151,7 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
   const showExportDialog = useUIStore((s) => s.showExportDialog);
   const showCommandPalette = useUIStore((s) => s.showCommandPalette);
   const showImportDialog = useUIStore((s) => s.showImportDialog);
+  const miroImport = useUIStore((s) => s.miroImport);
   const showShortcuts = useUIStore((s) => s.showShortcuts);
   const [showShareDialog, setShowShareDialog] = useState(false);
 
@@ -405,6 +410,14 @@ function EditorView({ onBackToDashboard }: { onBackToDashboard: () => void }) {
       {showImportDialog && (
         <Suspense fallback={null}>
           <ImportDialog onClose={() => useUIStore.getState().setShowImportDialog(false)} />
+        </Suspense>
+      )}
+      {miroImport !== null && (
+        <Suspense fallback={null}>
+          <MiroImportDialog
+            link={miroImport}
+            onClose={() => useUIStore.getState().setMiroImport(null)}
+          />
         </Suspense>
       )}
       {showExportDialog && (

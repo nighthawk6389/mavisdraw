@@ -7,6 +7,8 @@ import { expect } from '@playwright/test';
 export const API_URL = `http://localhost:${process.env.E2E_API_PORT ?? '3101'}`;
 /** The fake GitHub Enterprise host (e2e-real/fake-github.mjs). */
 export const GITHUB_URL = `http://localhost:${process.env.E2E_GITHUB_PORT ?? '3102'}`;
+/** The stand-in for Miro (e2e-real/fake-miro.mjs). */
+export const MIRO_URL = `http://localhost:${process.env.E2E_MIRO_PORT ?? '3104'}`;
 /** The API serving the built app on its own address, as on Render (WEB_DIST). */
 export const SINGLE_SITE_URL = `http://localhost:${process.env.E2E_SINGLE_PORT ?? '3103'}`;
 

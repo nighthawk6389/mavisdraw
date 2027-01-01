@@ -189,6 +189,11 @@ A draw.io file written here has every shape's icon and picture in it, too.
 From Excalidraw, a closed line with a fill becomes a shape with that outline, a sticky note a sticky note,
 and a page shown in the drawing a box that opens it.
 
+**From Miro**, choose **Search → Import from Miro…**, connect your Miro once, and paste a board's link or
+pick it from your boards. Shapes, notes, text, pictures, frames and arrows land where they were, as one
+step you can undo, and a list says what Miro doesn't share (tables, pen drawings, comments). A frame
+becomes a level of its own with **Search → Put in a nested diagram**. See [Miro boards](miro.md).
+
 **Export** (`Mod+Shift+E`) can take the nested diagrams along. A PDF has a page for each, by name, with
 bookmarks, and pressing a nested diagram goes to its page. A PNG or SVG has them all in one picture,
 each under its name. A very large PNG comes out at the sharpest a browser can draw, which the dialog

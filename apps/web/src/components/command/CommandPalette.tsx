@@ -138,6 +138,13 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => useUIStore.getState().setShowImportDialog(true),
       },
       {
+        id: 'cmd-miro',
+        kind: 'command',
+        title: 'Import from Miro…',
+        subtitle: 'Bring over a board: paste its link, or choose it from your boards',
+        run: () => useUIStore.getState().setMiroImport(''),
+      },
+      {
         id: 'cmd-repo',
         kind: 'command',
         title: 'Map a repository…',

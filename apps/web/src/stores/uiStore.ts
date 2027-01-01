@@ -32,6 +32,8 @@ interface UIState {
   // Command palette & diagram-as-code import
   showCommandPalette: boolean;
   showImportDialog: boolean;
+  /** Bringing a Miro board here: the link it starts with ('' for none), or null while closed. */
+  miroImport: string | null;
   /** "Connect a coding agent": MCP access tokens and setup. */
   showAgentAccess: boolean;
   /** Insert a template into the diagram on screen. */
@@ -66,6 +68,7 @@ interface UIState {
   toggleAgentChat: () => void;
   setShowCommandPalette: (show: boolean) => void;
   setShowImportDialog: (show: boolean) => void;
+  setMiroImport: (link: string | null) => void;
   setShowAgentAccess: (show: boolean) => void;
   setShowTemplateDialog: (show: boolean) => void;
   setShowShortcuts: (show: boolean) => void;
@@ -113,6 +116,7 @@ export const useUIStore = create<UIState>((set) => ({
   showAgentChat: false,
   showCommandPalette: false,
   showImportDialog: false,
+  miroImport: null,
   showAgentAccess: false,
   showTemplateDialog: false,
   showShortcuts: false,
@@ -175,6 +179,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   setShowCommandPalette: (show: boolean) => set({ showCommandPalette: show }),
   setShowImportDialog: (show: boolean) => set({ showImportDialog: show }),
+  setMiroImport: (link: string | null) => set({ miroImport: link }),
   setShowAgentAccess: (show: boolean) => set({ showAgentAccess: show }),
   setShowTemplateDialog: (show: boolean) => set({ showTemplateDialog: show }),
 
