@@ -57,7 +57,9 @@ async function pasteMap(page: Page) {
 /** Where a shape is on the screen, once the view has settled. */
 async function middleOf(page: Page, type: string): Promise<[number, number]> {
   const now = () =>
-    page.evaluate((wanted) => {
+    page.evaluate(async (wanted) => {
+      // (A few frames after the last look: a view that's gliding has moved on by then)
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
       const api = window.__MAVISDRAW__!;
       const el = api.getActiveElements().find((e) => e.type === wanted)!;
       const { zoom, scrollX, scrollY } = api.getViewport();
