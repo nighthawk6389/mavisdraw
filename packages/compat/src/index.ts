@@ -4,7 +4,14 @@ export { importFromDrawio, inflateDrawio, exportToDrawio } from './drawio';
 export type { DrawioImportOptions, Drawn, Measure, Words } from './drawio';
 export { diagramInPicture } from './picture';
 export type { DiagramInPicture } from './picture';
-export { exportToMiro } from './miro';
+export { exportToMiro, importFromMiro, knowsMiroShape } from './miro';
+export type {
+  MiroBoard,
+  MiroBoardConnector,
+  MiroBoardItem,
+  MiroLeftOut,
+  MiroMindNode,
+} from './miro';
 export {
   parseMermaidFlowchart,
   isMermaidFlowchart,
